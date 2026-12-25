@@ -208,6 +208,33 @@ jobs:
     with:
       tag: ${{ needs.plan.outputs.tag }}
 
+  # Kit Docker Sandboxes (ghcr.io/<propriétaire>/neo-sandbox), versions stables seulement, fait des deux archives Linux.
+  sandbox-kit:
+    needs: [plan, linux, linux-arm64]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+      - uses: docker/setup-qemu-action@v3 # les `RUN` du kit s'exécutent aussi pour arm64
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          gh release download "$TAG" -D release -p "neo-$TAG-*-linux.tar.gz" -p "neo-$TAG-*-linux.tar.gz.sha256"
+          scripts/docker-sandbox-publish.sh "$TAG" release "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo-sandbox"
+
   # Chart Helm (oci://ghcr.io/<propriétaire>/charts/neo), versions stables seulement, après l'image qu'il désigne.
   chart:
     needs: [plan, image]

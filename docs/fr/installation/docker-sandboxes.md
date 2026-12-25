@@ -87,7 +87,20 @@ Ce n'est pas une extension Zed, et c'est voulu : Zed a [abandonné les extension
 depuis sa version 1.5.0, au profit du [registre ACP](https://agentclientprotocol.com/registry). Neo n'y est pas publié : il
 faudrait un dépôt et des archives publics (la fiche est prête, voir [`docs/fr/editors.md`](../editors.md#registre-acp)).
 
+## Le kit publié
+
+À partir de la prochaine version stable, le kit est aussi publié prêt à lancer, pour Apple Silicon et Intel : ni clone, ni compilation. Il faut `sbx` 0.45 ou plus, et `sbx` ne prend de kits que sur Docker Hub tant que vous n'autorisez pas une autre source (ce réglage remplace toute la liste) :
+
+```bash
+sbx settings set kit.allowedSources '["docker.io/","ghcr.io/nikkoakstd/"]'
+sbx run ghcr.io/nikkoakstd/neo-sandbox:latest --name neo --publish 4180:4180 ~/mon-projet
+```
+
+Pour le mettre à jour : `sbx rm neo`, puis la même commande `sbx run` (`sbx run` avec le nom d'un sandbox existant le réutilise). Pas encore essayé avec `sbx`.
+
 ## Mettre à jour
+
+Si la compilation manque de mémoire (`rustc` tué, sur une machine de 8 Go) : `scripts/docker-sandbox.sh -- --build-arg CARGO_BUILD_JOBS=1`.
 
 Ni `neo update` ni l'interface web ne peuvent mettre à jour un sandbox : l'interface annonce la nouvelle version et le dit. Sur votre poste :
 

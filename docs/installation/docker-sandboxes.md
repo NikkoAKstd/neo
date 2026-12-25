@@ -83,7 +83,20 @@ In Zed, open the folder you gave to `sbx run`: it has the same path on both side
 
 This is not a Zed extension, on purpose: Zed [dropped agent extensions](https://zed.dev/docs/extensions/agent-servers.html) in version 1.5.0, in favor of the [ACP registry](https://agentclientprotocol.com/registry). neo is not published there yet (the entry is ready, see [`docs/editors.md`](../editors.md#acp-registry)).
 
+## The published kit
+
+From the next stable release, the kit is also published ready to run, for Apple Silicon and Intel: no clone, no build. It needs `sbx` 0.45 or later, and `sbx` only takes kits from Docker Hub until you allow another source (this setting replaces the whole list):
+
+```bash
+sbx settings set kit.allowedSources '["docker.io/","ghcr.io/nikkoakstd/"]'
+sbx run ghcr.io/nikkoakstd/neo-sandbox:latest --name neo --publish 4180:4180 ~/my-project
+```
+
+To update it: `sbx rm neo`, then the same `sbx run` command (`sbx run` with the name of an existing sandbox reuses it). This has not been tried with `sbx` yet.
+
 ## Updating
+
+If the build runs out of memory (`rustc` killed, on an 8 GB machine): `scripts/docker-sandbox.sh -- --build-arg CARGO_BUILD_JOBS=1`.
 
 Neither `neo update` nor the web interface can update a sandbox: the web interface announces a new version and says so. On your machine:
 

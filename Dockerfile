@@ -27,6 +27,8 @@ RUN npm run build
 FROM rust:${RUST_VERSION}-bookworm AS build
 # Le fichier rust-toolchain.toml réclame rustfmt et clippy : inutiles ici, et il faudrait les télécharger.
 ARG RUST_VERSION
+# Peu de mémoire (8 Go et moins) : `--build-arg CARGO_BUILD_JOBS=1`, sinon rustc peut être tué faute de place.
+ARG CARGO_BUILD_JOBS
 ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
