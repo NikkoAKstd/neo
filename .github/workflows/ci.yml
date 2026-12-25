@@ -46,6 +46,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
+  # Le code propre à macOS, vérifié depuis Linux (zig fournit la chaîne C) : une erreur se voit dans la PR, et non à la
+  # publication, sans attendre une machine Mac. L'édition de liens, elle, n'est faite que par release.yml.
+  macos:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          components: clippy
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo-zigbuild et zig
+        run: |
+          pip install --user cargo-zigbuild ziglang
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: cargo-zigbuild clippy --target aarch64-apple-darwin -p neo-server -p neo-cli -- -D warnings
+
   test:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: ubuntu-latest

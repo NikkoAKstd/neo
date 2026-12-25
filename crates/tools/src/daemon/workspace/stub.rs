@@ -40,6 +40,9 @@ impl WorkspaceRoot {
             Err(FsError::InvalidSession)
         }
     }
+    pub fn adopt_old_names(&self) -> Result<usize, FsError> {
+        Ok(0)
+    }
     pub fn with_host_roots(self, _h: HostRoots) -> WorkspaceRoot {
         self
     }

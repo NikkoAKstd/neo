@@ -30,6 +30,8 @@ scripts/ci-local.sh --keep-going        # goes to the end and sums up the failur
 | `deny`, `audit` | licenses and vulnerabilities (skipped if `cargo-deny` or `cargo-audit` is missing) |
 | `privileged` | confinement of the tools daemon (Linux, cgroup v2) |
 
+On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job).
+
 You need the version of Rust in `rust-toolchain.toml` and Node 22. `target/` can exceed 50 GB: see [`CLAUDE.md`](../../CLAUDE.md).
 
 Tests of the database on PostgreSQL:
