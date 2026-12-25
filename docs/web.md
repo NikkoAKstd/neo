@@ -96,7 +96,7 @@ For a single message, write "Matrix mode" in it ("review all the tests in Matrix
 
 ![Chat: Matrix mode, under the effort](assets/screenshots/web/chat-matrix.png)
 
-During the work, a panel shows one line per phase and **one sign per agent**: it changes while the agent works, freezes once it is done, becomes a cross if it failed. *Pause* lets the agents at work finish without starting others, *Stop* stops there and reports what is done, *Show the agents* gives the details. You can continue the conversation meanwhile; the report arrives by itself. A dispatch in progress stops with the server and does not resume.
+During the work, a panel shows one line per phase and **one sign per agent**: it changes while the agent works, freezes once it is done, becomes a cross if it failed. *Pause* lets the agents at work finish without starting others, *Stop* stops there and reports what is done, *Show the agents* gives the details: under an agent that did not complete, the reason (the model provider's error, for instance), and for each one a *Log* button with its tool calls and errors. Logs are kept in memory, for the latest agents only. You can continue the conversation meanwhile; the report arrives by itself. A dispatch in progress stops with the server and does not resume.
 
 ![Chat: a dispatch in progress](assets/screenshots/web/chat-matrix-run.png)
 

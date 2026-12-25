@@ -2996,6 +2996,8 @@ export const EN: Record<string, string> = {
   "à venir": "coming up",
   "non lancée": "not started",
   "Voir les agents": "Show the agents",
+  "Journal de l'agent « {0} »": "Log of agent “{0}”",
+  "Ce journal n'est plus disponible.": "This log is no longer available.",
   "Arrêter l'agent « {0} »": "Stop the agent “{0}”",
   "Mode {0} : l'agent décompose le travail entre plusieurs sous-agents": "{0} mode: the agent splits the work between several subagents",
   // ---- mode Code

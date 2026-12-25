@@ -2260,10 +2260,13 @@ button.art-card:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--e
 .fan-details { font-size: var(--t12_5); }
 .fan-details summary { width: fit-content; cursor: pointer; color: var(--muted); }
 .fan-details ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 180px; overflow-y: auto; }
-.fan-details li { display: flex; align-items: center; gap: 10px; min-height: 26px; }
-.fan-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fan-details ul:has(.fan-log) { max-height: 45vh; }
+.fan-details li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; min-height: 26px; }
+.fan-label { flex: 1 1 14ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fan-word { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fan-details li:is(.failed, .error, .timeout) .fan-word { color: var(--danger); }
+.fan-why { flex-basis: 100%; margin: 0 0 4px; color: var(--muted); overflow-wrap: anywhere; }
+.fan-log { order: 1; flex-basis: 100%; margin: 0 0 6px; padding: 6px 8px; max-height: 30vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; font-size: var(--t12); white-space: pre-wrap; overflow-wrap: anywhere; }
 .plus-hint { display: block; margin-top: 1px; color: var(--muted); font-size: var(--t12); font-weight: 400; white-space: normal; line-height: 1.35; }
 .composer-bar .icon-btn.dictate { width: 34px; height: 34px; border-radius: 50%; }
 .composer-bar .icon-btn.dictate.rec { background: var(--danger-soft, var(--panel-2)); color: var(--danger, var(--text)); }
