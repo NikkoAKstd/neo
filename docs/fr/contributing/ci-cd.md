@@ -48,7 +48,7 @@ feat/…, fix/…  ──squash──▶  develop  ──commit de merge──�
                             v1.14.0-rc.1, rc.2…            v1.14.0
 ```
 
-- **`develop`** reçoit toutes les pull requests. Chaque merge publie une **préversion** (*release candidate*).
+- **`develop`** reçoit toutes les pull requests. Un merge qui change le produit publie une **préversion** (*release candidate*) ; s'il ne touche que la documentation, les tests ou les contrôles, rien n'est publié.
 - **`main`** est ce que les gens installent. Y fusionner `develop` publie la **version stable**.
 
 Personne n'écrit de numéro de version. `scripts/next-version.sh` le calcule d'après les titres des commits depuis la dernière version stable ; le plus fort l'emporte :
