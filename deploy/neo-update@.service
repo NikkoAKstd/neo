@@ -1,0 +1,24 @@
+# Installe la dernière version de neo (root), à la demande du serveur : ce que fait `sudo neo update`, et rien d'autre.
+#
+# Le serveur (utilisateur neo, sans aucun droit) ne choisit rien : l'entrée est /dev/null, l'environnement est celui de
+# cette unité, la commande est fixe. Un serveur compromis peut donc seulement provoquer l'installation, plus tôt que
+# vous ne l'auriez fait, de la dernière version publiée par le dépôt officiel, vérifiée par ses sommes de contrôle.
+#
+# Pas de durcissement ici, et c'est voulu : l'installateur écrit dans /usr/local et /etc, monte le disque des outils et
+# relance les services. Un espace de montage à part (PrivateTmp=, ProtectSystem=…) cacherait ce montage au reste de la
+# machine, et RestrictSUIDSGID= empêche le `tar` d'Ubuntu 26.04 de décompresser l'archive.
+
+[Unit]
+Description=neo update from the web interface
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/libexec/neo/neo-update
+StandardInput=null
+# Jamais la socket : le serveur qui la tient est redémarré au milieu, et l'écriture suivante tuerait l'installateur.
+StandardOutput=journal
+StandardError=journal
+User=root
+Group=root
+RuntimeMaxSec=30min

@@ -51,6 +51,7 @@ journalctl -u neo -n 50 --no-pager  # journal du serveur
 | `web_fetch` n'est pas proposé | les outils sont coupés | `tools.enabled: true` |
 | Mode Code : « Un réglage manque sur le serveur », ou « cannot start /bin/sh with the network isolation the policy requires » | le service des outils n'a pas le droit de couper le git de neo du réseau | [Autoriser l'isolement](#le-mode-code-ne-peut-pas-isoler-ses-commandes) |
 | `tar: … Cannot open: Function not implemented` | le `tar` d'Ubuntu 26.04 a besoin de l'appel système `openat2`, que la protection du service des outils (`RestrictSUIDSGID=`) refuse | mode Code : mettez neo à jour, il n'utilise plus `tar`. Commandes de l'agent : `python3 -m tarfile -e archive.tar dossier` fait le même travail |
+| « the installer failed: tar: … » en mettant à jour depuis les réglages | version 1.14 ou plus ancienne : le serveur n'a pas le droit de s'installer lui-même | lancez `neo update` dans un terminal, puis [activez le bouton](installation/vps-linux.md#depuis-les-réglages) |
 | `execute_code is unavailable` | Python absent | `sudo apt install python3`, puis `sudo systemctl restart neo-tools` |
 | `MCP server unavailable` | variable absente, ou le programme ne démarre pas | `journalctl -u neo-mcp -n 50` ; `sudo systemctl enable --now neo-mcp.socket` |
 | Un outil MCP n'apparaît pas | conversation ouverte avant le changement | ouvrez une nouvelle conversation |
