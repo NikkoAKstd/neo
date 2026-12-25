@@ -36,7 +36,7 @@ mimalloc = { version = "0.1", default-features = false }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "sync", "time", "macros", "signal"] }
 tokio-util = "0.7"
 url = "2"
-croner = "4.0.3"
+croner = "5.1.0"
 chrono-tz = "0.10.4"
 mail-parser = { version = "0.11.5", features = ["encoding_rs"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
