@@ -1,6 +1,6 @@
 //! The exchanges with the remote, run by the SERVER in a throw-away bare repository. The token stays in
 //! this process and its `git` child: it never reaches the tool daemon, where the agent's commands run.
-//! What crosses to the workspace is a tar of that repository; what comes back is a git bundle.
+//! What crosses to the workspace is the files of that repository; what comes back is a git bundle.
 //!
 //! Nothing of the repository is executed or checked out here: no hook, no filter, no user configuration.
 
@@ -15,8 +15,9 @@ use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 
 use super::forge::Access;
+use crate::rest::git::quote;
 
-/// Size of one part of the tar sent to the workspace (under the daemon's limit for one file).
+/// Size of one part of a file sent to the workspace (under the daemon's limit for one file).
 const PART: usize = 8 * 1024 * 1024;
 const OUTPUT_MAX: usize = 256 * 1024;
 
@@ -392,25 +393,81 @@ impl Scratch {
         })
     }
 
-    /// The repository as a tar, in parts, for [`super::workspace`] to send.
-    pub fn tar_parts(&self) -> mpsc::Receiver<Vec<u8>> {
+    /// The files of the repository, in named parts, for [`super::workspace`] to send. The last one,
+    /// [`UNPACK`], is the shell script that puts them together: `. unpack` with `$from`, the folder of the
+    /// parts, and `$to`, the folder to make. A failure closes the channel before it.
+    ///
+    /// Not a tar: the `tar` of some systems (Ubuntu 26.04) unpacks with `openat2` only, which the unit of the
+    /// tool daemon refuses (`RestrictSUIDSGID=`).
+    pub async fn parts(&self) -> mpsc::Receiver<(String, Vec<u8>)> {
+        // One file instead of one per branch. Not needed for the copy to be right.
+        let _ = self.git(&["pack-refs", "--all"], &[]).await;
         let (tx, rx) = mpsc::channel(1);
         let dir = self.dir.clone();
         tokio::task::spawn_blocking(move || {
-            let mut w = Parts {
-                buf: Vec::with_capacity(PART),
-                tx,
-            };
-            // A failure closes the channel before the last part: the tar is then seen as truncated.
-            let mut t = tar::Builder::new(&mut w);
-            t.follow_symlinks(false);
-            if t.append_dir_all(".", &dir).is_ok() && t.finish().is_ok() {
-                drop(t);
-                let _ = std::io::Write::flush(&mut w);
+            let mut script = String::from("set -e\nmkdir -p \"$to\"\n");
+            if send_folder(&dir, "", &mut 0, &mut script, &tx).is_ok() {
+                let _ = tx.blocking_send((UNPACK.into(), script.into_bytes()));
             }
         });
         rx
     }
+}
+
+/// Name of the last part of [`Scratch::parts`].
+pub const UNPACK: &str = "unpack";
+
+fn send_folder(
+    dir: &Path,
+    inside: &str,
+    n: &mut usize,
+    script: &mut String,
+    tx: &mpsc::Sender<(String, Vec<u8>)>,
+) -> std::io::Result<()> {
+    use std::fmt::Write;
+    use std::io::{Error, ErrorKind, Read};
+
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| Error::from(ErrorKind::InvalidData))?;
+        let path = format!("{inside}{name}");
+        let to = quote(&path);
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            let _ = writeln!(script, "mkdir -p \"$to\"/{to}");
+            send_folder(&entry.path(), &format!("{path}/"), n, script, tx)?;
+            continue;
+        }
+        if !kind.is_file() {
+            continue;
+        }
+        *n += 1;
+        let mut file = std::fs::File::open(entry.path())?;
+        let mut parts = 0;
+        loop {
+            let mut part = Vec::new();
+            file.by_ref().take(PART as u64).read_to_end(&mut part)?;
+            if part.is_empty() {
+                break;
+            }
+            let part_name = format!("{n}.{parts:06}");
+            tx.blocking_send((part_name, part))
+                .map_err(|_| Error::from(ErrorKind::BrokenPipe))?;
+            parts += 1;
+        }
+        let _ = match parts {
+            0 => writeln!(script, ": > \"$to\"/{to}"),
+            1 => writeln!(script, "mv -f \"$from\"/{n}.000000 \"$to\"/{to}"),
+            _ => writeln!(
+                script,
+                "cat \"$from\"/{n}.* > \"$to\"/{to}\nrm -f \"$from\"/{n}.*"
+            ),
+        };
+    }
+    Ok(())
 }
 
 struct Group(Option<u32>);
@@ -424,32 +481,6 @@ impl Drop for Group {
                 libc::kill(-pid, libc::SIGKILL);
             }
         }
-    }
-}
-
-struct Parts {
-    buf: Vec<u8>,
-    tx: mpsc::Sender<Vec<u8>>,
-}
-
-impl std::io::Write for Parts {
-    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        let n = data.len().min(PART - self.buf.len());
-        self.buf.extend_from_slice(&data[..n]);
-        if self.buf.len() == PART {
-            self.flush()?;
-        }
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        if self.buf.is_empty() {
-            return Ok(());
-        }
-        let part = std::mem::replace(&mut self.buf, Vec::with_capacity(PART));
-        self.tx
-            .blocking_send(part)
-            .map_err(|_| std::io::Error::other("nobody reads the archive any more"))
     }
 }
 
@@ -492,5 +523,72 @@ fn prerequisites(bundle: &Path) -> Result<Vec<String>, String> {
             return Err("the work could not be read".into());
         }
         out.push(sha);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_parts_make_the_same_repository_without_tar() {
+        let base = tempfile::tempdir().unwrap();
+        let s = Scratch {
+            dir: base.path().join("bare"),
+            url: String::new(),
+            auth: String::new(),
+            secret: String::new(),
+            name: "GitHub",
+            timeout: Duration::from_secs(20),
+        };
+        std::fs::create_dir(&s.dir).unwrap();
+        s.git(&["init", "--quiet", "--bare", "--template=", "."], &[])
+            .await
+            .unwrap();
+        let big: Vec<u8> = (0..PART * 2 + 5).map(|i| (i % 251) as u8).collect();
+        std::fs::write(s.dir.join("objects/big"), &big).unwrap();
+        std::fs::write(s.dir.join("objects/it's small"), "x").unwrap();
+        std::fs::write(s.dir.join("objects/empty"), "").unwrap();
+
+        let from = base.path().join("in");
+        std::fs::create_dir(&from).unwrap();
+        let mut rx = s.parts().await;
+        let mut last = String::new();
+        while let Some((name, part)) = rx.recv().await {
+            assert!(part.len() <= PART);
+            std::fs::write(from.join(&name), part).unwrap();
+            last = name;
+        }
+        assert_eq!(last, UNPACK);
+
+        // Only what every system has: these commands, in a folder of their own.
+        let bin = base.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        for tool in ["mkdir", "mv", "cat", "rm"] {
+            let found = ["/usr/bin", "/bin"]
+                .map(|d| Path::new(d).join(tool))
+                .into_iter()
+                .find(|p| p.exists())
+                .unwrap();
+            std::os::unix::fs::symlink(found, bin.join(tool)).unwrap();
+        }
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", "from=in to=out/.git\n. ./in/unpack\n"])
+            .current_dir(base.path())
+            .env_clear()
+            .env("PATH", &bin)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let to = base.path().join("out/.git");
+        assert_eq!(std::fs::read(to.join("objects/big")).unwrap(), big);
+        assert_eq!(std::fs::read(to.join("objects/it's small")).unwrap(), b"x");
+        assert_eq!(std::fs::read(to.join("objects/empty")).unwrap(), b"");
+        assert!(to.join("refs").is_dir());
+        assert_eq!(
+            std::fs::read(to.join("HEAD")).unwrap(),
+            std::fs::read(s.dir.join("HEAD")).unwrap()
+        );
+        assert_eq!(std::fs::read_dir(&from).unwrap().count(), 1);
     }
 }

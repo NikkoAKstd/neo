@@ -1,4 +1,4 @@
-//! The clone, on the tool daemon's side: made from the archive the server sends, read (state, diff) and
+//! The clone, on the tool daemon's side: made from the files the server sends, read (state, diff) and
 //! turned into a bundle to push. Only local git here, without network and without any credential.
 
 use std::path::Path;
@@ -13,7 +13,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use super::git::Scratch;
+use super::git::{Scratch, UNPACK};
 use crate::rest::git::{quote, script, split_footer};
 
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -22,7 +22,7 @@ const OUTPUT_MAX: usize = 60 * 1024;
 const BUNDLE_MAX: u64 = 512 * 1024 * 1024;
 const FILES_SHOWN: usize = 300;
 
-/// Where the archives and bundles pass, inside the clone; never kept, never committed.
+/// Where the files and bundles pass, inside the clone; never kept, never committed.
 const EXCHANGE: &str = ".neo-exchange";
 
 /// What the tools and programs leave in a folder, kept out of the commits of the session.
@@ -149,11 +149,11 @@ impl Workspace<'_> {
     }
 
     async fn send(&self, from: &Scratch) -> Result<(), String> {
-        let mut parts = from.tar_parts();
-        let mut n = 0;
+        let mut parts = from.parts().await;
+        let mut whole = false;
         let never = CancellationToken::new();
-        while let Some(part) = parts.recv().await {
-            let path = format!("{EXCHANGE}/in/{n:06}");
+        while let Some((name, part)) = parts.recv().await {
+            let path = format!("{EXCHANGE}/in/{name}");
             write_all(self.client, self.session, &path, None, &part, &never)
                 .await
                 .map_err(|e| match e {
@@ -164,9 +164,13 @@ impl Workspace<'_> {
                     }
                     e => format!("the clone could not be written: {e}"),
                 })?;
-            n += 1;
+            whole = name == UNPACK;
         }
-        Ok(())
+        if whole {
+            Ok(())
+        } else {
+            Err("the clone could not be read on the server".into())
+        }
     }
 
     /// Makes the clone from `from` and checks out `work` (from the remote branch of that name when
@@ -184,8 +188,7 @@ impl Workspace<'_> {
         let (name, email) = author.unwrap_or(("Neo", "neo@localhost"));
         let start = if resumed { work } else { base };
         self.sh(&format!(
-            "umask 077\nmkdir -p .git\n\
-             cat {EXCHANGE}/in/* | tar -xf - -C .git\n\
+            "umask 077\nfrom={EXCHANGE}/in to=.git\n. ./{EXCHANGE}/in/{UNPACK}\n\
              rm -rf {EXCHANGE}\n\
              g config core.bare false\n\
              g config remote.origin.url {url}\n\
@@ -362,8 +365,7 @@ impl Workspace<'_> {
     pub async fn update(&self, from: &Scratch, base: &str, work: &str) -> Result<String, String> {
         self.send(from).await?;
         self.sh(&format!(
-            "mkdir -p {EXCHANGE}/r.git\n\
-             cat {EXCHANGE}/in/* | tar -xf - -C {EXCHANGE}/r.git\n\
+            "from={EXCHANGE}/in to={EXCHANGE}/r.git\n. ./{EXCHANGE}/in/{UNPACK}\n\
              g fetch --quiet --no-tags --update-shallow \
              \"$PWD/{EXCHANGE}/r.git\" '+refs/remotes/origin/*:refs/remotes/origin/*'\n\
              rm -rf {EXCHANGE}\n\
