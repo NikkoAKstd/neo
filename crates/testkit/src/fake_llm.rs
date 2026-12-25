@@ -232,7 +232,10 @@ fn tool_call_events(calls: &[ScriptedToolCall]) -> Vec<String> {
         .iter()
         .map(|c| {
             let chars: Vec<char> = c.args_json.chars().collect();
-            chars.chunks(8).map(|p| p.iter().collect()).collect()
+            // 8 characters each; larger for huge arguments, which would otherwise make tens of
+            // thousands of events and slow a test down to its timeout.
+            let size = chars.len().div_ceil(2048).max(8);
+            chars.chunks(size).map(|p| p.iter().collect()).collect()
         })
         .collect();
     for round in 0..frags.iter().map(Vec::len).max().unwrap_or(0) {
