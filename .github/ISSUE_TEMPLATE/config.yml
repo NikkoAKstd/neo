@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Vulnerability
+    url: https://github.com/NikkoAKstd/neo/blob/main/SECURITY.md
+    about: Do not open an issue. Follow SECURITY.md.
+  - name: Documentation
+    url: https://nikkoakstd.github.io/neo/
+    about: Installing, using and troubleshooting neo.

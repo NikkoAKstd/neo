@@ -10,7 +10,7 @@
 #   sudo ./build-on-vps.sh [options]
 #
 # Options :
-#   --ref REF            branche, tag ou commit à compiler (défaut : main)
+#   --ref REF            branche, tag ou commit à compiler (défaut : la dernière version publiée)
 #   --repo URL           dépôt (défaut : https://github.com/NikkoAKstd/neo.git)
 #   --src-dir DIR        source (défaut : /var/lib/neo-build/src, 0700 root)
 #   --out-dir DIR        binaires + install.sh + deploy/ + SHA256SUMS + VERSION (défaut : /var/lib/neo-build/out) ;
@@ -93,7 +93,8 @@ MARKER_SRC=.git/.neo-build-managed
 MARKER_OUT=.neo-build-out
 
 # ------------------------------------------------------------------- options
-REF=main
+REF=main # sans --ref : remplacé par la dernière version stable (fetch_source)
+REF_GIVEN=0
 REPO=$REPO_DEFAULT
 SRC_DIR=$BUILD_HOME/src
 OUT_DIR=$BUILD_HOME/out
@@ -301,7 +302,7 @@ parse_args() {
             --ref | --repo | --src-dir | --out-dir | --jobs | --swap-size | --ssh-key)
                 [ $# -ge 2 ] || die "$1 demande une valeur"
                 case $1 in
-                    --ref) REF=$2 ;;
+                    --ref) REF=$2 REF_GIVEN=1 ;;
                     --repo) REPO=$2 ;;
                     --src-dir) SRC_DIR=$2 ;;
                     --out-dir) OUT_DIR=$2 ;;
@@ -703,6 +704,16 @@ fetch_source() {
             warn "identifiants retirés de l'URL du remote origin"
         fi
         REPO=$cur
+    fi
+    # Le numéro de version n'est écrit que sous les tags : une branche se croirait plus ancienne qu'elle n'est.
+    if [ "$REF_GIVEN" = 0 ]; then
+        if [ "$DRY" = 1 ]; then
+            plan "sans --ref : dernière version stable (git ls-remote --tags), sinon main"
+        else
+            local last
+            last=$(git_root ls-remote --tags "$REPO" 2>/dev/null | sed -n 's#.*refs/tags/\(v[0-9]*\.[0-9]*\.[0-9]*\)$#\1#p' | sort -V | tail -n1 || true)
+            if [ -n "$last" ] && valid_ref "$last"; then REF=$last; info "version $REF"; fi
+        fi
     fi
     if ! fetch_once; then
         warn "git fetch a échoué avec l'authentification en place"

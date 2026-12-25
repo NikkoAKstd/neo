@@ -44,14 +44,14 @@ npm run dev                       # http://localhost:3000 (hot reload)
 
 ### 1. Fork & branche
 ```bash
-git checkout -b feat/ma-fonctionnalite
+git checkout -b feat/ma-fonctionnalite origin/develop
 # ou fix/mon-correctif, docs/ma-page, chore/...
 ```
 
 ### 2. Commits atomiques & signés
 - Un commit = un changement logique
 - Message conventionnel : `type(scope): description`
-  - Types : `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `chore`, `security`
+  - Types : `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `style`, `revert`, `security`
   - Exemple : `feat(server): add timeout config for tool approvals`
 - **Signer** : `git commit -s` (DCO — Developer Certificate of Origin)
 
@@ -65,14 +65,9 @@ scripts/ci-local.sh --only fmt         # une seule étape
 ```bash
 git push origin feat/ma-fonctionnalite
 ```
-Ouvrez la PR vers `main` (pas vers `release/*`).
+Ouvrez la PR vers **`develop`** et remplissez le modèle.
 
-Dans la description :
-- Description du changement
-- Issue liée (`Fixes #123` ou `Relates to #123`)
-- Tests ajoutés / modifiés
-- Captures d'écran si UI
-- Checklist : `tests pass`, `clippy clean`, `fmt ok`, `doc updated`
+**Le titre compte** : `type(scope): description`. Il devient le commit, la note de version et le prochain numéro (`feat` → mineure, `fix` → correctif, `!` → rupture). La CI le vérifie. [Tous les types](docs/fr/contributing/ci-cd.md#branches-et-versions).
 
 ---
 
@@ -176,8 +171,9 @@ scripts/linux-test.sh --privileged --release -p neo-server --test soak_tools -- 
 
 ## Release & versioning
 
-- **SemVer** : `MAJOR.MINOR.PATCH` (Cargo.toml workspace)
-- **Publication** : au merge sur `main`, quand la version a changé (`scripts/bump-version.sh`). Voir [vérifications et releases](docs/fr/contributing/ci-cd.md)
+- **SemVer** : `MAJOR.MINOR.PATCH`
+- **Automatique** : les titres des pull requests décident du prochain numéro ; ne le changez jamais vous-même
+- **`develop`** publie des préversions (`1.14.0-rc.1`), **`main`** les versions stables. Voir [vérifications et releases](docs/fr/contributing/ci-cd.md)
 - **Archive Linux** : `scripts/package-release.sh`
 
 ---

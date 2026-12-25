@@ -1,10 +1,10 @@
 name: CI
 
-# À chaque pull request et à chaque merge sur `main`. Les mêmes contrôles se lancent chez soi : scripts/ci-local.sh.
+# À chaque pull request et à chaque merge sur `develop` ou `main`. Les mêmes contrôles se lancent chez soi : scripts/ci-local.sh.
 # Sur un dépôt privé, les minutes sont facturées : tout est alors sauté, sauf lancement manuel.
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
 
@@ -117,6 +117,17 @@ jobs:
       - run: node ../scripts/screenshots/capture.mjs --check
       # Documentation : liens et ancres internes, pages traduites, pas de repère interne.
       - run: node ../scripts/check-doc-links.mjs
+
+  # Scripts d'installation et de publication, sans réseau ni root.
+  shell:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: scripts/ci-local.sh --only shell
 
   # Extension VS Code (editors/vscode) : types, protocole contre un faux agent, paquet .vsix.
   vscode:

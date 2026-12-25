@@ -1,21 +1,19 @@
 name: Release
 
-# RELEASE AUTOMATIQUE AU MERGE D'UNE PR SUR main :
-#   1. dans la PR : scripts/bump-version.sh patch|minor|major   (Cargo.toml + Cargo.lock), puis scripts/ci-local.sh
-#   2. merge sur main -> le job `plan` (quelques secondes) lit la version : si le tag vX.Y.Z n'existe pas, la release
-#      est construite et publiée (le tag est créé sur le commit du merge) ; sinon rien d'autre ne tourne.
-# Une PR qui ne change pas la version ne produit donc aucune release.
+# Personne n'écrit de numéro de version : il se calcule depuis les titres des commits (scripts/next-version.sh).
+#   merge sur develop -> préversion vX.Y.Z-rc.N (N augmente tout seul) ; jamais proposée par `neo update`
+#   merge sur main    -> version stable vX.Y.Z
+# Rien que de la documentation, des tests ou de la CI depuis la dernière version : aucune publication.
 #
-#   scripts/release.sh v0.21.3          -> à la main : vérifie en local, tague, pousse (même workflow)
-#   Actions > Release > Run workflow    -> archive Linux en artefact, sans release (macOS : case à cocher)
+# Le numéro est écrit dans un commit « release: » qui n'existe que sous le tag : les branches sont protégées, et ce commit ne
+# change que la version. Actions > Release > Run workflow : construit les archives en artefacts, ne publie rien.
 #
-# Release = archive Linux x86_64 (VPS) + archives macOS (arm64 et x86_64) + get.sh + sommes de contrôle.
+# Une version = archive Linux x86_64 + archives macOS (arm64 et x86_64) + extension VS Code + get.sh + sommes de contrôle.
 # Installation : `curl -fsSL …/releases/latest/download/get.sh | sudo bash`, puis `neo update` (deploy/get.sh).
 
 on:
   push:
-    branches: [main]
-    tags: ["v*"]
+    branches: [main, develop]
   workflow_dispatch:
     inputs:
       macos:
@@ -30,9 +28,10 @@ env:
 permissions:
   contents: read
 
-# Jamais d'annulation : deux merges rapprochés se publient tous les deux, l'un après l'autre.
+# Jamais d'annulation en cours de route. GitHub ne garde qu'une exécution en attente : de trois merges rapprochés sur develop,
+# le deuxième peut ne pas avoir sa préversion ; la suivante le contient.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -41,32 +40,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      publish: ${{ steps.plan.outputs.publish }}
+      publish: ${{ steps.plan.outputs.release }}
       tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      previous: ${{ steps.plan.outputs.previous }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # les tags et les titres des commits
       - id: plan
-        run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            # Tag poussé à la main (scripts/release.sh) : il doit correspondre à la version du dépôt.
-            want=$(scripts/release-plan.sh --tags-from /dev/null | sed -n 's/^tag=//p')
-            if [ "$GITHUB_REF_NAME" != "$want" ]; then
-              echo "::error::le tag $GITHUB_REF_NAME ne correspond pas à la version de Cargo.toml ($want)"
-              exit 1
-            fi
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_EVENT_NAME" = push ]; then
-            # Merge sur main : release si la version n'a pas encore de tag.
-            out=$(scripts/release-plan.sh)
-            echo "$out"
-            echo "publish=$(echo "$out" | sed -n 's/^release=//p')" >> "$GITHUB_OUTPUT"
-            echo "tag=$(echo "$out" | sed -n 's/^tag=//p')" >> "$GITHUB_OUTPUT"
-          else
-            # Lancement manuel : on construit, on ne publie jamais.
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "tag=manual" >> "$GITHUB_OUTPUT"
-          fi
+        if: github.event_name == 'push'
+        run: scripts/next-version.sh ${{ github.ref_name == 'main' && 'stable' || 'rc' }}
 
   linux:
     needs: plan
@@ -79,6 +63,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # `git describe` nomme l'archive d'après le tag
+
+      # Avant la compilation, pour que les binaires et l'archive portent le numéro ; poussé seulement à la publication.
+      - name: Écrire la version
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          scripts/bump-version.sh "$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -aqm "release: $VERSION"
+          git tag "$TAG"
 
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
@@ -131,17 +128,22 @@ jobs:
           path: dist/*
           retention-days: 14
 
-      # Merge sur main : le tag n'existe pas, il est créé sur CE commit (--target). Tag poussé à la main : il existe.
       - name: Publier la release
         if: needs.plan.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
+          PREVIOUS: ${{ needs.plan.outputs.previous }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then extra=--verify-tag; else extra="--target $GITHUB_SHA"; fi
+          case $TAG in *-rc.*) kind="--prerelease --latest=false" ;; *) kind=--latest ;; esac
+          {
+            scripts/release-notes.sh "$PREVIOUS"
+            echo "Full comparison: https://github.com/$GITHUB_REPOSITORY/compare/$PREVIOUS...$TAG"
+          } > notes.md
+          git push -q origin "refs/tags/$TAG"
           # shellcheck disable=SC2086
           gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/get.sh \
-            --title "$TAG" --generate-notes $extra
+            --title "$TAG" --notes-file notes.md --verify-tag $kind
 
   # Extension VS Code : un .vsix joint à la release déjà publiée ; comme macOS, jamais bloquant.
   vscode:
@@ -156,6 +158,8 @@ jobs:
         working-directory: editors/vscode
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.tag }} # le commit « release: », avec le bon numéro
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -181,6 +185,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.plan.outputs.tag }} # vide à la main : la branche choisie
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
