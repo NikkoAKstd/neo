@@ -173,12 +173,9 @@ jobs:
   # Banc d'isolation : les tests #[ignore] qui exigent un cgroup v2 délégué (shell_exec, cli_run,
   # démons d'outils et MCP). Ils prouvent le confinement que les tests ordinaires ne peuvent pas
   # exercer, y compris sur les PR de l'agent (docs/fr/contributing/notes/self-improvement.md).
-  # `continue-on-error` tant que ce job n'a pas tourné au vert sur GitHub : le retirer alors, et
-  # l'ajouter aux contrôles exigés sur `main`.
   privileged:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

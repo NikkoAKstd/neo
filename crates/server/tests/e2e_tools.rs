@@ -867,7 +867,8 @@ async fn execute_code_script_calls_tools_with_a_card_each() {
 
     let card = read_until(&mut a, is_card).await.pop().unwrap();
     assert_eq!(card["params"]["pattern_key"], "execute_code");
-    assert_eq!(card["params"]["command"], code.replace('\n', "\\n"));
+    // Laid out as written: newlines stay real in the card of a script (`display_code`).
+    assert_eq!(card["params"]["command"], code);
     assert_eq!(card["params"]["choices"], json!(["once", "deny"]));
     respond(&mut a, 3, &rt, &card, "once").await;
 
