@@ -143,6 +143,8 @@ CLI_WRAPPER_MARK='# neo-cli-wrapper'
 # L'interface web (export statique de web/, servie par neo-server lui-même ; l'unité y pointe par
 # NEO_WEB_DIR). Lue à chaque requête : un changement n'exige aucun redémarrage.
 WEB_DST=/usr/local/share/neo/web
+# rtk (raccourcit la sortie des commandes de l'agent) : neo-toolrunner le cherche ici, hors du PATH de la machine.
+RTK_DST=/usr/local/libexec/neo/rtk
 UNITS="neo-tools.socket neo-tools.service neo-mcp.socket neo-mcp.service neo-engine.socket neo-engine.service neo.service"
 # Unités MODÈLES d'un démon d'outils par profil (jamais activées telles quelles) et la commande
 # qui provisionne un profil (utilisateur Linux, dossier, socket).
@@ -1130,6 +1132,33 @@ step_web() {
     mv -- "$new" "$WEB_DST"
     rm -rf -- "$WEB_DST.prev"
     ok "interface web installée dans $WEB_DST (https://<nom du VPS>.<tailnet>.ts.net/ une fois tailscale serve actif)"
+}
+
+# Facultatif : sans lui, les sorties arrivent entières.
+step_rtk() {
+    local src=$SELF_DIR/rtk new=$RTK_DST.new f
+    if [ ! -f "$src/rtk" ]; then
+        skip "pas de rtk dans l'archive : les sorties des commandes ne seront pas raccourcies"
+        return 0
+    fi
+    if [ "$DRY" = 1 ]; then
+        plan "copier $src -> $RTK_DST (root:root, remplacé d'un bloc)"
+        return 0
+    fi
+    if cmp -s "$src/rtk" "$RTK_DST/rtk" && cmp -s "$src/config.toml" "$RTK_DST/config.toml"; then
+        skip "$RTK_DST déjà à jour"
+        return 0
+    fi
+    install -d -m 0755 -o root -g root "$(dirname "$RTK_DST")"
+    rm -rf -- "$new" "$RTK_DST.prev"
+    install -d -m 0755 -o root -g root "$new"
+    for f in LICENSE config.toml; do install -m 0644 -o root -g root "$src/$f" "$new/$f"; done
+    install -m 0755 -o root -g root "$src/rtk" "$new/rtk"
+    [ ! -e "$RTK_DST" ] || mv -- "$RTK_DST" "$RTK_DST.prev"
+    mv -- "$new" "$RTK_DST"
+    rm -rf -- "$RTK_DST.prev"
+    BINS_CHANGED=1 # le démon d'outils le cherche à son démarrage
+    ok "$RTK_DST installé (sorties de commandes raccourcies ; réglage tools.shell.compact_output)"
 }
 
 # ------------------------------------------------------------ disque borné
@@ -3178,6 +3207,11 @@ step_uninstall() {
         run rmdir --ignore-fail-on-non-empty "$(dirname "$WEB_DST")"
         okr "$WEB_DST retiré (interface web)"
     fi
+    if [ -e "$RTK_DST" ]; then
+        run rm -rf -- "$RTK_DST" "$RTK_DST.new" "$RTK_DST.prev"
+        run rmdir --ignore-fail-on-non-empty "$(dirname "$RTK_DST")"
+        okr "$RTK_DST retiré"
+    fi
     run systemctl daemon-reload
     if [ "$PURGE" != 1 ]; then
         ok "conservés : $STATE_DIR, $MCP_DIR, l'image du disque des outils, entrée fstab, utilisateurs, $SYSUSERS_DIR/neo.conf"
@@ -3285,6 +3319,7 @@ main() {
             step_users
             step_binaries
             step_cli
+            step_rtk
             step_web
             step_disk
             step_units
@@ -3315,6 +3350,7 @@ main() {
             [ "${MIGRATED:-0}" = 0 ] || step_users
             step_binaries
             step_cli
+            step_rtk
             step_web
             step_disk
             step_units

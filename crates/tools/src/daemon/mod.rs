@@ -22,6 +22,7 @@ pub mod cgroup;
 pub mod checkpoint;
 pub mod cli;
 pub mod code;
+pub mod compact;
 #[cfg(target_os = "linux")]
 pub mod confined;
 #[cfg(target_os = "linux")]
@@ -237,6 +238,12 @@ impl DaemonRunner {
             self.desktop = self.desktop.with_network_ceiling(ceiling.clone());
         }
         self.code = self.code.with_network_ceiling(ceiling);
+        self
+    }
+
+    /// With the rtk that shortens the output of the model's commands (absent: never shortened).
+    pub fn with_compactor(mut self, rtk: Option<compact::Compactor>) -> DaemonRunner {
+        self.shell = self.shell.with_compactor(rtk);
         self
     }
 
@@ -527,7 +534,8 @@ pub async fn run(config: Config) -> Result<(), String> {
     };
 
     let runner = DaemonRunner::new(Arc::new(root), config.workspaces.clone(), cgroups)
-        .with_network_ceiling(config.network.clone());
+        .with_network_ceiling(config.network.clone())
+        .with_compactor(compact::Compactor::installed());
     #[cfg(target_os = "linux")]
     let runner = {
         browser::sweep_profiles();

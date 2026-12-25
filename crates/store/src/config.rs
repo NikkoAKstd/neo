@@ -1651,11 +1651,17 @@ pub const MAX_ALWAYS_ENTRY_BYTES: usize = neo_core::MAX_PATTERN_KEY_BYTES;
 pub struct ShellToolSettings {
     /// Default `shell_exec` timeout, seconds (1..=300).
     pub timeout_s: u64,
+    /// The model gets a shorter output of its commands (failed tests rather than every test), made
+    /// by the rtk shipped with neo; the full one stays at hand. Without effect where rtk is absent.
+    pub compact_output: bool,
 }
 
 impl Default for ShellToolSettings {
     fn default() -> Self {
-        Self { timeout_s: 60 }
+        Self {
+            timeout_s: 60,
+            compact_output: true,
+        }
     }
 }
 

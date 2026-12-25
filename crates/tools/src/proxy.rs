@@ -22,6 +22,7 @@ use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use serde_json::{json, Value};
 
 use crate::client::ToolClient;
+use crate::daemon::compact::recall;
 use crate::daemon::edit;
 use crate::daemon::files::FilePolicy;
 use crate::daemon::process::{ProcPolicy, STDIN_MAX};
@@ -135,6 +136,11 @@ const CLI_HINT: &str =
      (fetch, pull, push, pull requests) fails here with `could not read Username`. Use the \
      `cli_run` tool for those, never this one.";
 
+const COMPACT_HINT: &str =
+    " The output of tests, builds, package managers and git may be shortened to what matters. When \
+     it says `rtk recall <id>`, run exactly that (with --full, or --from N --lines N) to read the \
+     rest: it needs no approval. Prefix a command with `RTK_DISABLED=1` to get all of its output.";
+
 pub struct ProxyTool {
     client: Arc<ToolClient>,
     name: &'static str,
@@ -157,6 +163,8 @@ pub struct ProxyTool {
     env_scope: Option<Arc<dyn EnvScope>>,
     /// `cli_run` exists: the `shell_exec` description says where credentialed commands go.
     cli_hint: bool,
+    /// `tools.shell.compact_output`: the daemon may shorten the output of the model's commands.
+    compact: bool,
 }
 
 /// `cwd` argument of a command: a string of a reasonable size, when present.
@@ -239,6 +247,7 @@ pub fn proxy_tools_with_roots(
             site: None,
             env_scope: None,
             cli_hint: false,
+            compact: false,
         })
         .collect()
 }
@@ -313,6 +322,17 @@ impl ProxyTool {
         self
     }
 
+    /// Lets the daemon shorten the output of the commands of the model (`shell_exec`).
+    pub fn with_compact_output(mut self, on: bool) -> ProxyTool {
+        self.compact = on;
+        self
+    }
+
+    /// The daemon is told to shorten the output of this call.
+    fn compacts(&self, args: &Value) -> bool {
+        self.compact && self.kind == Kind::ShellExec && !wants_background(args)
+    }
+
     pub fn with_proc(mut self, proc: ProcPolicy) -> ProxyTool {
         self.proc = Some(proc).filter(|p| p.enabled);
         self
@@ -372,6 +392,7 @@ impl ProxyTool {
                 site: None,
                 env_scope: None,
                 cli_hint: false,
+                compact: false,
             })
     }
 
@@ -964,6 +985,11 @@ impl Tool for ProxyTool {
                 d.push_str(CLI_HINT);
             }
         }
+        if self.compact && self.kind == Kind::ShellExec {
+            if let Some(Value::String(d)) = schema.get_mut("description") {
+                d.push_str(COMPACT_HINT);
+            }
+        }
         schema
     }
 
@@ -1094,6 +1120,12 @@ impl Tool for ProxyTool {
                     allow_permanent: true,
                     tainted_by: Vec::new(),
                 })
+            }
+            // It only shows again what this workspace already saw (the daemon runs its own rtk).
+            Kind::ShellExec
+                if self.compacts(args) && recall(str_arg(args, "command")).is_some() =>
+            {
+                None
             }
             Kind::ShellExec => {
                 let command = str_arg(args, "command");
@@ -1265,6 +1297,19 @@ impl Tool for ProxyTool {
             if let (Some(scope), Value::Object(m)) = (&self.env_scope, &mut args) {
                 if let Some(c) = scope.choice(&ctx.session_id).await {
                     m.insert("envk".into(), c.to_value());
+                }
+            }
+        }
+        if self.kind == Kind::ShellExec {
+            // The server's choice, never the model's. A call made by a script has no id of its own:
+            // the script reads that output, it gets all of it. `rtk recall` had no card: the daemon
+            // must be the one that recognises it, whoever calls.
+            let compact = self.compacts(&args)
+                && (!ctx.call_id.is_empty() || recall(str_arg(&args, "command")).is_some());
+            if let Value::Object(m) = &mut args {
+                m.remove("compact");
+                if compact {
+                    m.insert("compact".into(), Value::Bool(true));
                 }
             }
         }

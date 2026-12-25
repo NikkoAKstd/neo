@@ -331,6 +331,7 @@ tools:
   max_rounds: 50                        # tours d'outils par tour, 1..=200 (défaut 50 ; sous-agents : toujours 12)
   shell:
     timeout_s: 60                       # délai par défaut de shell_exec, 1..=300
+    compact_output: true                # sorties raccourcies pour le modèle (rtk) ; docs/administration/compact-output.md
   allow:
     always: []                          # pattern_key approuvés pour de bon (64 au plus)
 

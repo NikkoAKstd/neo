@@ -716,4 +716,67 @@ mod privileged {
             .count();
         assert_eq!(ifaces, 1, "{}", r.content);
     }
+
+    /// `compact`: the command runs in the form rtk gave it, in the same confinement; without the
+    /// flag nothing changes; a plain `rtk recall` runs our rtk without a shell, or nothing.
+    #[tokio::test]
+    #[ignore = "needs cgroup v2 delegated in a privileged container"]
+    async fn only_a_compact_call_goes_through_rtk() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let rtk = dir.path().join("rtk");
+        std::fs::write(
+            &rtk,
+            "#!/bin/sh\ncase $1 in\nrewrite) [ \"$3\" = 'make all' ] && echo 'rtk make all' && exit 3; exit 1 ;;\n\
+             *) echo \"short($RTK_TELEMETRY_DISABLED): $*\"; exit 7 ;;\nesac\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&rtk, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.path().join("config.toml"), "").unwrap();
+        let mut e = env();
+        let bare = e.runner.clone();
+        e.runner = e
+            .runner
+            .with_compactor(neo_tools::daemon::compact::Compactor::at(dir.path()));
+        let exec = |runner: ShellRunner, args: serde_json::Value| async move {
+            let (tx, _rx) = mpsc::channel(64);
+            let call = ExecCall {
+                env_secrets: Default::default(),
+                env_vars: Default::default(),
+                connection: 0,
+                call_id: "c1".into(),
+                session_id: "s1".into(),
+                tool: "shell_exec".into(),
+                args,
+                limits: limits(10),
+            };
+            let ctx = CallCtx {
+                cancel: CancellationToken::new(),
+                progress: tx,
+                callbacks: neo_tools::daemon::server::CallbackPort::detached(),
+            };
+            runner.exec(call, ctx).await.unwrap().content
+        };
+        let on = |c: &str| serde_json::json!({"command": c, "compact": true});
+        let out = exec(e.runner.clone(), on("make all")).await;
+        assert!(out.contains("short(1): make all"), "{out}");
+        assert!(out.contains("[exit code 7]"), "{out}");
+        let out = exec(e.runner.clone(), on("echo \"a  b\"; exit 3")).await;
+        assert!(
+            out.contains("a  b") && out.contains("[exit code 3]"),
+            "{out}"
+        );
+        let out = exec(e.runner.clone(), on("rtk recall 70225f44 --full")).await;
+        assert!(out.contains("short(1): recall 70225f44 --full"), "{out}");
+        // Without the flag, rtk is not even in the `PATH`.
+        let plain = serde_json::json!({"command": "command -v rtk || echo absent"});
+        let out = exec(e.runner.clone(), plain).await;
+        assert!(out.contains("absent"), "{out}");
+        // A daemon without rtk: ordinary commands run, a recall does not.
+        let out = exec(bare.clone(), on("echo whole")).await;
+        assert!(out.contains("whole"), "{out}");
+        let out = exec(bare, on("rtk recall 70225f44")).await;
+        assert!(out.contains("not installed"), "{out}");
+    }
 }
