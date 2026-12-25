@@ -90,7 +90,7 @@
     "package": "npm run build && vsce package --no-dependencies --out ../../dist/neo-vscode.vsix"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "@types/vscode": "~1.95.0",
     "@vscode/vsce": "^4.1.1",
     "typescript": "^7.1.2"
