@@ -30,7 +30,7 @@ scripts/ci-local.sh --keep-going        # goes to the end and sums up the failur
 | `deny`, `audit` | licenses and vulnerabilities (skipped if `cargo-deny` or `cargo-audit` is missing) |
 | `privileged` | confinement of the tools daemon (Linux, cgroup v2) |
 
-On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job).
+On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job), and runs the tests of the database and the server on PostgreSQL, shared between two machines (`scripts/test-shard.sh`); the `postgres` check sums them up.
 
 You need the version of Rust in `rust-toolchain.toml` and Node 22. `target/` can exceed 50 GB: see [`CLAUDE.md`](../../CLAUDE.md).
 
@@ -89,7 +89,11 @@ The extension is also published to the Visual Studio Marketplace and Open VSX, f
 
 ### If a publication fails
 
-Run the failed job again (*Actions › Release › Re-run failed jobs*). The macOS archives and the VS Code extension are added to a version that is already published: their failure does not block the Linux one.
+Run the failed job again (*Actions › Release › Re-run failed jobs*). The other archives, the Docker image and the VS Code extension are added to a version that is already published: their failure does not block Linux x86_64.
+
+Everything is compiled at the same time, on one machine per system and architecture. macOS often waits for a machine: GitHub gives up after about fifteen minutes, and the job has to be run again later.
+
+To try the whole build without publishing anything: *Actions › Release › Run workflow*. The archives stay in the artifacts of the run, and the Docker image is built from them and started.
 
 ## Dependencies
 

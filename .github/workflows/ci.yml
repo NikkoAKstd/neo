@@ -82,9 +82,14 @@ jobs:
       - run: cargo test --workspace --no-fail-fast
 
   # Les mêmes tests de la base et du serveur, sur PostgreSQL (database.url_env, docs/high-availability.md) :
-  # chaque Store de test vit dans son propre schéma de la base `neo`.
-  postgres:
+  # chaque Store de test vit dans son propre schéma de la base `neo`. C'est le contrôle le plus long : deux machines se
+  # partagent les fichiers de tests (scripts/test-shard.sh), et le job `postgres` en fait le bilan.
+  postgres-tests:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -117,8 +122,19 @@ jobs:
           docker restart "$c"
           until docker exec "$c" pg_isready -U neo; do sleep 1; done
       - uses: dtolnay/rust-toolchain@1.94.1
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p neo-store -p neo-server --no-fail-fast
+      - uses: Swatinem/rust-cache@v2 # les mêmes dépendances des deux côtés : un seul cache, écrit par la part 1
+        with:
+          shared-key: postgres
+          save-if: ${{ matrix.part == 1 }}
+      - run: scripts/test-shard.sh ${{ matrix.part }} 2 neo-store neo-server
+
+  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si les deux parts le sont.
+  postgres:
+    if: always() && (github.event_name == 'workflow_dispatch' || !github.event.repository.private)
+    needs: postgres-tests
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.postgres-tests.result }}" = success
 
   # Interface web (web/ : Next.js, export statique servi par neo-server).
   web:
@@ -186,8 +202,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.94.1
-      - run: cargo install cargo-audit --locked
+      - uses: taiki-e/install-action@v2 # le binaire publié, somme de contrôle vérifiée : le compiler prenait 2 minutes
+        with:
+          tool: cargo-audit
       - run: cargo audit
 
   # Banc d'isolation : les tests #[ignore] qui exigent un cgroup v2 délégué (shell_exec, cli_run,
