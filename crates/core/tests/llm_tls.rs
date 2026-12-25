@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use neo_core::llm::{ChatMessage, ChatRequest, LlmClient, LlmConfig, LlmError};
-use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
+use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -15,11 +15,12 @@ async fn server() -> (String, u16) {
     let ca_key = KeyPair::generate().unwrap();
     let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
     ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    let ca = ca.self_signed(&ca_key).unwrap();
+    let ca_pem = ca.self_signed(&ca_key).unwrap().pem();
+    let issuer = Issuer::new(ca, ca_key);
     let key = KeyPair::generate().unwrap();
     let cert = CertificateParams::new(vec!["localhost".to_string()])
         .unwrap()
-        .signed_by(&key, &ca, &ca_key)
+        .signed_by(&key, &issuer)
         .unwrap();
     #[expect(deprecated, reason = "ring like the rest of neo")]
     let provider = rustls::crypto::ring::default_provider();
@@ -52,7 +53,7 @@ async fn server() -> (String, u16) {
             let _ = s.shutdown().await;
         }
     });
-    (ca.pem(), port)
+    (ca_pem, port)
 }
 
 async fn ask(port: u16) -> LlmError {
