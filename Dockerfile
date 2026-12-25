@@ -35,6 +35,9 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # crates/cli/src/update.rs embarque deploy/get.sh (include_str!).
 COPY deploy/get.sh ./deploy/get.sh
+# Raccourcit la sortie des commandes de l'agent ; version et somme de contrôle dans le script.
+COPY deploy/rtk ./deploy/rtk
+RUN deploy/rtk/fetch.sh "linux-$(uname -m)" /out-rtk
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
@@ -52,6 +55,7 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv-runtime
 FROM scratch AS binaries
 COPY --from=build /out/ /bin/
 COPY --from=web /src/web/out /web
+COPY --from=build /out-rtk/ /rtk/
 COPY deploy/docker/tools-entrypoint.sh /libexec/neo-tools-entrypoint
 
 # --- Exécution. ---
@@ -75,6 +79,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
  && node --version && npm --version && npx --version && uv --version && uvx --version
 COPY --from=build /out/neo-server /out/neo /out/neo-toolrunner /usr/local/bin/
+COPY --from=build /out-rtk/ /usr/local/libexec/neo/rtk/
 COPY LICENSE NOTICE /usr/share/licenses/neo/
 COPY deploy/docker/tools-entrypoint.sh /usr/local/bin/neo-tools-entrypoint
 COPY deploy/docker/net-guard.sh /usr/local/bin/neo-net-guard

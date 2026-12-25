@@ -58,7 +58,7 @@ fn tokens(g: &UsageGroup) -> Value {
     json!({
         "input_tokens": g.input,
         "output_tokens": g.output,
-        "cache_read_tokens": 0,
+        "cache_read_tokens": g.cached,
         "reasoning_tokens": 0,
         "estimated_cost": 0.0,
         "actual_cost": g.cost_nusd as f64 / 1e9,
@@ -72,7 +72,7 @@ fn totals(rows: &[UsageGroup]) -> Value {
     json!({
         "total_input": sum(|g| g.input),
         "total_output": sum(|g| g.output),
-        "total_cache_read": 0,
+        "total_cache_read": sum(|g| g.cached),
         "total_reasoning": 0,
         "total_estimated_cost": 0.0,
         "total_actual_cost": rows.iter().map(|g| g.cost_nusd).sum::<u64>() as f64 / 1e9,
@@ -182,6 +182,7 @@ async fn models_inner(app: &AppState, uri: &Uri) -> Result<Value, RestError> {
                 acc.input += g.input;
                 acc.output += g.output;
                 acc.calls += g.calls;
+                acc.cached += g.cached;
                 acc.last_used_ms = acc.last_used_ms.max(g.last_used_ms);
             }
             None => cards.push((model, provider, g.clone())),

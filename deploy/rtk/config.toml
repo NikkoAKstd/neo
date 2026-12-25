@@ -1,0 +1,36 @@
+# The settings of the rtk shipped with neo (docs/administration/compact-output.md). neo copies them to
+# ~/.config/rtk/config.toml of the account that runs the commands. rtk wants every key of a section it finds.
+
+[hooks]
+# Never shortened: what is asked for as it is (a file, a listing, data), and what changes something.
+exclude_commands = [
+    "cat", "head", "tail", "ls", "tree", "find", "wc", "curl", "wget", "psql", "kubectl", "oc", "aws",
+    "git diff", "git show", "git add", "git commit", "git push",
+]
+transparent_prefixes = []
+suppress_hook_warning = true
+wrap_fish_scripts = false
+
+[retriever]
+# The full outputs, which may hold secrets: few, and not for long.
+mode = "sqlite"
+max_entry_bytes = 4194304
+max_entries = 50
+retention_days = 2
+compression = true
+tee_max_files = 0
+tee_max_file_size = 0
+tee_on_success = false
+
+[tracking]
+enabled = true
+history_days = 40
+
+[display]
+colors = false
+emoji = false
+max_width = 120
+pro_hint = false
+
+[telemetry]
+enabled = false

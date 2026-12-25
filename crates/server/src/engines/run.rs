@@ -727,6 +727,7 @@ pub async fn run_turn(
         calls: 1,
         last_prompt: p,
         cost_nusd: 0,
+        cached: 0,
     });
     if let Some((p, c)) = usage {
         let _ = repo
@@ -738,6 +739,7 @@ pub async fn run_turn(
                     prompt: p.into(),
                     completion: c.into(),
                     cost_nusd: 0,
+                    cached: 0,
                     anchor_rows: anchor,
                 },
             )

@@ -229,8 +229,15 @@ check "install_outputs réussit" run_install_outputs
 check "parent existant garde le mode 700" test "$(stat -c %a "$PAR" 2>/dev/null || stat -f %Lp "$PAR")" = 700
 check "binaires, SHA256SUMS, VERSION et marqueur en place" test -f "$PAR/out/neo-server" -a -f "$PAR/out/SHA256SUMS" -a -f "$PAR/out/VERSION" -a -f "$PAR/out/.neo-build-out"
 check "sortie : kit (install.sh, deploy/) en place et SHA256SUMS valide" bash -c 'cd "$1" && test -x install.sh -a -f deploy/neo-cli-wrapper.sh && sha256sum -c --quiet SHA256SUMS' _ "$PAR/out"
+check "sortie : sans rtk, le reste est là" test ! -e "$PAR/out/rtk"
 echo ancien >"$PAR/out/ancien.txt"
+mkdir "$SCRATCH/rel/rtk"
+cp "$ROOT/deploy/rtk/config.toml" "$SCRATCH/rel/rtk/config.toml"
+: >"$SCRATCH/rel/rtk/LICENSE"
+cp "$SCRATCH/elf64" "$SCRATCH/rel/rtk/rtk"
+chmod 755 "$SCRATCH/rel/rtk/rtk"
 check "second build remplace en bloc" run_install_outputs
+check "sortie : rtk à côté des binaires, couvert par SHA256SUMS" bash -c 'cd "$1" && test -x rtk/rtk && sha256sum -c --quiet SHA256SUMS && grep -q rtk/rtk SHA256SUMS' _ "$PAR/out"
 check "ancien contenu remplacé, pas de reste .neo-old/.neo-new" test ! -e "$PAR/out/ancien.txt" -a ! -e "$PAR/out.neo-old" -a ! -e "$PAR/out.neo-new"
 # interruption entre les deux mv : l'ancien dossier est restauré au lancement suivant
 mv "$PAR/out" "$PAR/out.neo-old"

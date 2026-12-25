@@ -23,7 +23,7 @@ for pair in amd64:x86_64 arm64:aarch64; do
     (cd "$DIR" && sha256sum -c --quiet "$name.sha256") || die "somme de contrôle invalide : $name"
     out=$KIT/files/$arch
     mkdir -p "$out/libexec"
-    tar xzf "$DIR/$name" -C "$out" bin/neo bin/neo-server bin/neo-toolrunner web
+    tar xzf "$DIR/$name" -C "$out" bin/neo bin/neo-server bin/neo-toolrunner rtk web
     cp "$ROOT/deploy/docker/tools-entrypoint.sh" "$out/libexec/neo-tools-entrypoint"
 done
 

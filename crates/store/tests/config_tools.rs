@@ -126,3 +126,12 @@ fn tools_socket_must_be_absolute_and_not_empty() {
         Err(ConfigError::Invalid(_))
     ));
 }
+
+/// Shortened command output (rtk) is on unless the file says otherwise.
+#[test]
+fn compact_output_is_on_by_default() {
+    let on = |y: &str| load_yaml(y).unwrap().tools.shell.compact_output;
+    assert!(on("tools:\n  enabled: true\n"));
+    assert!(on("tools:\n  shell:\n    timeout_s: 30\n"));
+    assert!(!on("tools:\n  shell:\n    compact_output: false\n"));
+}

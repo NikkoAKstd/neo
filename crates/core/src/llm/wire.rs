@@ -59,6 +59,8 @@ pub(crate) struct WireState {
     calls: HashMap<u64, usize>,
     /// Tokens d'entrée annoncés au début d'un message Messages.
     prompt: u32,
+    /// Ceux relus du cache, parmi eux.
+    cached: u32,
 }
 
 impl WireState {
@@ -331,6 +333,11 @@ fn anthropic_body_of(model: &str, msgs: Vec<Msg<'_>>, tools: Option<&[Value]>) -
 /// dernier message. Chat Completions : seulement les modèles `anthropic/…` (OpenRouter et
 /// passerelles), système et dernier message `user` ou `tool`. Les autres fournisseurs mettent en
 /// cache d'eux-mêmes et le corps reste inchangé.
+///
+/// Le message où s'arrêtait la requête précédente est marqué aussi : le fournisseur ne cherche un
+/// préfixe déjà écrit que sur les vingt derniers blocs, qu'un tour à nombreux appels dépasse.
+///
+/// À poser AVANT [`add_notes`] : un texte qui disparaît au tour suivant ne doit pas porter de marque.
 pub fn with_cache_markers(body: &mut Value, format: ApiFormat) {
     if body["tools"].as_array().is_none_or(Vec::is_empty) {
         return;
@@ -345,6 +352,18 @@ pub fn with_cache_markers(body: &mut Value, format: ApiFormat) {
             last["cache_control"] = mark;
         }
     }
+    /// Le dernier message d'entrée, et celui d'avant le dernier message de l'assistant.
+    fn mark_ends(messages: &mut [Value], mark: impl Fn() -> Value) {
+        let input = |m: &Value| m["role"] == "user" || m["role"] == "tool";
+        let last = messages.iter().rposition(input);
+        let previous = messages
+            .iter()
+            .rposition(|m| m["role"] == "assistant")
+            .and_then(|a| messages[..a].iter().rposition(input));
+        for i in [previous, last].into_iter().flatten() {
+            mark_content(&mut messages[i]["content"], mark());
+        }
+    }
     match format {
         ApiFormat::AnthropicMessages => {
             if let Some(t) = body["tools"].as_array_mut().and_then(|a| a.last_mut()) {
@@ -353,8 +372,8 @@ pub fn with_cache_markers(body: &mut Value, format: ApiFormat) {
             if let Some(system) = body.get_mut("system") {
                 mark_content(system, mark());
             }
-            if let Some(m) = body["messages"].as_array_mut().and_then(|a| a.last_mut()) {
-                mark_content(&mut m["content"], mark());
+            if let Some(messages) = body["messages"].as_array_mut() {
+                mark_ends(messages, mark);
             }
         }
         ApiFormat::ChatCompletions => {
@@ -367,16 +386,45 @@ pub fn with_cache_markers(body: &mut Value, format: ApiFormat) {
             if let Some(system) = messages.iter_mut().find(|m| m["role"] == "system") {
                 mark_content(&mut system["content"], mark());
             }
-            if let Some(last) = messages
-                .iter_mut()
-                .rev()
-                .find(|m| m["role"] == "user" || m["role"] == "tool")
-            {
-                mark_content(&mut last["content"], mark());
-            }
+            mark_ends(messages, mark);
         }
         ApiFormat::OpenAiResponses => {}
     }
+}
+
+/// Le texte propre à cette requête ([`ChatRequest::notes`]), après tout le reste. Il rejoint le
+/// message de l'utilisateur quand il est le dernier (l'alternance des rôles reste celle d'avant).
+pub(crate) fn add_notes(body: &mut Value, format: ApiFormat, notes: Option<&str>) {
+    let Some(notes) = notes.filter(|n| !n.is_empty()) else {
+        return;
+    };
+    if format == ApiFormat::OpenAiResponses {
+        if let Some(input) = body["input"].as_array_mut() {
+            input.push(json!({
+                "role": "user", "content": [{"type": "input_text", "text": notes}],
+            }));
+        }
+        return;
+    }
+    let Some(messages) = body["messages"].as_array_mut() else {
+        return;
+    };
+    match messages.last_mut().filter(|m| m["role"] == "user") {
+        Some(m) => match &mut m["content"] {
+            Value::Array(blocks) => blocks.push(json!({"type": "text", "text": notes})),
+            Value::String(s) if !s.is_empty() => {
+                s.push_str("\n\n");
+                s.push_str(notes);
+            }
+            c => *c = json!(notes),
+        },
+        None => messages.push(json!({"role": "user", "content": notes})),
+    }
+}
+
+/// Les tokens relus du cache que rapporte un objet `…_tokens_details`.
+pub(crate) fn cached_of(details: Option<&Value>) -> u32 {
+    u32_of(details.and_then(|d| d.get("cached_tokens")))
 }
 
 /// Le corps d'une requête Messages pour `req`.
@@ -515,6 +563,7 @@ pub(crate) fn parse_anthropic_event(
             st.prompt = n("input_tokens")
                 .saturating_add(n("cache_creation_input_tokens"))
                 .saturating_add(n("cache_read_input_tokens"));
+            st.cached = n("cache_read_input_tokens");
         }
         Some("content_block_start") => {
             let block = v.get("content_block");
@@ -571,6 +620,7 @@ pub(crate) fn parse_anthropic_event(
                 prompt: st.prompt,
                 completion,
                 cost_nusd: 0,
+                cached: st.cached,
             });
             if let Some(r) = reason {
                 out.push_back(LlmChunk::Finish(
@@ -658,6 +708,7 @@ pub(crate) fn parse_responses_event(
                 prompt: u32_of(u.and_then(|u| u.get("input_tokens"))),
                 completion: u32_of(u.and_then(|u| u.get("output_tokens"))),
                 cost_nusd: 0,
+                cached: cached_of(u.and_then(|u| u.get("input_tokens_details"))),
             });
             let reason = if kind == "response.incomplete" {
                 match resp
@@ -896,7 +947,8 @@ mod tests {
                 LlmChunk::Usage {
                     prompt: 15,
                     completion: 7,
-                    cost_nusd: 0
+                    cost_nusd: 0,
+                    cached: 5
                 },
                 LlmChunk::Finish("tool_calls".into()),
             ]
@@ -949,7 +1001,8 @@ mod tests {
                 LlmChunk::Usage {
                     prompt: 4,
                     completion: 2,
-                    cost_nusd: 0
+                    cost_nusd: 0,
+                    cached: 0
                 },
                 LlmChunk::Finish("tool_calls".into()),
             ]

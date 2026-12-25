@@ -9,6 +9,7 @@ These pages are for the person who has root access to the server. They assume ne
 | limit the commands' network, allow `pip install` | [Network and packages](network-and-packages.md) |
 | let the agent use `gh` or `git` with a token it never sees | [Commands with credentials](credential-commands.md) |
 | connect local MCP servers | [MCP servers](mcp-servers.md) |
+| shorten what the model reads of a command's output | [Shortened command output](compact-output.md) |
 | check that the isolation holds on my machine | [Checking the isolation](verify-isolation.md) |
 | update, back up, restore | [Migration and backups](../migration.md) |
 | open neo to a team | [Enterprise mode](../enterprise.md), [high availability](../high-availability.md) |

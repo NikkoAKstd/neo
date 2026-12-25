@@ -68,10 +68,6 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/bin" "$OUT"
 for b in $BINARIES; do install -m 0755 "$RELEASE_DIR/$b" "$STAGE/bin/$b"; done
-# L'ancien `hermes update` (≤ 0.61) n'installe que ces deux noms : il pose donc neo sous l'ancien nom, et le
-# lancement suivant de `hermes update` finit le changement (deploy/get.sh). À retirer avec crates/store/src/legacy.rs.
-ln -s neo "$STAGE/bin/hermes"
-ln -s neo-server "$STAGE/bin/hermes-server"
 [ -f web/out/index.html ] && cp -R web/out "$STAGE/web"
 {
     printf '%s\n' "$VERSION"
@@ -80,9 +76,5 @@ ln -s neo-server "$STAGE/bin/hermes-server"
 (cd "$STAGE" && shasum -a 256 VERSION bin/* $( [ -d web ] && find web -type f | LC_ALL=C sort ) >SHA256SUMS)
 COPYFILE_DISABLE=1 tar -czf "$OUT/$NAME.tar.gz" -C "$STAGE" .
 (cd "$OUT" && shasum -a 256 "$NAME.tar.gz" >"$NAME.tar.gz.sha256")
-# Et il cherche l'archive sous l'ancien nom.
-OLD=hermes-rust-${NAME#neo-}
-cp "$OUT/$NAME.tar.gz" "$OUT/$OLD.tar.gz"
-(cd "$OUT" && shasum -a 256 "$OLD.tar.gz" >"$OLD.tar.gz.sha256")
 echo "Archive : $OUT/$NAME.tar.gz"
 cat "$OUT/$NAME.tar.gz.sha256"

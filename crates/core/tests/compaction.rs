@@ -315,6 +315,7 @@ impl LlmProvider for Llm {
                 prompt,
                 completion: 3,
                 cost_nusd: 0,
+                cached: 0,
             }),
         ])))
     }

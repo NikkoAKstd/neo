@@ -290,7 +290,10 @@ async fn recalled_context_reaches_the_model_only_as_fenced_data_and_is_never_sto
     .await;
     read_until(&mut c, is_idle).await;
     let reqs = srv.fake.requests_for("tell me about my editor");
-    let sys = reqs[0]["messages"][0]["content"].as_str().unwrap();
+    // After the conversation, not in the system message: the provider's cache keeps what comes before.
+    let messages = reqs[0]["messages"].as_array().unwrap();
+    assert!(!messages[0].to_string().contains("memory-context"));
+    let sys = messages.last().unwrap()["content"].as_str().unwrap();
     assert!(
         sys.contains("<memory-context source=\"rec\" trust=\"untrusted\">"),
         "{sys}"

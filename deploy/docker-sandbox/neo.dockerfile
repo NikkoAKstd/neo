@@ -31,6 +31,7 @@ COPY --from=oauth2-proxy /bin/oauth2-proxy /usr/local/bin/oauth2-proxy
 COPY --chmod=0755 files/${MULTIARCH:+$TARGETARCH}/bin/neo-server files/${MULTIARCH:+$TARGETARCH}/bin/neo-toolrunner /usr/local/bin/
 COPY --chmod=0755 files/${MULTIARCH:+$TARGETARCH}/bin/neo /usr/local/libexec/neo/neo
 COPY files/${MULTIARCH:+$TARGETARCH}/web /usr/local/share/neo/web
+COPY files/${MULTIARCH:+$TARGETARCH}/rtk /usr/local/libexec/neo/rtk
 COPY --chmod=0755 rootfs/bin/ files/${MULTIARCH:+$TARGETARCH}/libexec/neo-tools-entrypoint /usr/local/bin/
 COPY --chmod=0755 rootfs/libexec/ /usr/local/libexec/neo/
 COPY rootfs/share/ /usr/local/share/neo-sandbox/
