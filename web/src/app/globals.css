@@ -2297,7 +2297,7 @@ button.art-card:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--e
 .ab-node { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; text-align: left; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
 .ab-node:hover { border-color: var(--accent); }
 .ab-node { min-width: 0; } .ab-node > * { min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 640px) { .rows > li > input.input.narrow { width: 100%; max-width: none; } }
+@media (max-width: 640px) { .rows > li > input.input.narrow { width: calc(100% - 18px); max-width: none; margin: 0 4px 0 14px; } }
 .ab-node.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
 .ab-node.hub { padding: 14px; }
 .ab-node b, .ab-node small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
