@@ -79,14 +79,15 @@ pub(super) async fn get(
     headers: HeaderMap,
     name: Result<Path<String>, PathRejection>,
 ) -> Response {
-    if let Err(e) = authenticate(&app, &headers).await {
-        return e.into_response();
-    }
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
     let name = name.map(|Path(s)| s).unwrap_or_default();
-    done(get_inner(&app, &name).await)
+    done(get_inner(&app, &login, &name).await)
 }
 
-async fn get_inner(app: &AppState, name: &str) -> Result<Value, RestError> {
+async fn get_inner(app: &AppState, login: &str, name: &str) -> Result<Value, RestError> {
     let name = canonical(app, name)?;
     let registry = app.sessions.profiles.clone();
     let dir = agents_dir(app, &name);
@@ -170,7 +171,7 @@ async fn get_inner(app: &AppState, name: &str) -> Result<Value, RestError> {
         "own": match &own_mcp { Ok(Some(m)) => json!(m.keys().collect::<Vec<_>>()), _ => Value::Null },
         "error": own_mcp.err(),
     });
-    let memory = memory_view(app, &name).await;
+    let memory = memory_view(app, login, &name).await;
     let http_tools = {
         let reg = app.sessions.profiles.clone();
         let n = name.clone();
@@ -470,13 +471,13 @@ pub(super) async fn put_meta(
 }
 
 /// Where the agent's memory lives and how full it is (sizes only, never the text).
-async fn memory_view(app: &AppState, profile: &str) -> Value {
+async fn memory_view(app: &AppState, login: &str, profile: &str) -> Value {
     let m = &app.config.memory;
     let store = app
         .sessions
         .extensions
         .as_ref()
-        .and_then(|e| e.memory_for(profile));
+        .and_then(|e| e.memory_of(profile, Some(login)));
     let sizes = tokio::task::spawn_blocking(move || {
         use neo_extensions::memory::MemoryTarget;
         store.map(|s| {

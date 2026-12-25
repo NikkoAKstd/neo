@@ -73,9 +73,11 @@ fn profile_exists(app: &AppState, raw: &str) -> bool {
     neo_store::profile::canonical_profile_name(name).is_ok_and(|n| app.sessions.profiles.exists(&n))
 }
 
-/// The memory the path names: the profile's own with `memory.per_profile`, else the server's.
+/// The memory the path names: the profile's own with `memory.per_profile`, else the server's. In `enterprise` mode
+/// `USER.md` is that of the login who asks, whoever they are.
 fn store_of(
     app: &AppState,
+    login: &str,
     raw: &str,
 ) -> Option<std::sync::Arc<neo_extensions::memory::MemoryStore>> {
     let name = raw
@@ -85,7 +87,10 @@ fn store_of(
         .nth(1)
         .unwrap_or("");
     let profile = neo_store::profile::canonical_profile_name(name).ok()?;
-    app.sessions.extensions.as_ref()?.memory_for(&profile)
+    app.sessions
+        .extensions
+        .as_ref()?
+        .memory_of(&profile, Some(login))
 }
 
 fn file_name(t: MemoryTarget) -> &'static str {
@@ -95,13 +100,14 @@ fn file_name(t: MemoryTarget) -> &'static str {
 /// `GET /api/files/read?path=` → `{path, name, size, mime_type, data_url}` ; 404 si le chemin n'est
 /// pas un fichier de mémoire (l'app lit ce 404 comme « fichier vide »).
 pub(super) async fn read(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Response {
-    if let Err(e) = authenticate(&app, &headers).await {
-        return e.into_response();
-    }
-    done(read_inner(&app, uri.query()))
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    done(read_inner(&app, &login, uri.query()))
 }
 
-fn read_inner(app: &AppState, query: Option<&str>) -> Result<Value, RestError> {
+fn read_inner(app: &AppState, login: &str, query: Option<&str>) -> Result<Value, RestError> {
     let p = Params::parse(query)?;
     let raw = p
         .get("path")
@@ -109,7 +115,7 @@ fn read_inner(app: &AppState, query: Option<&str>) -> Result<Value, RestError> {
     let (Some(target), true) = (target_of(raw), profile_exists(app, raw)) else {
         return Err(RestError::not_found("Path not found"));
     };
-    let store = store_of(app, raw).ok_or_else(|| RestError::not_found("Path not found"))?;
+    let store = store_of(app, login, raw).ok_or_else(|| RestError::not_found("Path not found"))?;
     let text = store
         .read_text(target)
         .map_err(|e| detail(StatusCode::FORBIDDEN, &e.error))?;
@@ -132,13 +138,14 @@ pub(super) async fn upload(
     headers: HeaderMap,
     req: Request<Body>,
 ) -> Response {
-    if let Err(e) = authenticate(&app, &headers).await {
-        return e.into_response();
-    }
-    done(upload_inner(&app, req).await)
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    done(upload_inner(&app, &login, req).await)
 }
 
-async fn upload_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestError> {
+async fn upload_inner(app: &AppState, login: &str, req: Request<Body>) -> Result<Value, RestError> {
     let bytes = to_bytes(req.into_body(), MAX_BODY)
         .await
         .map_err(|_| detail(StatusCode::PAYLOAD_TOO_LARGE, "Content too large"))?;
@@ -159,7 +166,7 @@ async fn upload_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestE
     let (_, data) = decode_data_url(url).map_err(RestError::bad_request)?;
     let text = String::from_utf8(data)
         .map_err(|_| RestError::bad_request("the file must be UTF-8 text"))?;
-    let store = store_of(app, raw).ok_or_else(|| RestError::not_found("Path not found"))?;
+    let store = store_of(app, login, raw).ok_or_else(|| RestError::not_found("Path not found"))?;
     let outcome = tokio::task::spawn_blocking(move || store.replace_all(target, &text))
         .await
         .map_err(|_| RestError::internal())?
@@ -189,13 +196,14 @@ pub(super) async fn add_entry(
     headers: HeaderMap,
     req: Request<Body>,
 ) -> Response {
-    if let Err(e) = authenticate(&app, &headers).await {
-        return e.into_response();
-    }
-    done(add_inner(&app, req).await)
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    done(add_inner(&app, &login, req).await)
 }
 
-async fn add_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestError> {
+async fn add_inner(app: &AppState, login: &str, req: Request<Body>) -> Result<Value, RestError> {
     let bytes = to_bytes(req.into_body(), MAX_BODY)
         .await
         .map_err(|_| detail(StatusCode::PAYLOAD_TOO_LARGE, "Content too large"))?;
@@ -213,7 +221,7 @@ async fn add_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestErro
     let path = format!("profiles/{profile}/{MEMORIES_DIR}/{}", target.file_name());
     let store = Some(())
         .filter(|_| target_of(&path).is_some() && profile_exists(app, &path))
-        .and_then(|_| store_of(app, &path))
+        .and_then(|_| store_of(app, login, &path))
         .ok_or_else(|| RestError::not_found("Profile not found"))?;
     let add = vec![MemoryOp::Add { content }];
     let outcome = tokio::task::spawn_blocking(move || store.apply(target, add))

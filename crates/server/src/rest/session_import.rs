@@ -162,9 +162,10 @@ pub(super) async fn import(
     headers: HeaderMap,
     req: Request<Body>,
 ) -> Response {
-    if let Err(e) = authenticate(&app, &headers).await {
-        return e.into_response();
-    }
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
     let bytes = match to_bytes(req.into_body(), MAX_BODY).await {
         Ok(b) => b,
         Err(_) => {
@@ -218,7 +219,15 @@ pub(super) async fn import(
         let id = p.id.clone();
         match app
             .sessions
-            .import_session(profile, &p.id, p.title, p.created_at, p.cwd, p.messages)
+            .import_session(
+                Some(&login),
+                profile,
+                &p.id,
+                p.title,
+                p.created_at,
+                p.cwd,
+                p.messages,
+            )
             .await
         {
             Ok(Some(_)) => imported.push(id),

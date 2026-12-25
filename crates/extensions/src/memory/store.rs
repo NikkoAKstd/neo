@@ -140,6 +140,8 @@ impl MemorySnapshot {
 
 pub struct MemoryStore {
     dir: PathBuf,
+    /// Where `USER.md` is when it is not in `dir` (one folder per person); made at the first write.
+    user_dir: Option<PathBuf>,
     limits: MemoryLimits,
 }
 
@@ -191,19 +193,45 @@ fn parse_entries(raw: &str) -> Vec<String> {
         .collect()
 }
 
+/// Creates a folder that only this account reads.
+fn make_private(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 impl MemoryStore {
     /// Crée le dossier (0700 sous unix) s'il manque.
     pub fn open(dir: &Path, limits: MemoryLimits) -> io::Result<MemoryStore> {
-        fs::create_dir_all(dir)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-        }
+        make_private(dir)?;
         Ok(MemoryStore {
             dir: dir.to_path_buf(),
+            user_dir: None,
             limits,
         })
+    }
+
+    /// The same notes with the `USER.md` of one person, kept in `user_dir`; `None`: with no `USER.md` at all.
+    pub fn for_person(&self, user_dir: Option<PathBuf>) -> MemoryStore {
+        let mut limits = self.limits;
+        limits.user_enabled &= user_dir.is_some();
+        MemoryStore {
+            dir: self.dir.clone(),
+            user_dir,
+            limits,
+        }
+    }
+
+    /// The folder of a target's file: two stores with the same one share it.
+    pub fn dir_of(&self, t: MemoryTarget) -> &Path {
+        match (t, &self.user_dir) {
+            (MemoryTarget::User, Some(d)) => d,
+            _ => &self.dir,
+        }
     }
 
     pub fn limits(&self) -> MemoryLimits {
@@ -211,7 +239,7 @@ impl MemoryStore {
     }
 
     fn path(&self, t: MemoryTarget) -> PathBuf {
-        self.dir.join(t.file_name())
+        self.dir_of(t).join(t.file_name())
     }
 
     /// Entrées du disque ; fichier absent : vide ; lien, non-UTF-8 ou trop gros : erreur.
@@ -238,7 +266,11 @@ impl MemoryStore {
 
     fn write_entries(&self, t: MemoryTarget, entries: &[String]) -> io::Result<()> {
         let p = self.path(t);
-        let tmp = self.dir.join(format!("{}.tmp", t.file_name()));
+        let dir = self.dir_of(t);
+        if self.user_dir.is_some() {
+            make_private(dir)?;
+        }
+        let tmp = dir.join(format!("{}.tmp", t.file_name()));
         let _ = fs::remove_file(&tmp);
         let mut o = fs::OpenOptions::new();
         o.write(true).create_new(true);
@@ -253,7 +285,7 @@ impl MemoryStore {
             f.sync_all()?;
             fs::rename(&tmp, &p)?;
             // Le renommage lui-même doit survivre à une coupure.
-            fs::File::open(&self.dir)?.sync_all()
+            fs::File::open(dir)?.sync_all()
         })();
         if res.is_err() {
             let _ = fs::remove_file(&tmp);

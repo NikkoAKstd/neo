@@ -41,7 +41,18 @@ impl SessionLayer {
         model: Option<String>,
         cwd: Option<String>,
     ) -> Result<neo_store::SessionRecord, RpcError> {
-        self.new_session_of(profile, model, cwd, None).await
+        self.new_session_of(profile, model, cwd, None, None).await
+    }
+
+    /// [`Self::new_session`], owned by `login`.
+    pub async fn new_session_for(
+        &self,
+        login: Option<&str>,
+        profile: Option<&str>,
+        model: Option<String>,
+        cwd: Option<String>,
+    ) -> Result<neo_store::SessionRecord, RpcError> {
+        self.new_session_of(profile, model, cwd, None, login).await
     }
 
     /// A code session (see `crate::code`), its folder being made. `login`: who opens it.
@@ -53,11 +64,8 @@ impl SessionLayer {
         start: &crate::code::Start,
     ) -> Result<neo_store::SessionRecord, RpcError> {
         let rec = self
-            .new_session_of(profile, model, None, Some(start))
+            .new_session_of(profile, model, None, Some(start), login)
             .await?;
-        if let Some(l) = login {
-            let _ = self.store.session_claim(&rec.id, l).await;
-        }
         // A review is called as what it reads.
         let title = start.review.as_ref().map(|r| validate_title(&r.title));
         if let Some(Ok(t)) = title {
@@ -77,13 +85,13 @@ impl SessionLayer {
         model: Option<String>,
         cwd: Option<String>,
         code: Option<&crate::code::Start>,
+        login: Option<&str>,
     ) -> Result<neo_store::SessionRecord, RpcError> {
         let choice = self.choose_profile(profile)?;
         // The permissions of the profile, resolved now and frozen with the session. A refused
         // override (it would loosen the global policy) means no session.
         let policy = self.resolve_policy(&choice.name)?;
-        let (mut system_prompt, mut tool_names) =
-            self.frozen_for_new_session(false, &choice.name).await;
+        let (mut system_prompt, mut tool_names) = self.frozen_for(false, &choice.name, login).await;
         if let Some(start) = code {
             system_prompt = format!("{system_prompt}\n\n{}", crate::code::prompt_note(start));
             let given = crate::code::tool::names(start.review.is_some());
@@ -105,6 +113,14 @@ impl SessionLayer {
             )
             .await
             .map_err(store_error)?;
+        // The login that created the session owns it (per-login spending, and in `enterprise` mode the isolation
+        // of sessions and of what is remembered about a person).
+        if let Some(l) = login {
+            self.store
+                .session_claim(&rec.id, l)
+                .await
+                .map_err(store_error)?;
+        }
         self.freeze_policy(&rec.id, policy.as_ref()).await?;
         Ok(rec)
     }
@@ -115,8 +131,10 @@ impl SessionLayer {
     /// Like [`SessionLayer::new_session`] it takes the profile's model, system prompt, tools and
     /// permissions as they are NOW: an import brings a transcript, never what the session may do.
     /// `Ok(None)` when the id already exists.
+    #[allow(clippy::too_many_arguments)]
     pub async fn import_session(
         &self,
+        login: Option<&str>,
         profile: Option<&str>,
         id: &str,
         title: Option<String>,
@@ -126,7 +144,7 @@ impl SessionLayer {
     ) -> Result<Option<neo_store::SessionRecord>, RpcError> {
         let choice = self.choose_profile(profile)?;
         let policy = self.resolve_policy(&choice.name)?;
-        let (system_prompt, tool_names) = self.frozen_for_new_session(false, &choice.name).await;
+        let (system_prompt, tool_names) = self.frozen_for(false, &choice.name, login).await;
         let mcp_tools_json = self.frozen_mcp_tools_json(&choice.name).await;
         let rec = self
             .store
@@ -148,6 +166,12 @@ impl SessionLayer {
             .await
             .map_err(store_error)?;
         if let Some(rec) = &rec {
+            if let Some(l) = login {
+                self.store
+                    .session_claim(&rec.id, l)
+                    .await
+                    .map_err(store_error)?;
+            }
             self.freeze_policy(&rec.id, policy.as_ref()).await?;
         }
         Ok(rec)
@@ -167,13 +191,17 @@ pub(super) async fn create(
         .map(|t| validate_title(&t))
         .transpose()?;
     let profile = opt_string(&p, "profile")?;
+    let login = Some(ctx.identity.login.as_str());
     let rec = match p.get("code") {
-        None | Some(Value::Null) => layer.new_session(profile.as_deref(), None, cwd).await?,
+        None | Some(Value::Null) => {
+            layer
+                .new_session_for(login, profile.as_deref(), None, cwd)
+                .await?
+        }
         Some(choice) => {
             let start = layer
                 .code_start_from(&ctx, profile.as_deref(), choice)
                 .await?;
-            let login = Some(ctx.identity.login.as_str());
             layer
                 .new_code_session(profile.as_deref(), None, login, &start)
                 .await?
@@ -237,12 +265,6 @@ pub(super) async fn create(
             .await
             .map_err(store_error)?;
     }
-    // The login that created the session owns it (per-login spending, and in `enterprise` mode the
-    // isolation of sessions).
-    let _ = layer
-        .store
-        .session_claim(&rec.id, &ctx.identity.login)
-        .await;
     // A `cwd` that designates a declared host root becomes the folder the tools work in; any
     // other `cwd` stays a plain label, as before.
     layer.roots.set_cwd(&rec.id.0, rec.cwd.as_deref());

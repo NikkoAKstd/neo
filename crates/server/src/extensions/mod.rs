@@ -24,7 +24,7 @@ use std::time::Duration;
 use neo_core::{FrozenTool, ToolRegistry};
 use neo_extensions::memory::{
     LocalProvider, ManagerSettings, MemoryLimits, MemoryManager, MemorySnapshot, MemoryStore,
-    MemoryTool,
+    MemoryTarget, MemoryTool,
 };
 use neo_extensions::prompt::assemble_system_prompt;
 use neo_extensions::skills::manage::{SkillManageHost, SkillManageTool, MANAGE_TOOL};
@@ -93,6 +93,8 @@ pub struct Extensions {
     per_profile: bool,
     profile_memories: Mutex<std::collections::HashMap<String, Option<Arc<MemoryStore>>>>,
     mem_limits: MemoryLimits,
+    /// `enterprise` mode: the folder of what is remembered about each person ([`Extensions::memory_of`]).
+    people: Option<PathBuf>,
     write_approval: bool,
     /// Le MCP (définitions, pool, activation) ; `None` pour un état sans MCP du tout.
     mcp: Option<Arc<mcp::McpService>>,
@@ -154,6 +156,17 @@ impl Extensions {
         } else {
             None
         };
+        let people = config
+            .deployment
+            .mode
+            .is_enterprise()
+            .then(|| root.join("people"));
+        if people.is_some() && root.join("memories/USER.md").exists() {
+            log.warn(
+                "memory: memories/USER.md was shared by everyone and is no longer given to the agents: each person now has \
+                 their own (docs/enterprise.md)",
+            );
+        }
         let memory_mgr = build_memory_manager(config, home, memory.as_ref());
         Extensions {
             store,
@@ -182,6 +195,7 @@ impl Extensions {
                 memory_enabled: m.memory_enabled,
                 user_enabled: m.user_profile_enabled,
             },
+            people,
             write_approval: m.write_approval,
             mcp: None,
             plugins,
@@ -193,7 +207,57 @@ impl Extensions {
     /// profil racine ; sinon celle du profil, `<données>/profiles/<id>/memories`, ouverte à la
     /// première demande (un profil inconnu du disque n'en obtient pas par ce chemin : le nom est
     /// validé avant).
+    ///
+    /// In `enterprise` mode it has no `USER.md`: what concerns a person is only in [`Extensions::memory_of`].
     pub fn memory_for(&self, profile: &str) -> Option<Arc<MemoryStore>> {
+        self.memory_of(profile, None)
+    }
+
+    /// The memory of `profile` for a conversation of `login`. In `enterprise` mode, `MEMORY.md` is the team's and
+    /// `USER.md` is that person's, the same for all their agents; without a login there is none.
+    pub fn memory_of(&self, profile: &str, login: Option<&str>) -> Option<Arc<MemoryStore>> {
+        let shared = self.shared_memory(profile)?;
+        let Some(people) = &self.people else {
+            return Some(shared);
+        };
+        let own = login.map(|l| people.join(person_key(l)));
+        Some(Arc::new(shared.for_person(own)))
+    }
+
+    /// The folder of what is remembered about `login`, whatever the mode and the settings are now.
+    fn person_dir(&self, login: &str) -> Option<PathBuf> {
+        Some(
+            self.skills_root
+                .parent()?
+                .join("people")
+                .join(person_key(login)),
+        )
+    }
+
+    /// What is remembered about `login`, for the export of their data.
+    pub fn person_memory(&self, login: &str) -> std::io::Result<Option<String>> {
+        let Some(dir) = self.person_dir(login) else {
+            return Ok(None);
+        };
+        match std::fs::read_to_string(dir.join(MemoryTarget::User.file_name())) {
+            Ok(t) => Ok(Some(t).filter(|t| !t.trim().is_empty())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Erases what is remembered about `login`.
+    pub fn forget_person(&self, login: &str) -> std::io::Result<()> {
+        let Some(dir) = self.person_dir(login) else {
+            return Ok(());
+        };
+        match std::fs::remove_dir_all(dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    fn shared_memory(&self, profile: &str) -> Option<Arc<MemoryStore>> {
         if !self.per_profile || profile == neo_store::profile::DEFAULT_PROFILE || profile.is_empty()
         {
             return self.memory.clone();
@@ -316,6 +380,7 @@ impl Extensions {
         base: &str,
         cron: bool,
         profile: &str,
+        login: Option<&str>,
     ) -> (String, Vec<String>) {
         let skills = self.enabled_skills(profile).await;
         let mut index = if skills.is_empty() {
@@ -336,7 +401,7 @@ impl Extensions {
             }
             index.push_str(neo_extensions::skills::AUTHORING_GUIDANCE);
         }
-        let snapshot = match self.memory_for(profile) {
+        let snapshot = match self.memory_of(profile, login) {
             Some(m) => {
                 // Lecture de fichiers : hors des threads de l'exécuteur.
                 tokio::task::spawn_blocking(move || m.snapshot())
@@ -542,6 +607,16 @@ impl neo_core::TurnContext for MemoryTurnContext {
     }
 }
 
+/// The folder name of a login: neither its text, nor anything a path could be made of.
+pub(crate) fn person_key(login: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(login.trim().to_lowercase().as_bytes())
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// The store a session writes to: its profile's with `memory.per_profile`, else the server's.
 struct ProfileMemories(Arc<Extensions>);
 
@@ -549,6 +624,11 @@ struct ProfileMemories(Arc<Extensions>);
 impl neo_extensions::memory::MemoryResolver for ProfileMemories {
     async fn store_for(&self, session_id: &str) -> Option<Arc<MemoryStore>> {
         let profile = SkillSource::profile_of(&*self.0, session_id).await;
-        self.0.memory_for(&profile)
+        if self.0.people.is_none() {
+            return self.0.memory_for(&profile);
+        }
+        let id = neo_store::SessionId(session_id.to_owned());
+        let owner = self.0.store.session_owner(&id).await.ok().flatten();
+        self.0.memory_of(&profile, owner.as_deref())
     }
 }

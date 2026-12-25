@@ -498,7 +498,15 @@ pub async fn import_sessions(
         match engine
             .state
             .sessions
-            .import_session(profile, &s.id, s.title, s.created_at, s.cwd, s.messages)
+            .import_session(
+                None,
+                profile,
+                &s.id,
+                s.title,
+                s.created_at,
+                s.cwd,
+                s.messages,
+            )
             .await
         {
             Ok(Some(_)) => {
