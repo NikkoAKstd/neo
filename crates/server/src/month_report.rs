@@ -346,6 +346,8 @@ mod tests {
 
     fn cfg(models: &[(&str, f64)]) -> Config {
         let mut c = Config::default_for(Path::new("/nonexistent"));
+        // Sans clé attendue : le test ne dépend pas de celles de la machine.
+        c.llm.api_key_env.clear();
         for (name, price) in models {
             c.models.insert(
                 (*name).to_owned(),
