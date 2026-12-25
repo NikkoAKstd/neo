@@ -557,7 +557,7 @@ async fn oracles_conversation_has_no_tool_bound_to_her_own_space() {
         "{}",
         rec.tools_json
     );
-    assert!(rec.system_prompt.contains("ton propre espace"));
+    assert!(rec.system_prompt.contains("only see your own space"));
 }
 
 #[tokio::test]

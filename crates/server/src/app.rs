@@ -314,6 +314,12 @@ impl AppState {
                 roots.clone(),
             ))
         });
+        let place = crate::system_prompt::Place::detect(
+            &config.data_dir,
+            local.is_some(),
+            tools.is_some(),
+            &config.tools,
+        );
         let sessions = Arc::new(
             SessionLayer::with_interaction(
                 store.clone(),
@@ -324,6 +330,7 @@ impl AppState {
             )
             .with_tools(tools)
             .with_local_tools(local)
+            .with_place(place)
             .with_max_turn_duration(Duration::from_secs(max_turn_s))
             .with_roots(roots)
             .with_subagents(subagents.clone())
@@ -655,6 +662,12 @@ impl AppState {
             roots_view.clone(),
         ));
         link.bind_computers(&computers);
+        let place = crate::system_prompt::Place::detect(
+            &config.data_dir,
+            false,
+            tools.is_some(),
+            &config.tools,
+        );
         // Tools off (`None`): nothing is registered, `clarify` included.
         if let Some(client) = &tools {
             registry.register(Box::new(ClarifyTool::new(interaction.clone())));
@@ -867,6 +880,7 @@ impl AppState {
             sub.set_fallback(config.delegation.fallback);
             sub.bind_store(store.clone());
             sub.bind_agents(home.to_path_buf());
+            sub.bind_place(place);
             if config.delegation.worktrees {
                 sub.bind_worktrees(Arc::new(crate::subagents::worktree::GitWorktrees::new(
                     client.clone(),

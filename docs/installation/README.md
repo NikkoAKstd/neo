@@ -32,6 +32,20 @@ Not sure? To try it in a few minutes: [local machine](local.md). For everyday us
 
 > The Docker image alone is not an installation mode: the server only listens on the container's local address, so `docker run -p` does not make it reachable. It needs a neighbor that checks identity, which the Kubernetes and Docker Sandboxes modes provide.
 
+## What the agent knows of its surroundings
+
+neo recognizes the mode by itself and tells the agent at the start of each conversation, so that it behaves accordingly:
+
+| Mode | What the agent is told |
+|---|---|
+| Linux server | it works in an isolated space of the server, not on your computer; for the server itself, it gives you the command to run |
+| Kubernetes | its files are temporary, and the network is closed or limited |
+| Docker Sandboxes | your project folder is the real one; the rest goes away with the sandbox |
+| Local machine, in the editor | nothing is isolated: it acts on your real files, under your account |
+| Local machine, in the terminal | it has no files or commands: it gives you the one to run |
+
+It is also told whether it works for one person or for an [organization](../enterprise.md). A conversation already open keeps what it was told when it started.
+
 ## After installing
 
 1. [Configure models and options](../config.md)

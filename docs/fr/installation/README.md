@@ -32,6 +32,20 @@ Vous hésitez ? Pour essayer en quelques minutes : [poste local](local.md). Pour
 
 > L'image Docker seule n'est pas un mode d'installation : le serveur n'écoute que sur l'adresse locale du conteneur, donc `docker run -p` ne le rend pas joignable. Il lui faut un voisin qui vérifie l'identité, ce que fournissent les modes Kubernetes et Docker Sandboxes.
 
+## Ce que l'agent sait de son environnement
+
+neo reconnaît tout seul le mode et le dit à l'agent au début de chaque conversation, pour qu'il se comporte en conséquence :
+
+| Mode | Ce que l'agent apprend |
+|---|---|
+| Serveur Linux | il travaille dans un espace isolé du serveur, pas sur votre ordinateur ; pour le serveur lui-même, il vous donne la commande à lancer |
+| Kubernetes | ses fichiers sont temporaires, et le réseau est fermé ou limité |
+| Docker Sandboxes | le dossier de votre projet est le vrai ; le reste disparaît avec le sandbox |
+| Machine locale, dans l'éditeur | rien n'est isolé : il agit sur vos vrais fichiers, sous votre compte |
+| Machine locale, dans le terminal | il n'a ni fichiers ni commandes : il vous donne celle à lancer |
+
+Il sait aussi s'il travaille pour une personne ou pour une [organisation](../enterprise.md). Une conversation déjà ouverte garde ce qu'on lui a dit au départ.
+
 ## Après l'installation
 
 1. [Régler les modèles et les options](../config.md)

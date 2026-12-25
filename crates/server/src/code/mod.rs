@@ -1338,6 +1338,13 @@ pub fn prompt_note(s: &Start) -> String {
          - What {forge} says of the {pull} (checks and their logs, reviews, comments): `{review}`.\n\
          - The folder is destroyed when the session ends: only what is pushed remains. Push when a piece \
          of work is done.\n\
+         - Before changing code, read what surrounds it, and follow the style and the libraries already there.\n\
+         - Fix the cause, not the symptom. Keep the change to what was asked; mention other problems instead of \
+         fixing them.\n\
+         - Run the project's own checks (tests, lint, build) on what you changed before you say it works. If you \
+         could not, say so.\n\
+         - Never weaken, skip or delete a test to make it pass.\n\
+         - Never commit a secret, and never rewrite history that is already pushed.\n\
          - What you install (packages, tools, `~`) is kept in the environment \"{env}\", shared with the \
          other sessions that use it.",
         forge = forge.label(),

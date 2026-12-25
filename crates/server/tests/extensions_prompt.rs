@@ -17,7 +17,9 @@ use neo_testkit::{FakeLlm, Scripted};
 use serde_json::{json, Value};
 use support::*;
 
-const BASE: &str = "You are Neo, a helpful assistant.";
+const BASE: &str = "You are Neo, an agent that gets things done with its tools.";
+/// The last line of the prompt of a conversation (a scheduled run is told its own time).
+const STARTED: &str = "This conversation started on ";
 
 fn write_skill(home: &Path, name: &str, desc: &str) {
     let d = home.join("skills").join(name);
@@ -215,9 +217,30 @@ async fn nothing_to_add_leaves_the_base_prompt_untouched() {
     let mut c = connect(&srv).await;
     let (_, id) = create(&mut c).await;
     let (prompt, tools) = stored(&srv.state.store, &id).await;
-    assert_eq!(prompt, BASE);
+    assert!(prompt.starts_with(BASE), "{prompt}");
+    assert!(!prompt.contains("<available_skills>") && !prompt.contains("\n\n\n"));
+    assert!(prompt.contains("personal agent"));
+    // No tool of files or commands: nothing is said of them.
+    assert!(!prompt.contains("outline") && !prompt.contains("`explore`"));
+    assert!(
+        prompt.lines().last().unwrap().starts_with(STARTED),
+        "{prompt}"
+    );
     // No skill: no skill tools; the memory tool is still offered (it can write).
     assert_eq!(tools, ["memory"]);
+}
+
+#[tokio::test]
+async fn an_organization_is_told_apart_from_a_person() {
+    let srv = start_bare(tempfile::tempdir().unwrap(), vec![], |c| {
+        c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+    })
+    .await;
+    let mut c = connect(&srv).await;
+    let (_, id) = create(&mut c).await;
+    let (prompt, _) = stored(&srv.state.store, &id).await;
+    assert!(prompt.contains("You work for an organization"), "{prompt}");
+    assert!(!prompt.contains("personal agent"));
 }
 
 #[tokio::test]
@@ -255,6 +278,7 @@ async fn a_cron_run_has_the_memory_block_and_skills_but_not_the_memory_tool() {
     let (prompt, tools) = stored(&srv.state.store, &sid).await;
     assert!(prompt.contains("<available_skills>") && prompt.contains("prefers tea"));
     assert_eq!(tools, ["skills_list", "skill_view"]);
+    assert!(prompt.starts_with(BASE) && !prompt.contains(STARTED));
 }
 
 #[tokio::test]
@@ -293,6 +317,11 @@ async fn a_child_has_neither_the_memory_block_nor_the_extension_tools() {
     let sys = child["messages"][0]["content"].as_str().unwrap();
     assert!(
         !sys.contains("prefers tea") && !sys.contains("## Skills"),
+        "{sys}"
+    );
+    // It is told where it runs, like its parent.
+    assert!(
+        sys.starts_with("You are a Neo sub-agent") && sys.contains("# Where you run"),
         "{sys}"
     );
     let names = request_tool_names(&child);
