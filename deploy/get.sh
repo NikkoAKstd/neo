@@ -62,7 +62,9 @@ command -v curl >/dev/null 2>&1 || die "curl est requis"
 # Image Docker ou sandbox : ses fichiers viennent de l'image, qu'on reconstruit ; installer ici échouerait ou serait perdu.
 # Les images posent ce fichier repère (crates/server/src/updater.rs le lit aussi).
 HOW=
-case $(cat "${NEO_INSTALL_KIND_FILE:-/usr/local/share/neo/install-kind}" 2>/dev/null || true) in
+# NEO_INSTALL_KIND : passé par `neo update` quand le binaire vient de Homebrew.
+case ${NEO_INSTALL_KIND:-$(cat "${NEO_INSTALL_KIND_FILE:-/usr/local/share/neo/install-kind}" 2>/dev/null || true)} in
+    homebrew) HOW="installation Homebrew : brew upgrade neo" ;;
     docker) HOW="image Docker : mettez l'image à jour et recréez le conteneur" ;;
     docker-sandbox) HOW="sandbox Docker : reconstruisez le kit sur votre poste et recréez le sandbox (docs/fr/installation/docker-sandboxes.md)" ;;
 esac

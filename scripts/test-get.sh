@@ -106,13 +106,14 @@ if ! echo "$out" | grep -q BLOQUÉ && grep -q "tools-namespaces allow" "$T/insta
 out=$(NEO_CURRENT_VERSION=1.1.0 run --download-only --dir "$T/dl"); [ -f "$T/dl/VERSION" ] && [ ! -s "$T/install.log.2" ] && pass "--download-only décompresse sans installer" || fail "download-only : $out"
 
 # Image Docker ou sandbox : le fichier repère refuse l'installation, --check dit comment faire, même sans archive (arm64).
-for kind in docker docker-sandbox; do
+for kind in docker docker-sandbox homebrew; do
     echo $kind >"$T/kind"
     rm -f "$T/install.log"
     out=$(NEO_INSTALL_KIND_FILE="$T/kind" NEO_CURRENT_VERSION=1.1.0 run); rc=$?
     [ $rc -ne 0 ] && echo "$out" | grep -q "pas de mise à jour ici" && [ ! -e "$T/install.log" ] && pass "$kind : rien n'est installé" || fail "$kind ($rc) : $out"
 done
 printf '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo riscv64 ;; esac\n' >"$T/nobin/uname"; chmod +x "$T/nobin/uname"
+echo docker-sandbox >"$T/kind"
 out=$(NEO_INSTALL_KIND_FILE="$T/kind" NEO_CURRENT_VERSION=1.1.0 run --check); echo "$out" | grep -q "recréez le sandbox" && pass "--check dit comment mettre à jour, sur toute plateforme" || fail "--check sandbox : $out"
 rm "$T/nobin/uname"
 

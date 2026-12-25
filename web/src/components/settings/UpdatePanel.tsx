@@ -76,7 +76,9 @@ export function UpdatePanel() {
             ? tr("Ce serveur tourne depuis une image Docker : mettez l'image à jour et recréez le conteneur.")
             : manual === "docker-sandbox"
               ? tr("Ce serveur tourne dans un sandbox Docker : reconstruisez le kit sur votre poste et recréez le sandbox.")
-              : tr("Le serveur n'a pas les droits root : lancez `neo update` dans un terminal sur sa machine.")}
+              : manual === "homebrew"
+                ? tr("neo a été installé avec Homebrew : lancez `brew upgrade neo`.")
+                : tr("Le serveur n'a pas les droits root : lancez `neo update` dans un terminal sur sa machine.")}
         </div>
       )}
       {msg && <div className="banner ok">{msg}</div>}

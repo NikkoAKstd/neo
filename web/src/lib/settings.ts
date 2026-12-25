@@ -361,7 +361,7 @@ export const modelChecks = () => apiJson<{ checks: DoctorCheck[]; failed: number
 export const doctorFix = (fix: string) => apiJson<{ ok: boolean; detail: string }>("/api/doctor/fix", { method: "POST", ...body({ fix }) });
 
 // ---- Mises à jour
-export type UpdateInfo = { status: { current: string; latest?: string | null; available: boolean; checked_at?: number | null; error?: string | null }; check: boolean; auto_install: boolean; interval_h: number; manual?: "docker" | "docker-sandbox" | "no-root" | null };
+export type UpdateInfo = { status: { current: string; latest?: string | null; available: boolean; checked_at?: number | null; error?: string | null }; check: boolean; auto_install: boolean; interval_h: number; manual?: "docker" | "docker-sandbox" | "homebrew" | "no-root" | null };
 export const updateInfo = () => apiJson<UpdateInfo>("/api/update");
 export const updateCheck = () => apiJson<UpdateInfo>("/api/update/check", { method: "POST" });
 export const updateInstall = () => apiJson<{ ok: boolean; restarting: boolean }>("/api/update/install", { method: "POST" });

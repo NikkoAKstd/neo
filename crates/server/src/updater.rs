@@ -33,6 +33,7 @@ const INSTALL_KIND_FILE: &str = "/usr/local/share/neo/install-kind";
 pub enum Manual {
     Docker,
     DockerSandbox,
+    Homebrew,
     NoRoot,
 }
 
@@ -47,6 +48,7 @@ impl Manual {
                 "this server runs in a Docker sandbox: rebuild the kit on the host and recreate the sandbox \
                  (docs/installation/docker-sandboxes.md)"
             }
+            Self::Homebrew => "neo was installed with Homebrew: run `brew upgrade neo`",
             Self::NoRoot => {
                 "the server has no root access: run `neo update` from a terminal on its machine"
             }
@@ -54,13 +56,22 @@ impl Manual {
     }
 }
 
-/// `kind` : le contenu du fichier repère ; `proc_status` : `/proc/self/status`, vide hors Linux ; `sudo` : `sudo` sans
+/// `kind` : le contenu du fichier repère ; `exe` : le binaire, liens résolus ; `proc_status` : `/proc/self/status`, vide hors Linux ; `sudo` : `sudo` sans
 /// mot de passe répond-il ?
-fn manual_of(kind: Option<&str>, proc_status: &str, sudo: impl FnOnce() -> bool) -> Option<Manual> {
+fn manual_of(
+    kind: Option<&str>,
+    exe: &str,
+    proc_status: &str,
+    sudo: impl FnOnce() -> bool,
+) -> Option<Manual> {
     match kind.map(str::trim) {
         Some("docker") => return Some(Manual::Docker),
         Some("docker-sandbox") => return Some(Manual::DockerSandbox),
         _ => {}
+    }
+    // Homebrew range chaque formule sous `Cellar/<nom>/<version>/`.
+    if exe.contains("/Cellar/neo/") {
+        return Some(Manual::Homebrew);
     }
     let field = |name: &str| {
         proc_status
@@ -82,7 +93,10 @@ pub fn manual() -> Option<Manual> {
     *MANUAL.get_or_init(|| {
         let kind = std::fs::read_to_string(INSTALL_KIND_FILE).ok();
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        manual_of(kind.as_deref(), &status, || {
+        let exe = std::env::current_exe()
+            .and_then(std::fs::canonicalize)
+            .unwrap_or_default();
+        manual_of(kind.as_deref(), &exe.to_string_lossy(), &status, || {
             std::process::Command::new("sudo")
                 .args(["-n", "true"])
                 .stdin(Stdio::null())
@@ -364,19 +378,28 @@ mod tests {
         let jailed = "Uid:\t999\t999\t999\t999\nNoNewPrivs:\t1\n";
         let root = "Uid:\t0\t0\t0\t0\nNoNewPrivs:\t1\n";
         assert_eq!(
-            manual_of(Some("docker\n"), root, || true),
+            manual_of(Some("docker\n"), "", root, || true),
             Some(Manual::Docker)
         );
         assert_eq!(
-            manual_of(Some("docker-sandbox\n"), jailed, || true),
+            manual_of(Some("docker-sandbox\n"), "", jailed, || true),
             Some(Manual::DockerSandbox)
         );
-        assert_eq!(manual_of(None, root, || false), None);
-        assert_eq!(manual_of(None, user, || true), None);
-        assert_eq!(manual_of(None, user, || false), Some(Manual::NoRoot));
-        assert_eq!(manual_of(None, jailed, || true), Some(Manual::NoRoot));
+        assert_eq!(manual_of(None, "", root, || false), None);
+        assert_eq!(manual_of(None, "", user, || true), None);
+        assert_eq!(manual_of(None, "", user, || false), Some(Manual::NoRoot));
+        assert_eq!(manual_of(None, "", jailed, || true), Some(Manual::NoRoot));
+        assert_eq!(
+            manual_of(
+                None,
+                "/opt/homebrew/Cellar/neo/1.2.0/libexec/neo-server",
+                "",
+                || false
+            ),
+            Some(Manual::Homebrew)
+        );
         // macOS : pas de /proc, l'installation va dans ~/.local.
-        assert_eq!(manual_of(None, "", || false), None);
+        assert_eq!(manual_of(None, "", "", || false), None);
     }
 
     #[test]
