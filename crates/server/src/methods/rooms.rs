@@ -379,6 +379,26 @@ pub struct RoomRuntime {
     swept: std::sync::atomic::AtomicBool,
     /// Messages postés par des déclencheurs dans la dernière heure, par salon.
     trigger_posts: Mutex<HashMap<String, std::collections::VecDeque<std::time::Instant>>>,
+    /// Messages acceptés dont les tours ne sont pas encore nés, par salon.
+    admitted: Arc<Mutex<HashMap<String, usize>>>,
+}
+
+/// La place d'un message accepté ([`RoomRuntime::admit`]), rendue quand ses tours la prennent ou qu'il n'en a pas.
+pub(super) struct Admission {
+    admitted: Arc<Mutex<HashMap<String, usize>>>,
+    room_id: String,
+}
+
+impl Drop for Admission {
+    fn drop(&mut self) {
+        let mut all = self.admitted.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(n) = all.get_mut(&self.room_id) {
+            *n -= 1;
+            if *n == 0 {
+                all.remove(&self.room_id);
+            }
+        }
+    }
 }
 
 fn now_ms() -> i64 {
@@ -405,6 +425,7 @@ impl RoomRuntime {
             limits: limits.clone(),
             swept: std::sync::atomic::AtomicBool::new(false),
             trigger_posts: Mutex::new(HashMap::new()),
+            admitted: Arc::default(),
         }
     }
 
@@ -464,9 +485,28 @@ impl RoomRuntime {
         self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Messages en attente ou en cours dans ce salon.
+    /// Messages en attente ou en cours dans ce salon, ceux dont les tours vont naître compris.
     pub fn pending(&self, room_id: &str) -> usize {
-        self.tasks().get(room_id).map_or(0, Vec::len)
+        let admitted = self.admitted.lock().unwrap_or_else(PoisonError::into_inner);
+        self.pending_with(&admitted, room_id)
+    }
+
+    fn pending_with(&self, admitted: &HashMap<String, usize>, room_id: &str) -> usize {
+        self.tasks().get(room_id).map_or(0, Vec::len) + admitted.get(room_id).unwrap_or(&0)
+    }
+
+    /// Une place pour un message de plus (`rooms.max_pending_per_room`), ou `None`. Vérifier et réserver se font d'un
+    /// coup : entre l'accusé d'un message et la naissance de ses tours, un autre ne peut pas passer la limite.
+    pub(super) fn admit(&self, room_id: &str) -> Option<Admission> {
+        let mut admitted = self.admitted.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.pending_with(&admitted, room_id) >= self.limits.max_pending_per_room {
+            return None;
+        }
+        *admitted.entry(room_id.to_owned()).or_default() += 1;
+        Some(Admission {
+            admitted: self.admitted.clone(),
+            room_id: room_id.to_owned(),
+        })
     }
 
     /// `(en attente, en cours, en arrêt)` pour ce salon.
@@ -899,9 +939,9 @@ pub async fn post_trigger(
     if room.disbanded_at.is_some() {
         return Err(format!("room {room_id} is disbanded"));
     }
-    if layer.rooms.pending(room_id) >= layer.rooms.limits().max_pending_per_room {
+    let Some(place) = layer.rooms.admit(room_id) else {
         return Err("too many messages are waiting in the room".into());
-    }
+    };
     if !layer.rooms.allow_trigger(room_id) {
         return Err("rooms.max_trigger_posts_per_hour reached for this room".into());
     }
@@ -925,7 +965,7 @@ pub async fn post_trigger(
         )
         .await
         .map_err(|_| "the message could not be written".to_string())?;
-    tokio::spawn(dispatch(layer.clone(), room, event));
+    tokio::spawn(dispatch(layer.clone(), room, event, place));
     Ok(())
 }
 
@@ -933,14 +973,29 @@ pub async fn post_trigger(
 const MAX_TRIGGER_CHARS: usize = 20_000;
 
 /// Joue ce qui suit l'acceptation d'un `message.user` : la discussion, tour après tour.
-pub(super) async fn dispatch(layer: Arc<SessionLayer>, room: Room, user_event: RoomEvent) {
+pub(super) async fn dispatch(
+    layer: Arc<SessionLayer>,
+    room: Room,
+    user_event: RoomEvent,
+    place: Admission,
+) {
     let members = members_of(&room);
     let text = user_event.payload["text"].as_str().unwrap_or("");
     let targets: Vec<usize> = match audience(text, &members) {
         Audience::Members(ix) => ix,
         Audience::Everyone => (0..members.len()).collect(),
     };
-    discuss(layer, room, user_event, Vec::new(), 0, targets, 0).await;
+    discuss(
+        layer,
+        room,
+        user_event,
+        Vec::new(),
+        0,
+        targets,
+        0,
+        Some(place),
+    )
+    .await;
 }
 
 /// `groups.continue` : une discussion arrêtée à son plafond reprend avec un budget neuf, là où elle
@@ -959,7 +1014,10 @@ pub(super) async fn resume(
         .max()
         .map_or(0, |n| n as usize);
     let targets = cited(&members, &replies);
-    discuss(layer, room, user_event, replies, start, targets, grant).await;
+    discuss(
+        layer, room, user_event, replies, start, targets, grant, None,
+    )
+    .await;
 }
 
 /// The member messages of one discussion, from the room's log (oldest first).
@@ -994,7 +1052,9 @@ const OPEN_ROUNDS: usize = 1_000_000;
 
 /// The rounds of one discussion, from `start_round`, with a fresh budget. `grant` is how many
 /// Continues the discussion had (0 for the first run); a run that stops at its cap with members
-/// still cited writes a `room.activity` of status `bounded`, which is what Continue answers.
+/// still cited writes a `room.activity` of status `bounded`, which is what Continue answers. `place` is
+/// the message's admission, held until its first turns count for themselves.
+#[allow(clippy::too_many_arguments)]
 async fn discuss(
     layer: Arc<SessionLayer>,
     room: Room,
@@ -1003,6 +1063,7 @@ async fn discuss(
     start_round: usize,
     mut targets: Vec<usize>,
     grant: u32,
+    mut place: Option<Admission>,
 ) {
     let members = members_of(&room);
     let thread_id = user_event.payload["thread_id"]
@@ -1050,7 +1111,7 @@ async fn discuss(
         let turn_layer = &layer;
         let (room_ref, members_ref, user_ref, thread_ref) =
             (&room, &members, &user_event, &thread_id);
-        let results =
+        let turns_of_round =
             futures::future::join_all(targets.iter().filter_map(|i| members.get(*i)).map(
                 |member| async move {
                     run_member(
@@ -1065,8 +1126,9 @@ async fn discuss(
                     )
                     .await
                 },
-            ))
-            .await;
+            ));
+        // Polled after the turns, which enter the room's list before their first wait.
+        let (results, ()) = futures::join!(turns_of_round, async { drop(place.take()) });
         replies.extend(results.into_iter().flatten());
         replies.sort_by_key(|r| r.seq);
         targets = cited(&members, &replies);
@@ -1741,5 +1803,23 @@ mod tests {
         rt.leave("r1", a);
         rt.leave("r1", b);
         assert_eq!((rt.counts("r1"), rt.pending("r2")), ((0, 0, 0), 1));
+    }
+
+    #[test]
+    fn a_message_holds_its_place_before_its_turns_exist() {
+        let rt = RoomRuntime::with_limits(&RoomsSettings {
+            max_pending_per_room: 1,
+            ..Default::default()
+        });
+        let place = rt.admit("r1").expect("the room is free");
+        assert_eq!(rt.pending("r1"), 1);
+        assert!(rt.admit("r1").is_none(), "accepted but not started yet");
+        assert!(rt.admit("r2").is_some(), "each room has its own places");
+        let turn = rt.enter("r1", "m1", "t1", 1);
+        drop(place);
+        assert!(rt.admit("r1").is_none(), "its turn counts now");
+        rt.leave("r1", turn);
+        assert!(rt.admit("r1").is_some());
+        assert_eq!(rt.pending("r1"), 0);
     }
 }

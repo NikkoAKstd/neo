@@ -76,6 +76,7 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U neo" --health-interval 2s --health-timeout 5s --health-retries 30
+          --shm-size 1g
     env:
       NEO_TEST_POSTGRES_URL: postgres://neo:neo@127.0.0.1:5432/neo?sslmode=disable
     steps:
@@ -84,11 +85,15 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
-      # Les tests ouvrent beaucoup de connexions en parallèle (un pool par Store) : 100 ne suffisent pas.
-      - name: Relever max_connections
+      # Les tests ouvrent beaucoup de connexions en parallèle (un pool par Store) : 100 ne suffisent pas. Les index se
+      # construisent en parallèle dans /dev/shm, que Docker limite à 64 Mo : PostgreSQL tombait en pleine série (--shm-size).
+      # La base est jetable : rien à garantir sur le disque, et des milliers de schémas se créent bien plus vite.
+      - name: Régler PostgreSQL
         run: |
           c=$(docker ps -q --filter ancestor=postgres:16)
-          docker exec "$c" psql -U neo -c "ALTER SYSTEM SET max_connections = 1000"
+          for s in "max_connections = 1000" "fsync = off" "synchronous_commit = off" "full_page_writes = off"; do
+            docker exec "$c" psql -U neo -c "ALTER SYSTEM SET $s"
+          done
           docker restart "$c"
           until docker exec "$c" pg_isready -U neo; do sleep 1; done
       - uses: dtolnay/rust-toolchain@1.94.1
