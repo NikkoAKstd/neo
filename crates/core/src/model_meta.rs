@@ -207,11 +207,32 @@ pub fn resolve_meta(model: &str, explicit: &ExplicitMeta) -> ModelMeta {
     }
 }
 
-/// Prix indicatif `(entrée, sortie)` en dollars par million de tokens, d'après la table intégrée
+/// Le prix d'un modèle, en dollars par million de tokens.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Price {
+    pub input: f64,
+    pub output: f64,
+    /// Un token d'entrée que le fournisseur relit de son cache ; `None` : inconnu, compté au prix d'entrée.
+    pub cache_read: Option<f64>,
+}
+
+impl Price {
+    /// Le coût de `input` tokens d'entrée, dont `cached` relus du cache, et de `output` tokens de sortie.
+    pub fn usd(&self, input: u64, output: u64, cached: u64) -> f64 {
+        let cached = cached.min(input);
+        let reread = self.cache_read.unwrap_or(self.input);
+        ((input - cached) as f64 * self.input
+            + cached as f64 * reread
+            + output as f64 * self.output)
+            / 1_000_000.0
+    }
+}
+
+/// Prix indicatif, d'après la table intégrée
 /// (`price_table.rs`), ou `None` quand le modèle n'y est pas. Correspondance EXACTE de l'identifiant
 /// (après [`normalize_model_id`], sans organisation ni suffixe de date, points et tirets équivalents) :
 /// un cousin proche (`-mini`, `-pro`) n'a pas le même tarif, donc aucune recherche par sous-chaîne.
-pub fn price_lookup(model: &str) -> Option<(f64, f64)> {
+pub fn price_lookup(model: &str) -> Option<Price> {
     let m = normalize_model_id(model);
     let m = m.rsplit('/').next().unwrap_or("");
     static DATE: OnceLock<Regex> = OnceLock::new();
@@ -227,8 +248,12 @@ pub fn price_lookup(model: &str) -> Option<(f64, f64)> {
     let key = norm_version(&m);
     crate::price_table::PRICE_TABLE
         .iter()
-        .find(|(k, _, _)| norm_version(k) == key)
-        .map(|(_, i, o)| (*i, *o))
+        .find(|(k, ..)| norm_version(k) == key)
+        .map(|(_, input, output, cache_read)| Price {
+            input: *input,
+            output: *output,
+            cache_read: *cache_read,
+        })
 }
 
 /// Clé de classement d'un modèle : l'identifiant sans organisation, sans suffixe de date ni parenthèses
@@ -287,12 +312,29 @@ mod ranking_tests {
 
 #[cfg(test)]
 mod price_tests {
-    use super::price_lookup;
+    use super::{price_lookup, Price};
+
+    #[test]
+    fn tokens_read_from_the_cache_have_their_own_price() {
+        let mut p = Price {
+            input: 4.0,
+            output: 20.0,
+            cache_read: Some(0.2),
+        };
+        assert!((p.usd(1_000_000, 100_000, 900_000) - 2.58).abs() < 1e-9);
+        assert!((p.usd(1_000_000, 0, 0) - 4.0).abs() < 1e-9);
+        // More than was sent: a strange report never makes the call cheaper than free.
+        assert!((p.usd(1_000_000, 0, 9_000_000) - 0.2).abs() < 1e-9);
+        // An unknown price is the full one: a ceiling must not be passed unseen.
+        p.cache_read = None;
+        assert!((p.usd(1_000_000, 0, 900_000) - 4.0).abs() < 1e-9);
+    }
 
     #[test]
     fn prices_match_the_exact_model_ignoring_org_date_and_dots() {
-        let (i, o) = price_lookup("gpt-5-mini").expect("known");
-        assert!(i > 0.0 && o > i);
+        let p = price_lookup("gpt-5-mini").expect("known");
+        assert!(p.input > 0.0 && p.output > p.input);
+        assert!(p.cache_read.is_some_and(|c| c > 0.0 && c < p.input));
         assert_eq!(
             price_lookup("openai/gpt-5-mini"),
             price_lookup("gpt-5-mini")

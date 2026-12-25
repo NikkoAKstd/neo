@@ -225,6 +225,7 @@ models:
     fast_tier: null                     # service_tier du mode rapide (priority...) ; null : pas de mode rapide
     price_input: null                   # dollars par million de tokens en entrée (affichage, budgets, widget Dépenses) ; null : prix indicatif de la table intégrée, sinon inconnu
     price_output: null                  # dollars par million de tokens en sortie (affichage) ; null : inconnu
+    price_cache_read: null              # dollars par million de tokens relus du cache du provider ; null : la remise publiée pour ce modèle
     input_modalities: null              # entrées acceptées (text, image, audio, video, file) ; null : inconnu
   smart:
     provider: openai
@@ -241,6 +242,7 @@ models:
     fast_tier: null
     price_input: null
     price_output: null
+    price_cache_read: null
     input_modalities: null
 
 # --- Alias du modèle des NOUVELLES sessions. null : `llm.model` tel quel. Un profil a son propre

@@ -1,6 +1,6 @@
 //! Journal d'audit chaîné, annuaire, propriétaires de sessions, purge et copie de la base.
 
-use neo_store::{AuditQuery, NewAudit, NewMessage, NewSession, Role, Store};
+use neo_store::{AuditQuery, NewAudit, NewMessage, NewSession, Role, Spent, Store};
 
 fn new_session() -> NewSession {
     NewSession {
@@ -116,13 +116,19 @@ async fn users_are_seen_disabled_and_purged_with_their_sessions() {
     let export = store.export_user("alice@ex.com").await.unwrap();
     assert_eq!(export["sessions"][0]["messages"][0]["content"], "bonjour");
 
+    let spent = Spent {
+        input: 10,
+        output: 5,
+        cached: 4,
+        cost_nusd: 7,
+    };
     store
-        .user_ledger_add("alice@ex.com", "m", 10, 5, 7)
+        .user_ledger_add("alice@ex.com", "m", spent)
         .await
         .unwrap();
     assert_eq!(
         store.user_ledger_today("alice@ex.com").await.unwrap(),
-        vec![("m".into(), 10, 5, 7)]
+        vec![("m".into(), spent)]
     );
 
     assert_eq!(store.purge_user("alice@ex.com").await.unwrap(), 1);

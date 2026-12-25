@@ -18,7 +18,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use neo_store::UsageGroup;
+use neo_store::{Spent, UsageGroup};
 use serde_json::{json, Value};
 
 use super::{session_profile, Params, RestError};
@@ -120,7 +120,7 @@ async fn usage_inner(app: &AppState, uri: &Uri) -> Result<Value, RestError> {
         .await
         .map_err(store_failure)?
         .iter()
-        .map(|row| row.5)
+        .map(|row| row.3.cost_nusd)
         .sum();
     let mut all = totals(&by_day);
     all["total_actual_cost"] = json!(billed_nusd as f64 / 1e9);
@@ -234,16 +234,15 @@ async fn cost_inner(app: &AppState, uri: &Uri) -> Result<Value, RestError> {
         .map_err(store_failure)?;
     let price = |m: &str| app.config.model_price(m);
     // Le coût facturé rapporté par le fournisseur prime sur l'estimation jetons × tarif.
-    let usd =
-        |m: &str, i: u64, o: u64, c: u64| neo_store::ledger_usd(price(m), i, o, c).unwrap_or(0.0);
+    let usd = |m: &str, s: &Spent| neo_store::ledger_usd(price(m), s).unwrap_or(0.0);
     // (dollars, entrée, sortie) par jour, par modèle et par profil.
     let mut by_day: BTreeMap<String, (f64, u64, u64)> = BTreeMap::new();
     let mut by_model: BTreeMap<String, (f64, u64, u64)> = BTreeMap::new();
     let mut by_profile: BTreeMap<String, (f64, u64, u64)> = BTreeMap::new();
     let mut unpriced: BTreeMap<String, ()> = BTreeMap::new();
-    for (day, prof, model, i, o, reported) in &rows {
-        let c = usd(model, *i, *o, *reported);
-        if price(model).is_none() && *reported == 0 {
+    for (day, prof, model, s) in &rows {
+        let c = usd(model, s);
+        if price(model).is_none() && s.cost_nusd == 0 {
             unpriced.insert(model.clone(), ());
         }
         for (map, key) in [
@@ -253,8 +252,8 @@ async fn cost_inner(app: &AppState, uri: &Uri) -> Result<Value, RestError> {
         ] {
             let e = map.entry(key.clone()).or_default();
             e.0 += c;
-            e.1 += i;
-            e.2 += o;
+            e.1 += s.input;
+            e.2 += s.output;
         }
     }
     let list = |m: &BTreeMap<String, (f64, u64, u64)>, name: &str| -> Vec<Value> {
@@ -272,7 +271,7 @@ async fn cost_inner(app: &AppState, uri: &Uri) -> Result<Value, RestError> {
         .await
         .map_err(store_failure)?
         .iter()
-        .map(|(m, i, o, c)| usd(m, *i, *o, *c))
+        .map(|(m, s)| usd(m, s))
         .sum();
     let b = &app.config.budget;
     let budget = match profile.as_deref().and_then(|p| b.profiles.get(p)) {
@@ -287,13 +286,13 @@ async fn cost_inner(app: &AppState, uri: &Uri) -> Result<Value, RestError> {
         .await
         .map_err(store_failure)?
         .into_iter()
-        .map(|(tier, model, i, o, calls, reported)| {
+        .map(|(tier, model, s, calls)| {
             json!({
                 "tier": tier,
                 "model": model,
-                "usd": usd(&model, i, o, reported),
-                "input_tokens": i,
-                "output_tokens": o,
+                "usd": usd(&model, &s),
+                "input_tokens": s.input,
+                "output_tokens": s.output,
                 "calls": calls,
             })
         })

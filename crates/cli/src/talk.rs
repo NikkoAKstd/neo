@@ -549,8 +549,8 @@ pub async fn usage(chat: &Chat) -> Result<()> {
     }
     if u.cost_nusd > 0 {
         text.push_str(&format!("; ${:.4} billed", u.cost_nusd as f64 / 1e9));
-    } else if let Some((i, o)) = chat.prices(&chat.session.model) {
-        let cost = (u.input as f64 * i + u.output as f64 * o) / 1e6;
+    } else if let Some(price) = chat.price(&chat.session.model) {
+        let cost = price.usd(u.input, u.output, u.cached);
         text.push_str(&format!("; about ${cost:.4} at the prices of config.yaml"));
     }
     chat.note(&text);

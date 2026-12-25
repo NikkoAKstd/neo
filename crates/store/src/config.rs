@@ -4,6 +4,7 @@
 //! of the environment variable (`llm.api_key_env`). The value is read from
 //! `<home>/.env` first, then from the process environment.
 
+use neo_core::model_meta::{price_lookup, Price};
 use neo_core::{ApprovalMode, ApprovalPolicy, CronMode};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -363,6 +364,9 @@ pub struct ModelEntry {
     pub price_input: Option<f64>,
     /// Prix de sortie, en dollars par million de tokens (mêmes règles que `price_input`).
     pub price_output: Option<f64>,
+    /// Prix d'un token d'entrée relu du cache du provider, en dollars par million (mêmes règles). Absent : le
+    /// rabais publié pour ce modèle, appliqué à `price_input` ; inconnu : `price_input`.
+    pub price_cache_read: Option<f64>,
     /// Ce que le modèle accepte en entrée (`text`, `image`, `audio`, `video`, `file`) : l'usage
     /// (chat, vision, multimodal) s'en déduit. Affichage seul ; absent : inconnu.
     pub input_modalities: Option<Vec<String>>,
@@ -3898,6 +3902,7 @@ impl Config {
             }
             for (label, price) in [
                 ("price_input", m.price_input),
+                ("price_cache_read", m.price_cache_read),
                 ("price_output", m.price_output),
             ] {
                 if price
@@ -4185,21 +4190,33 @@ impl Config {
         }
     }
 
-    /// Prix `(entrée, sortie)` en dollars par million de tokens du modèle désigné (nom déclaré ou
+    /// Prix en dollars par million de tokens du modèle désigné (nom déclaré ou
     /// identifiant brut) : ceux de `config.yaml` quand les deux sont posés, sinon le prix indicatif de la
     /// table intégrée, sinon `None`.
-    pub fn model_price(&self, name: &str) -> Option<(f64, f64)> {
+    pub fn model_price(&self, name: &str) -> Option<Price> {
         let models = self.effective_models();
         let entry = models
             .get(name)
             .or_else(|| models.values().find(|m| m.model == name));
         if let Some(e) = entry {
-            if let (Some(i), Some(o)) = (e.price_input, e.price_output) {
-                return Some((i, o));
-            }
-            return neo_core::model_meta::price_lookup(&e.model);
+            let known = price_lookup(&e.model);
+            let Some((input, output)) = e.price_input.zip(e.price_output) else {
+                return known.map(|p| Price {
+                    cache_read: e.price_cache_read.or(p.cache_read),
+                    ..p
+                });
+            };
+            // The published discount, on the price this account pays.
+            let discount = known
+                .filter(|p| p.input > 0.0)
+                .and_then(|p| Some(p.cache_read? / p.input));
+            return Some(Price {
+                input,
+                output,
+                cache_read: e.price_cache_read.or(discount.map(|d| d * input)),
+            });
         }
-        neo_core::model_meta::price_lookup(name)
+        price_lookup(name)
     }
 
     /// Métadonnées d'un modèle désigné comme une session le mémorise : un nom déclaré, ou

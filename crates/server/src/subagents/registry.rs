@@ -28,6 +28,7 @@ use neo_core::{
     Agent, AgentEvent, ApprovalDecision, ApprovalSpec, EphemeralRepo, NewHistoryMessage, Question,
     SessionRepo, SessionSnapshot, SteerInbox, TurnInteraction, TurnOutcome, SUBAGENT_TOOLS,
 };
+use neo_store::Spent;
 use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, Semaphore};
 use tokio_util::sync::CancellationToken;
@@ -1555,9 +1556,12 @@ impl SubagentRegistry {
                         .ledger_add(
                             &profile,
                             m,
-                            u.prompt as u64,
-                            u.completion as u64,
-                            u.cost_nusd,
+                            Spent {
+                                input: u.prompt.into(),
+                                output: u.completion.into(),
+                                cached: u.cached.into(),
+                                cost_nusd: u.cost_nusd,
+                            },
                         )
                         .await;
                 }

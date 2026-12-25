@@ -302,10 +302,10 @@ async fn play(
         failures,
         observed,
         ms,
-        input: used.iter().map(|u| u.1).sum(),
-        output: used.iter().map(|u| u.2).sum(),
-        usd: used.iter().try_fold(0.0, |sum, (m, i, o, c)| {
-            neo_store::ledger_usd(engine.config.model_price(m), *i, *o, *c).map(|v| sum + v)
+        input: used.iter().map(|u| u.1.input).sum(),
+        output: used.iter().map(|u| u.1.output).sum(),
+        usd: used.iter().try_fold(0.0, |sum, (m, s)| {
+            neo_store::ledger_usd(engine.config.model_price(m), s).map(|v| sum + v)
         }),
         session,
     }

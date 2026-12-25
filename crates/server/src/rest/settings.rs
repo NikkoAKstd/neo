@@ -591,6 +591,7 @@ pub(super) async fn model_options(
                             "effort_auto": scales.get(alias).and_then(|s| s.auto.clone()),
                             "fast": m.fast_tier.is_some(),
                             "price_input": m.price_input,
+                            "price_cache_read": app.models.config().model_price(alias).and_then(|p| p.cache_read),
                             "price_output": m.price_output,
                             "input_modalities": m.input_modalities,
                             // Ce que le nom du modèle dit de sa sortie (image, speech…) : l'écran de routage s'en sert

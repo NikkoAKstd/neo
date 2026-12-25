@@ -15,6 +15,7 @@ use axum::response::Response;
 use neo_store::config::{
     is_engine_kind, Config, ProviderEntry, LEGACY_NAME, PROVIDER_KIND_ANTHROPIC_VERTEX,
 };
+use neo_store::Spent;
 use serde_json::{json, Value};
 
 use super::providers::load;
@@ -299,9 +300,9 @@ async fn inner(app: &AppState) -> Result<Value, RestError> {
     let cfg = load(&home)?;
     let models = cfg.effective_models();
     // Les dollars d'une ligne, et la part que nous chiffrons nous-mêmes (rien de facturé rapporté).
-    let usd = |m: &str, i: u64, o: u64, c: u64| {
-        let v = neo_store::ledger_usd(cfg.model_price(m), i, o, c).unwrap_or(0.0);
-        (v, if c == 0 { v } else { 0.0 })
+    let usd = |m: &str, s: &Spent| {
+        let v = neo_store::ledger_usd(cfg.model_price(m), s).unwrap_or(0.0);
+        (v, if s.cost_nusd == 0 { v } else { 0.0 })
     };
     // Une ligne porte le nom déclaré, ou l'identifiant brut (sous-agent, modèle renommé depuis).
     let provider_of = |model: &str| {
@@ -320,23 +321,23 @@ async fn inner(app: &AppState) -> Result<Value, RestError> {
         }
     };
     let mut today_total = 0.0;
-    for (m, i, o, c) in app
+    for (m, s) in app
         .store
         .ledger_today(None)
         .await
         .map_err(|_| RestError::internal())?
     {
-        let v = usd(&m, i, o, c);
+        let v = usd(&m, &s);
         today_total += v.0;
         add(&mut today, &m, v);
     }
-    for (_, _, m, i, o, c) in app
+    for (_, _, m, s) in app
         .store
         .ledger_range(None, DAYS)
         .await
         .map_err(|_| RestError::internal())?
     {
-        add(&mut month, &m, usd(&m, i, o, c));
+        add(&mut month, &m, usd(&m, &s));
     }
 
     let providers = cfg.effective_providers();

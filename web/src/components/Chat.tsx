@@ -1121,7 +1121,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
               <Icon name={reading ? "collapse" : "expand"} size={17} />
             </button>
             <PinsMenu pins={pins} items={st.items} onJump={jumpTo} onRemove={(pin) => updatePins((p) => p.filter((x) => x !== pin))} />
-            <SessionCost input={st.usage.inputTokens} output={st.usage.outputTokens} calls={st.usage.calls} model={modelDetail} />
+            <SessionCost input={st.usage.inputTokens} cached={st.usage.cachedTokens} output={st.usage.outputTokens} calls={st.usage.calls} model={modelDetail} />
             {usagePct != null && (
               <ContextGauge
                 pct={usagePct}

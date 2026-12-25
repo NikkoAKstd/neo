@@ -140,7 +140,11 @@ async fn the_billed_cost_is_the_ledgers_not_only_the_sessions_still_there() {
     // A sub-agent's call, or one of a conversation since deleted: in the ledger, in no session.
     srv.state
         .store
-        .ledger_add("default", "fake-model", 10, 1, 2_500_000_000)
+        .ledger_add(
+            "default",
+            "fake-model",
+            neo_store::Spent::new(10, 1, 2_500_000_000),
+        )
         .await
         .unwrap();
     let (st, v) = get(&srv, "/api/analytics/usage?days=7&profile=default", true).await;

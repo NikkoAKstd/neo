@@ -13,8 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use chrono::{Datelike, Days, Months, NaiveDate, Utc};
+use neo_core::model_meta::Price;
 use neo_store::config::Config;
-use neo_store::{ledger_usd, MonthUsage, Store};
+use neo_store::{ledger_usd, MonthUsage, Spent, Store};
 use serde::Serialize;
 use serde_json::json;
 
@@ -139,7 +140,7 @@ pub async fn report(
     let old = store
         .ledger_between(profile, &day(before), &day(until))
         .await?;
-    let usd = |r: &(String, u64, u64, u64)| ledger_usd(cfg.model_price(&r.0), r.1, r.2, r.3);
+    let usd = |r: &(String, Spent)| ledger_usd(cfg.model_price(&r.0), &r.1);
     let mut by_model: Vec<ModelCost> = rows
         .iter()
         .filter_map(|r| {
@@ -162,7 +163,7 @@ pub async fn report(
         by_model,
         unpriced: rows
             .iter()
-            .filter(|r| r.1 + r.2 > 0 && usd(r).is_none())
+            .filter(|r| r.1.tokens() > 0 && usd(r).is_none())
             .map(|r| r.0.clone())
             .collect(),
         conversations: costly(&used, cfg),
@@ -171,7 +172,7 @@ pub async fn report(
 }
 
 fn row_usd(u: &MonthUsage, cfg: &Config) -> f64 {
-    ledger_usd(cfg.model_price(&u.model), u.input, u.output, u.cost_nusd).unwrap_or(0.0)
+    ledger_usd(cfg.model_price(&u.model), &u.spent).unwrap_or(0.0)
 }
 
 fn named(u: &MonthUsage, usd: f64) -> Named {
@@ -205,7 +206,7 @@ fn costly(used: &[MonthUsage], cfg: &Config) -> Vec<Named> {
 }
 
 /// Le modèle à essayer à la place de `model` pour une demande simple, et son prix.
-fn cheaper(cfg: &Config, home: &Path, model: &str) -> Option<(String, (f64, f64))> {
+fn cheaper(cfg: &Config, home: &Path, model: &str) -> Option<(String, Price)> {
     let models = cfg.effective_models();
     let id = |m: &str| {
         models
@@ -213,7 +214,7 @@ fn cheaper(cfg: &Config, home: &Path, model: &str) -> Option<(String, (f64, f64)
             .map_or_else(|| m.to_owned(), |e| e.model.clone())
     };
     let now = cfg.model_price(model)?;
-    let sum = |p: (f64, f64)| p.0 + p.1;
+    let sum = |p: Price| p.input + p.output;
     if let Some(a) = &cfg.routing.auto {
         let p = cfg.model_price(&a.simple)?;
         return (id(&a.simple) != id(model) && sum(p) < sum(now)).then(|| (a.simple.clone(), p));
@@ -249,8 +250,8 @@ fn savings(used: &[MonthUsage], cfg: &Config, home: &Path) -> Vec<Saving> {
     let mut size: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
     for u in used {
         let e = size.entry(&u.session).or_default();
-        e.0 += u.input;
-        e.1 += u.output;
+        e.0 += u.spent.input;
+        e.1 += u.spent.output;
     }
     let light = |u: &&MonthUsage| {
         let (input, output) = size.get(u.session.as_str()).copied().unwrap_or_default();
@@ -276,7 +277,7 @@ fn savings(used: &[MonthUsage], cfg: &Config, home: &Path) -> Vec<Saving> {
         let usd: f64 = all.iter().map(|n| n.usd).sum();
         let would_usd: f64 = rows
             .iter()
-            .filter_map(|u| ledger_usd(Some(price), u.input, u.output, 0))
+            .map(|u| price.usd(u.spent.input, u.spent.output, u.spent.cached))
             .sum();
         if usd - would_usd < WORTH_USD || usd - would_usd < usd * WORTH_SHARE {
             continue;
@@ -370,9 +371,7 @@ mod tests {
             session_model: model.into(),
             hidden: false,
             model: model.into(),
-            input: 10_000,
-            output,
-            cost_nusd: 0,
+            spent: Spent::new(10_000, output, 0),
             messages: 2,
             tool_results: tools,
         }
@@ -426,7 +425,7 @@ mod tests {
         let c = cfg(&[("dear", 10.0)]);
         // The ledger is written at today's date: the month that ended is this one, seen from the next.
         store
-            .ledger_add("default", "dear", 1_000_000, 0, 0)
+            .ledger_add("default", "dear", Spent::new(1_000_000, 0, 0))
             .await
             .unwrap();
         let now = Utc::now().date_naive();
@@ -459,7 +458,7 @@ mod tests {
             let s = store.create_session(new).await.unwrap();
             store.session_claim(&s.id, owner).await.unwrap();
             store
-                .record_compare_usage(&s.id, "dear", 1_000_000, 0, 0)
+                .record_compare_usage(&s.id, "dear", Spent::new(1_000_000, 0, 0))
                 .await
                 .unwrap();
         }

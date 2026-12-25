@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::agent::TurnUsage;
+use crate::model_meta::Price;
 
 /// Sessions avec un budget au plus (la borne protège la mémoire).
 const MAX_SESSIONS: usize = 1000;
@@ -40,10 +41,9 @@ pub struct TurnBudget {
     pub max_rounds: Option<usize>,
     /// Tokens (invite + réponse) cumulés sur les appels du tour.
     pub max_tokens: Option<u64>,
-    /// Dollars, d'après `price_input` / `price_output` du modèle (par million de tokens).
+    /// Dollars, d'après le prix du modèle.
     pub max_cost_usd: Option<f64>,
-    pub price_input: f64,
-    pub price_output: f64,
+    pub price: Price,
 }
 
 impl TurnBudget {
@@ -53,8 +53,8 @@ impl TurnBudget {
 
     /// Dollars dépensés par `u` au prix du modèle.
     pub fn cost_usd(&self, u: &TurnUsage) -> f64 {
-        (f64::from(u.prompt) * self.price_input + f64::from(u.completion) * self.price_output)
-            / 1_000_000.0
+        self.price
+            .usd(u.prompt.into(), u.completion.into(), u.cached.into())
     }
 
     /// Le plafond de tokens ou de dollars que `u` dépasse (le tour en cours compris).
@@ -204,13 +204,20 @@ mod tests {
         assert_eq!(b.exceeded(&usage(600, 400)), Some(Limit::Tokens));
         let c = TurnBudget {
             max_cost_usd: Some(0.01),
-            price_input: 1.0,
-            price_output: 3.0,
+            price: Price {
+                input: 1.0,
+                output: 3.0,
+                cache_read: Some(0.1),
+            },
             ..Default::default()
         };
         // 1000 in = $0.001, 3000 out = $0.009: exactly $0.010.
         assert_eq!(c.exceeded(&usage(1000, 2999)), None);
         assert_eq!(c.exceeded(&usage(1000, 3000)), Some(Limit::Cost));
+        // The same turn, its input read from the cache: under the ceiling.
+        let mut u = usage(1000, 3000);
+        u.cached = 1000;
+        assert_eq!(c.exceeded(&u), None);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use neo_store::config::Config;
+use neo_store::Spent;
 use serde::Serialize;
 
 use crate::app::AppState;
@@ -168,16 +169,17 @@ pub async fn run(app: &AppState, login: Option<&str>, id: &str) -> Option<Outcom
 
 async fn model(app: &AppState, alias: &str) -> Result<(Said, Option<f64>), String> {
     let p = app.sessions.agent.probe(alias).await?;
-    let (i, o) = (u64::from(p.prompt), u64::from(p.completion));
+    let spent = Spent {
+        input: p.prompt.into(),
+        output: p.completion.into(),
+        cached: p.cached.into(),
+        cost_nusd: p.cost_nusd,
+    };
     let mut usd = None;
-    if i + o > 0 || p.cost_nusd > 0 {
+    if spent.tokens() > 0 || p.cost_nusd > 0 {
         let cfg = app.models.config();
-        usd = neo_store::ledger_usd(cfg.model_price(alias), i, o, p.cost_nusd);
-        let _ = app
-            .sessions
-            .store
-            .ledger_add("default", alias, i, o, p.cost_nusd)
-            .await;
+        usd = neo_store::ledger_usd(cfg.model_price(alias), &spent);
+        let _ = app.sessions.store.ledger_add("default", alias, spent).await;
     }
     let t = seconds(p.elapsed);
     let said = match p.called {

@@ -735,7 +735,7 @@ pub async fn user_daily_exhausted(store: &Store, config: &Config, login: &str) -
         return None;
     }
     let rows = store.user_ledger_today(login).await.ok()?;
-    let tokens: u64 = rows.iter().map(|(_, i, o, _)| i + o).sum();
+    let tokens: u64 = rows.iter().map(|(_, s)| s.tokens()).sum();
     if tokens_max > 0 && tokens >= tokens_max {
         return Some(format!(
             "Your daily token budget is used up: {tokens} tokens today. Nothing was run; try again tomorrow (UTC), or ask an administrator to raise `enterprise.user_daily_tokens`."
@@ -744,7 +744,7 @@ pub async fn user_daily_exhausted(store: &Store, config: &Config, login: &str) -
     if usd_max > 0.0 {
         let usd: f64 = rows
             .iter()
-            .filter_map(|(m, i, o, c)| neo_store::ledger_usd(config.model_price(m), *i, *o, *c))
+            .filter_map(|(m, s)| neo_store::ledger_usd(config.model_price(m), s))
             .sum();
         if usd >= usd_max {
             return Some(format!(

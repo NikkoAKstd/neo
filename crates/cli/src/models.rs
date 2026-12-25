@@ -101,8 +101,8 @@ fn list(home: &Path, out: &Sink) -> Result<u8> {
                 _ => "-".to_owned(),
             }
         };
-        let price = config.model_price(&alias).map_or("-".to_owned(), |(i, o)| {
-            format!("{} / {}", dollars(i), dollars(o))
+        let price = config.model_price(&alias).map_or("-".to_owned(), |p| {
+            format!("{} / {}", dollars(p.input), dollars(p.output))
         });
         let mark = if config.default_model.as_deref() == Some(alias.as_str()) {
             "*"

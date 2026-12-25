@@ -51,7 +51,7 @@ With `-q`, `--output-format json` writes **a single object** to stdout at the en
 
 ```json
 {"type":"result","subtype":"success","is_error":false,"session_id":"…","result":"…",
- "usage":{"prompt_tokens":812,"completion_tokens":96},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
+ "usage":{"prompt_tokens":812,"completion_tokens":96,"cached_tokens":640},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
 ```
 
 `subtype`: `success`, `error`, `interrupted`, `schema_mismatch`, `budget_exceeded` (with `limit`: `rounds`, `tokens` or `cost`). `cost_usd` is added when the model declares `price_input` and `price_output`.

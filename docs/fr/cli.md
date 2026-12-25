@@ -51,7 +51,7 @@ Avec `-q`, `--output-format json` écrit sur stdout **un seul objet** à la fin 
 
 ```json
 {"type":"result","subtype":"success","is_error":false,"session_id":"…","result":"…",
- "usage":{"prompt_tokens":812,"completion_tokens":96},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
+ "usage":{"prompt_tokens":812,"completion_tokens":96,"cached_tokens":640},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
 ```
 
 `subtype` : `success`, `error`, `interrupted`, `schema_mismatch`, `budget_exceeded` (avec `limit` : `rounds`, `tokens` ou `cost`). `cost_usd` s'ajoute quand le modèle déclare `price_input` et `price_output`.

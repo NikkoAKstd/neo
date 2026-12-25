@@ -45,6 +45,7 @@ pub(crate) struct CatalogModel {
     pub max_output_tokens: Option<u64>,
     /// Dollars par million de tokens.
     pub price_input: Option<f64>,
+    pub price_cache_read: Option<f64>,
     pub price_output: Option<f64>,
     pub input_modalities: Vec<String>,
     pub output_modalities: Vec<String>,
@@ -109,6 +110,9 @@ pub(crate) fn normalize_catalog(doc: &Value) -> Vec<CatalogModel> {
             let arch = m.get("architecture");
             // OpenRouter : prix par token (chaînes) ; Together et d'autres : `input` / `output` déjà
             // par million.
+            let price_cache_read = pricing
+                .and_then(|p| num(p.get("input_cache_read")))
+                .map(|x| x * 1e6);
             let (price_input, price_output) = match pricing {
                 Some(p) if p.get("prompt").is_some() || p.get("completion").is_some() => (
                     num(p.get("prompt")).map(|x| x * 1e6),
@@ -152,6 +156,7 @@ pub(crate) fn normalize_catalog(doc: &Value) -> Vec<CatalogModel> {
                     .or_else(|| whole(m.get("max_completion_tokens")))
                     .or_else(|| whole(m.get("max_output_tokens"))),
                 price_input: clean(price_input),
+                price_cache_read: clean(price_cache_read),
                 price_output: clean(price_output),
                 input_modalities: inputs,
                 output_modalities: outputs,
@@ -219,6 +224,7 @@ fn row(m: &CatalogModel, declared: bool) -> Value {
         "context_source": source,
         "max_output_tokens": m.max_output_tokens,
         "price_input": m.price_input,
+        "price_cache_read": m.price_cache_read,
         "price_output": m.price_output,
         "input_modalities": m.input_modalities,
         "output_modalities": m.output_modalities,
@@ -620,6 +626,7 @@ fn entry_from(
         supports_reasoning: opt_bool(body, "supports_reasoning")?,
         reasoning_levels: opt_words(body, "reasoning_levels", &LEVELS)?,
         price_input: opt_f64(body, "price_input")?,
+        price_cache_read: opt_f64(body, "price_cache_read")?,
         price_output: opt_f64(body, "price_output")?,
         input_modalities: opt_words(body, "input_modalities", &INPUT_MODALITIES)?,
         ..ModelEntry::default()
@@ -747,6 +754,8 @@ pub(crate) fn update_in(home: &Path, alias: &str, edited: ModelEntry) -> Result<
     entry.reasoning_levels = edited.reasoning_levels;
     entry.price_input = edited.price_input;
     entry.price_output = edited.price_output;
+    // No field for it in the form: what config.yaml says stays.
+    entry.price_cache_read = edited.price_cache_read.or(entry.price_cache_read);
     entry.input_modalities = edited.input_modalities;
     let path = home.join(neo_store::config::CONFIG_FILE);
     if path.exists() {

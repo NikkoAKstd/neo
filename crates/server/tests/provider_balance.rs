@@ -90,7 +90,7 @@ async fn providers_sharing_an_address_and_a_key_are_one_row() {
     for (model, nusd) in [("default", 2_000_000_000), ("mine", 1_000_000_000)] {
         srv.state
             .store
-            .ledger_add("default", model, 1, 1, nusd)
+            .ledger_add("default", model, neo_store::Spent::new(1, 1, nusd))
             .await
             .unwrap();
     }
@@ -126,7 +126,7 @@ async fn the_estimated_part_of_the_spend_is_told_apart() {
     for (model, input, nusd) in [("mine", 1_000_000, 0), ("billed", 10, 2_000_000_000)] {
         srv.state
             .store
-            .ledger_add("default", model, input, 0, nusd)
+            .ledger_add("default", model, neo_store::Spent::new(input, 0, nusd))
             .await
             .unwrap();
     }
@@ -163,7 +163,11 @@ async fn spend_recorded_under_the_model_id_counts_for_its_provider() {
     let srv = start_in(dir, vec![], |_| {}).await;
     srv.state
         .store
-        .ledger_add("default", "org/gpt", 1, 1, 2_000_000_000)
+        .ledger_add(
+            "default",
+            "org/gpt",
+            neo_store::Spent::new(1, 1, 2_000_000_000),
+        )
         .await
         .unwrap();
     let token = srv
