@@ -57,6 +57,10 @@ fn tls() -> Result<tokio_rustls::TlsConnector, String> {
     for cert in rustls_native_certs::load_native_certs().certs {
         let _ = roots.add(cert);
     }
+    #[expect(
+        deprecated,
+        reason = "ring like the rest of neo; it only lacks post-quantum key exchange"
+    )]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let cfg = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

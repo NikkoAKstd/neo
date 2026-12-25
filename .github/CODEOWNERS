@@ -1,6 +1,6 @@
 # Fichiers qui définissent les frontières de sécurité de neo : toute modification, y compris
 # par l'agent lui-même (docs/fr/contributing/notes/self-improvement.md), exige la revue de leur propriétaire.
-# Effectif seulement avec la règle de branche « Require review from Code Owners » sur main.
+# Effectif seulement avec la règle de branche « Require review from Code Owners » sur develop et main.
 
 /.github/                                       @NikkoAKstd
 /deploy/                                        @NikkoAKstd

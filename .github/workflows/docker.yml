@@ -1,7 +1,8 @@
 name: Docker image
 
-# Lancement manuel (Actions > Docker image > Run workflow). Construit l'image du Dockerfile et la pousse dans GHCR, étiquetée par la version de
-# Cargo.toml et `latest`. Pour la faire à chaque release, appelez ce workflow depuis release.yml (`workflow_call`).
+# Lancement manuel (Actions > Docker image > Run workflow). Construit l'image du Dockerfile et la pousse dans GHCR. Choisissez
+# un tag dans « Use workflow from » : l'image porte alors sa version, et `latest` si elle est stable. Depuis une branche,
+# l'image porte le nom de la branche.
 on:
   workflow_dispatch:
     inputs:
@@ -9,7 +10,6 @@ on:
         description: "Pousser l'image dans GHCR (sinon : construire seulement)"
         type: boolean
         default: true
-  workflow_call:
 
 permissions:
   contents: read
@@ -22,25 +22,29 @@ jobs:
       contents: read
       packages: write # pousser dans ghcr.io/<propriétaire>/neo
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: meta
         run: |
-          version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml | head -n1)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        if: github.event_name != 'workflow_dispatch' || inputs.push
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo
+          name=${GITHUB_REF_NAME//\//-}
+          [ "$GITHUB_REF_TYPE" != tag ] || name=${name#v}
+          {
+            echo "tags<<FIN"
+            echo "$image:$name"
+            case $GITHUB_REF_TYPE:$name in tag:*-rc.*) ;; tag:*) echo "$image:latest" ;; esac
+            echo "FIN"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: inputs.push
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ github.event_name != 'workflow_dispatch' || inputs.push }}
-          tags: |
-            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
-            ${{ steps.meta.outputs.image }}:latest
+          push: ${{ inputs.push }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

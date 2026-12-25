@@ -153,6 +153,7 @@ pub fn load_roots(
 pub fn check_preconditions(config: &Config) -> Result<Vec<String>, String> {
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = config;
         Err("the tool daemon only runs on Linux".to_string())
     }
     #[cfg(target_os = "linux")]

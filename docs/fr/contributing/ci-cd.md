@@ -5,9 +5,10 @@ Les mêmes vérifications tournent sur votre poste et sur GitHub.
 | Quoi | Quand | Où |
 |---|---|---|
 | `scripts/ci-local.sh` | avant chaque pull request | votre poste |
-| `ci.yml` | à chaque pull request et à chaque merge sur `main` | GitHub |
-| `release.yml` | à chaque merge sur `main` : publie si la version est nouvelle | GitHub |
-| `site.yml` | à chaque merge qui touche la documentation : publie le site | GitHub |
+| `ci.yml` | à chaque pull request et à chaque merge sur `develop` ou `main` | GitHub |
+| `pull-request.yml` | à chaque pull request : vérifie son titre et la branche visée | GitHub |
+| `release.yml` | à chaque merge : préversion depuis `develop`, version stable depuis `main` | GitHub |
+| `site.yml` | à chaque merge sur `main` qui touche la documentation : publie le site | GitHub |
 | `nightly.yml`, `docker.yml` | à la main (*Actions › Run workflow*) | GitHub |
 
 ## Vérifier en local
@@ -29,6 +30,8 @@ scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
 | `deny`, `audit` | licences et vulnérabilités (sautées si `cargo-deny` ou `cargo-audit` manque) |
 | `privileged` | confinement du démon d'outils (Linux, cgroup v2) |
 
+Sur GitHub, `ci.yml` vérifie aussi le code propre à macOS, depuis Linux (tâche `macos`).
+
 Il faut la version de Rust de `rust-toolchain.toml` et Node 22. `target/` peut dépasser 50 Go : voir [`CLAUDE.md`](../../../CLAUDE.md).
 
 Tests de la base sur PostgreSQL :
@@ -38,24 +41,59 @@ NEO_TEST_POSTGRES_URL='postgres://neo:neo@127.0.0.1:5432/neo?sslmode=disable' \
   cargo test -p neo-store -p neo-server
 ```
 
-## Publier une release
+## Branches et versions
 
-1. Dans la pull request, changez la version :
+```
+feat/…, fix/…  ──squash──▶  develop  ──commit de merge──▶  main
+                            v1.14.0-rc.1, rc.2…            v1.14.0
+```
 
-   ```bash
-   scripts/bump-version.sh patch        # ou minor, major, X.Y.Z
-   scripts/ci-local.sh
-   ```
+- **`develop`** reçoit toutes les pull requests. Chaque merge publie une **préversion** (*release candidate*).
+- **`main`** est ce que les gens installent. Y fusionner `develop` publie la **version stable**.
 
-   C'est aussi le moment de rafraîchir ce que Neo sait des modèles, avec `scripts/model-table/gen_efforts.py` (niveaux d’effort), `gen_vision.py` (modèles sans vision) et `gen_prices.py` (prix) : le serveur ne va jamais les chercher lui-même.
+Personne n'écrit de numéro de version. `scripts/next-version.sh` le calcule d'après les titres des commits depuis la dernière version stable ; le plus fort l'emporte :
 
-2. Fusionnez. `release.yml` lit la version de `Cargo.toml`. Si le tag `vX.Y.Z` n'existe pas, il construit et publie la release.
+| Titre | Version |
+|---|---|
+| `feat!: …`, ou `BREAKING CHANGE: …` dans le message | majeure : 2.0.0 |
+| `feat: …` | mineure : 1.14.0 |
+| `fix`, `perf`, `refactor`, `security`, `revert`, `build` | correctif : 1.13.1 |
+| `docs`, `test`, `ci`, `chore`, `style` | rien n'est publié |
 
-Une release contient l'archive Linux x86_64, les archives macOS (Apple Silicon et Intel), `get.sh` et les sommes de contrôle. Une pull request qui ne change pas la version ne publie rien.
+Le nombre après `-rc.` augmente tout seul, et repart à 1 quand la version préparée change. `neo update` ne propose jamais une préversion. Pour en essayer une :
 
-À la main, depuis un poste : `scripts/release.sh vX.Y.Z` vérifie, crée le tag et le pousse ; le même workflow publie.
+```bash
+neo update --tag v1.14.0-rc.1
+```
 
-L'image Docker n'est **pas** construite par une release : lancez `docker.yml` à la main.
+La version stable suivante est ensuite proposée comme d'habitude.
+
+Le numéro est écrit dans un commit que seul le tag porte : sur les branches, `Cargo.toml` en garde un plus ancien. Compilez depuis un tag pour avoir le bon.
+
+## Publier une version stable
+
+1. Ouvrez une pull request de `develop` vers `main`, intitulée `Release X.Y.Z`.
+2. Fusionnez avec un **commit de merge**, pas un squash : la version se calcule sur les titres des commits.
+
+`release.yml` publie l'archive Linux x86_64, les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Les notes sont les titres des commits, rangés par type.
+
+C'est aussi le moment de rafraîchir ce que Neo sait des modèles, avec `scripts/model-table/gen_efforts.py` (niveaux d’effort), `gen_vision.py` (modèles sans vision) et `gen_prices.py` (prix) : le serveur ne va jamais les chercher lui-même.
+
+L'image Docker n'est **pas** construite par une publication : lancez `docker.yml` à la main et choisissez le tag.
+
+### Un correctif urgent
+
+1. Partez de `main` avec une branche `hotfix/…` et ouvrez la pull request vers `main`, avec un titre `fix: …`.
+2. Fusionnez : la version corrective est publiée.
+3. Ouvrez une pull request de `main` vers `develop`, pour ne pas perdre le correctif.
+
+### Si une publication échoue
+
+Relancez la tâche en échec (*Actions › Release › Re-run failed jobs*). Les archives macOS et l'extension VS Code s'ajoutent à une version déjà publiée : leur échec ne bloque pas celle de Linux.
+
+## Dépendances
+
+Dependabot ouvre ses pull requests sur `develop` le lundi : une par écosystème pour les mises à jour mineures et correctives, une pour chaque mise à jour majeure. Les correctifs de sécurité arrivent sans attendre. La version de Rust se change à la main, partout à la fois : `rust-toolchain.toml`, les workflows et le `Dockerfile`.
 
 ## Construire une archive soi-même
 
@@ -77,5 +115,8 @@ Compiler directement sur le serveur : `deploy/build-on-vps.sh`, à lancer en roo
 | `scripts/ci-local.sh` | toutes les vérifications |
 | `scripts/check-doc-links.mjs` | liens, ancres, traductions et vocabulaire de la documentation |
 | `scripts/screenshots/capture.mjs --check` | cohérence des captures |
-| `scripts/bump-version.sh`, `scripts/release.sh`, `scripts/release-plan.sh` | version et publication |
+| `scripts/next-version.sh` | calcule la prochaine version d'après les titres des commits |
+| `scripts/release-notes.sh`, `scripts/bump-version.sh` | notes de version ; écrit la version dans les fichiers |
+| `scripts/check-pr.sh` | titre et branche visée d'une pull request |
+| `.github/dependabot.yml` | mises à jour des dépendances |
 | `deploy/get.sh`, `deploy/install.sh` | installation et mise à jour |

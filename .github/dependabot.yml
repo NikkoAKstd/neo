@@ -1,0 +1,67 @@
+# Mises à jour des dépendances, le lundi : une PR par écosystème pour les versions mineures et correctives, une à part pour
+# chaque version majeure. Les correctifs de sécurité arrivent sans attendre.
+#
+# Pas de `target-branch` : Dependabot vise la branche par défaut du dépôt (`develop`), y compris pour la sécurité, à qui
+# `target-branch` ne s'applique pas. Une version doit avoir une semaine avant d'être proposée (`cooldown`) : c'est souvent
+# le temps qu'il faut pour repérer un paquet compromis.
+#
+# Le préfixe décide de la version (scripts/next-version.sh) : `build` part chez les utilisateurs, `ci` et `chore` non.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:30", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5
+    groups:
+      cargo: { update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: weekly, day: monday, time: "05:30", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    open-pull-requests-limit: 5
+    groups:
+      web: { update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /editors/vscode
+    schedule: { interval: weekly, day: monday, time: "05:30", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }
+    groups:
+      vscode: { update-types: [minor, patch] }
+    ignore:
+      # @types/vscode suit la version minimale de VS Code (engines.vscode), pas la dernière.
+      - dependency-name: "@types/vscode"
+      # Pareil pour @types/node : les types suivent le Node embarqué par VS Code.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  # Le site et les captures d'écran : rien de tout cela n'est installé chez les utilisateurs.
+  - package-ecosystem: npm
+    directories: [/site, /scripts/screenshots]
+    schedule: { interval: weekly, day: monday, time: "05:30", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: chore, include: scope }
+    groups:
+      tooling: { update-types: [minor, patch] }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:30", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: ci, include: scope }
+    groups:
+      actions: { patterns: ["*"] }
+    ignore:
+      # La version de Rust se change partout à la fois : rust-toolchain.toml, workflows, Dockerfile.
+      - dependency-name: dtolnay/rust-toolchain
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "05:30", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: build, include: scope }

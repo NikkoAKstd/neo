@@ -5,9 +5,10 @@ The same checks run on your machine and on GitHub.
 | What | When | Where |
 |---|---|---|
 | `scripts/ci-local.sh` | before each pull request | your machine |
-| `ci.yml` | on each pull request and each merge on `main` | GitHub |
-| `release.yml` | on each merge on `main`: publishes if the version is new | GitHub |
-| `site.yml` | on each merge that touches the documentation: publishes the site | GitHub |
+| `ci.yml` | on each pull request and each merge on `develop` or `main` | GitHub |
+| `pull-request.yml` | on each pull request: checks its title and target branch | GitHub |
+| `release.yml` | on each merge: release candidate from `develop`, stable version from `main` | GitHub |
+| `site.yml` | on each merge on `main` that touches the documentation: publishes the site | GitHub |
 | `nightly.yml`, `docker.yml` | by hand (*Actions › Run workflow*) | GitHub |
 
 ## Checking locally
@@ -29,6 +30,8 @@ scripts/ci-local.sh --keep-going        # goes to the end and sums up the failur
 | `deny`, `audit` | licenses and vulnerabilities (skipped if `cargo-deny` or `cargo-audit` is missing) |
 | `privileged` | confinement of the tools daemon (Linux, cgroup v2) |
 
+On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job).
+
 You need the version of Rust in `rust-toolchain.toml` and Node 22. `target/` can exceed 50 GB: see [`CLAUDE.md`](../../CLAUDE.md).
 
 Tests of the database on PostgreSQL:
@@ -38,24 +41,59 @@ NEO_TEST_POSTGRES_URL='postgres://neo:neo@127.0.0.1:5432/neo?sslmode=disable' \
   cargo test -p neo-store -p neo-server
 ```
 
-## Publishing a release
+## Branches and versions
 
-1. In the pull request, change the version:
+```
+feat/…, fix/…  ──squash──▶  develop  ──merge commit──▶  main
+                            v1.14.0-rc.1, rc.2…         v1.14.0
+```
 
-   ```bash
-   scripts/bump-version.sh patch        # or minor, major, X.Y.Z
-   scripts/ci-local.sh
-   ```
+- **`develop`** receives every pull request. Each merge publishes a **release candidate**.
+- **`main`** is what people install. Merging `develop` into it publishes the **stable version**.
 
-   This is also the time to refresh what neo knows about the models, with `scripts/model-table/gen_efforts.py` (effort levels), `gen_vision.py` (models without vision) and `gen_prices.py` (prices): the server never fetches them by itself.
+Nobody writes a version number. `scripts/next-version.sh` works it out from the titles of the commits since the last stable version; the strongest one wins:
 
-2. Merge. `release.yml` reads the version in `Cargo.toml`. If the `vX.Y.Z` tag does not exist, it builds and publishes the release.
+| Title | Version |
+|---|---|
+| `feat!: …`, or `BREAKING CHANGE: …` in the message | major: 2.0.0 |
+| `feat: …` | minor: 1.14.0 |
+| `fix`, `perf`, `refactor`, `security`, `revert`, `build` | patch: 1.13.1 |
+| `docs`, `test`, `ci`, `chore`, `style` | nothing is published |
 
-A release contains the Linux x86_64 archive, the macOS archives (Apple Silicon and Intel), `get.sh` and the checksums. A pull request that does not change the version publishes nothing.
+The number after `-rc.` goes up by itself, and starts again at 1 when the version it prepares changes. `neo update` never offers a release candidate. To try one:
 
-By hand, from your machine: `scripts/release.sh vX.Y.Z` checks, creates the tag and pushes it; the same workflow publishes.
+```bash
+neo update --tag v1.14.0-rc.1
+```
 
-The Docker image is **not** built by a release: run `docker.yml` by hand.
+The next stable version is then offered as usual.
+
+The number is written in a commit that only the tag carries: on the branches, `Cargo.toml` keeps an older one. Build from a tag to get the right number.
+
+## Publishing a stable version
+
+1. Open a pull request from `develop` to `main`, titled `Release X.Y.Z`.
+2. Merge it with a **merge commit**, not a squash: the titles of the commits are what the version is computed from.
+
+`release.yml` publishes the Linux x86_64 archive, the macOS archives (Apple Silicon and Intel), the VS Code extension, `get.sh` and the checksums. The notes are the titles of the commits, sorted by type.
+
+This is also the time to refresh what neo knows about the models, with `scripts/model-table/gen_efforts.py` (effort levels), `gen_vision.py` (models without vision) and `gen_prices.py` (prices): the server never fetches them by itself.
+
+The Docker image is **not** built by a release: run `docker.yml` by hand and pick the tag.
+
+### An urgent fix
+
+1. Start a `hotfix/…` branch from `main` and open the pull request to `main`, with a `fix: …` title.
+2. Merge: the patch version is published.
+3. Open a pull request from `main` to `develop`, so that the fix is not lost.
+
+### If a publication fails
+
+Run the failed job again (*Actions › Release › Re-run failed jobs*). The macOS archives and the VS Code extension are added to a version that is already published: their failure does not block the Linux one.
+
+## Dependencies
+
+Dependabot opens its pull requests on `develop` on Mondays: one per ecosystem for the minor and patch updates, one for each major update. Security fixes come without waiting. The version of Rust is changed by hand, everywhere at once: `rust-toolchain.toml`, the workflows and the `Dockerfile`.
 
 ## Building an archive yourself
 
@@ -77,5 +115,8 @@ Compiling directly on the server: `deploy/build-on-vps.sh`, to run as root on th
 | `scripts/ci-local.sh` | all the checks |
 | `scripts/check-doc-links.mjs` | links, anchors, translations and vocabulary of the documentation |
 | `scripts/screenshots/capture.mjs --check` | consistency of the screenshots |
-| `scripts/bump-version.sh`, `scripts/release.sh`, `scripts/release-plan.sh` | version and publishing |
+| `scripts/next-version.sh` | computes the next version from the commit titles |
+| `scripts/release-notes.sh`, `scripts/bump-version.sh` | release notes; writes the version in the files |
+| `scripts/check-pr.sh` | title and target branch of a pull request |
+| `.github/dependabot.yml` | updates of the dependencies |
 | `deploy/get.sh`, `deploy/install.sh` | installation and update |

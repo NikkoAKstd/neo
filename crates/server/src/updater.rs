@@ -46,10 +46,18 @@ pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
     Some((n(it.next())?, n(it.next())?, n(it.next())?))
 }
 
+/// `1.14.0-rc.2` → `2` ; une version stable passe après toutes ses préversions.
+fn rc_rank(v: &str) -> u64 {
+    match v.split_once("-rc.") {
+        Some((_, n)) => n.trim().parse().unwrap_or(0),
+        None => u64::MAX,
+    }
+}
+
 /// La version la plus récente est-elle plus neuve que `current` ?
 pub fn is_newer(latest: &str, current: &str) -> bool {
     match (parse_version(latest), parse_version(current)) {
-        (Some(l), Some(c)) => l > c,
+        (Some(l), Some(c)) => (l, rc_rank(latest)) > (c, rc_rank(current)),
         _ => false,
     }
 }
@@ -255,6 +263,15 @@ mod tests {
         assert!(!is_newer("v0.21.16", "0.21.16"));
         assert!(!is_newer("v0.9.0", "0.21.0"));
         assert!(!is_newer("nightly", "0.21.0"));
+    }
+
+    #[test]
+    fn a_release_candidate_comes_before_its_stable_version() {
+        assert!(is_newer("v1.14.0", "1.14.0-rc.3"));
+        assert!(is_newer("v1.14.0-rc.10", "1.14.0-rc.9"));
+        assert!(!is_newer("v1.13.0", "1.14.0-rc.1"));
+        assert!(!is_newer("v1.14.0-rc.1", "1.14.0"));
+        assert!(!is_newer("v1.14.0-rc.1", "1.14.0-rc.1"));
     }
 
     #[test]

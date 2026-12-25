@@ -715,13 +715,13 @@ async fn send(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Value
         .get_room(&room_id, false)
         .await
         .map_err(|e| failure(e, SEND_ROOM, SEND_FAILED))?;
-    if layer.rooms.pending(&room_id) >= layer.rooms.limits().max_pending_per_room {
+    let Some(place) = layer.rooms.admit(&room_id) else {
         return Err(RpcError {
             code: SEND_ROOM,
             message: "too many messages are waiting in this chat; try again shortly".into(),
             data: Some(json!({"admitted": false})),
         });
-    }
+    };
     // The client's retry key becomes a server-owned event id.
     let event_id = format!("user:{}", hex(&Sha256::digest(client_event_id.as_bytes())));
     let actor = json!({"kind": "user", "id": ctx.identity.login});
@@ -738,7 +738,7 @@ async fn send(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Value
         .map_err(|e| failure(e, SEND_ROOM, SEND_FAILED))?;
     // A retried message was answered (or is being) the first time: nothing more is started.
     if !idempotent {
-        tokio::spawn(rooms::dispatch(layer.clone(), room, event.clone()));
+        tokio::spawn(rooms::dispatch(layer.clone(), room, event.clone(), place));
     }
     Ok(json!({
         "event": event_json(&event, idempotent),

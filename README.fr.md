@@ -18,7 +18,7 @@
 
 Vos conversations restent chez vous. Seuls les messages envoyés au modèle partent chez le fournisseur que vous avez choisi, ou nulle part avec un modèle local.
 
-**[Installer neo](docs/fr/installation/README.md)** · **[Documentation](docs/fr/README.md)** · **[Contribuer](CONTRIBUTING.fr.md)**
+**[Installer neo](docs/fr/installation/README.md)** · **[Documentation](https://nikkoakstd.github.io/neo/fr/)** · **[Contribuer](CONTRIBUTING.fr.md)**
 
 ## Ce que vous pouvez faire
 

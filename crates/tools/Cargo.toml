@@ -17,7 +17,7 @@ url = "2"
 regex = { version = "1.13", default-features = false, features = ["std", "perf", "unicode"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
 ignore = "0.4"
-lopdf = { version = "0.47", default-features = false }
+lopdf = { version = "0.48", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = "0.42"
 

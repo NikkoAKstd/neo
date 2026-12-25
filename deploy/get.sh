@@ -4,7 +4,7 @@
 #   Première installation (VPS Linux x86_64), une seule commande :
 #     curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login EMAIL
 #   Mise à jour, depuis la CLI :
-#     neo update            (--check pour voir seulement, --tag vX.Y.Z pour une version précise)
+#     neo update            (--check pour voir seulement, --tag vX.Y.Z ou vX.Y.Z-rc.N pour une version précise)
 #   macOS (Apple Silicon ou Intel) : même commande sans sudo ; installe `neo` et `neo-server` dans ~/.local.
 #
 # Usage : get.sh [--tag vX.Y.Z] [--repo proprietaire/depot] [--check] [--force] [--download-only]
@@ -85,10 +85,25 @@ gh_curl() {
 
 if [ -n "$TAG" ]; then WHICH=tags/$TAG; else WHICH=latest; fi
 release_json() { gh_curl -H "Accept: application/vnd.github+json" "$API/repos/$1/releases/$WHICH"; }
-if ! JSON=$(release_json "$REPO" 2>/dev/null); then
+# GitHub refuse un jeton expiré (401) même pour un dépôt public : second essai sans jeton.
+find_release() { # DÉPÔT
+    JSON=$(release_json "$1" 2>/dev/null) && return 0
+    [ -n "$TOKEN" ] || return 1
+    local kept=$TOKEN
+    TOKEN=
+    if JSON=$(release_json "$1" 2>/dev/null); then
+        info "Jeton GitHub refusé (expiré ?) : ignoré, le dépôt est public"
+        return 0
+    fi
+    TOKEN=$kept
+    return 1
+}
+if ! find_release "$REPO"; then
+    ASKED=$REPO
     [ "$REPO" != NikkoAKstd/neo ] || REPO=$OLD_REPO
-    JSON=$(release_json "$REPO") ||
-        die "release introuvable ($REPO, ${TAG:-dernière}) : dépôt privé sans jeton (GH_TOKEN, gh auth login), ou pas de release"
+    if [ "$REPO" = "$ASKED" ] || ! find_release "$REPO"; then
+        die "release introuvable ($ASKED, ${TAG:-dernière}) : pas de réseau, pas de release, ou dépôt privé sans jeton valable (GH_TOKEN, gh auth login)"
+    fi
 fi
 LATEST=$(printf '%s\n' "$JSON" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$LATEST" ] || die "réponse GitHub inattendue"
@@ -107,12 +122,24 @@ for c in /usr/local/bin/neo "$PREFIX/bin/neo" /usr/local/bin/hermes "$PREFIX/bin
 done
 CURRENT=${CURRENT#v}
 LATEST_NUM=${LATEST#v}
+# Une préversion (1.14.0-rc.2) installée est plus récente que la dernière version stable (1.13.0) : pas de retour en arrière,
+# sauf avec --tag ou --force.
+AHEAD=0
+case $CURRENT in
+    *-rc.*)
+        base=${CURRENT%%-*}
+        if [ -z "$TAG" ] && [ "$base" != "$LATEST_NUM" ] &&
+            [ "$(printf '%s\n%s\n' "$base" "$LATEST_NUM" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1)" = "$base" ]; then AHEAD=1; fi
+        ;;
+esac
 
 if [ "$CHECK" = 1 ]; then
     if [ -z "$CURRENT" ]; then
         echo "Aucune installation détectée. Dernière release : $LATEST"
     elif [ "$CURRENT" = "$LATEST_NUM" ]; then
         echo "À jour : $CURRENT"
+    elif [ "$AHEAD" = 1 ]; then
+        echo "À jour : $CURRENT (préversion, plus récente que $LATEST_NUM)"
     else
         echo "Mise à jour disponible : $CURRENT -> $LATEST_NUM   (neo update)"
     fi
@@ -120,7 +147,7 @@ if [ "$CHECK" = 1 ]; then
 fi
 # macOS, juste après `hermes update` : le binaire est à jour, mais sous l'ancien nom seulement. On finit le travail.
 if [ "$OS" = Darwin ] && [ -f "$PREFIX/bin/hermes" ] && [ ! -e "$PREFIX/bin/neo" ]; then FORCE=1; fi
-if [ "$CURRENT" = "$LATEST_NUM" ] && [ "$FORCE" != 1 ] && [ "$DOWNLOAD_ONLY" != 1 ]; then
+if { [ "$CURRENT" = "$LATEST_NUM" ] || [ "$AHEAD" = 1 ]; } && [ "$FORCE" != 1 ] && [ "$DOWNLOAD_ONLY" != 1 ]; then
     echo "Déjà à jour ($CURRENT). --force pour réinstaller."
     exit 0
 fi
@@ -131,8 +158,8 @@ assets() {
         /"url": *"https?:\/\/[^"]*\/repos\/[^"]*\/releases\/assets\/[0-9]+"/ { match($0, /https?:[^"]*/); u = substr($0, RSTART, RLENGTH) }
         /"name": *"/ { match($0, /"name": *"[^"]*"/); n = substr($0, RSTART, RLENGTH); sub(/^"name": *"/, "", n); sub(/"$/, "", n); if (n ~ want) print n " " u }'
 }
-ARCHIVE_LINE=$(assets "^neo-.*-$SUFFIX\\.tar\\.gz\$" | head -n1)
-SUM_LINE=$(assets "^neo-.*-$SUFFIX\\.tar\\.gz\\.sha256\$" | head -n1)
+ARCHIVE_LINE=$(assets "^neo-.*-${SUFFIX}[.]tar[.]gz\$" | head -n1)
+SUM_LINE=$(assets "^neo-.*-${SUFFIX}[.]tar[.]gz[.]sha256\$" | head -n1)
 [ -n "$ARCHIVE_LINE" ] || die "la release $LATEST n'a pas d'archive $SUFFIX"
 [ -n "$SUM_LINE" ] || die "la release $LATEST n'a pas de somme de contrôle pour $SUFFIX : archive refusée"
 
@@ -204,7 +231,9 @@ else
     MODE=()
 fi
 run_install() { (cd "$SRC" && "$@" ./install.sh ${MODE[@]+"${MODE[@]}"} ${PASS[@]+"${PASS[@]}"}); }
-# L'installation est interactive : sous `curl | bash`, l'entrée standard est le tube.
+# L'installation est interactive : sous `curl | bash`, l'entrée standard est le tube, où bash lit AUSSI ce script. Le bloc
+# { … exit } est lu en entier avant d'être exécuté : sans lui, la suite du script serait attendue au clavier.
+{
 if [ ! -t 0 ] && { : </dev/tty; } 2>/dev/null; then exec </dev/tty; fi
 if [ "$(id -u)" -eq 0 ]; then
     info "Installation (root) : install.sh ${MODE[*]:-} ${PASS[*]:-}"
@@ -216,3 +245,5 @@ else
     dest=$(keep)
     die "ni root ni sudo : l'archive est dans $dest ; en root : cd $dest && ./install.sh ${MODE[*]:-} ${PASS[*]:-}"
 fi
+exit 0
+}

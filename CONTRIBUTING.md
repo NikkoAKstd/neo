@@ -44,14 +44,14 @@ npm run dev                       # http://localhost:3000 (hot reload)
 
 ### 1. Fork and branch
 ```bash
-git checkout -b feat/my-feature
+git checkout -b feat/my-feature origin/develop
 # or fix/my-fix, docs/my-page, chore/...
 ```
 
 ### 2. Atomic, signed-off commits
 - One commit = one logical change
 - Conventional message: `type(scope): description`
-  - Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `chore`, `security`
+  - Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `style`, `revert`, `security`
   - Example: `feat(server): add timeout config for tool approvals`
 - **Sign off**: `git commit -s` (DCO, Developer Certificate of Origin)
 
@@ -65,14 +65,9 @@ scripts/ci-local.sh --only fmt         # a single step
 ```bash
 git push origin feat/my-feature
 ```
-Open the PR against `main` (not `release/*`).
+Open the PR against **`develop`** and fill in the template.
 
-In the description:
-- What the change does
-- The linked issue (`Fixes #123` or `Relates to #123`)
-- Tests added or changed
-- Screenshots if the interface changes
-- Checklist: `tests pass`, `clippy clean`, `fmt ok`, `doc updated`
+**The title counts**: `type(scope): description`. It becomes the commit, the release note and the next version number (`feat` → minor, `fix` → patch, `!` → breaking change). CI checks it. [All the types](docs/contributing/ci-cd.md#branches-and-versions).
 
 ---
 
@@ -176,8 +171,9 @@ scripts/linux-test.sh --privileged --release -p neo-server --test soak_tools -- 
 
 ## Releases and versions
 
-- **SemVer**: `MAJOR.MINOR.PATCH` (Cargo.toml of the workspace)
-- **Publishing**: on merge to `main`, when the version has changed (`scripts/bump-version.sh`). See [checks and releases](docs/contributing/ci-cd.md)
+- **SemVer**: `MAJOR.MINOR.PATCH`
+- **Automatic**: the titles of the pull requests decide the next number; never change it yourself
+- **`develop`** publishes release candidates (`1.14.0-rc.1`), **`main`** stable versions. See [checks and releases](docs/contributing/ci-cd.md)
 - **Linux archive**: `scripts/package-release.sh`
 
 ---
