@@ -30,7 +30,7 @@ scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
 | `deny`, `audit` | licences et vulnérabilités (sautées si `cargo-deny` ou `cargo-audit` manque) |
 | `privileged` | confinement du démon d'outils (Linux, cgroup v2) |
 
-Sur GitHub, `ci.yml` vérifie aussi le code propre à macOS, depuis Linux (tâche `macos`).
+Sur GitHub, `ci.yml` vérifie aussi le code propre à macOS, depuis Linux (tâche `macos`), et lance les tests de la base et du serveur sur PostgreSQL, répartis entre deux machines (`scripts/test-shard.sh`) ; le contrôle `postgres` en fait le bilan.
 
 Il faut la version de Rust de `rust-toolchain.toml` et Node 22. `target/` peut dépasser 50 Go : voir [`CLAUDE.md`](../../../CLAUDE.md).
 
@@ -89,7 +89,11 @@ L'extension est aussi publiée sur le Visual Studio Marketplace et Open VSX, pou
 
 ### Si une publication échoue
 
-Relancez la tâche en échec (*Actions › Release › Re-run failed jobs*). Les archives macOS et l'extension VS Code s'ajoutent à une version déjà publiée : leur échec ne bloque pas celle de Linux.
+Relancez la tâche en échec (*Actions › Release › Re-run failed jobs*). Les autres archives, l'image Docker et l'extension VS Code s'ajoutent à une version déjà publiée : leur échec ne bloque pas Linux x86_64.
+
+Tout se compile en même temps, sur une machine par système et par architecture. macOS attend souvent une machine : GitHub abandonne au bout d'une quinzaine de minutes, et il faut relancer la tâche plus tard.
+
+Pour essayer toute la construction sans rien publier : *Actions › Release › Run workflow*. Les archives restent dans les artefacts de l'exécution, et l'image Docker en est faite puis démarrée.
 
 ## Dépendances
 

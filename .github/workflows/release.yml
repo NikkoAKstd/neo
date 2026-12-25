@@ -8,6 +8,10 @@ name: Release
 # Le numéro est écrit dans un commit « release: » qui n'existe que sous le tag : les branches sont protégées, et ce commit ne
 # change que la version. Actions > Release > Run workflow : construit les archives en artefacts, ne publie rien.
 #
+# Linux x86_64, Linux arm64 et les deux macOS se compilent EN MÊME TEMPS : chacun écrit la version de son côté
+# (scripts/release-commit.sh, même commit partout). Le job `linux` crée la release ; les autres y joignent leurs fichiers
+# quand elle existe (scripts/release-attach.sh). L'image Docker prend les binaires des deux archives Linux.
+#
 # Une version = archives Linux et macOS (x86_64 et arm64) + extension VS Code + get.sh + sommes de contrôle, et l'image
 # Docker (amd64 et arm64) sur ghcr.io.
 # Installation : `curl -fsSL …/releases/latest/download/get.sh | sudo bash`, puis `neo update` (deploy/get.sh).
@@ -68,15 +72,7 @@ jobs:
       # Avant la compilation, pour que les binaires et l'archive portent le numéro ; poussé seulement à la publication.
       - name: Écrire la version
         if: needs.plan.outputs.publish == 'true'
-        env:
-          TAG: ${{ needs.plan.outputs.tag }}
-          VERSION: ${{ needs.plan.outputs.version }}
-        run: |
-          scripts/bump-version.sh "$VERSION"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -aqm "release: $VERSION"
-          git tag "$TAG"
+        run: scripts/release-commit.sh ${{ needs.plan.outputs.tag }}
 
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
@@ -144,20 +140,23 @@ jobs:
           gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/get.sh \
             --title "$TAG" --notes-file notes.md --verify-tag $kind
 
-  # Linux arm64 : compilé sur un runner arm64, qui lance les binaires avant de les publier. Comme macOS, jamais bloquant :
-  # s'il échoue, on relance ce job seul.
+  # Linux arm64 : compilé sur un runner arm64, qui lance les binaires avant de les publier. Comme macOS, jamais bloquant
+  # pour la release Linux x86_64 ; s'il échoue, on relance ce job seul.
   linux-arm64:
-    needs: [plan, linux]
+    needs: plan
     if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
+      actions: read # où en est le job `linux`
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.plan.outputs.tag }} # vide à la main : la branche choisie
           fetch-depth: 0
+      - name: Écrire la version
+        if: needs.plan.outputs.publish == 'true'
+        run: scripts/release-commit.sh ${{ needs.plan.outputs.tag }}
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
           targets: aarch64-unknown-linux-gnu
@@ -192,18 +191,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: gh release upload "$TAG" dist/*-aarch64-linux.tar.gz dist/*-aarch64-linux.tar.gz.sha256 --clobber
+        run: scripts/release-attach.sh "$TAG" dist/*-aarch64-linux.tar.gz dist/*-aarch64-linux.tar.gz.sha256
 
-  # Image Docker (ghcr.io/<propriétaire>/neo), pour le déploiement Kubernetes. `latest` : versions stables seulement.
+  # Image Docker (ghcr.io/<propriétaire>/neo), pour le déploiement Kubernetes, faite des deux archives Linux : rien n'est
+  # recompilé. `latest` : versions stables seulement. À la main : construite et essayée, pas publiée.
   image:
-    needs: [plan, linux]
-    if: needs.plan.outputs.publish == 'true'
+    needs: [plan, linux, linux-arm64]
+    if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/docker.yml
     with:
       tag: ${{ needs.plan.outputs.tag }}
+      push: ${{ needs.plan.outputs.publish == 'true' }}
+      prebuilt: true
 
   # Kit Docker Sandboxes (ghcr.io/<propriétaire>/neo-sandbox), versions stables seulement, fait des deux archives Linux.
   sandbox-kit:
@@ -292,36 +294,43 @@ jobs:
         if: ${{ !cancelled() && !contains(needs.plan.outputs.tag, '-rc.') && env.OVSX_PAT != '' }}
         run: npx --yes ovsx@1.5.0 publish --skip-duplicate ../../dist/neo-vscode.vsix
 
-  # macOS : jamais bloquant pour la release Linux, déjà publiée quand ce job démarre ; s'il échoue, on relance ce job
-  # seul (Re-run) : les archives sont ajoutées à la release existante (--clobber).
+  # macOS : une machine par architecture, dès le début. Jamais bloquant pour la release Linux ; si l'une échoue (GitHub
+  # manque parfois de machines Mac), on relance ce job seul (Re-run) : l'archive est ajoutée à la release existante.
   macos:
-    needs: [plan, linux]
+    needs: plan
     if: needs.plan.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && inputs.macos)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
     runs-on: macos-latest # Apple Silicon ; la cible x86_64 se compile depuis ce runner (macos-14 était refusé : « configuration not supported »)
     timeout-minutes: 60
     permissions:
+      actions: read # où en est le job `linux`
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.plan.outputs.tag }} # vide à la main : la branche choisie
           fetch-depth: 0
+      - name: Écrire la version
+        if: needs.plan.outputs.publish == 'true'
+        run: scripts/release-commit.sh ${{ needs.plan.outputs.tag }}
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.arch }}-apple-darwin
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
       - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Archive aarch64 (l'interface web est construite ici)
-        run: scripts/package-release-macos.sh --target aarch64-apple-darwin
-      - name: Archive x86_64 (interface déjà construite)
-        run: scripts/package-release-macos.sh --target x86_64-apple-darwin
+      - name: Archive macOS
+        run: scripts/package-release-macos.sh --target ${{ matrix.arch }}-apple-darwin
       - uses: actions/upload-artifact@v7
         with:
-          name: neo-macos
+          name: neo-macos-${{ matrix.arch }}
           path: dist/*
           retention-days: 14
       - name: Joindre à la release
@@ -329,7 +338,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: gh release upload "$TAG" dist/*-macos.tar.gz dist/*-macos.tar.gz.sha256 --clobber
+        run: scripts/release-attach.sh "$TAG" dist/*-macos.tar.gz dist/*-macos.tar.gz.sha256
 
   # Formule Homebrew : versions stables seulement, et seulement si le secret HOMEBREW_TAP_TOKEN (écriture sur le dépôt
   # <propriétaire>/homebrew-tap) existe. Sans lui, rien n'est fait.
