@@ -4,12 +4,11 @@
 
 Un `Ingress` HTTPS mène à `oauth2-proxy`, un programme qui gère la connexion et tourne dans le même pod que neo. Lui seul peut joindre le serveur.
 
-> **À savoir.** L'image a été construite et lancée, et les fichiers de déploiement validés contre les schémas de Kubernetes 1.30. Ce déploiement n'a **jamais tourné sur un vrai cluster** : regardez de près la première connexion. Pour essayer le parcours SSO sur votre poste avant : [banc d'essai local](../../../deploy/local-sso/README.md).
+> **À savoir.** L'image a été construite et lancée, et le chart Helm validé contre les schémas de Kubernetes 1.30. Ce déploiement n'a **jamais tourné sur un vrai cluster** : regardez de près la première connexion. Pour essayer le parcours SSO sur votre poste avant : [banc d'essai local](../../../deploy/local-sso/README.md).
 
 ## Ce qu'il vous faut
 
-- Un cluster Kubernetes, `kubectl`, un contrôleur d'Ingress et un certificat pour votre nom de domaine.
-- Un registre d'images où vous pouvez publier, et Docker avec BuildKit pour construire l'image.
+- Un cluster Kubernetes (1.30 ou plus), `kubectl`, [Helm](https://helm.sh) 3, un contrôleur d'Ingress et un certificat pour votre nom de domaine.
 - Le droit de déclarer une application chez votre fournisseur d'identité.
 - Une clé d'API pour le modèle.
 
@@ -17,36 +16,52 @@ Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, 
 
 ## Installer
 
-1. **Déclarez l'application** chez le fournisseur d'identité : type « application web », flux « authorization code », client *confidentiel*. L'adresse de redirection est `https://<hôte>/oauth2/callback`, où `<hôte>` est le nom de l'Ingress. Notez l'identifiant et le secret du client, et l'adresse de l'émetteur (*issuer*).
+1. **Déclarez l’application** chez le fournisseur d’identité : type « application web », flux « authorization code », client *confidentiel*. L’adresse de redirection est `https://<hôte>/oauth2/callback`, où `<hôte>` est le nom de l’Ingress. Notez l’identifiant et le secret du client, et l’adresse de l’émetteur (*issuer*).
 
-2. **Construisez et publiez l'image** depuis le dépôt :
-
-   ```bash
-   scripts/docker-build.sh --push --tag registre.example.com/neo:X.Y.Z
-   ```
-
-3. **Préparez les fichiers** (git les ignore) :
+2. **Créez l’espace de noms et les secrets**:
 
    ```bash
-   cd deploy/kubernetes/ingress
-   cp llm.env.example llm.env                  # la clé du modèle
-   cp sso.env.example sso.env                  # le fournisseur : voir les recettes plus bas
-   cp sso-secret.env.example sso-secret.env    # secret du client et secret du cookie
+   kubectl create namespace neo
+   kubectl label namespace neo pod-security.kubernetes.io/enforce=restricted
+   kubectl -n neo create secret generic neo-llm --from-literal=OPEN_ROUTER_KEY=sk-or-...
+   kubectl -n neo create secret generic neo-sso \
+     --from-literal=OAUTH2_PROXY_CLIENT_SECRET=... \
+     --from-literal=OAUTH2_PROXY_COOKIE_SECRET="$(python3 -c 'import os,base64;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')"
    ```
 
-   La commande qui génère le secret du cookie est dans `sso-secret.env.example`. Le nom de la variable dans `llm.env` doit être celui de `llm.api_key_env` dans `config.seed.yaml`.
+3. **Écrivez vos réglages**, `values.yaml`:
 
-4. **Réglez `config.seed.yaml`** : `auth.allowed_logins` reçoit des adresses e-mail, ou `*@example.com` pour tout un domaine. Une liste vide refuse tout le monde. Ajustez aussi `llm:`. Laissez `identity_header: x-forwarded-email`.
+   ```yaml
+   variant: ingress
+   allowedLogins: ["*@example.com"]   # adresses e-mail, ou tout un domaine
+   llm:
+     baseUrl: https://openrouter.ai/api/v1
+     model: openai/gpt-4o-mini
+     apiKeyEnv: OPEN_ROUTER_KEY
+   secrets:
+     llm: { existingSecret: neo-llm }
+     sso: { existingSecret: neo-sso }
+   ingress:
+     host: neo.example.com
+     className: nginx
+     tlsSecretName: neo-tls
+     # annotations: { cert-manager.io/cluster-issuer: letsencrypt }
+   sso:
+     env:
+       OAUTH2_PROXY_OIDC_ISSUER_URL: https://example.okta.com/oauth2/default
+       OAUTH2_PROXY_CLIENT_ID: <client id>
+       OAUTH2_PROXY_EMAIL_DOMAINS: example.com
+   ```
 
-5. **Réglez `ingress.yaml`** : le nom d'hôte (à deux endroits), `ingressClassName` et le certificat (Secret `neo-tls`, ou l'annotation cert-manager). Les annotations nginx allongent les délais pour le WebSocket du chat ; avec un autre contrôleur, réglez l'équivalent.
+   Le chart écrit l'adresse de redirection d'après `ingress.host`, ainsi que l'`identity_header` du serveur. Les annotations par défaut allongent les délais de nginx pour le WebSocket du chat ; avec un autre contrôleur, réglez l'équivalent.
 
-6. **Indiquez votre image** dans `kustomization.yaml`, section `images:`. Si le cluster n'a pas de stockage par défaut, ajoutez `storageClassName` dans `deploy/kubernetes/base/storage.yaml`.
-
-7. **Déployez**, depuis la racine du dépôt :
+4. **Installez**:
 
    ```bash
-   kubectl apply -k deploy/kubernetes/ingress
-   ```
+   helm install neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml
+   ```yaml
+
+   Depuis un clone du dépôt, remplacez l’adresse et `--version` par `deploy/helm/neo`.
 
 ### Deux verrous
 
@@ -70,41 +85,40 @@ Ouvrez l'adresse de l'Ingress : vous passez par la page de connexion de l'entrep
 
 ## Recettes par fournisseur (`sso.env`)
 
+Ce sont des clés de `sso.env` dans `values.yaml` ; le chart écrit lui-même l'adresse de redirection.
+
 **Okta** (serveur d'autorisation `default` ou personnalisé ; application OIDC « Web ») :
 
-```
-OAUTH2_PROXY_PROVIDER=oidc
-OAUTH2_PROXY_OIDC_ISSUER_URL=https://<org>.okta.com/oauth2/default
-OAUTH2_PROXY_CLIENT_ID=<client id>
-OAUTH2_PROXY_REDIRECT_URL=https://<hôte>/oauth2/callback
-OAUTH2_PROXY_EMAIL_DOMAINS=example.com
+```yaml
+OAUTH2_PROXY_PROVIDER: oidc
+OAUTH2_PROXY_OIDC_ISSUER_URL: https://<org>.okta.com/oauth2/default
+OAUTH2_PROXY_CLIENT_ID: <client id>
+OAUTH2_PROXY_EMAIL_DOMAINS: example.com
 # Groupes (facultatif) : ajoutez la revendication « groups » au serveur d'autorisation, puis
-# OAUTH2_PROXY_SCOPE=openid email profile groups
-# OAUTH2_PROXY_ALLOWED_GROUPS=neo
+# OAUTH2_PROXY_SCOPE: openid email profile groups
+# OAUTH2_PROXY_ALLOWED_GROUPS: neo
 ```
 
 **Microsoft Entra ID** (inscription d'application, plateforme « Web », secret client) :
 
-```
-OAUTH2_PROXY_PROVIDER=oidc
-OAUTH2_PROXY_OIDC_ISSUER_URL=https://login.microsoftonline.com/<tenant id>/v2.0
-OAUTH2_PROXY_CLIENT_ID=<application (client) id>
-OAUTH2_PROXY_REDIRECT_URL=https://<hôte>/oauth2/callback
-OAUTH2_PROXY_EMAIL_DOMAINS=example.com
+```yaml
+OAUTH2_PROXY_PROVIDER: oidc
+OAUTH2_PROXY_OIDC_ISSUER_URL: https://login.microsoftonline.com/<tenant id>/v2.0
+OAUTH2_PROXY_CLIENT_ID: <application (client) id>
+OAUTH2_PROXY_EMAIL_DOMAINS: example.com
 # La revendication « email » n'est pas toujours présente : ajoutez-la (Configuration des jetons > revendication
 # facultative `email`) ou lisez le nom d'utilisateur :
-# OAUTH2_PROXY_OIDC_EMAIL_CLAIM=preferred_username
+# OAUTH2_PROXY_OIDC_EMAIL_CLAIM: preferred_username
 # Groupes : l'identifiant d'objet du groupe, OAUTH2_PROXY_ALLOWED_GROUPS=<object id>
 ```
 
 **Keycloak** (client OpenID Connect, « Client authentication » activée, URI de redirection valide) :
 
-```
-OAUTH2_PROXY_PROVIDER=keycloak-oidc
-OAUTH2_PROXY_OIDC_ISSUER_URL=https://<keycloak>/realms/<realm>
-OAUTH2_PROXY_CLIENT_ID=<client id>
-OAUTH2_PROXY_REDIRECT_URL=https://<hôte>/oauth2/callback
-OAUTH2_PROXY_EMAIL_DOMAINS=example.com
+```yaml
+OAUTH2_PROXY_PROVIDER: keycloak-oidc
+OAUTH2_PROXY_OIDC_ISSUER_URL: https://<keycloak>/realms/<realm>
+OAUTH2_PROXY_CLIENT_ID: <client id>
+OAUTH2_PROXY_EMAIL_DOMAINS: example.com
 # Groupes : un mappeur « Group Membership » dans le client, puis OAUTH2_PROXY_ALLOWED_GROUPS=/neo
 ```
 
@@ -114,7 +128,7 @@ Toutes les options d'oauth2-proxy se posent ainsi, sous la forme `OAUTH2_PROXY_<
 
 ## Ouvrir des routes au-delà de la page de connexion
 
-Certains appels ne viennent pas d'un navigateur : ils prouvent leur droit à neo, pas au SSO. Il faut alors dire à `oauth2-proxy` de les laisser passer, avec `OAUTH2_PROXY_SKIP_AUTH_ROUTES` dans `sso.env`. **Une seule ligne** pour tout ce que vous ouvrez, séparé par des virgules :
+Certains appels ne viennent pas d'un navigateur : ils prouvent leur droit à neo, pas au SSO. Il faut alors dire à `oauth2-proxy` de les laisser passer, avec `OAUTH2_PROXY_SKIP_AUTH_ROUTES` sous `sso.env` dans `values.yaml`. **Une seule ligne** pour tout ce que vous ouvrez, séparé par des virgules :
 
 | Pour | À ajouter |
 |---|---|
@@ -127,13 +141,13 @@ Certains appels ne viennent pas d'un navigateur : ils prouvent leur droit à neo
 
 ### Ouvrir le terminal : `neo --server`
 
-Mettez la ligne du tableau dans `sso.env`, puis réappliquez (`kubectl apply -k deploy/kubernetes/ingress`). Rien à changer chez le fournisseur d'identité : Okta, Entra ID, Keycloak et les autres voient la même application et la même adresse de redirection.
+Mettez la ligne du tableau sous `sso.env` dans `values.yaml`, puis réappliquez (`helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml`). Rien à changer chez le fournisseur d'identité : Okta, Entra ID, Keycloak et les autres voient la même application et la même adresse de redirection.
 
 Chaque personne lance ensuite, sur sa machine :
 
 ```bash
 neo --server https://<hôte>
-```
+```yaml
 
 Son navigateur s'ouvre sur la page de connexion de l'entreprise, puis lui dit de revenir au terminal. Les commandes suivantes ne demandent plus rien pendant 12 heures. Détail : [serveur distant](../cli.md#serveur-distant--neo---server).
 
@@ -153,27 +167,26 @@ Son navigateur s'ouvre sur la page de connexion de l'entreprise, puis lui dit de
 
 ## Changer la configuration ensuite
 
-`config.seed.yaml` n'est copié qu'au **premier** démarrage. Après, c'est le fichier du volume, `/data/config.yaml`, qui compte. Voir [Modifier la configuration](kubernetes-options.md#modifier-la-configuration).
+Le chart ne pose `config.yaml` qu'au **premier** démarrage. Après, c'est le fichier du volume, `/data/config.yaml`, qui compte. Voir [Modifier la configuration](kubernetes-options.md#modifier-la-configuration).
 
 ## Mettre à jour
 
 1. Sauvegardez le volume `neo-data` (voir [Sauvegarder](kubernetes-options.md#sauvegarder)).
-2. Construisez et publiez la nouvelle image.
-3. Changez `newTag` dans `kustomization.yaml`, puis `kubectl apply -k deploy/kubernetes/ingress`.
+2. `helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml`
 
 La base est convertie au démarrage si besoin.
 
 ## Revenir en arrière
 
-Remettez l'ancien `newTag` et réappliquez. **Limite** : une version plus ancienne refuse une base déjà convertie par une plus récente ; il faut alors restaurer aussi le volume.
+`helm rollback neo -n neo`. **Limite** : une version plus ancienne refuse une base déjà convertie par une plus récente ; il faut alors restaurer aussi le volume.
 
 ## Désinstaller
 
 ```bash
-kubectl delete -k deploy/kubernetes/ingress
+helm uninstall neo -n neo
 ```
 
-**Cette commande supprime l'espace de noms `neo` et son volume, donc toutes vos données.** Pour les garder, supprimez seulement le reste : `kubectl -n neo delete deployment,service,ingress neo`. Retirez aussi l'application chez le fournisseur d'identité.
+Le volume, donc vos données, est **gardé** ; `kubectl delete namespace neo` le supprime aussi. Retirez aussi l'application chez le fournisseur d'identité.
 
 ## Et ensuite
 

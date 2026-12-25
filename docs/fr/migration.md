@@ -141,8 +141,7 @@ hermes-agent et n'est jamais touché.
 
 ### Sur Kubernetes, dans Docker Sandboxes
 
-Un volume ne change pas de nom tout seul : voir [Venir de Hermes-rust (Kubernetes)](installation/kubernetes-options.md#venir-de-hermes-rust) et
-[Venir de Hermes-rust (Docker Sandboxes)](installation/docker-sandboxes.md#venir-de-hermes-rust).
+Un volume ne change pas de nom tout seul : voir [Venir de Hermes-rust (Docker Sandboxes)](installation/docker-sandboxes.md#venir-de-hermes-rust).
 
 ### Ce qui marche encore sous l'ancien nom
 

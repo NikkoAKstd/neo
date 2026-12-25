@@ -105,6 +105,26 @@ if ! echo "$out" | grep -q BLOQUÉ && grep -q "tools-namespaces allow" "$T/insta
 
 out=$(NEO_CURRENT_VERSION=1.1.0 run --download-only --dir "$T/dl"); [ -f "$T/dl/VERSION" ] && [ ! -s "$T/install.log.2" ] && pass "--download-only décompresse sans installer" || fail "download-only : $out"
 
+# Image Docker ou sandbox : le fichier repère refuse l'installation, --check dit comment faire, même sans archive (arm64).
+for kind in docker docker-sandbox homebrew; do
+    echo $kind >"$T/kind"
+    rm -f "$T/install.log"
+    out=$(NEO_INSTALL_KIND_FILE="$T/kind" NEO_CURRENT_VERSION=1.1.0 run); rc=$?
+    [ $rc -ne 0 ] && echo "$out" | grep -q "pas de mise à jour ici" && [ ! -e "$T/install.log" ] && pass "$kind : rien n'est installé" || fail "$kind ($rc) : $out"
+done
+printf '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo riscv64 ;; esac\n' >"$T/nobin/uname"; chmod +x "$T/nobin/uname"
+echo docker-sandbox >"$T/kind"
+out=$(NEO_INSTALL_KIND_FILE="$T/kind" NEO_CURRENT_VERSION=1.1.0 run --check); echo "$out" | grep -q "recréez le sandbox" && pass "--check dit comment mettre à jour, sur toute plateforme" || fail "--check sandbox : $out"
+rm "$T/nobin/uname"
+
+# Linux arm64 (uname simulé) : son archive est prise, pas celle de x86_64.
+printf '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo aarch64 ;; esac\n' >"$T/nobin/uname"; chmod +x "$T/nobin/uname"
+out=$(run --download-only --dir "$T/dl-arm"); echo "$out" | grep -q "n'a pas d'archive aarch64-linux" && pass "arm64 : l'archive x86_64 n'est pas prise" || fail "arm64 sans archive : $out"
+sed -i s/x86_64-linux/aarch64-linux/ "$T/www/repos/o/r/releases/latest" "$T/www/repos/o/r/releases/assets/2"
+out=$(run --download-only --dir "$T/dl-arm"); rc=$?
+[ $rc -eq 0 ] && echo "$out" | grep -q "aarch64-linux" && pass "arm64 : archive aarch64-linux installée" || fail "arm64 ($rc) : $out"
+rm "$T/nobin/uname"; mk_release v1.2.0
+
 # Une installation Hermes-rust, l'ancien nom : version lue par son enveloppeur ; un AUTRE programme `neo` est ignoré.
 mkdir -p "$T/home/.local/bin"
 printf '#!/bin/sh\necho "hermes 0.61.0"\n' >"$T/home/.local/bin/hermes"; chmod +x "$T/home/.local/bin/hermes"

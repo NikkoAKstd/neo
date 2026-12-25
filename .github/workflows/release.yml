@@ -8,7 +8,8 @@ name: Release
 # Le numéro est écrit dans un commit « release: » qui n'existe que sous le tag : les branches sont protégées, et ce commit ne
 # change que la version. Actions > Release > Run workflow : construit les archives en artefacts, ne publie rien.
 #
-# Une version = archive Linux x86_64 + archives macOS (arm64 et x86_64) + extension VS Code + get.sh + sommes de contrôle.
+# Une version = archives Linux et macOS (x86_64 et arm64) + extension VS Code + get.sh + sommes de contrôle, et l'image
+# Docker (amd64 et arm64) sur ghcr.io.
 # Installation : `curl -fsSL …/releases/latest/download/get.sh | sudo bash`, puis `neo update` (deploy/get.sh).
 
 on:
@@ -143,6 +144,115 @@ jobs:
           gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/get.sh \
             --title "$TAG" --notes-file notes.md --verify-tag $kind
 
+  # Linux arm64 : compilé sur un runner arm64, qui lance les binaires avant de les publier. Comme macOS, jamais bloquant :
+  # s'il échoue, on relance ce job seul.
+  linux-arm64:
+    needs: [plan, linux]
+    if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }} # vide à la main : la branche choisie
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: cargo-zigbuild et zig
+        run: |
+          pip install --user --break-system-packages cargo-zigbuild ziglang
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Archive Linux arm64
+        run: scripts/package-release.sh --target aarch64-unknown-linux-gnu
+      - name: Les binaires démarrent
+        run: |
+          target/aarch64-unknown-linux-gnu/release/neo --version
+          target/aarch64-unknown-linux-gnu/release/neo-server --version
+          mkdir -p smoke && tar xzf dist/neo-*-aarch64-linux.tar.gz -C smoke rtk && smoke/rtk/rtk --version
+          cd dist && for f in neo-*-aarch64-linux.tar.gz; do sha256sum "$f" | tee "$f.sha256"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: neo-linux-arm64
+          path: dist/*
+          retention-days: 14
+      - name: Joindre à la release
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: gh release upload "$TAG" dist/*-aarch64-linux.tar.gz dist/*-aarch64-linux.tar.gz.sha256 --clobber
+
+  # Image Docker (ghcr.io/<propriétaire>/neo), pour le déploiement Kubernetes. `latest` : versions stables seulement.
+  image:
+    needs: [plan, linux]
+    if: needs.plan.outputs.publish == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+
+  # Kit Docker Sandboxes (ghcr.io/<propriétaire>/neo-sandbox), versions stables seulement, fait des deux archives Linux.
+  sandbox-kit:
+    needs: [plan, linux, linux-arm64]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+      - uses: docker/setup-qemu-action@v3 # les `RUN` du kit s'exécutent aussi pour arm64
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          gh release download "$TAG" -D release -p "neo-$TAG-*-linux.tar.gz" -p "neo-$TAG-*-linux.tar.gz.sha256"
+          scripts/docker-sandbox-publish.sh "$TAG" release "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo-sandbox"
+
+  # Chart Helm (oci://ghcr.io/<propriétaire>/charts/neo), versions stables seulement, après l'image qu'il désigne.
+  chart:
+    needs: [plan, image]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm package deploy/helm/neo --version "$VERSION" --app-version "$VERSION" -d dist
+          helm push "dist/neo-$VERSION.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+
   # Extension VS Code : un .vsix joint à la release déjà publiée ; comme macOS, jamais bloquant.
   vscode:
     needs: [plan, linux]
@@ -151,6 +261,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    env: # au niveau du job : le `if` d'une étape ne voit pas l'`env` de cette étape
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
     defaults:
       run:
         working-directory: editors/vscode
@@ -170,6 +283,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: gh release upload "$TAG" ../../dist/neo-vscode.vsix --clobber
+      # Marketplace et Open VSX : versions stables seulement (ils refusent un suffixe -rc.N), et seulement si le secret
+      # du jeton existe. Sans lui, l'étape est sautée.
+      - name: Publier sur le Visual Studio Marketplace
+        if: ${{ !contains(needs.plan.outputs.tag, '-rc.') && env.VSCE_PAT != '' }}
+        run: npx vsce publish --skip-duplicate --packagePath ../../dist/neo-vscode.vsix
+      - name: Publier sur Open VSX
+        if: ${{ !cancelled() && !contains(needs.plan.outputs.tag, '-rc.') && env.OVSX_PAT != '' }}
+        run: npx --yes ovsx@1.5.0 publish --skip-duplicate ../../dist/neo-vscode.vsix
 
   # macOS : jamais bloquant pour la release Linux, déjà publiée quand ce job démarre ; s'il échoue, on relance ce job
   # seul (Re-run) : les archives sont ajoutées à la release existante (--clobber).
@@ -209,3 +330,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: gh release upload "$TAG" dist/*-macos.tar.gz dist/*-macos.tar.gz.sha256 --clobber
+
+  # Formule Homebrew : versions stables seulement, et seulement si le secret HOMEBREW_TAP_TOKEN (écriture sur le dépôt
+  # <propriétaire>/homebrew-tap) existe. Sans lui, rien n'est fait.
+  homebrew:
+    needs: [plan, macos]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.TAP_TOKEN != ''
+      - name: Écrire et pousser la formule
+        if: env.TAP_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" -p '*-macos.tar.gz.sha256' -D dist
+          git clone -q --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          scripts/homebrew-formula.sh "$TAG" dist > tap/Formula/neo.rb
+          cd tap
+          git add Formula/neo.rb
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "neo ${TAG#v}"
+          git push -q

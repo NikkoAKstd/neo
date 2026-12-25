@@ -1,7 +1,7 @@
 # Banc d'essai SSO local (OAuth2/OIDC avec un IdP gratuit)
 
 Teste de bout en bout la connexion de la WebUI : navigateur → `oauth2-proxy` (:4180) → IdP → retour avec
-`X-Forwarded-Email` → `neo-server` (loopback :9119). Même mécanisme que `deploy/kubernetes/ingress`
+`X-Forwarded-Email` → `neo-server` (loopback :9119). Même mécanisme que la variante `ingress` du chart (`deploy/helm/neo`)
 (voir [docs/installation/kubernetes-options.md](../../docs/installation/kubernetes-options.md)), mais en local.
 
 ## 1. Compte IdP gratuit (Auth0, plan Free)

@@ -1,0 +1,44 @@
+{{- if eq .Values.variant "ingress" }}
+# Le Service n'expose QUE oauth2-proxy (4180) : le serveur n'a pas de port joignable par le réseau du cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: neo
+  labels: {{- include "neo.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: neo
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Le seul point d'entrée : toute requête passe par oauth2-proxy avant d'atteindre neo ; ne publiez pas d'autre route vers le pod.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: neo
+  labels: {{- include "neo.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecretName }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: neo
+                port:
+                  name: http
+{{- end }}

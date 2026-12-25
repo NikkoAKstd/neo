@@ -1,0 +1,12 @@
+apiVersion: v2
+name: neo
+description: neo, a self-hosted AI agent, behind Tailscale or behind an Ingress with SSO
+type: application
+# release.yml écrit les deux numéros à la publication (helm package --version/--app-version) : ne pas les changer à la main.
+# Depuis un clone du dépôt, l'image prise est `latest` (image.tag pour en choisir une autre).
+version: 0.0.0
+appVersion: latest
+home: https://github.com/NikkoAKstd/neo
+sources:
+  - https://github.com/NikkoAKstd/neo
+kubeVersion: ">=1.30.0-0"

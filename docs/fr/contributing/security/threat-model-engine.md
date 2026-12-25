@@ -75,6 +75,6 @@ limite de durée ; une seule exécution à la fois ; le serveur refuse l'opérat
 valeurs de `deploy/neo-engine.{service,socket}` et la liste `IPAddressDeny=` identique à celle de l'unité MCP (`scripts/test-install-dry-run.sh`).
 
 **Non faites** (exigent root, systemd ou un cluster, absents ici) : le changement réel d'uid et l'accès refusé aux fichiers du serveur, la délégation
-de cgroup et `cgroup.kill`, `IPAddressDeny=` et `net-guard` sur le pod, `systemd-analyze verify`, `kubectl kustomize`/`apply` du composant `engine`,
+de cgroup et `cgroup.kill`, `IPAddressDeny=` et `net-guard` sur le pod, `systemd-analyze verify`, l'installation du chart avec `engine.enabled`,
 l'installation de la CLI de harnais pour l'uid dédié, un tour réel de Claude Code. Un critère `verify-isolation.sh` pour l'uid `neo-engine`
 reste à écrire et à passer sur le VPS.

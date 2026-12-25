@@ -1,5 +1,5 @@
 #!/bin/sh
-# initContainer « net-guard » du composant MCP (deploy/kubernetes/components/mcp, docs/installation/kubernetes-options.md).
+# initContainer « net-guard » du composant MCP (deploy/helm/neo, mcp.enabled ; docs/installation/kubernetes-options.md).
 #
 # Les serveurs MCP stdio tournent sous l'uid GUARD_UID, dans le MÊME réseau que le serveur : sans garde, l'un d'eux pourrait
 # joindre 127.0.0.1:9119 en se faisant passer pour n'importe quel utilisateur (le serveur croit l'identité que lui transmet le

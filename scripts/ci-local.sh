@@ -54,7 +54,7 @@ step_shell() {
     local rc=0 t
     echo "-- scripts/brand/build.mjs --check"
     node scripts/brand/build.mjs --check || rc=1
-    for t in scripts/test-get.sh scripts/test-versions.sh scripts/test-cli-wrapper.sh scripts/test-install-dry-run.sh scripts/test-migrate-from-hermes.sh scripts/test-diagnose-dns.sh scripts/test-build-on-vps-dry-run.sh; do
+    for t in scripts/test-get.sh scripts/test-homebrew-formula.sh scripts/test-helm-chart.sh scripts/test-versions.sh scripts/test-cli-wrapper.sh scripts/test-install-dry-run.sh scripts/test-migrate-from-hermes.sh scripts/test-diagnose-dns.sh scripts/test-build-on-vps-dry-run.sh; do
         [ -x "$t" ] || continue
         echo "-- $t"
         "$t" || rc=1

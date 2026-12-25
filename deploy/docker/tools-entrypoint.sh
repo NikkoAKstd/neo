@@ -1,6 +1,6 @@
 #!/bin/sh
-# Point d'entrée des conteneurs « tools », « mcp » et « engine » du pod Kubernetes (deploy/kubernetes/components/
-# {tools,mcp,engine}, docs/installation/kubernetes-options.md) : NEO_DAEMON=tools (défaut) lance le démon d'outils, NEO_DAEMON=mcp celui
+# Point d'entrée des conteneurs « tools », « mcp » et « engine » du pod Kubernetes (deploy/helm/neo,
+# tools, mcp, engine ; docs/installation/kubernetes-options.md) : NEO_DAEMON=tools (défaut) lance le démon d'outils, NEO_DAEMON=mcp celui
 # des serveurs MCP stdio, NEO_DAEMON=engine celui des harnais externes (Claude Code, Codex... sous l'uid 10004).
 #
 # Il démarre en root avec CAP_SYS_ADMIN, pour UNE chose : rendre le cgroup du conteneur écrivable (le runtime le monte

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installe ou met à jour neo depuis la dernière release GitHub.
 #
-#   Première installation (VPS Linux x86_64), une seule commande :
+#   Première installation (VPS Linux x86_64 ou arm64), une seule commande :
 #     curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login EMAIL
 #   Mise à jour, depuis la CLI :
 #     neo update            (--check pour voir seulement, --tag vX.Y.Z ou vX.Y.Z-rc.N pour une version précise)
@@ -59,12 +59,26 @@ case $REPO in */*) ;; *) die "--repo : proprietaire/depot" ;; esac
 case $TAG in '' | v[0-9]*) ;; *) die "--tag : vX.Y.Z" ;; esac
 command -v curl >/dev/null 2>&1 || die "curl est requis"
 
+# Image Docker ou sandbox : ses fichiers viennent de l'image, qu'on reconstruit ; installer ici échouerait ou serait perdu.
+# Les images posent ce fichier repère (crates/server/src/updater.rs le lit aussi).
+HOW=
+# NEO_INSTALL_KIND : passé par `neo update` quand le binaire vient de Homebrew.
+case ${NEO_INSTALL_KIND:-$(cat "${NEO_INSTALL_KIND_FILE:-/usr/local/share/neo/install-kind}" 2>/dev/null || true)} in
+    homebrew) HOW="installation Homebrew : brew upgrade neo" ;;
+    docker) HOW="image Docker : mettez l'image à jour et recréez le conteneur" ;;
+    docker-sandbox) HOW="sandbox Docker : reconstruisez le kit sur votre poste et recréez le sandbox (docs/fr/installation/docker-sandboxes.md)" ;;
+esac
+if [ -n "$HOW" ] && [ "$CHECK" != 1 ] && [ "$DOWNLOAD_ONLY" != 1 ]; then die "pas de mise à jour ici ($HOW)"; fi
+
 # Plateforme -> suffixe de l'archive.
+SUFFIX=
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) SUFFIX=x86_64-linux ;;
+    Linux-aarch64 | Linux-arm64) SUFFIX=aarch64-linux ;;
     Darwin-arm64) SUFFIX=aarch64-macos ;;
     Darwin-x86_64) SUFFIX=x86_64-macos ;;
-    *) die "plateforme non prise en charge : $(uname -s) $(uname -m) (Linux x86_64, macOS arm64 et x86_64)" ;;
+    # --check ne télécharge rien : il répond sur toute plateforme.
+    *) [ "$CHECK" = 1 ] || die "plateforme non prise en charge : $(uname -s) $(uname -m) (Linux et macOS, x86_64 et arm64)" ;;
 esac
 OS=$(uname -s)
 
@@ -141,7 +155,7 @@ if [ "$CHECK" = 1 ]; then
     elif [ "$AHEAD" = 1 ]; then
         echo "À jour : $CURRENT (préversion, plus récente que $LATEST_NUM)"
     else
-        echo "Mise à jour disponible : $CURRENT -> $LATEST_NUM   (neo update)"
+        echo "Mise à jour disponible : $CURRENT -> $LATEST_NUM   (${HOW:-neo update})"
     fi
     exit 0
 fi

@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # Construit l'archive de déploiement du VPS (à lancer sur la machine de
 # développement) :
-#   dist/neo-<version>-x86_64-linux.tar.gz
+#   dist/neo-<version>-<x86_64|aarch64>-linux.tar.gz
 # contenant, à la racine : install.sh, VERSION, SHA256SUMS, bin/ (neo-server,
 # neo-toolrunner, neo-toolprobe, neo : la CLI, posée sur le VPS derrière un enveloppeur), rtk/ (deploy/rtk/fetch.sh),
 # deploy/ (unités, sysusers.d) et
 # scripts/ (diagnose-vps.sh, verify-isolation.sh, fake_mcp.py) et web/ (l'interface web : export
 # statique de web/ construit avec npm, si npm est là ; sinon l'archive n'en a pas et install.sh le dit).
 #
-# Usage : scripts/package-release.sh [--skip-build]
+# Usage : scripts/package-release.sh [--target x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu] [--skip-build]
+#   --target      défaut x86_64-unknown-linux-gnu
 #   --skip-build  réutilise les binaires déjà compilés (dossier de
-#                 RELEASE_DIR, défaut target/x86_64-unknown-linux-gnu/release)
+#                 RELEASE_DIR, défaut target/<cible>/release)
 #
-# Compilation : cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.31
+# Compilation : cargo zigbuild --release --target <cible>.2.31
 # (glibc 2.31 : Debian 11 et Ubuntu 20.04 et plus récents).
 set -euo pipefail
 
@@ -20,7 +21,6 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
 TARGET=x86_64-unknown-linux-gnu
-RELEASE_DIR=${RELEASE_DIR:-$ROOT/target/$TARGET/release}
 BINARIES="neo-server neo-toolrunner neo-toolprobe neo neo-provisioner"
 SKIP_BUILD=0
 
@@ -29,16 +29,23 @@ die() {
     exit 1
 }
 
-for a in "$@"; do
-    case $a in
+while [ $# -gt 0 ]; do
+    case $1 in
         --skip-build) SKIP_BUILD=1 ;;
+        --target) shift; TARGET=${1:-} ;;
         -h | --help)
             sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
             exit 0
             ;;
-        *) die "argument inconnu : $a" ;;
+        *) die "argument inconnu : $1" ;;
     esac
+    shift
 done
+case $TARGET in
+    x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu) ARCH=${TARGET%%-*} ;;
+    *) die "--target : x86_64-unknown-linux-gnu ou aarch64-unknown-linux-gnu" ;;
+esac
+RELEASE_DIR=${RELEASE_DIR:-$ROOT/target/$TARGET/release}
 
 if [ "$SKIP_BUILD" != 1 ]; then
     command -v cargo >/dev/null 2>&1 || die "cargo introuvable (installer Rust : https://rustup.rs)"
@@ -58,7 +65,7 @@ done
 # Version : tag ou sha court, suffixe -dirty si l'arbre est modifié.
 VERSION=$(git describe --tags --always --dirty 2>/dev/null || git rev-parse --short HEAD 2>/dev/null || echo inconnue)
 VERSION=$(printf '%s' "$VERSION" | tr -c 'A-Za-z0-9._\n-' '-')
-NAME=neo-$VERSION-x86_64-linux
+NAME=neo-$VERSION-$ARCH-linux
 OUT=$ROOT/dist
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
@@ -82,7 +89,7 @@ fi
 for b in $BINARIES; do
     install -m 0755 "$RELEASE_DIR/$b" "$STAGE/bin/$b"
 done
-deploy/rtk/fetch.sh linux-x86_64 "$STAGE/rtk"
+deploy/rtk/fetch.sh "linux-$ARCH" "$STAGE/rtk"
 install -m 0644 deploy/*.service deploy/*.socket "$STAGE/deploy/"
 # Exemples de drop-ins (réseau, navigateur, bureau) : les guides disent de les copier.
 install -m 0644 deploy/neo-tools.service.d/*.example "$STAGE/deploy/neo-tools.service.d/"

@@ -141,7 +141,7 @@ A copy of **the configuration, the profiles and the skills** in a private Git re
 
 A periodic check of the latest GitHub release: a new version is noted in the **activity feed** (event `update.available`, once per version, usable by `automations` and `webhooks`).
 
-With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart. The service's user must be able to install (root, or `sudo` without a password); otherwise the failure is noted (`update.failed`) and nothing changes. Without `check`, no request goes out. Settings › System › Updates: check now, install.
+With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart. On Linux, the service's user must be able to install (root, or `sudo` without a password, which the `NoNewPrivileges` of the shipped service forbids). Where the server cannot install (that case, a Docker image, a Docker sandbox), nothing is attempted: with `auto_install` each new version is noted as `update.failed` with what to do instead, and Settings shows it in place of the install button. `neo update` also refuses in a Docker image or sandbox. Without `check`, no request goes out. Settings › System › Updates: check now, install.
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
@@ -757,7 +757,7 @@ engines:
 - With `sandbox: true`, the provider's `command:` is a **bare name** (`claude`) that the daemon looks for in its own folders; the CLI installed from the application (under the server's data) is not used. Install it for the uid `neo-engine` (see `deploy/neo-engine.service`).
 - The working folder is a root declared **`rw`** to the daemon (`/etc/neo/engine-roots`, or `--root`) that matches the session's `cwd`, otherwise a private space per session. A `ro` root is refused to the harness.
 - `limits.timeout_secs` is capped at 7200 s in this mode (0 means 7200 s); `limits.memory_mb` sets `NODE_OPTIONS` and the sub-cgroup takes four times that (at least 1 GiB).
-- Installation: `sudo deploy/install.sh --engine` (VPS), component `deploy/kubernetes/components/engine` (Kubernetes). Threat model, limits and what has not been verified: [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French).
+- Installation: `sudo deploy/install.sh --engine` (VPS), `engine.enabled: true` of the Helm chart (Kubernetes). Threat model, limits and what has not been verified: [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French).
 
 ---
 

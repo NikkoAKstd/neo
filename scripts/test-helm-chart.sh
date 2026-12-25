@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Test du chart Helm (deploy/helm/neo) sans cluster : lint, rendu des variantes et composants, refus des réglages incomplets.
+set -u
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+CHART=$ROOT/deploy/helm/neo
+command -v helm >/dev/null || { echo "test-helm-chart.sh : helm absent, rien de vérifié"; exit 0; }
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+PASS=0 FAIL=0
+check() { local name=$1; shift; if "$@" >"$T/out" 2>&1; then PASS=$((PASS + 1)); echo "ok   $name"; else FAIL=$((FAIL + 1)); echo "FAIL $name"; tail -5 "$T/out"; fi; }
+not() { ! "$@"; }
+render() { helm template neo "$CHART" -n neo "$@"; }
+
+TS=(--set variant=tailscale --set 'allowedLogins={a@example.com}' --set secrets.llm.existingSecret=neo-llm --set secrets.tailscale.existingSecret=neo-tailscale)
+IN=(--set variant=ingress --set 'allowedLogins={a@example.com}' --set secrets.llm.existingSecret=neo-llm --set secrets.sso.existingSecret=neo-sso --set ingress.host=neo.example.com)
+ALL=(--set tools.enabled=true --set mcp.enabled=true --set engine.enabled=true --set postgresHa.enabled=true)
+for v in TS IN; do
+    declare -n args=$v
+    check "$v : lint" helm lint "$CHART" "${args[@]}"
+    check "$v : rendu" render "${args[@]}"
+    check "$v : tous les composants" render "${args[@]}" "${ALL[@]}"
+done
+render "${TS[@]}" >"$T/ts.yaml"
+render "${IN[@]}" >"$T/in.yaml"
+check "tailscale : ni Service ni Ingress" not grep -qE '^kind: (Service|Ingress)$' "$T/ts.yaml"
+check "ingress : le Service ne vise qu'oauth2-proxy" grep -q 'targetPort: http' "$T/in.yaml"
+check "les volumes survivent à helm uninstall" test "$(grep -c 'helm.sh/resource-policy: keep' "$T/ts.yaml")" = 2
+check "sans composant, aucun conteneur privilégié" not grep -q SYS_ADMIN "$T/in.yaml"
+check "variante absente : refus" not render
+check "personne d'autorisé : refus" not render "${TS[@]}" --set 'allowedLogins=null'
+check "sans clé de modèle : refus" not render "${TS[@]}" --set secrets.llm.existingSecret=
+check "ingress sans hôte : refus" not render "${IN[@]}" --set ingress.host=
+printf '\n%d ok, %d échec(s)\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

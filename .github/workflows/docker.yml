@@ -1,9 +1,19 @@
 name: Docker image
 
-# Lancement manuel (Actions > Docker image > Run workflow). Construit l'image du Dockerfile et la pousse dans GHCR. Choisissez
-# un tag dans « Use workflow from » : l'image porte alors sa version, et `latest` si elle est stable. Depuis une branche,
-# l'image porte le nom de la branche.
+# Appelé par release.yml pour chaque version publiée ; aussi à la main (Actions > Docker image > Run workflow) : depuis un
+# tag, l'image porte sa version, depuis une branche, le nom de la branche. L'image du Dockerfile est construite pour
+# linux/amd64 et linux/arm64, chacune sur son runner (compiler Rust sous émulation prendrait des heures), puis réunies sous
+# les mêmes étiquettes. `latest` ne désigne que des versions stables.
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag de la release à construire"
+        type: string
+        required: true
+      push:
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       push:
@@ -15,25 +25,23 @@ permissions:
   contents: read
 
 jobs:
-  image:
-    runs-on: ubuntu-latest
+  build:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     permissions:
       contents: read
       packages: write # pousser dans ghcr.io/<propriétaire>/neo
     steps:
       - uses: actions/checkout@v7
-      - id: meta
-        run: |
-          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo
-          name=${GITHUB_REF_NAME//\//-}
-          [ "$GITHUB_REF_TYPE" != tag ] || name=${name#v}
-          {
-            echo "tags<<FIN"
-            echo "$image:$name"
-            case $GITHUB_REF_TYPE:$name in tag:*-rc.*) ;; tag:*) echo "$image:latest" ;; esac
-            echo "FIN"
-          } >> "$GITHUB_OUTPUT"
+        with:
+          ref: ${{ inputs.tag }} # vide à la main : la référence choisie
+      - id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         if: inputs.push
@@ -41,10 +49,58 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
+      - id: build
+        uses: docker/build-push-action@v7
         with:
           context: .
-          push: ${{ inputs.push }}
-          tags: ${{ steps.meta.outputs.tags }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          platforms: linux/${{ matrix.arch }}
+          # Poussée sans étiquette : le job `tags` réunit les deux architectures.
+          outputs: ${{ inputs.push && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.image.outputs.name) || 'type=cacheonly' }}
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+      - if: inputs.push
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: mkdir digests && touch "digests/${DIGEST#sha256:}"
+      - if: inputs.push
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+
+  tags:
+    needs: build
+    if: inputs.push
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Étiquettes
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo
+          ref=${TAG:-$GITHUB_REF_NAME}
+          release=
+          case ${TAG:+tag}:$GITHUB_REF_TYPE in tag:* | :tag) release=1 ;; esac
+          name=${ref//\//-}
+          [ -z "$release" ] || name=${name#v}
+          tags=(-t "$image:$name")
+          case $release:$name in 1:*-rc.*) ;; 1:*) tags+=(-t "$image:latest") ;; esac
+          cd digests
+          sources=()
+          for d in *; do sources+=("$image@sha256:$d"); done
+          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
