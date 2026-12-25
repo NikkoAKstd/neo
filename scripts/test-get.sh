@@ -46,7 +46,17 @@ J
 }
 # Les sommes décrivent le nom de l'archive : on la sert sous ce nom dans le répertoire courant du contrôle.
 mk_release v1.2.0
-(cd "$T/www" && python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
+# Comme GitHub : un jeton invalide est refusé (401), même pour un dépôt public.
+cat >"$T/serve.py" <<'P'
+import functools, http.server, sys
+class H(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.headers.get("Authorization") == "Bearer expire":
+            return self.send_error(401)
+        super().do_GET()
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), functools.partial(H, directory=sys.argv[2])).serve_forever()
+P
+python3 -I "$T/serve.py" "$PORT" "$T/www" >/dev/null 2>&1 &
 SRV=$!
 sleep 1
 run() { NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/r HOME="$T/home" PATH="$T/nobin:$PATH" "$GET" "$@" 2>&1; }
@@ -64,6 +74,34 @@ out=$(NEO_CURRENT_VERSION=1.2.0-rc.4 run --check); echo "$out" | grep -q "1.2.0-
 rm -f "$T/install.log"
 out=$(run -- --tailscale-login me@example.org); rc=$?
 if [ $rc -eq 0 ] && ! echo "$out" | grep -q "awk: warning" && grep -q "install.sh --tailscale-login me@example.org" "$T/install.log"; then pass "première installation : install.sh reçoit les arguments"; else fail "installation ($rc) : $out"; fi
+
+rm -f "$T/install.log"
+out=$(GH_TOKEN=expire run --force -- --tools-namespaces allow); rc=$?
+if [ $rc -eq 0 ] && echo "$out" | grep -q "Jeton GitHub refusé" && grep -q "tools-namespaces allow" "$T/install.log"; then pass "jeton expiré : ignoré pour un dépôt public"; else fail "jeton expiré ($rc) : $out"; fi
+
+# `curl … | bash` dans un vrai terminal : l'installation doit se lancer sans rien attendre au clavier.
+rm -f "$T/install.log"
+cat >"$T/pty.py" <<'P'
+import os, pty, select, signal, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", "-c", sys.argv[1]])
+end = time.time() + 15
+while time.time() < end:
+    if select.select([fd], [], [], 1)[0]:
+        try:
+            d = os.read(fd, 4096)
+        except OSError:
+            break
+        if not d:
+            break
+        sys.stdout.write(d.decode(errors="replace"))
+else:
+    os.kill(pid, signal.SIGKILL)
+    print("BLOQUÉ")
+P
+out=$(NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/r HOME="$T/home" PATH="$T/nobin:$PATH" python3 -I "$T/pty.py" "cat '$GET' | bash -s -- --force -- --tools-namespaces allow")
+if ! echo "$out" | grep -q BLOQUÉ && grep -q "tools-namespaces allow" "$T/install.log" 2>/dev/null; then pass "curl | bash dans un terminal : installe sans attendre"; else fail "curl | bash dans un terminal : $out"; fi
 
 out=$(NEO_CURRENT_VERSION=1.1.0 run --download-only --dir "$T/dl"); [ -f "$T/dl/VERSION" ] && [ ! -s "$T/install.log.2" ] && pass "--download-only décompresse sans installer" || fail "download-only : $out"
 

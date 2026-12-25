@@ -85,10 +85,25 @@ gh_curl() {
 
 if [ -n "$TAG" ]; then WHICH=tags/$TAG; else WHICH=latest; fi
 release_json() { gh_curl -H "Accept: application/vnd.github+json" "$API/repos/$1/releases/$WHICH"; }
-if ! JSON=$(release_json "$REPO" 2>/dev/null); then
+# GitHub refuse un jeton expiré (401) même pour un dépôt public : second essai sans jeton.
+find_release() { # DÉPÔT
+    JSON=$(release_json "$1" 2>/dev/null) && return 0
+    [ -n "$TOKEN" ] || return 1
+    local kept=$TOKEN
+    TOKEN=
+    if JSON=$(release_json "$1" 2>/dev/null); then
+        info "Jeton GitHub refusé (expiré ?) : ignoré, le dépôt est public"
+        return 0
+    fi
+    TOKEN=$kept
+    return 1
+}
+if ! find_release "$REPO"; then
+    ASKED=$REPO
     [ "$REPO" != NikkoAKstd/neo ] || REPO=$OLD_REPO
-    JSON=$(release_json "$REPO") ||
-        die "release introuvable ($REPO, ${TAG:-dernière}) : dépôt privé sans jeton (GH_TOKEN, gh auth login), ou pas de release"
+    if [ "$REPO" = "$ASKED" ] || ! find_release "$REPO"; then
+        die "release introuvable ($ASKED, ${TAG:-dernière}) : pas de réseau, pas de release, ou dépôt privé sans jeton valable (GH_TOKEN, gh auth login)"
+    fi
 fi
 LATEST=$(printf '%s\n' "$JSON" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$LATEST" ] || die "réponse GitHub inattendue"
@@ -143,8 +158,8 @@ assets() {
         /"url": *"https?:\/\/[^"]*\/repos\/[^"]*\/releases\/assets\/[0-9]+"/ { match($0, /https?:[^"]*/); u = substr($0, RSTART, RLENGTH) }
         /"name": *"/ { match($0, /"name": *"[^"]*"/); n = substr($0, RSTART, RLENGTH); sub(/^"name": *"/, "", n); sub(/"$/, "", n); if (n ~ want) print n " " u }'
 }
-ARCHIVE_LINE=$(assets "^neo-.*-$SUFFIX[.]tar[.]gz\$" | head -n1)
-SUM_LINE=$(assets "^neo-.*-$SUFFIX[.]tar[.]gz[.]sha256\$" | head -n1)
+ARCHIVE_LINE=$(assets "^neo-.*-${SUFFIX}[.]tar[.]gz\$" | head -n1)
+SUM_LINE=$(assets "^neo-.*-${SUFFIX}[.]tar[.]gz[.]sha256\$" | head -n1)
 [ -n "$ARCHIVE_LINE" ] || die "la release $LATEST n'a pas d'archive $SUFFIX"
 [ -n "$SUM_LINE" ] || die "la release $LATEST n'a pas de somme de contrôle pour $SUFFIX : archive refusée"
 
@@ -216,7 +231,9 @@ else
     MODE=()
 fi
 run_install() { (cd "$SRC" && "$@" ./install.sh ${MODE[@]+"${MODE[@]}"} ${PASS[@]+"${PASS[@]}"}); }
-# L'installation est interactive : sous `curl | bash`, l'entrée standard est le tube.
+# L'installation est interactive : sous `curl | bash`, l'entrée standard est le tube, où bash lit AUSSI ce script. Le bloc
+# { … exit } est lu en entier avant d'être exécuté : sans lui, la suite du script serait attendue au clavier.
+{
 if [ ! -t 0 ] && { : </dev/tty; } 2>/dev/null; then exec </dev/tty; fi
 if [ "$(id -u)" -eq 0 ]; then
     info "Installation (root) : install.sh ${MODE[*]:-} ${PASS[*]:-}"
@@ -228,3 +245,5 @@ else
     dest=$(keep)
     die "ni root ni sudo : l'archive est dans $dest ; en root : cd $dest && ./install.sh ${MODE[*]:-} ${PASS[*]:-}"
 fi
+exit 0
+}
