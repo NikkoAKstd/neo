@@ -140,7 +140,7 @@ class _Result(str):
 
 
 _EXIT_RE = re.compile(r"\n?\[exit code (-?\d+)\]\s*$")
-_MATCH_RE = re.compile(r"^(?P<path>.+?)(?P<sep>[:-])(?P<line>\d+)(?P=sep) (?P<text>.*)$")
+_MATCH_RE = re.compile(r"^(?P<line>\d+)(?P<sep>[:-]) (?P<text>.*)$")
 
 
 def read_file(path, offset=None, limit=None):
@@ -198,8 +198,11 @@ def search_files(pattern, path=None, target="content", file_glob=None, limit=50,
         output_mode=None if output_mode == "content" else output_mode,
         context=context or None))
     matches = []
+    # Matching lines come under the path of their file, written once on its own line.
+    name = None
     for row in text.split("\n"):
-        if not row or row.startswith("[") or row == "no matches":
+        # The notes are between brackets; a path may start with one (`[id].tsx`).
+        if not row or (row.startswith("[") and row.endswith("]")) or row == "no matches":
             continue
         if target == "files" or output_mode == "files_only":
             matches.append(row)
@@ -210,8 +213,10 @@ def search_files(pattern, path=None, target="content", file_glob=None, limit=50,
                 matches.append({"path": name, "count": int(n)})
             continue
         m = _MATCH_RE.match(row)
-        if m:
-            item = {"path": m.group("path"), "line": int(m.group("line")), "content": m.group("text")}
+        if not m or name is None:
+            name = row
+        else:
+            item = {"path": name, "line": int(m.group("line")), "content": m.group("text")}
             if m.group("sep") == "-":
                 item["context"] = True
             matches.append(item)

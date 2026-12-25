@@ -86,10 +86,7 @@ impl Env {
 async fn a_file_is_read_changed_and_created() {
     let e = env();
     let r = e.call("read_file", json!({"path": "src/main.rs"})).await;
-    assert_eq!(
-        r.unwrap(),
-        "     1|fn main() {\n     2|    old();\n     3|}\n"
-    );
+    assert_eq!(r.unwrap(), "1|fn main() {\n2|    old();\n3|}\n");
     // An absolute path and a `file:` URI of the folder name the same file.
     let abs = e.root().join("src/main.rs");
     for p in [
@@ -189,13 +186,10 @@ async fn listing_and_searching_follow_gitignore_and_hide_credentials() {
     let l = e.call("list_dir", json!({"path": "src"})).await.unwrap();
     assert!(l.starts_with("src/main.rs ("), "{l}");
     let s = e.call("search_files", json!({"pattern": "old"})).await;
-    assert_eq!(s.unwrap(), "src/main.rs:2:     old();");
+    assert_eq!(s.unwrap(), "src/main.rs\n2:     old();");
     let s = e.call("search_files", json!({"pattern": "o.d\\(", "context": 1}));
     let s = s.await.unwrap();
-    assert_eq!(
-        s,
-        "src/main.rs-1- fn main() {\nsrc/main.rs:2:     old();\nsrc/main.rs-3- }"
-    );
+    assert_eq!(s, "src/main.rs\n1- fn main() {\n2:     old();\n3- }");
     let s = e.call(
         "search_files",
         json!({"pattern": "old(", "output_mode": "count"}),

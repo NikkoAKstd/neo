@@ -299,6 +299,8 @@ There is no `kind` per vendor, only a generic mechanism.
 
 The agent does not have to read a long file whole: `read_file` can list what it defines (functions, types, sections, with their lines), then read only one of them. It works on Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP and Markdown, without a setting. On neo's own code, such a list is about 8 % of the size of the files.
 
+What the tools send back is kept short, without a setting: a search writes the path of each file once, above its lines, and a file read again a moment later, unchanged, is answered by a line that says so (the agent gets the text again if it asks again, or if it has changed a file since).
+
 Host folders (`tools.roots`): [host-folders.md](administration/host-folders.md). Network and packages (`tools.network`, `tools.packages`): [network-and-packages.md](administration/network-and-packages.md). One daemon per profile (`tools.profile_socket`): [isolated-tools.md](administration/isolated-tools.md).
 
 > The workspace quota (200 MiB per profile) is **not** in this file: it is `--quota-bytes` in the `neo-tools` service (see [isolated-tools.md](administration/isolated-tools.md)).

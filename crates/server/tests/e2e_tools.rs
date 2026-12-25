@@ -703,7 +703,7 @@ async fn daemon_killed_during_a_call_is_a_tool_error_and_the_turn_ends() {
 }
 
 /// `read_file` through the whole chain with the REAL daemon: a 5 000-line file is read in three calls, each at
-/// the line the footer of the page before gives. The daemon numbers the lines (`{n:>6}|text`) and ends a page before
+/// the line the footer of the page before gives. The daemon numbers the lines (`{n}|text`) and ends a page before
 /// 64 KiB (1 879 lines of 35 bytes here); the stored tool rows give back every line once, in order, and keep the
 /// continuation footer (the core stores `read_file`'s page whole, not cut to the 64 KiB default).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -803,7 +803,7 @@ async fn read_file_over_64_kib_page_by_page_gives_back_every_line() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 5000);
     for (k, l) in lines.iter().enumerate() {
-        assert_eq!(*l, format!("{:>6}|line {k:06} of the big file", k + 1));
+        assert_eq!(*l, format!("{}|line {k:06} of the big file", k + 1));
     }
 }
 
@@ -889,7 +889,7 @@ async fn execute_code_script_calls_tools_with_a_card_each() {
     let done = completed(&frames, "execute_code");
     let out = done["result"]["output"].as_str().unwrap_or_default();
     assert!(out.contains("refused: BLOCKED: the user denied"), "{done}");
-    // `read_file` numbers its lines (`     1|text`).
+    // `read_file` numbers its lines (`1|text`).
     assert!(out.contains("1|hello from python"), "{done}");
     assert!(out.contains("[tool calls made by the script: 3]"), "{done}");
     assert_eq!(

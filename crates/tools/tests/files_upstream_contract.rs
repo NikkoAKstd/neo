@@ -36,16 +36,13 @@ fn read_file_numbers_lines_and_pages_by_line() {
     write(&e, "a.txt", &body);
     let (ok, out) = run(&e, "read_file", json!({"path": "a.txt"}));
     assert!(ok);
-    assert_eq!(
-        out,
-        "     1|row 1\n     2|row 2\n     3|row 3\n     4|row 4\n     5|row 5\n"
-    );
+    assert_eq!(out, "1|row 1\n2|row 2\n3|row 3\n4|row 4\n5|row 5\n");
     let (_, out) = run(
         &e,
         "read_file",
         json!({"path": "a.txt", "offset": 2, "limit": 2}),
     );
-    assert!(out.starts_with("     2|row 2\n     3|row 3\n"), "{out}");
+    assert!(out.starts_with("2|row 2\n3|row 3\n"), "{out}");
     assert!(
         out.ends_with("[truncated: continue with offset=4]"),
         "{out}"
@@ -66,7 +63,7 @@ fn read_file_outlines_a_code_file_then_reads_one_symbol() {
     let (ok, out) = read(json!({"path": "a.rs", "outline": true}));
     assert!(ok, "{out}");
     assert!(
-        out.contains("     2-4     |fn add(a: u8) -> u8\n     6-6     |fn f0()\n"),
+        out.contains("2-4|fn add(a: u8) -> u8\n6-6|fn f0()\n"),
         "{out}"
     );
     // Exactly the lines of the symbol, its comment included, and nothing about the rest of the file.
@@ -74,7 +71,7 @@ fn read_file_outlines_a_code_file_then_reads_one_symbol() {
     assert!(ok, "{out}");
     assert_eq!(
         out,
-        "     1|/// Adds.\n     2|fn add(a: u8) -> u8 {\n     3|    a + 1\n     4|}\n"
+        "1|/// Adds.\n2|fn add(a: u8) -> u8 {\n3|    a + 1\n4|}\n"
     );
     // The whole file does not fit: the shorter way is named once, before the footer.
     let (_, out) = read(json!({"path": "a.rs"}));
@@ -126,20 +123,17 @@ fn search_is_a_regex_by_default_and_a_literal_on_request() {
     let e = env();
     write(&e, "a.txt", "foo(1)\nfoo22\nbar\n");
     let (_, out) = run(&e, "search_files", json!({"pattern": r"foo\d+"}));
-    assert!(
-        !out.contains("a.txt:1:") && out.contains("a.txt:2: foo22"),
-        "{out}"
-    );
+    assert!(out.starts_with("a.txt\n2: foo22"), "{out}");
     let (_, out) = run(
         &e,
         "search_files",
         json!({"pattern": "foo(1)", "literal": true}),
     );
-    assert!(out.contains("a.txt:1: foo(1)"), "{out}");
+    assert!(out.contains("a.txt\n1: foo(1)"), "{out}");
     // An invalid regular expression is searched as a literal, and says so.
     let (ok, out) = run(&e, "search_files", json!({"pattern": "foo("}));
     assert!(
-        ok && out.contains("as a literal") && out.contains("a.txt:1: foo(1)"),
+        ok && out.contains("as a literal") && out.contains("a.txt\n1: foo(1)"),
         "{out}"
     );
     let (_, out) = run(
@@ -147,10 +141,7 @@ fn search_is_a_regex_by_default_and_a_literal_on_request() {
         "search_files",
         json!({"pattern": "FOO", "ignore_case": true}),
     );
-    assert!(
-        out.contains("a.txt:1:") && out.contains("a.txt:2:"),
-        "{out}"
-    );
+    assert!(out.contains("a.txt\n1:") && out.contains("\n2:"), "{out}");
 }
 
 #[test]
@@ -162,16 +153,7 @@ fn search_context_merges_windows_and_marks_context_lines() {
         .lines()
         .filter(|l| !l.starts_with("[complete:"))
         .collect();
-    assert_eq!(
-        rows,
-        [
-            "a.txt-2- 2",
-            "a.txt:3: hit",
-            "a.txt-4- 4",
-            "a.txt:5: hit",
-            "a.txt-6- 6"
-        ]
-    );
+    assert_eq!(rows, ["a.txt", "2- 2", "3: hit", "4- 4", "5: hit", "6- 6"]);
 }
 
 #[test]
@@ -214,12 +196,54 @@ fn search_modes_files_count_and_names() {
 }
 
 #[test]
+fn a_big_page_of_a_search_ends_on_a_whole_line_and_every_page_names_its_file() {
+    let e = env();
+    // 200 matches of 300 characters: more than the 16 KiB one answer may hold here.
+    let long = "é".repeat(140);
+    let body: String = (0..100).map(|i| format!("m{i} {long}\n")).collect();
+    write(&e, "a.txt", &body);
+    write(&e, "b.txt", &body);
+    let mut seen = Vec::new();
+    let mut offset = 0;
+    loop {
+        let args = json!({"pattern": "^m", "limit": 200, "offset": offset});
+        let o = run_file_tool(
+            &e.root,
+            "s1",
+            "search_files",
+            args,
+            16 * 1024,
+            &Stop::none(),
+        );
+        assert!(o.ok && o.content.len() <= 16 * 1024, "{}", o.content.len());
+        let mut file = None;
+        for l in o.content.lines().filter(|l| !l.starts_with('[')) {
+            match l.split_once(": ") {
+                None => file = Some(l.to_owned()),
+                Some((n, _)) => seen.push(format!("{}:{n}", file.as_deref().unwrap())),
+            }
+        }
+        let Some(next) = o.content.split("continue with offset=").nth(1) else {
+            break;
+        };
+        let end = next.find(']').unwrap();
+        offset = next[..end].parse().unwrap();
+    }
+    seen.sort();
+    let mut all: Vec<String> = (1..=100)
+        .flat_map(|n| [format!("a.txt:{n}"), format!("b.txt:{n}")])
+        .collect();
+    all.sort();
+    assert_eq!(seen, all);
+}
+
+#[test]
 fn search_pagination_and_bad_modes() {
     let e = env();
     let body: String = (0..10).map(|i| format!("m{i}\n")).collect();
     write(&e, "a.txt", &body);
     let (_, out) = run(&e, "search_files", json!({"pattern": "m", "limit": 3}));
-    assert_eq!(out.lines().count(), 4, "{out}");
+    assert_eq!(out.lines().count(), 5, "{out}");
     assert!(
         out.contains("7 more results; continue with offset=3"),
         "{out}"
@@ -229,7 +253,7 @@ fn search_pagination_and_bad_modes() {
         "search_files",
         json!({"pattern": "m", "limit": 3, "offset": 9}),
     );
-    assert!(out.starts_with("a.txt:10: m9"), "{out}");
+    assert!(out.starts_with("a.txt\n10: m9"), "{out}");
     let (ok, m) = run(&e, "search_files", json!({"pattern": "m", "target": "x"}));
     assert!(!ok && m.contains("target"), "{m}");
     let (ok, m) = run(
@@ -246,7 +270,7 @@ fn a_hostile_regex_is_bounded() {
     write(&e, "a.txt", &"a".repeat(10_000));
     // Catastrophic for a backtracking engine; linear here.
     let (_, out) = run(&e, "search_files", json!({"pattern": "(a+)+$"}));
-    assert!(out.contains("a.txt:1:"), "{out}");
+    assert!(out.contains("a.txt\n1:"), "{out}");
     // Too big once compiled: refused, then searched as a literal.
     let big = format!("({}){{1000}}", "a{1000}");
     let (_, out) = run(&e, "search_files", json!({"pattern": big}));
@@ -273,7 +297,7 @@ fn patch_replace_all_replaces_every_occurrence() {
     );
     assert!(ok && m.contains("2 replacements"), "{m}");
     let (_, out) = run(&e, "read_file", json!({"path": "a.txt"}));
-    assert_eq!(out, "     1|owl dog owl\n");
+    assert_eq!(out, "1|owl dog owl\n");
 }
 
 #[test]
@@ -300,10 +324,10 @@ fn read_file_tails_with_a_negative_offset_and_lists_a_directory() {
     write(&e, "a.txt", &body);
     let (ok, out) = run(&e, "read_file", json!({"path": "a.txt", "offset": -2}));
     assert!(ok, "{out}");
-    assert_eq!(out, "     4|row 4\n     5|row 5\n");
+    assert_eq!(out, "4|row 4\n5|row 5\n");
     // More than the file has: the whole file.
     let (_, out) = run(&e, "read_file", json!({"path": "a.txt", "offset": -50}));
-    assert!(out.starts_with("     1|row 1\n"), "{out}");
+    assert!(out.starts_with("1|row 1\n"), "{out}");
     // A directory is listed, with sizes.
     write(&e, "d/b.txt", "x");
     let (ok, out) = run(&e, "read_file", json!({"path": "d"}));
@@ -318,16 +342,16 @@ fn patch_file_recovers_an_old_string_pasted_with_the_read_file_gutter() {
     let (ok, m) = run(
         &e,
         "patch_file",
-        json!({"path": "m.rs", "old_string": "     2|    1\n", "new_string": "     2|    2\n"}),
+        json!({"path": "m.rs", "old_string": "2|    1\n", "new_string": "2|    2\n"}),
     );
     assert!(ok, "{m}");
     let (_, out) = run(&e, "read_file", json!({"path": "m.rs"}));
-    assert!(out.contains("     2|    2"), "{out}");
+    assert!(out.contains("2|    2"), "{out}");
     // A gutter paste that is only a blank is not matched.
     let (ok, _) = run(
         &e,
         "patch_file",
-        json!({"path": "m.rs", "old_string": "     9|   ", "new_string": "x"}),
+        json!({"path": "m.rs", "old_string": "9|   ", "new_string": "x"}),
     );
     assert!(!ok);
 }
@@ -337,7 +361,7 @@ fn a_content_search_says_when_it_is_the_whole_answer() {
     let e = env();
     write(&e, ".hidden/n.txt", "needle\n");
     let (_, out) = run(&e, "search_files", json!({"pattern": "needle"}));
-    assert!(out.contains("n.txt:1"), "{out}");
+    assert!(out.contains("n.txt\n1: "), "{out}");
     assert!(out.contains("[complete:"), "{out}");
 }
 
@@ -353,5 +377,5 @@ fn patch_accepts_the_legacy_mode_of_a_replayed_call() {
     );
     assert!(ok, "{m}");
     let (_, out) = run(&e, "read_file", json!({"path": "a.txt"}));
-    assert_eq!(out, "     1|owl\n");
+    assert_eq!(out, "1|owl\n");
 }

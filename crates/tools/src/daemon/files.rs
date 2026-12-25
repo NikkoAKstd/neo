@@ -190,7 +190,7 @@ fn numbered_lines(data: &[u8], offset: u64, limit: usize, budget: usize) -> (Str
             shown_line = shown_line.chars().take(READ_LINE_MAX).collect();
             shown_line.push_str(" [line truncated]");
         }
-        let row = format!("{n:>6}|{shown_line}\n");
+        let row = format!("{n}|{shown_line}\n");
         if shown >= limit || (shown > 0 && out.len() + row.len() > budget) {
             return (out, Some(n));
         }
@@ -282,6 +282,61 @@ fn page(
         content.push_str(&format!("[truncated: continue with offset={n}]"));
     }
     Ok((content, more))
+}
+
+/// Room kept for the notes that follow the hits of a search.
+const HITS_NOTES_RESERVE: usize = 1024;
+
+/// One page of `search_files`. Matching lines are grouped: the path of the file on its own line, then its
+/// lines (`12: text`, or `12- text` for context), so the path is written once. A page ends before `max`
+/// bytes, never in the middle: a cut there would leave lines without the name of their file.
+pub(crate) struct HitPage {
+    pub(crate) rows: Vec<String>,
+    /// Hits shown (`rows` also holds the paths).
+    pub(crate) hits: usize,
+    file: Option<String>,
+    room: usize,
+}
+
+impl HitPage {
+    pub(crate) fn new(max: usize) -> HitPage {
+        HitPage {
+            rows: Vec::new(),
+            hits: 0,
+            file: None,
+            room: max - HITS_NOTES_RESERVE.min(max / 8),
+        }
+    }
+
+    /// `false`: the page is full, the hit is for the next one (the first hit is always shown).
+    fn push(&mut self, rows: impl IntoIterator<Item = String>) -> bool {
+        let rows: Vec<String> = rows.into_iter().collect();
+        let size: usize = rows.iter().map(|r| r.len() + 1).sum();
+        if size > self.room && self.hits > 0 {
+            return false;
+        }
+        self.room = self.room.saturating_sub(size);
+        self.rows.extend(rows);
+        self.hits += 1;
+        true
+    }
+
+    /// A hit that stands on its own: a path, a count.
+    pub(crate) fn row(&mut self, row: String) -> bool {
+        self.push([row])
+    }
+
+    /// A line of the file `path`.
+    pub(crate) fn line(&mut self, path: &str, n: u64, text: &str, context: bool) -> bool {
+        let sep = if context { '-' } else { ':' };
+        let new = self.file.as_deref() != Some(path);
+        let heading = new.then(|| path.to_owned());
+        let kept = self.push(heading.into_iter().chain([format!("{n}{sep} {text}")]));
+        if kept && new {
+            self.file = Some(path.to_owned());
+        }
+        kept
+    }
 }
 
 /// Names in the directory of a missing file that look like it (same stem, either contains the
@@ -679,22 +734,20 @@ fn run(
                 hits.sort_by_key(|h| std::cmp::Reverse(h.mtime));
             }
             let total = hits.len();
-            let page: Vec<String> = hits
-                .iter()
-                .skip(offset)
-                .take(limit)
-                .map(|h| {
-                    let path = escape(&shown(&vp, &h.path));
-                    match mode {
-                        SearchMode::Names | SearchMode::FilesWithMatch => path,
-                        SearchMode::Count => format!("{path}: {}", h.line),
-                        SearchMode::Lines if h.context => {
-                            format!("{path}-{}- {}", h.line, escape(&h.text))
-                        }
-                        SearchMode::Lines => format!("{path}:{}: {}", h.line, escape(&h.text)),
-                    }
-                })
-                .collect();
+            let mut page = HitPage::new(max_output);
+            for h in hits.iter().skip(offset).take(limit) {
+                let path = escape(&shown(&vp, &h.path));
+                let kept = match mode {
+                    SearchMode::Names | SearchMode::FilesWithMatch => page.row(path),
+                    SearchMode::Count => page.row(format!("{path}: {}", h.line)),
+                    SearchMode::Lines => page.line(&path, h.line, &escape(&h.text), h.context),
+                };
+                if !kept {
+                    break;
+                }
+            }
+            let end = offset + page.hits;
+            let page = page.rows;
             let mut lines = Vec::new();
             lines.extend(note);
             let empty = page.is_empty();
@@ -702,11 +755,10 @@ fn run(
             if empty {
                 lines.push("no matches".to_string());
             }
-            if offset + limit < total {
+            if end < total && !empty {
                 lines.push(format!(
-                    "[{} more results; continue with offset={}]",
-                    total - offset - limit,
-                    offset + limit
+                    "[{} more results; continue with offset={end}]",
+                    total - end
                 ));
             }
             if s.truncated {
@@ -722,7 +774,7 @@ fn run(
                 && !empty
                 && !s.truncated
                 && s.skipped == 0
-                && offset + limit >= total
+                && end >= total
             {
                 lines.push(
                     "[complete: every file under the path was searched, hidden files included; \

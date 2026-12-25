@@ -2393,7 +2393,18 @@ impl Agent {
                 let content = if end.interrupted {
                     end.content
                 } else {
-                    st.note_repeat(&call, end.content)
+                    let shown = crate::context::already_shown(
+                        &messages,
+                        &call.name,
+                        &call.args,
+                        &end.content,
+                    );
+                    let full = st.note_repeat(&call, end.content);
+                    if shown {
+                        crate::context::ALREADY_SHOWN.to_owned()
+                    } else {
+                        full
+                    }
                 };
                 self.append(
                     session,

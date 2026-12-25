@@ -187,7 +187,7 @@ def test_results_read_like_text_and_like_upstream_dicts(path):
         elif t == "search_files" and a.get("output_mode") == "count":
             content = "a.py: 2\nb.py: 1"
         elif t == "search_files":
-            content = "src/a.py:3: needle here\nsrc/a.py-4- context\n[1 more results; continue with offset=2]"
+            content = "src/a.py\n3: needle here\n4- context\n[id].tsx\n7: 1: x\n[1 more results; continue with offset=2]"
         elif t == "web_search":
             content = json.dumps({"results": [{"title": "T", "url": "https://x", "content": "C"}]})
         elif t == "web_extract":
@@ -205,6 +205,7 @@ def test_results_read_like_text_and_like_upstream_dicts(path):
     assert s_["matches"] == [
         {"path": "src/a.py", "line": 3, "content": "needle here"},
         {"path": "src/a.py", "line": 4, "content": "context", "context": True},
+        {"path": "[id].tsx", "line": 7, "content": "1: x"},
     ], s_["matches"]
     sent = json.loads(d.lines[1])["args"]
     assert sent == {"pattern": "needle", "file_glob": "*.py", "context": 1}, sent

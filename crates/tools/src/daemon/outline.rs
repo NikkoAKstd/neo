@@ -233,7 +233,7 @@ impl Symbol {
 
     fn row(&self) -> String {
         let pad = "  ".repeat(self.within.len());
-        format!("{:>6}-{:<6}|{pad}{}\n", self.line, self.to, self.signature)
+        format!("{}-{}|{pad}{}\n", self.line, self.to, self.signature)
     }
 }
 
@@ -691,12 +691,9 @@ mod tests {
         let (text, cut) = outline("a.rs", RUST.as_bytes(), 60_000).unwrap();
         assert!(!cut);
         assert!(text.starts_with("[30 lines;"), "{text}");
+        assert!(text.contains("\n7-9|pub struct Point<T>\n"), "{text}");
         assert!(
-            text.contains("\n     7-9     |pub struct Point<T>\n"),
-            "{text}"
-        );
-        assert!(
-            text.contains("\n    13-16    |  pub fn new(x: T) -> Self\n"),
+            text.contains("\n13-16|  pub fn new(x: T) -> Self\n"),
             "{text}"
         );
     }

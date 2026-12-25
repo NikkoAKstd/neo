@@ -167,10 +167,7 @@ fn read_file_returns_numbered_lines_of_the_text_whatever_the_file_name() {
     put(&root, "report.bin", &docx());
     let (ok, out) = read(&root, "report.bin");
     assert!(ok, "{out}");
-    assert!(
-        out.starts_with("     1|[Word document: text extracted"),
-        "{out}"
-    );
+    assert!(out.starts_with("1|[Word document: text extracted"), "{out}");
     assert!(out.contains("|Hello\tworld & co"), "{out}");
     // Pagination works on the extracted lines.
     let o = run_file_tool(
@@ -181,7 +178,7 @@ fn read_file_returns_numbered_lines_of_the_text_whatever_the_file_name() {
         4096,
         &Stop::none(),
     );
-    assert!(o.content.starts_with("     3|"), "{}", o.content);
+    assert!(o.content.starts_with("3|"), "{}", o.content);
     // Plain binary is still refused, and says documents are read.
     put(&root, "blob", &[0u8, 1, 2, 3, 0, 0]);
     let (ok, m) = read(&root, "blob");
