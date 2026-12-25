@@ -51,14 +51,19 @@ SRV=$!
 sleep 1
 run() { NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/r HOME="$T/home" PATH="$T/nobin:$PATH" "$GET" "$@" 2>&1; }
 mkdir -p "$T/home" "$T/nobin"
+# Faux sudo : le même test vaut pour root et pour un compte ordinaire, sans jamais devenir root.
+printf '#!/bin/sh\nexec "$@"\n' >"$T/nobin/sudo"; chmod +x "$T/nobin/sudo"
 
 out=$(NEO_CURRENT_VERSION=1.1.0 run --check); echo "$out" | grep -q "1.1.0 -> 1.2.0" && pass "--check annonce la mise à jour" || fail "--check : $out"
 out=$(NEO_CURRENT_VERSION=1.2.0 run --check); echo "$out" | grep -q "À jour" && pass "--check : à jour" || fail "--check à jour : $out"
 out=$(NEO_CURRENT_VERSION=1.2.0 run); echo "$out" | grep -q "Déjà à jour" && pass "rien à faire si à jour" || fail "déjà à jour : $out"
+out=$(NEO_CURRENT_VERSION=1.3.0-rc.2 run --check); echo "$out" | grep -q "À jour : 1.3.0-rc.2" && pass "préversion plus récente : pas de retour en arrière" || fail "préversion --check : $out"
+out=$(NEO_CURRENT_VERSION=1.10.0-rc.1 run); echo "$out" | grep -q "Déjà à jour" && pass "préversion 1.10 après 1.2 : rien à faire" || fail "préversion : $out"
+out=$(NEO_CURRENT_VERSION=1.2.0-rc.4 run --check); echo "$out" | grep -q "1.2.0-rc.4 -> 1.2.0" && pass "préversion : la version stable est proposée" || fail "rc vers stable : $out"
 
 rm -f "$T/install.log"
 out=$(run -- --tailscale-login me@example.org); rc=$?
-if [ "$(id -u)" -eq 0 ] && [ $rc -eq 0 ] && grep -q "install.sh --tailscale-login me@example.org" "$T/install.log"; then pass "première installation : install.sh reçoit les arguments"; else fail "installation ($rc) : $out"; fi
+if [ $rc -eq 0 ] && ! echo "$out" | grep -q "awk: warning" && grep -q "install.sh --tailscale-login me@example.org" "$T/install.log"; then pass "première installation : install.sh reçoit les arguments"; else fail "installation ($rc) : $out"; fi
 
 out=$(NEO_CURRENT_VERSION=1.1.0 run --download-only --dir "$T/dl"); [ -f "$T/dl/VERSION" ] && [ ! -s "$T/install.log.2" ] && pass "--download-only décompresse sans installer" || fail "download-only : $out"
 

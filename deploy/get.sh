@@ -4,7 +4,7 @@
 #   Première installation (VPS Linux x86_64), une seule commande :
 #     curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login EMAIL
 #   Mise à jour, depuis la CLI :
-#     neo update            (--check pour voir seulement, --tag vX.Y.Z pour une version précise)
+#     neo update            (--check pour voir seulement, --tag vX.Y.Z ou vX.Y.Z-rc.N pour une version précise)
 #   macOS (Apple Silicon ou Intel) : même commande sans sudo ; installe `neo` et `neo-server` dans ~/.local.
 #
 # Usage : get.sh [--tag vX.Y.Z] [--repo proprietaire/depot] [--check] [--force] [--download-only]
@@ -107,12 +107,24 @@ for c in /usr/local/bin/neo "$PREFIX/bin/neo" /usr/local/bin/hermes "$PREFIX/bin
 done
 CURRENT=${CURRENT#v}
 LATEST_NUM=${LATEST#v}
+# Une préversion (1.14.0-rc.2) installée est plus récente que la dernière version stable (1.13.0) : pas de retour en arrière,
+# sauf avec --tag ou --force.
+AHEAD=0
+case $CURRENT in
+    *-rc.*)
+        base=${CURRENT%%-*}
+        if [ -z "$TAG" ] && [ "$base" != "$LATEST_NUM" ] &&
+            [ "$(printf '%s\n%s\n' "$base" "$LATEST_NUM" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1)" = "$base" ]; then AHEAD=1; fi
+        ;;
+esac
 
 if [ "$CHECK" = 1 ]; then
     if [ -z "$CURRENT" ]; then
         echo "Aucune installation détectée. Dernière release : $LATEST"
     elif [ "$CURRENT" = "$LATEST_NUM" ]; then
         echo "À jour : $CURRENT"
+    elif [ "$AHEAD" = 1 ]; then
+        echo "À jour : $CURRENT (préversion, plus récente que $LATEST_NUM)"
     else
         echo "Mise à jour disponible : $CURRENT -> $LATEST_NUM   (neo update)"
     fi
@@ -120,7 +132,7 @@ if [ "$CHECK" = 1 ]; then
 fi
 # macOS, juste après `hermes update` : le binaire est à jour, mais sous l'ancien nom seulement. On finit le travail.
 if [ "$OS" = Darwin ] && [ -f "$PREFIX/bin/hermes" ] && [ ! -e "$PREFIX/bin/neo" ]; then FORCE=1; fi
-if [ "$CURRENT" = "$LATEST_NUM" ] && [ "$FORCE" != 1 ] && [ "$DOWNLOAD_ONLY" != 1 ]; then
+if { [ "$CURRENT" = "$LATEST_NUM" ] || [ "$AHEAD" = 1 ]; } && [ "$FORCE" != 1 ] && [ "$DOWNLOAD_ONLY" != 1 ]; then
     echo "Déjà à jour ($CURRENT). --force pour réinstaller."
     exit 0
 fi
@@ -131,8 +143,8 @@ assets() {
         /"url": *"https?:\/\/[^"]*\/repos\/[^"]*\/releases\/assets\/[0-9]+"/ { match($0, /https?:[^"]*/); u = substr($0, RSTART, RLENGTH) }
         /"name": *"/ { match($0, /"name": *"[^"]*"/); n = substr($0, RSTART, RLENGTH); sub(/^"name": *"/, "", n); sub(/"$/, "", n); if (n ~ want) print n " " u }'
 }
-ARCHIVE_LINE=$(assets "^neo-.*-$SUFFIX\\.tar\\.gz\$" | head -n1)
-SUM_LINE=$(assets "^neo-.*-$SUFFIX\\.tar\\.gz\\.sha256\$" | head -n1)
+ARCHIVE_LINE=$(assets "^neo-.*-$SUFFIX[.]tar[.]gz\$" | head -n1)
+SUM_LINE=$(assets "^neo-.*-$SUFFIX[.]tar[.]gz[.]sha256\$" | head -n1)
 [ -n "$ARCHIVE_LINE" ] || die "la release $LATEST n'a pas d'archive $SUFFIX"
 [ -n "$SUM_LINE" ] || die "la release $LATEST n'a pas de somme de contrôle pour $SUFFIX : archive refusée"
 

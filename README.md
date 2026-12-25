@@ -18,7 +18,7 @@ English · [Français](README.fr.md)
 
 Your conversations stay on your machine. Only the messages sent to the model leave it, for the provider you chose, or go nowhere at all with a local model.
 
-**[Install neo](docs/installation/README.md)** · **[Documentation](docs/README.md)** · **[Contribute](CONTRIBUTING.md)**
+**[Install neo](docs/installation/README.md)** · **[Documentation](https://nikkoakstd.github.io/neo/)** · **[Contribute](CONTRIBUTING.md)**
 
 ## What you can do
 

@@ -1,10 +1,10 @@
 name: CI
 
-# À chaque pull request et à chaque merge sur `main`. Les mêmes contrôles se lancent chez soi : scripts/ci-local.sh.
+# À chaque pull request et à chaque merge sur `develop` ou `main`. Les mêmes contrôles se lancent chez soi : scripts/ci-local.sh.
 # Sur un dépôt privé, les minutes sont facturées : tout est alors sauté, sauf lancement manuel.
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
 
@@ -76,6 +76,7 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U neo" --health-interval 2s --health-timeout 5s --health-retries 30
+          --shm-size 1g
     env:
       NEO_TEST_POSTGRES_URL: postgres://neo:neo@127.0.0.1:5432/neo?sslmode=disable
     steps:
@@ -84,11 +85,15 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
-      # Les tests ouvrent beaucoup de connexions en parallèle (un pool par Store) : 100 ne suffisent pas.
-      - name: Relever max_connections
+      # Les tests ouvrent beaucoup de connexions en parallèle (un pool par Store) : 100 ne suffisent pas. Les index se
+      # construisent en parallèle dans /dev/shm, que Docker limite à 64 Mo : PostgreSQL tombait en pleine série (--shm-size).
+      # La base est jetable : rien à garantir sur le disque, et des milliers de schémas se créent bien plus vite.
+      - name: Régler PostgreSQL
         run: |
           c=$(docker ps -q --filter ancestor=postgres:16)
-          docker exec "$c" psql -U neo -c "ALTER SYSTEM SET max_connections = 1000"
+          for s in "max_connections = 1000" "fsync = off" "synchronous_commit = off" "full_page_writes = off"; do
+            docker exec "$c" psql -U neo -c "ALTER SYSTEM SET $s"
+          done
           docker restart "$c"
           until docker exec "$c" pg_isready -U neo; do sleep 1; done
       - uses: dtolnay/rust-toolchain@1.94.1
@@ -117,6 +122,17 @@ jobs:
       - run: node ../scripts/screenshots/capture.mjs --check
       # Documentation : liens et ancres internes, pages traduites, pas de repère interne.
       - run: node ../scripts/check-doc-links.mjs
+
+  # Scripts d'installation et de publication, sans réseau ni root.
+  shell:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: scripts/ci-local.sh --only shell
 
   # Extension VS Code (editors/vscode) : types, protocole contre un faux agent, paquet .vsix.
   vscode:
@@ -157,12 +173,9 @@ jobs:
   # Banc d'isolation : les tests #[ignore] qui exigent un cgroup v2 délégué (shell_exec, cli_run,
   # démons d'outils et MCP). Ils prouvent le confinement que les tests ordinaires ne peuvent pas
   # exercer, y compris sur les PR de l'agent (docs/fr/contributing/notes/self-improvement.md).
-  # `continue-on-error` tant que ce job n'a pas tourné au vert sur GitHub : le retirer alors, et
-  # l'ajouter aux contrôles exigés sur `main`.
   privileged:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

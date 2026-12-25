@@ -415,7 +415,7 @@ mod privileged {
         // `NEO_TOOL_SANDBOX`: the marker of a tool shell (`neo_core::SANDBOX_ENV`).
         assert_eq!(
             keys,
-            [neo_core::SANDBOX_ENV, "HOME", "LANG", "PATH"],
+            ["HOME", "LANG", neo_core::SANDBOX_ENV, "PATH"],
             "{}",
             out.content
         );

@@ -1,0 +1,27 @@
+name: Pull request
+
+# Le titre (Conventional Commits) et la branche visée. Le titre d'une PR devient le commit sur develop : scripts/next-version.sh
+# en tire le numéro de version, scripts/release-notes.sh les notes. Rejoué quand le titre change.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      # Par l'environnement : un titre est écrit par n'importe qui, il n'entre jamais dans le texte du script.
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: scripts/check-pr.sh "$TITLE" "$BASE" "$HEAD"
