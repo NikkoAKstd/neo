@@ -589,8 +589,8 @@ async fn tool_call_only_reaches_lazy_tools_and_never_itself() {
     );
 }
 
-#[tokio::test]
-async fn a_lazy_tool_called_through_the_bridge_asks_its_own_card() {
+/// The card asked by a lazy `tool` called through the bridge; it is refused, and nothing runs.
+async fn card_through_the_bridge(tool: &str, arguments: Value) -> Value {
     let dir = tempfile::tempdir().unwrap();
     let store = neo_store::Store::open(&dir.path().join("neo.db")).unwrap();
     let s = store
@@ -620,12 +620,12 @@ async fn a_lazy_tool_called_through_the_bridge_asks_its_own_card() {
                 tool_call(
                     "t1",
                     "tool_call",
-                    json!({"name": "shell_exec", "arguments": {"command": "touch /tmp/zzz-a2"}}),
+                    json!({"name": tool, "arguments": arguments}),
                 ),
                 text("ok"),
             ],
         )],
-        |c| c.tools.lazy = vec!["shell_exec".into()],
+        |c| c.tools.lazy = vec![tool.to_owned()],
     )
     .await;
     let mut c = connect(&srv).await;
@@ -656,7 +656,7 @@ async fn a_lazy_tool_called_through_the_bridge_asks_its_own_card() {
             break;
         }
     }
-    let card = card.expect("shell_exec asked a card");
+    let card = card.expect("the tool asked a card");
     assert!(
         !card["params"]["description"]
             .as_str()
@@ -664,11 +664,27 @@ async fn a_lazy_tool_called_through_the_bridge_asks_its_own_card() {
             .starts_with("via tool_call: "),
         "{card}"
     );
-    assert!(card["params"]["command"]
-        .as_str()
-        .unwrap()
-        .contains("touch /tmp/zzz-a2"));
     assert!(srv.daemon.execs().is_empty(), "denied: nothing ran");
+    card
+}
+
+#[tokio::test]
+async fn a_lazy_tool_called_through_the_bridge_asks_its_own_card() {
+    let shown = |card: Value, what: &str| {
+        let text = card["params"]["command"].as_str().unwrap().to_owned();
+        assert!(text.contains(what), "{card}");
+    };
+    let args = json!({"command": "touch /tmp/zzz-a2"});
+    shown(
+        card_through_the_bridge("shell_exec", args).await,
+        "touch /tmp/zzz-a2",
+    );
+    // Refused to scripts (`forbidden_nested`), not to the model: through the bridge it is its own call.
+    let args = json!({"code": "print('zzz-a3')"});
+    shown(
+        card_through_the_bridge("execute_code", args).await,
+        "zzz-a3",
+    );
 }
 
 #[tokio::test]
@@ -708,28 +724,5 @@ async fn without_lazy_tools_everything_is_sent_and_tool_call_is_not_registered()
     assert!(
         names.iter().any(|n| n == "tool_call") && names.iter().any(|n| n == "tool_search"),
         "{names:?}"
-    );
-}
-
-#[tokio::test]
-async fn a_lazy_execute_code_runs_as_the_call_of_the_model_it_is() {
-    // Refused to scripts (`forbidden_nested`), not to the model: through the bridge it is the same call
-    // as by its own name, with the same card.
-    let (_srv, texts, _, _) = run_calls(
-        all_tools(),
-        "[]",
-        vec![(
-            "tool_call",
-            json!({"name": "execute_code", "arguments": {"code": "[]"}}),
-        )],
-        |c| {
-            c.tools.lazy = vec!["execute_code".into()];
-            c.approvals.mode = neo_core::ApprovalMode::Off;
-        },
-    )
-    .await;
-    assert!(
-        !texts[0].contains("cannot be called from a tool"),
-        "{texts:?}"
     );
 }
