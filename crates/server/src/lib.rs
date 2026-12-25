@@ -56,6 +56,7 @@ pub mod stats;
 pub mod status;
 pub mod studio;
 pub mod subagents;
+pub mod system_prompt;
 pub mod telemetry;
 pub mod updater;
 pub mod uploads;

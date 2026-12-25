@@ -28,7 +28,7 @@ const GET_SCRIPT: &str = include_str!("../../../deploy/get.sh");
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 /// Posé par les images Docker (Dockerfile, deploy/docker-sandbox) ; lu aussi par deploy/get.sh.
-const INSTALL_KIND_FILE: &str = "/usr/local/share/neo/install-kind";
+pub(crate) const INSTALL_KIND_FILE: &str = "/usr/local/share/neo/install-kind";
 
 /// Pourquoi ce serveur ne peut pas installer une mise à jour lui-même.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

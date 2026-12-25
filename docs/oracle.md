@@ -27,7 +27,7 @@ Oracle never bypasses the safety floor or an agent's rights.
 
 ## The page
 
-- **The conversation**, on the left: you write to Oracle as in any conversation. Oracle answers briefly and says what it started. The conversation is a hidden session (`source = 'oracle'`): it appears neither in the list of conversations nor in the search.
+- **The conversation**, on the left: you write to Oracle as in any conversation. Oracle answers briefly, in your language, and says what it started. The conversation is a hidden session (`source = 'oracle'`): it appears neither in the list of conversations nor in the search.
 - **Work**, on the right (board icon): everything Oracle has handed out, in three groups: **Awaiting your decision** (the session has an open approval card), **In progress**, **Answered** (answer, failure, or session taken over by you). **Open** brings the session into the Chat: write there to take over. **Done** closes the work.
 - **New conversation** starts from an empty context (each turn costs less); work in progress keeps reporting in the new one. Oracle keeps what matters in its **notes**.
 - **Settings** (gear): the two agents, the switches below, the times of the brief and the night pass, **Brief now**, **Night pass now**, the notes (editable), and **Disable Oracle**.

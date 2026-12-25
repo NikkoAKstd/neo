@@ -42,7 +42,7 @@ espace. Elle confie ces demandes à une session.
 
 ## La page
 
-- **La conversation**, à gauche : on écrit à Oracle comme dans n'importe quelle conversation. Oracle répond court et dit
+- **La conversation**, à gauche : on écrit à Oracle comme dans n'importe quelle conversation. Oracle répond court, dans votre langue, et dit
   ce qu'il a lancé. La conversation est une session cachée (`source = 'oracle'`) : elle n'apparaît ni dans la liste des
   conversations ni dans la recherche.
 - **Travail**, à droite (icône tableau) : tout ce qu'Oracle a confié, en trois groupes : **Attend votre décision**

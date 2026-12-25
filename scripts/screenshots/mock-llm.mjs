@@ -158,7 +158,7 @@ function oracleTurn(body) {
   const names = (body.tools ?? []).map((t) => t.function?.name);
   const last = msgs.at(-1);
   const text = lastUserText(body);
-  if (/Travail confié par Oracle/.test(text) && last?.role === "user") return { text: /newsletter/i.test(text) ? REPLY_WORK_NEWSLETTER : REPLY_WORK_ARTICLE };
+  if (/Work given by Oracle/.test(text) && last?.role === "user") return { text: /newsletter/i.test(text) ? REPLY_WORK_NEWSLETTER : REPLY_WORK_ARTICLE };
   if (!names.includes("oracle_delegate")) return null;
   if (last?.role === "tool") return { text: ORACLE_AFTER_TOOL };
   if (text.startsWith("[Rapport #")) {

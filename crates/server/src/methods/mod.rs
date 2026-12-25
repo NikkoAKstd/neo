@@ -100,13 +100,6 @@ pub use subagent::{
 pub use supervisor::{SupervisorLoop, TurnSupervisor};
 pub use turn::{auto_title, BackgroundTurn};
 
-/// System prompt frozen into every new session.
-pub const DEFAULT_SYSTEM_PROMPT: &str = "You are Neo, a helpful assistant.";
-/// What the model is told when the tools work on a folder of the person's own machine.
-const EDITOR_SENTENCE: &str =
-    "The file and command tools work directly in the project folder that the \
-    person has open in their editor, on their own machine: paths are relative to that folder. If \
-    AGENTS.md or CLAUDE.md is at its root, read it before you change code.";
 /// Sessions kept in memory at once.
 pub const REGISTRY_CAP: usize = 256;
 /// Turns running at once, process-wide.
@@ -382,6 +375,8 @@ pub struct SessionLayer {
     pub profiles: neo_store::profiles::ProfileRegistry,
     /// The root configuration (models a profile may pick from).
     root_config: Config,
+    /// Where neo runs, as new sessions are told.
+    place: crate::system_prompt::Place,
     /// Providers and models as of the last reload (see `crate::app::ModelsLive`).
     models_live: std::sync::OnceLock<Arc<crate::app::ModelsLive>>,
     pub registry: SessionRegistry,
@@ -507,6 +502,12 @@ impl SessionLayer {
             base_url: config.llm.base_url.clone(),
             profiles: neo_store::profiles::ProfileRegistry::new(config.data_dir.clone()),
             root_config: config.clone(),
+            place: crate::system_prompt::Place::detect(
+                &config.data_dir,
+                false,
+                false,
+                &config.tools,
+            ),
             models_live: std::sync::OnceLock::new(),
             registry: interaction.registry().clone(),
             interaction,
@@ -676,18 +677,16 @@ impl SessionLayer {
                 let own = self.policy_for_new_session(profile);
                 self.roots.prompt_sentence_with(own.as_ref())
             }
-            None if self.local_tools.is_some() => Some(EDITOR_SENTENCE.to_owned()),
             _ => None,
         };
+        // The base comes last: what it says of the tools depends on the final list.
         let (prompt, mut names) = match &self.extensions {
             Some(ext) => {
-                let (prompt, ext_names) = ext
-                    .for_new_session(DEFAULT_SYSTEM_PROMPT, cron, profile)
-                    .await;
+                let (prompt, ext_names) = ext.for_new_session("", cron, profile).await;
                 names.extend(ext_names);
                 (prompt, names)
             }
-            None => (DEFAULT_SYSTEM_PROMPT.to_owned(), names),
+            None => (String::new(), names),
         };
         let prompt = match roots_sentence {
             Some(s) => format!("{prompt}\n\n{s}"),
@@ -769,6 +768,18 @@ impl SessionLayer {
         {
             let gone = crate::rest::toolsets::tools_outside(&allowed);
             names.retain(|n| !gone.contains(&n.as_str()));
+        }
+        let base = crate::system_prompt::base(
+            &self.place,
+            self.root_config.deployment.mode.is_enterprise(),
+            profile,
+            &names,
+        );
+        let mut prompt = format!("{base}{prompt}");
+        // A scheduled run is told its exact time, in the time zone of its job.
+        if !cron {
+            prompt.push_str("\n\n");
+            prompt.push_str(&crate::system_prompt::started_line());
         }
         (prompt, names)
     }
@@ -1228,6 +1239,11 @@ impl SessionLayer {
         subagents: Option<Arc<crate::subagents::SubagentRegistry>>,
     ) -> SessionLayer {
         self.subagents = subagents;
+        self
+    }
+
+    pub fn with_place(mut self, place: crate::system_prompt::Place) -> SessionLayer {
+        self.place = place;
         self
     }
 
