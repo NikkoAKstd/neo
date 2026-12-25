@@ -216,6 +216,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    env: # au niveau du job : le `if` d'une étape ne voit pas l'`env` de cette étape
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
     defaults:
       run:
         working-directory: editors/vscode
@@ -235,6 +238,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: gh release upload "$TAG" ../../dist/neo-vscode.vsix --clobber
+      # Marketplace et Open VSX : versions stables seulement (ils refusent un suffixe -rc.N), et seulement si le secret
+      # du jeton existe. Sans lui, l'étape est sautée.
+      - name: Publier sur le Visual Studio Marketplace
+        if: ${{ !contains(needs.plan.outputs.tag, '-rc.') && env.VSCE_PAT != '' }}
+        run: npx vsce publish --skip-duplicate --packagePath ../../dist/neo-vscode.vsix
+      - name: Publier sur Open VSX
+        if: ${{ !cancelled() && !contains(needs.plan.outputs.tag, '-rc.') && env.OVSX_PAT != '' }}
+        run: npx --yes ovsx@1.5.0 publish --skip-duplicate ../../dist/neo-vscode.vsix
 
   # macOS : jamais bloquant pour la release Linux, déjà publiée quand ce job démarre ; s'il échoue, on relance ce job
   # seul (Re-run) : les archives sont ajoutées à la release existante (--clobber).

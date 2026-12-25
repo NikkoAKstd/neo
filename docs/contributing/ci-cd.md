@@ -79,7 +79,7 @@ The number is written in a commit that only the tag carries: on the branches, `C
 
 This is also the time to refresh what neo knows about the models, with `scripts/model-table/gen_efforts.py` (effort levels), `gen_vision.py` (models without vision) and `gen_prices.py` (prices): the server never fetches them by itself.
 
-It also calls `docker.yml`, which pushes the Docker image to `ghcr.io/<owner>/neo` for amd64 and arm64; `latest` only follows stable versions. The package has to be made public once, by the owner, in its GitHub settings. `docker.yml` can still be run by hand.
+The extension is also published to the Visual Studio Marketplace and Open VSX, for stable versions only, when the secrets `VSCE_PAT` and `OVSX_PAT` exist (publisher `nikkoakstd`); without them the steps are skipped. It also calls `docker.yml`, which pushes the Docker image to `ghcr.io/<owner>/neo` for amd64 and arm64; `latest` only follows stable versions. The package has to be made public once, by the owner, in its GitHub settings. `docker.yml` can still be run by hand.
 
 ### An urgent fix
 

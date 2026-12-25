@@ -6,7 +6,7 @@
 
 ![L'extension VS Code : le diff d'une modification avant l'accord](../assets/editors/vscode.png)
 
-L'extension est dans [`editors/vscode`](../../editors/vscode/README.md) : panneau de chat, diffs natifs, « Send Selection to Neo » (`Ctrl+Alt+N`, `Cmd+Alt+N` sur un Mac), commandes `/`, historique. Elle n'est pas sur le Marketplace ; `neo-vscode.vsix` est joint à chaque release :
+L'extension est dans [`editors/vscode`](../../editors/vscode/README.md) : panneau de chat, diffs natifs, « Send Selection to Neo » (`Ctrl+Alt+N`, `Cmd+Alt+N` sur un Mac), commandes `/`, historique. Elle n'est pas encore sur le Marketplace : les versions stables y seront publiées, ainsi que sur Open VSX, dès que les jetons d'éditeur du projet existeront. Chaque release joint aussi `neo-vscode.vsix` :
 
 ```bash
 gh release download -R NikkoAKstd/neo -p neo-vscode.vsix
