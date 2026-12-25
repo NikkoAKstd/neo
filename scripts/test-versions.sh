@@ -55,9 +55,9 @@ publish v1.14.1 main
 git checkout -q develop && git merge -q --no-ff -m "Merge main" main 2>/dev/null
 expect "develop reprend au-dessus du hotfix" rc "release=true tag=v1.14.2-rc.1"
 
-git checkout -q --detach v1.14.0; c "feat(web): recherche"; c "fix: \$(touch $T/pwned) \`id\`"; c "build(deps): bump a"; c "docs: b"; c "feat(api)!: rupture"; c "release: 9.9.9"
+git checkout -q --detach v1.14.0; c "feat(web): recherche"; c "fix: \$(touch $T/pwned) \`id\`"; c "build(deps): bump @types/node"; c "docs: b"; c "feat(api)!: rupture"; c "release: 9.9.9"
 notes=$("$ROOT/scripts/release-notes.sh" v1.14.0)
-[ "$(printf '%s' "$notes" | grep '^## ' | tr '\n' ' ')" = "## Breaking changes ## New ## Fixed ## Also ## Dependencies " ] && printf '%s' "$notes" | grep -qF -- '- **web**: recherche' &&
+[ "$(printf '%s' "$notes" | grep '^## ' | tr '\n' ' ')" = "## Breaking changes ## New ## Fixed ## Also ## Dependencies " ] && printf '%s' "$notes" | grep -qF -- '- **web**: recherche' && printf '%s' "$notes" | grep -qF -- '- bump `@types/node`' &&
     ! printf '%s' "$notes" | grep -q 9.9.9 && [ ! -e "$T/pwned" ] && pass "notes rangées par type" || fail "notes : $notes"
 
 # bump-version sur une copie minimale (pas de Cargo.lock : cargo update sans effet).

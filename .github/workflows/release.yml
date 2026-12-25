@@ -140,7 +140,9 @@ jobs:
             scripts/release-notes.sh "$PREVIOUS"
             echo "Full comparison: https://github.com/$GITHUB_REPOSITORY/compare/$PREVIOUS...$TAG"
           } > notes.md
-          git push -q origin "refs/tags/$TAG"
+          # Relance après un échec entre le tag et la release : le tag orphelin est remplacé, jamais celui d'une release.
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::$TAG est déjà publiée"; exit 1; fi
+          git push -qf origin "refs/tags/$TAG"
           # shellcheck disable=SC2086
           gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/get.sh \
             --title "$TAG" --notes-file notes.md --verify-tag $kind

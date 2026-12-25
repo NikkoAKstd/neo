@@ -14,6 +14,7 @@ git log --no-merges --reverse --format='%s' "$FROM..${2:-HEAD}" | LC_ALL=C awk '
             if (match(head, /\([^)]*\)/)) scope = substr(head, RSTART + 1, RLENGTH - 2)
         }
         if (type == "release") next
+        gsub(/@[A-Za-z0-9_\/.-]+/, "`&`", s) # `@types/node` est un paquet, pas un compte GitHub à prévenir
         line = (scope != "" && scope !~ /^deps/) ? "**" scope "**: " s : s
         if (bang) add("0", line)
         else if (type == "feat") add("1", line)
