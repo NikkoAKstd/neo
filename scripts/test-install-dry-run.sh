@@ -312,6 +312,20 @@ contains "web : le plan copie le dossier web/ vers sa destination" "$out" "$W/wi
 out=$(web_plan "$W/without")
 contains "web : une archive sans interface n'échoue pas (facultative)" "$out" "non installée"
 lacks "web : ... et rien n'est planifié" "$out" "[plan]"
+# --- rtk : posé d'un bloc, remplacé quand il change, facultatif
+RT=$WORK/rtk
+mkdir -p "$RT/kit/rtk"
+printf 'un' >"$RT/kit/rtk/rtk"
+: >"$RT/kit/rtk/LICENSE"
+cp "$ROOT/deploy/rtk/config.toml" "$RT/kit/rtk/config.toml"
+RTK_ENV="SELF_DIR='$RT/kit'; RTK_DST='$RT/dst/rtk'; DRY=0; BINS_CHANGED=0; install() { local a=() x; while [ \$# -gt 0 ]; do x=\$1; shift; case \$x in -o | -g) shift ;; *) a+=(\"\$x\") ;; esac; done; command install \"\${a[@]}\"; }"
+check "rtk : première pose, démon à relancer" lib "$RTK_ENV; step_rtk; [ -x '$RT/dst/rtk/rtk' ] && [ -f '$RT/dst/rtk/config.toml' ] && [ \$BINS_CHANGED = 1 ]"
+check "rtk : rien à faire la deuxième fois" lib "$RTK_ENV; step_rtk; [ \$BINS_CHANGED = 0 ]"
+printf 'deux' >"$RT/kit/rtk/rtk"
+check "rtk : nouvelle version posée, sans reste de l'ancienne" lib "$RTK_ENV; step_rtk; [ \"\$(cat '$RT/dst/rtk/rtk')\" = deux ] && [ ! -e '$RT/dst/rtk.prev' ] && [ ! -e '$RT/dst/rtk.new' ]"
+rm "$RT/kit/rtk/rtk"
+check "rtk : une archive sans rtk ne touche à rien" lib "$RTK_ENV; step_rtk; [ -x '$RT/dst/rtk/rtk' ] && [ \$BINS_CHANGED = 0 ]"
+check "rtk : install et update appellent step_rtk" bash -c "[ \$(grep -c '^            step_rtk\$' '$INSTALL') = 2 ]"
 check "web : install et update appellent step_web" bash -c "[ \$(grep -c '^            step_web\$' '$INSTALL') = 2 ]"
 check "web : l'unité pointe vers le dossier installé" grep -q 'NEO_WEB_DIR=/usr/local/share/neo/web' "$ROOT/deploy/neo.service"
 check "web : le paquet embarque l'interface (SHA256SUMS compris)" bash -c "grep -q 'npm run build' '$ROOT/scripts/package-release.sh' && grep -q 'find web -type f' '$ROOT/scripts/package-release.sh'"

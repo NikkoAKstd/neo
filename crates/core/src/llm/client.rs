@@ -9,8 +9,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::reasoning::{
-    anthropic_levels, catalog_levels, levels_in, nearest, pick, replay, set_effort, table_levels,
-    Asked, Dialect, EffortScale, Levels,
+    anthropic_levels, catalog_levels, keep_sent_notes, levels_in, nearest, pick, replay,
+    set_effort, table_levels, Asked, Dialect, EffortScale, Levels,
 };
 use super::sse::SseParser;
 use super::wire::{self, ApiFormat, WireState};
@@ -667,6 +667,7 @@ impl LlmClient {
             body["service_tier"] = Value::from(t);
         }
         wire::with_cache_markers(&mut body, self.format);
+        keep_sent_notes(&mut body, &req.reasoning);
         wire::add_notes(&mut body, self.format, notes.as_deref());
         if chosen || effort.is_none() {
             return self.open(body).await;

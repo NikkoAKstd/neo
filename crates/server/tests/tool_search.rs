@@ -722,7 +722,10 @@ async fn a_lazy_execute_code_runs_as_the_call_of_the_model_it_is() {
             "tool_call",
             json!({"name": "execute_code", "arguments": {"code": "[]"}}),
         )],
-        |c| c.tools.lazy = vec!["execute_code".into()],
+        |c| {
+            c.tools.lazy = vec!["execute_code".into()];
+            c.approvals.mode = neo_core::ApprovalMode::Off;
+        },
     )
     .await;
     assert!(

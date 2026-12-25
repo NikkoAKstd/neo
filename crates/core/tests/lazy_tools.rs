@@ -245,6 +245,30 @@ async fn lazy_tools_are_left_out_when_the_session_has_the_bridge() {
 }
 
 #[tokio::test]
+async fn the_model_is_told_the_hidden_tools_of_this_session_only() {
+    let r = rig(
+        vec![Scripted::Text(vec!["hi".into()])],
+        Some(FULL.iter().copied().chain(["cronjob_manage"]).collect()),
+        vec!["cronjob_manage", "session_search", "other_lazy"],
+    );
+    run(&r.agent).await.0.unwrap();
+    let sent = r.fake.requests()[0]["tools"].to_string();
+    assert!(
+        sent.contains("other_lazy, cronjob_manage (scheduled tasks and reminders)"),
+        "{sent}"
+    );
+    assert!(!sent.contains("session_search"), "{sent}");
+    // None of the lazy tools is offered: nothing is hidden, the bridge has no use.
+    let r = rig(
+        vec![Scripted::Text(vec!["hi".into()])],
+        Some(FULL.to_vec()),
+        vec!["cronjob_manage"],
+    );
+    run(&r.agent).await.0.unwrap();
+    assert_eq!(offered(&r.fake.requests()[0]), FULL[..4]);
+}
+
+#[tokio::test]
 async fn without_lazy_tools_nothing_changes() {
     // Upstream `TestAssembly::test_no_deferrable_returns_unchanged`.
     let r = rig(

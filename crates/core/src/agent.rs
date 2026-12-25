@@ -30,6 +30,29 @@ use crate::tool::{
     ToolHost, ToolOutput, ToolRegistry, LAZY_BRIDGE,
 };
 
+/// Appends to the description of `tool_search` the lazy tools this session has: the model looks for
+/// what it knows to exist.
+fn name_hidden(defs: &mut [Value], hidden: &[String]) {
+    for d in defs {
+        if d["function"]["name"] == LAZY_BRIDGE[0] {
+            let named: Vec<String> = hidden
+                .iter()
+                .map(|n| match crate::tool::purpose(n) {
+                    Some(p) => format!("{n} ({p})"),
+                    None => n.clone(),
+                })
+                .collect();
+            let text = format!(
+                "{} Tools of this session that are not in your list (describe them with this tool, run \
+                 them with `tool_call`): {}.",
+                d["function"]["description"].as_str().unwrap_or_default(),
+                named.join(", ")
+            );
+            d["function"]["description"] = Value::String(text);
+        }
+    }
+}
+
 /// Appends the names of the deferred MCP tools to the description of `tool_search`: without them
 /// the model would not know they exist. Stable for a session (frozen set, prompt cache).
 fn name_deferred(defs: &mut [Value], deferred: &[&str]) {
@@ -57,9 +80,7 @@ pub const MAX_TOOL_ROUNDS: usize = 12;
 ///
 /// [`Tool::max_output_bytes`]: crate::Tool::max_output_bytes
 pub const MAX_TOOL_OUTPUT_BYTES: usize = 64 * 1024;
-/// Highest cap a tool may ask for: `read_file`'s 256 KiB page plus room for
-/// its continuation footer, so the footer that gives the next offset is
-/// stored with the page.
+/// Highest cap a tool may ask for.
 pub const MAX_TOOL_OUTPUT_CEILING_BYTES: usize = 256 * 1024 + 1024;
 /// `session` / `always` approvals remembered per session (beyond: `once`).
 pub const MAX_SESSION_APPROVALS: usize = 64;
@@ -2025,11 +2046,19 @@ impl Agent {
                 .filter_map(FrozenTool::name)
                 .collect();
             if bridged {
+                let mut hidden: Vec<String> = Vec::new();
                 tool_defs.retain(|t| {
                     let n = t["function"]["name"].as_str().unwrap_or("");
-                    !self.lazy.iter().any(|l| l == n)
+                    let lazy = self.lazy.iter().any(|l| l == n);
+                    if lazy {
+                        hidden.push(n.to_owned());
+                    }
+                    !lazy
                 });
-                if self.lazy.is_empty() && deferred.is_empty() {
+                if !hidden.is_empty() {
+                    name_hidden(&mut tool_defs, &hidden);
+                }
+                if hidden.is_empty() && deferred.is_empty() {
                     // Nothing hidden: nothing to call through the bridge.
                     tool_defs.retain(|t| t["function"]["name"] != LAZY_BRIDGE[1]);
                 } else if !deferred.is_empty() {
@@ -2147,6 +2176,7 @@ impl Agent {
             if fan_out && offer {
                 notes.push(crate::fan_out::note());
             }
+            let sent_notes = (!notes.is_empty()).then(|| notes.join("\n\n"));
             // `routing.plan`: the plan is drafted by its own model; the effort and the fast tier of the
             // session belong to the session's model, not to that one.
             let planner = self
@@ -2155,7 +2185,7 @@ impl Agent {
                 .filter(|_| !self.child && self.plan.is_on(session));
             let req = ChatRequest {
                 messages: merge_consecutive_users(messages.clone()),
-                notes: (!notes.is_empty()).then(|| notes.join("\n\n")),
+                notes: sent_notes.clone(),
                 model: planner.cloned().unwrap_or_else(|| snap.model.clone()),
                 tools: offer.then(|| tool_defs.clone()),
                 reasoning_effort: if planner.is_some() {
@@ -2172,7 +2202,7 @@ impl Agent {
             let round = self
                 .stream_round(session, req, rounds, &cancel, &events, st)
                 .await;
-            let (text, mut calls, reasoning) = match round {
+            let (text, mut calls, mut reasoning) = match round {
                 (
                     Round::Reply {
                         text,
@@ -2263,6 +2293,7 @@ impl Agent {
             rows_len += 1;
             st.last_assistant = Some(row);
             if let Some(first) = calls.first() {
+                reasoning.notes = sent_notes;
                 thoughts.insert(first.id.clone(), reasoning);
             }
             messages.push(ChatMessage {
