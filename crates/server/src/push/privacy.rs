@@ -51,7 +51,7 @@ fn seal_with_nonce(
     let plaintext = serde_json::to_vec(preview).ok()?;
     let sealed = cipher
         .encrypt(
-            Nonce::from_slice(nonce),
+            &Nonce::from(*nonce),
             Payload {
                 msg: &plaintext,
                 aad: &preview_aad(install_key),
@@ -74,7 +74,7 @@ pub fn unseal(sealed: &str, preview_key: &[u8], install_key: &str) -> Option<Val
     let cipher = Aes256Gcm::new_from_slice(preview_key).ok()?;
     let plain = cipher
         .decrypt(
-            Nonce::from_slice(nonce),
+            &Nonce::try_from(nonce).ok()?,
             Payload {
                 msg: ciphertext,
                 aad: &preview_aad(install_key),
