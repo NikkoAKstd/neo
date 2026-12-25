@@ -112,7 +112,7 @@ Then open `https://<your-server>.<your-tailnet>.ts.net/` from a device on the sa
 
 Kubernetes and Docker Sandboxes are more recent: the manifests have never been deployed on a real cluster, and the kit has not yet been run with `sbx` on a Mac. Each page says what has been tried.
 
-> **Coming from Hermes-rust?** It is the same program under a new name. `install.sh update` (or `hermes update`) carries over your data, services and settings; details are in [`docs/migration.md`](docs/migration.md#from-hermes-rust-to-neo-10).
+> **Coming from Hermes-rust?** It is the same program under a new name. The installer carries over your data, services and settings; the command and details are in [`docs/migration.md`](docs/migration.md#from-hermes-rust-to-neo-10).
 
 ## Documentation
 
