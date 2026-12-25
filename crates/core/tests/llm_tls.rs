@@ -21,17 +21,17 @@ async fn server() -> (String, u16) {
         .unwrap()
         .signed_by(&key, &ca, &ca_key)
         .unwrap();
-    let config = rustls::ServerConfig::builder_with_provider(
-        rustls::crypto::ring::default_provider().into(),
-    )
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(
-        vec![cert.der().clone()],
-        PrivateKeyDer::from(PrivatePkcs8KeyDer::from(key.serialize_der())),
-    )
-    .unwrap();
+    #[expect(deprecated, reason = "ring like the rest of neo")]
+    let provider = rustls::crypto::ring::default_provider();
+    let config = rustls::ServerConfig::builder_with_provider(provider.into())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![cert.der().clone()],
+            PrivateKeyDer::from(PrivatePkcs8KeyDer::from(key.serialize_der())),
+        )
+        .unwrap();
     let tls = tokio_rustls::TlsAcceptor::from(Arc::new(config));
     let socket = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await

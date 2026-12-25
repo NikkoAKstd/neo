@@ -661,6 +661,18 @@ async fn kanban_srv(
     srv
 }
 
+/// The loop breaks triage tasks down on its own: it would use the model's only reply first.
+async fn leave_triage_to_the_test(srv: &Srv) {
+    let (st, r) = rest(
+        srv,
+        "PUT",
+        &format!("{K}/orchestration"),
+        Some(json!({"auto_decompose": false})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+}
+
 fn task(title: &str, model: Option<&str>) -> NewKanbanTask {
     NewKanbanTask {
         board: "default".into(),
@@ -762,6 +774,7 @@ async fn routing_orchestrator_serves_the_triage_calls() {
         },
     )
     .await;
+    leave_triage_to_the_test(&srv).await;
     let t = srv
         .state
         .store
@@ -795,6 +808,7 @@ async fn without_routing_the_orchestrator_keeps_the_profile_model() {
         declare,
     )
     .await;
+    leave_triage_to_the_test(&srv).await;
     let t = srv
         .state
         .store
