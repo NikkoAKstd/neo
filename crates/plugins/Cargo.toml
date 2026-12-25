@@ -7,7 +7,7 @@ publish = false
 description = "Système de plugins de neo : manifest, découverte, état, installation (port de hermes-agent v0.23.1)"
 
 [dependencies]
-neo-store = { version = "1.13.0", path = "../store" }
+neo-store = { version = "1.15.0-rc.4", path = "../store" }
 regex = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "2.1.1"
