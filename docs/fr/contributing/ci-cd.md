@@ -30,6 +30,8 @@ scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
 | `deny`, `audit` | licences et vulnérabilités (sautées si `cargo-deny` ou `cargo-audit` manque) |
 | `privileged` | confinement du démon d'outils (Linux, cgroup v2) |
 
+Sur GitHub, `ci.yml` vérifie aussi le code propre à macOS, depuis Linux (tâche `macos`).
+
 Il faut la version de Rust de `rust-toolchain.toml` et Node 22. `target/` peut dépasser 50 Go : voir [`CLAUDE.md`](../../../CLAUDE.md).
 
 Tests de la base sur PostgreSQL :
