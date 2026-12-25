@@ -10,7 +10,7 @@ description = "Système de plugins de neo : manifest, découverte, état, instal
 neo-store = { version = "1.13.0", path = "../store" }
 regex = "1"
 serde = { version = "1.0.229", features = ["derive"] }
-serde-saphyr = "2.1.1"
+serde-saphyr = "3.1.0"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 thiserror = "2"

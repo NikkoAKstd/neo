@@ -435,6 +435,8 @@ async fn failed_turn_logs_one_fixed_line_without_any_prompt_text() {
         )]
     );
     for l in &got {
+        // The identifier is random: it may hold a "500" of its own.
+        let l = l.replace(&rt, "");
         for forbidden in [secret, "127.0.0.1", "fake error", "500"] {
             assert!(!l.contains(forbidden), "{forbidden} leaked: {l}");
         }

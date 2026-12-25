@@ -366,7 +366,7 @@ async fn long_idle_chat(srv: &Srv, c: &mut Client, idle_min: i64) -> (String, St
         .store
         .exec_for_tests(
             "UPDATE messages SET created_at = ?1 WHERE session_id = ?2",
-            rusqlite::params![past, stored],
+            &[&past, &stored],
         )
         .unwrap();
     (rt, stored)

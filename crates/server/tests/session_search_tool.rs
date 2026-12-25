@@ -94,7 +94,7 @@ where
     (srv, id)
 }
 
-fn sql(srv: &Srv, q: &str, args: &[&dyn rusqlite::ToSql]) {
+fn sql(srv: &Srv, q: &str, args: &[&dyn neo_store::sql::ToSql]) {
     srv.state.store.exec_for_tests(q, args).unwrap();
 }
 
