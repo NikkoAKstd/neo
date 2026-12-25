@@ -1,0 +1,23 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:1625",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "approval.respond",
+      "params": {
+        "session_id": "runtime-1",
+        "choice": "once",
+        "request_id": "approval-2"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "resolved": 1
+      }
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "source": "tests/contract/recorded/tool_turn.jsonl:22 (terminal, succes, apres approbation)",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.complete",
+      "session_id": "5be1ecb5",
+      "payload": {
+        "tool_id": "call_fake1",
+        "name": "terminal",
+        "args": {
+          "command": "touch rec.txt && chmod 777 rec.txt && echo recorded"
+        },
+        "duration_s": 0.13648414611816406,
+        "result": {
+          "output": "recorded",
+          "exit_code": 0,
+          "error": null,
+          "approval": "Command required approval (world/other-writable permissions) and was approved by the user."
+        }
+      },
+      "seq": 10
+    }
+  }
+}

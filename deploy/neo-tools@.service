@@ -1,0 +1,226 @@
+# TEMPLATE unit: one tool daemon PER PROFILE (docs/fr/contributing/notes/workspaces.md, architecture A).
+# `neo-tools@coder.service` runs as the Linux user `neo-p-coder`, serves the workspace
+# `p_coder` only (`--profile`), and listens on /run/neo-tools/coder.sock (neo-tools@.socket).
+# The kernel, not the daemon's path checks, keeps a profile's files from the others: each profile's
+# directory belongs to its own user (mode 0700). No capability is added (CapabilityBoundingSet= stays
+# empty): the daemons do not change uid, there is one per profile.
+#
+# Do not enable by hand: `sudo neo-provision-profile <name>` creates the user, the directories
+# and enables the socket. The rest of this file is neo-tools.service, unchanged, apart from the
+# lines that name the profile (Description, ExecStart, User, Group, WorkingDirectory).
+#
+# systemd unit of the neo tool daemon: runs the shell
+# and file tools for the server, as another uid, with no access to the
+# server's state. Threat models: docs/fr/contributing/security/threat-model-tools.md (section 6
+# lists the nine criteria scripts/verify-isolation.sh checks on the VPS) and
+# docs/fr/contributing/security/threat-model-web-code-cron.md (web_fetch SSRF, execute_code, cron; the
+# network rules below are its second layer).
+#
+# Install (full procedure: docs/installation/vps-linux.md, then docs/administration/isolated-tools.md):
+#   sudo install -m 0644 deploy/sysusers.d/neo.conf /etc/sysusers.d/
+#   sudo systemd-sysusers /etc/sysusers.d/neo.conf
+#   sudo install -m 0755 target/release/neo-toolrunner /usr/local/bin/
+#   # the bounded filesystem of /var/lib/neo-tools (see "Disk" below)
+#   sudo install -m 0644 deploy/neo-tools.socket deploy/neo-tools.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now neo-tools.socket
+#
+# The service is socket-activated: it starts on the server's first
+# connection to /run/neo/tools.sock (neo-tools.socket).
+#
+# Disk: commands write where the daemon's uid can write, which the workspace
+# quota (file tools only) does not count. Every writable place is bounded:
+# /var/lib/neo-tools is a fixed-size filesystem image mounted there
+# (ExecStartPre refuses to start without it), and /tmp, /var/tmp, /dev/shm
+# are private size-limited tmpfs (their pages also count in MemoryMax).
+# Everything else is read-only (ProtectSystem=strict) or hidden.
+#
+# Residual risk: commands run under the daemon's own uid. An
+# APPROVED hostile command can leave its call cgroup for another cgroup of the
+# delegated subtree, read other sessions' workspaces or signal the daemon.
+# The unit limits below are the backstop: whatever the commands do, the whole
+# service stays under MemoryMax/TasksMax/CPUQuota, away from the server.
+
+[Unit]
+Description=neo tool daemon of profile %i (shell and file tools)
+Requires=neo-tools@%i.socket
+After=neo-tools@%i.socket
+# The bounded filesystem holding the workspaces (fstab entry, see above).
+RequiresMountsFor=/var/lib/neo-tools
+
+[Service]
+Type=simple
+# Without the bounded filesystem, shell commands could fill the root disk:
+# refuse to start rather than run unbounded.
+ExecStartPre=/usr/bin/mountpoint -q /var/lib/neo-tools
+# Workspace quota of the file tools, per session, in bytes: it
+# is set HERE, not in the server's config.yaml, which the daemon cannot read.
+# 209715200 = 200 MiB, the daemon's built-in default, written out on purpose.
+# To change it: `systemctl edit neo-tools` with an empty `ExecStart=` line
+# then the full line below with another value. Keep the total of the
+# sessions' quotas in mind: the image of /var/lib/neo-tools is shared.
+#
+# Dossiers de l'hôte : AUCUNE racine par défaut. `--roots-file` nomme le fichier de racines
+# du démon (/etc/neo/tools-roots, propriétaire root, absent = aucune racine ; invalide ou
+# inscriptible par d'autres = aucune racine, avec un avertissement) ; sa liste est celle du démon, qui
+# fait foi : le serveur ne propose que les racines déclarées AUSSI dans `tools.roots` de config.yaml.
+# Rendre les dossiers visibles : deploy/neo-tools.service.d/roots.conf.example (ReadOnlyPaths=,
+# ReadWritePaths=, BindReadOnlyPaths=) et docs/administration/host-folders.md.
+#
+# Réseau des commandes : `--network-file` nomme le PLAFOND réseau du démon pour shell_exec et
+# execute_code (/etc/neo/tools-network, propriétaire root ; ABSENT = `open`, le comportement
+# historique : sortie Internet ouverte, bornée par les règles IP plus bas ; invalide ou inscriptible par
+# d'autres = `deny`, avec un avertissement). La politique effective d'un appel est la plus stricte de ce
+# plafond et de `tools.network` de config.yaml. `deny` et `allowlist` isolent chaque appel dans un espace
+# de noms réseau vide (unshare utilisateur+réseau), ce que `RestrictNamespaces=yes` ci-dessous INTERDIT :
+# l'appel est alors REFUSÉ (échec fermé), jamais lancé sans isolement. Pour les autoriser :
+# RestrictNamespaces=user net, copié de isolation.conf ou network.conf du démon unique ;
+# `deploy/install.sh --tools-network allowlist|deny` l'écrit. Recommandé : allowlist ou deny.
+# Le proxy de l'allowlist écoute, dans l'espace de noms de chaque appel, sur 127.0.0.53:3128 : l'adresse
+# que `IPAddressAllow=127.0.0.53/32` ci-dessous accorde déjà (ne pas la retirer).
+ExecStart=/usr/local/bin/neo-toolrunner --profile %i --socket /run/neo-tools/%i.sock --workspaces /var/lib/neo-tools/profiles/%i --quota-bytes 209715200 --roots-file /etc/neo/tools-roots --network-file /etc/neo/tools-network
+Restart=on-failure
+RestartSec=3
+
+# Static user, not the server's, with no membership in the server's group
+# (deploy/sysusers.d/neo.conf). No secret in its environment: no
+# Environment=/EnvironmentFile= here, ever.
+User=neo-p-%i
+Group=neo-p-%i
+# No StateDirectory=: the profile's directory is created by neo-provision-profile, owned by
+# its user, mode 0700 (the parent /var/lib/neo-tools/profiles is root's, 0711).
+WorkingDirectory=/var/lib/neo-tools/profiles/%i
+UMask=0077
+
+# cgroup delegation: the daemon moves itself into a `supervisor` child and
+# creates one sub-cgroup per shell call (MemoryMax 256 MiB, TasksMax 64,
+# CPUQuota 100 %, killed as a whole with cgroup.kill, Linux >= 5.14).
+Delegate=yes
+# Default, stated on purpose: when the daemon dies or stops, systemd kills
+# the WHOLE cgroup, call sub-cgroups included (the daemon itself only reaps
+# stale call cgroups at its next start).
+KillMode=control-group
+
+# Backstop for the whole service, shells included. 4 calls in
+# flight x 256 MiB could reach 1 GiB on a 1 GB VPS next to the server's
+# 350M: the service as a whole is capped at 400M (MemoryHigh throttles
+# first), without swap.
+MemoryHigh=360M
+MemoryMax=400M
+MemorySwapMax=0
+# 4 calls in flight x TasksMax 64 = 256 tasks, plus 64 for the daemon's own
+# threads (runtime and blocking pool): a fork bomb that escaped its call
+# cgroup still stops at 320.
+TasksMax=320
+# 4 calls x 100 % could take both vCPUs: leave room for the server.
+CPUQuota=150%
+
+# Network (mode `open` de tools.network, défaut ; modèle de menace du réseau pour les modes deny et allowlist):
+# outbound open (web) EXCEPT the server's loopback port, the tailnet
+# and every private or link-local range (web_fetch and the subprocesses of
+# shell_exec and execute_code must not reach the VPS's own network, the
+# provider's private network or the cloud metadata service). systemd's rule is
+# "an address matching IPAddressAllow= is always granted, else one matching
+# IPAddressDeny= is refused, else granted": an `IPAddressAllow=any` would
+# therefore grant 127.0.0.1 too and void the deny, so it is deliberately ABSENT
+# (outbound is granted by default).
+# - 127.0.0.0/8, ::1: the server's port (modèle de menace des outils, T1);
+# - 100.64.0.0/10, fd7a:115c:a1e0::/48: the tailnet, including this VPS's
+#   own Tailscale address, where `tailscale serve` would add a trusted
+#   identity header to a local connection (threat model T1: no tailnet
+#   address without an explicit decision); 100.64.0.0/10 is also the CGNAT
+#   range;
+# - 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7: private networks
+#   (RFC 1918 and unique local addresses);
+# - 169.254.0.0/16, fe80::/10: link-local, including 169.254.169.254, the
+#   cloud metadata service (modèle de menace du web, T8).
+# This is the second layer of the SSRF defense: web_fetch refuses the same
+# ranges itself (crates/tools/src/daemon/web/ssrf.rs) and pins the address it
+# validated; this list also bounds what a shell command or a script can reach.
+# CONSEQUENCE (intended): shell_exec and execute_code subprocesses lose the
+# private ranges and Tailscale (no `curl http://10.x`, no ssh to another node).
+IPAddressDeny=127.0.0.0/8 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10 fd7a:115c:a1e0::/48
+# DNS: the only loopback addresses granted are the stubs of
+# systemd-resolved (127.0.0.53, and 127.0.0.54 for its proxy-only stub), so
+# that name lookups work when /etc/resolv.conf points at them (Debian and
+# Ubuntu with resolved). Being /32 entries, they leave every other loopback
+# address refused, 127.0.0.1 (where the server listens) included; the server
+# never binds these two addresses (`server.listen` is 127.0.0.1:9119).
+IPAddressAllow=127.0.0.53/32 127.0.0.54/32
+# The resolver of /etc/resolv.conf must NOT be in a denied range, or the tools
+# get no DNS at all. Two cases, both opt-in (an Allow entry beats the Deny
+# list, so each one is a decision):
+# - Tailscale MagicDNS (quad-100): Tailscale writes /etc/resolv.conf itself
+#   with the only nameserver 100.100.100.100. Granting it opens one tailnet
+#   address: tailscaled's own resolver (it answers DNS and also serves a small
+#   local HTTP API on that address), never another node and never
+#   `tailscale serve`.
+# - The VPS provider's resolver, when /etc/resolv.conf lists it directly (no
+#   systemd-resolved stub) and it lives in a private range (10.x, 172.16-31.x,
+#   192.168.x, or 169.254.x). Careful with 169.254.169.254: on some clouds it
+#   is BOTH the resolver and the metadata service, and granting it gives the
+#   tools the instance's credentials; prefer pointing /etc/resolv.conf at a
+#   public resolver or at the systemd-resolved stub (resolved itself, outside
+#   this unit, reaches the provider's resolver).
+# scripts/diagnose-vps.sh lists the system resolvers (/etc/resolv.conf and
+# `resolvectl status`), says which fall in a denied range and prints the exact
+# snippet; deploy/install.sh writes the drop-in after an explicit choice
+# (--allow-resolvers). By hand, with `systemctl edit neo-tools` (a drop-in,
+# keeping the line above):
+#   [Service]
+#   IPAddressAllow=100.100.100.100/32
+#   IPAddressAllow=10.0.0.2/32
+# scripts/verify-isolation.sh (criterion 2) refuses any Allow entry that is not
+# a /32 (/128) of a resolver the machine really uses.
+# Familles d'adresses : AF_UNIX (canal du serveur, cgroups), AF_INET et AF_INET6 (réseau). AF_NETLINK,
+# AF_PACKET, AF_VSOCK... sont refusées (pas de routage, pas de sockets bruts). Une machine sans IPv6
+# peut retirer AF_INET6. Variante hors ligne complète (mode deny du démon entier, web_fetch compris) :
+# deploy/neo-tools.service.d/network-offline.conf.example.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# Sandbox.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+# Writable: the state directory only (the bounded filesystem; StateDirectory
+# already makes it writable, listed here so the list is explicit), plus the
+# private tmpfs below.
+ReadWritePaths=/var/lib/neo-tools
+ProtectHome=yes
+# Private, size-limited /tmp, /var/tmp and /dev/shm (PrivateDevices would
+# otherwise bind the host's /dev/shm, half the RAM).
+TemporaryFileSystem=/tmp:size=64M,mode=1777 /var/tmp:size=64M,mode=1777 /dev/shm:size=16M,mode=1777
+PrivateDevices=yes
+# Other users' processes (the server) are invisible in /proc, and only the
+# process directories are mounted (systemd >= 247).
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+# NOT ProtectControlGroups=: the daemon must write its delegated cgroup
+# subtree (systemd gives it to User=; the rest of /sys/fs/cgroup stays
+# root's). ProtectKernelTunables leaves /sys/fs/cgroup writable.
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+# Defense in depth: the server's state and the environment file are hidden
+# outright (they are already 0700/0600 and owned by another user), and so is
+# the MCP daemon's state (the HOME of each stdio MCP server, 0700
+# neo-mcp; shell_exec must not read what a server keeps there).
+InaccessiblePaths=-/var/lib/neo -/var/lib/private/neo -/etc/neo.env -/var/lib/neo-mcp
+# tailscaled's local API socket (/run/tailscale/tailscaled.sock) is
+# world-connectable: any local uid can read the tailnet status through it,
+# including the login names that `auth.allowed_logins` trusts. The tools have
+# no use for it: hidden (`-`: fine when Tailscale is not installed).
+# scripts/verify-isolation.sh (criterion 2) checks it on the VPS.
+InaccessiblePaths=-/run/tailscale -/var/run/tailscale
+
+[Install]
+# Started by its socket; enabling the socket is enough.
+Also=neo-tools.socket

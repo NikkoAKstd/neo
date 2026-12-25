@@ -1,0 +1,15 @@
+{
+  "source": "upstream/hermes-conduit/Conduit/Services/NativeOAuth.swift:143 (reconstitué des champs de NativeOAuth.swift:143-157 (valeurs factices))",
+  "kind": "static",
+  "frame": {
+    "method": "GET",
+    "path": "/auth/native/authorize",
+    "query": {
+      "code_challenge": "<S256 b64url>",
+      "code_challenge_method": "S256",
+      "redirect_uri": "http://127.0.0.1:49152/callback",
+      "state": "<state>",
+      "provider": "self-hosted"
+    }
+  }
+}

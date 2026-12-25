@@ -1,0 +1,8 @@
+neo
+
+neo is a Rust rewrite of hermes-agent (https://github.com/NousResearch/hermes-agent), published by
+Nous Research under the MIT License. Their copyright notice is kept in the LICENSE file, as the
+license requires. neo was first called hermes-rust.
+
+neo is not affiliated with Nous Research. It does not use, embed or reuse their registered
+third-party (Google Cloud OAuth) client credentials, which the upstream license does not grant.

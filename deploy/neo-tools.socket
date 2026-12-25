@@ -1,0 +1,31 @@
+# systemd socket of the neo tool daemon.
+#
+# Install with neo-tools.service (see that unit and
+# docs/installation/vps-linux.md):
+#   sudo install -m 0644 deploy/neo-tools.socket /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now neo-tools.socket
+#
+# systemd creates the socket itself and passes it to the daemon (descriptor
+# 3, LISTEN_FDS=1); the daemon never owns the socket file. Only the server's
+# user can connect (SocketUser=neo, SocketMode=0600): the commands the
+# daemon runs share the daemon's uid (neo-tools) and therefore cannot open
+# a connection to it to run tools behind the server's approvals.
+#
+# The path matches the server's default `tools.socket`.
+
+[Unit]
+Description=neo tool daemon socket
+
+[Socket]
+ListenStream=/run/neo/tools.sock
+SocketUser=neo
+SocketGroup=neo
+SocketMode=0600
+# /run/neo itself stays root's (0755): nobody else can create or
+# replace anything in it.
+DirectoryMode=0755
+Accept=no
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,28 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:278",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "session.resume",
+      "params": {
+        "session_id": "sess-large",
+        "omit_messages": true,
+        "cols": 96,
+        "source": "desktop"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "session_id": "sess-large",
+        "messages": [],
+        "info": {
+          "running": false
+        }
+      }
+    }
+  }
+}

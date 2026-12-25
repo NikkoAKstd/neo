@@ -1,0 +1,28 @@
+{
+  "source": "tests/contract/recorded/approval_no_capabilities.jsonl:16 (client sans client.capabilities : approbation jamais envoyee, commande bloquee)",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.complete",
+      "session_id": "74f21972",
+      "payload": {
+        "tool_id": "call_fake1",
+        "name": "terminal",
+        "args": {
+          "command": "touch rec.txt && chmod 777 rec.txt && echo recorded"
+        },
+        "duration_s": 0.06352877616882324,
+        "result": {
+          "output": "",
+          "exit_code": -1,
+          "error": "BLOCKED: Command approval was withdrawn before the user answered (the attached client cannot answer approval requests (update the Hermes app)). The user has NOT consented to this action. Do NOT retry this command, do NOT rephrase it, and do NOT attempt the same outcome via a different command. Stop the current workflow and wait for the user to respond before taking any further destructive or irreversible action.",
+          "status": "blocked",
+          "user_summary": "The approval prompt was withdrawn or never reached you — the command did not run."
+        }
+      },
+      "seq": 9
+    }
+  }
+}

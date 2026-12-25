@@ -1,0 +1,18 @@
+# Composant de REPRISE : une installation faite sous l'ancien nom (Hermes-rust, jusqu'à 0.61) continue dans son espace
+# de noms `hermes-rust`, sur SES volumes (`hermes-data`, `hermes-tailscale-state`). Un volume ne change pas d'espace de
+# noms : sans ce composant, `kubectl apply` créerait un espace `neo` vide à côté de l'ancien.
+# Marche à suivre : docs/installation/kubernetes-options.md, « Venir de Hermes-rust ». En bref, dans la variante choisie :
+#   namespace: hermes-rust
+#   components: [../components/from-hermes]
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: { kind: PersistentVolumeClaim, name: neo-data }
+    patch: |-
+      - { op: replace, path: /metadata/name, value: hermes-data }
+    options: { allowNameChange: true }
+  # Variante Tailscale : le même appareil du tailnet, donc la même adresse.
+  - target: { kind: PersistentVolumeClaim, name: neo-tailscale-state }
+    patch: |-
+      - { op: replace, path: /metadata/name, value: hermes-tailscale-state }
+    options: { allowNameChange: true }

@@ -1,0 +1,49 @@
+#!/usr/bin/python3 -I
+"""Met la racine `projet` (tools.roots) de config.yaml sur le dossier monté. Usage : project-root CONFIG DOSSIER
+
+`neo config set` ne sait pas écrire une liste d'objets. Le reste du fichier est recopié tel quel ; écriture atomique.
+"""
+import json
+import os
+import re
+import sys
+
+config, folder = sys.argv[1:]
+root = json.dumps([{"name": "projet", "path": folder, "mode": "rw"}], ensure_ascii=False)
+with open(config, encoding="utf-8") as f:
+    lines = f.read().splitlines()
+
+out, section, indent, skipping = [], False, "  ", False
+for line in lines:
+    if re.match(r"\S", line) and not line.startswith("#"):
+        section = re.match(r"tools:\s*(#.*)?$", line) is not None
+        skipping = False
+        out.append(line)
+        if section:
+            out.append(None)  # la place de la racine
+        continue
+    if section:
+        m = re.match(r"(\s+)roots:", line)
+        if m and len(m[1]) <= 4:
+            indent, skipping = m[1], True
+            continue
+        # La suite d'une liste écrite sur plusieurs lignes : plus indentée, ou un tiret au même niveau.
+        if skipping and (re.match(rf"{indent}(\s|-)", line) or not line.strip()):
+            continue
+        skipping = False
+        m = re.match(r"(\s+)[a-z_]+:", line)
+        if m and len(m[1]) <= 4 and None in out:
+            indent = m[1]
+            out[out.index(None)] = f"{indent}roots: {root}"
+    out.append(line)
+if None in out:
+    out[out.index(None)] = f"{indent}roots: {root}"
+elif f"{indent}roots: {root}" not in out:
+    sys.exit("pas de section `tools:` écrite en bloc dans config.yaml")
+
+new = "\n".join(out) + "\n"
+tmp = config + ".projet"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w", encoding="utf-8") as f:
+    f.write(new)
+os.replace(tmp, config)

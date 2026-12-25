@@ -1,0 +1,20 @@
+# Composant OPTIONNEL « harnais externes » : ajoute au pod le démon des harnais (neo-toolrunner --engine, uid 10004) qui lance
+# Claude Code, Codex, Kimi, Copilot ou OpenCode à la place du serveur, et le garde réseau qui les tient à l'écart du serveur et du
+# cluster. Indépendant des composants `tools` et `mcp` :
+#   components: [../components/engine]   (docs/installation/kubernetes-options.md, « Harnais externes »)
+# Il faut aussi `engines: {sandbox: true}` dans config.yaml. Sans ce composant, un harnais tourne sous l'uid du serveur et seul
+# un administrateur peut s'en servir.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - path: deployment-patch.yaml
+    target:
+      kind: Deployment
+      name: neo
+  # Même exigence que les composants `tools` et `mcp` (CAP_SYS_ADMIN au démarrage de `engine`, seccomp/AppArmor sans profil).
+  - patch: |-
+      - op: replace
+        path: /metadata/labels/pod-security.kubernetes.io~1enforce
+        value: privileged
+    target:
+      kind: Namespace

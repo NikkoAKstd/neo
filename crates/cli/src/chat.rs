@@ -1,0 +1,635 @@
+//! Une conversation : une session stockée, des tours exécutés dans le processus.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use neo_core::{AgentEvent, TurnOutcome};
+use neo_extensions::commands::{self, Command};
+use neo_extensions::skills::preprocess::SlashCommand;
+use neo_server::methods::{auto_title, slash};
+use neo_server::subagents::LocalEvent;
+use neo_store::{NewMessage, Role, SessionId, SessionRecord};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use crate::engine::Engine;
+use crate::json_out::{Collected, JsonRenderer, OutputFormat};
+use crate::render::{put, Renderer, Sink};
+use crate::term::Terminal;
+use crate::{cli_err, CliError, Result};
+
+/// Mémoire tampon entre le noyau et le rendu.
+const EVENT_BUFFER: usize = 16;
+
+#[derive(Debug, Clone, Default)]
+pub struct ChatOpts {
+    pub profile: Option<String>,
+    /// Modèle demandé (`-m`), déjà validé.
+    pub model: Option<String>,
+    pub cwd: Option<String>,
+    pub yolo: bool,
+    /// Mode plan : outils de lecture seulement jusqu'à l'approbation d'un plan.
+    pub plan: bool,
+    /// Plafonds d'un tour (`--max-turns`, `--max-tokens`, `--max-budget-usd`).
+    pub max_turns: Option<usize>,
+    pub max_tokens: Option<u64>,
+    pub max_budget_usd: Option<f64>,
+    /// Seulement la réponse sur stdout.
+    pub quiet: bool,
+    pub show_reasoning: bool,
+    pub color: bool,
+    /// Met les réponses en forme sur stdout, pour cette largeur de terminal ; `None` : Markdown brut.
+    pub markdown: Option<usize>,
+    /// `json` / `stream-json` : stdout ne reçoit que du JSON.
+    pub output: OutputFormat,
+}
+
+/// Comment un tour s'est terminé.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TurnEnd {
+    Completed { usage: Option<(u32, u32)> },
+    Interrupted,
+    Failed(String),
+}
+
+impl TurnEnd {
+    /// Code de sortie d'une requête unique : 0, 130 (interrompu), 1 (échec).
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            TurnEnd::Completed { .. } => 0,
+            TurnEnd::Interrupted => 130,
+            TurnEnd::Failed(_) => 1,
+        }
+    }
+}
+
+pub struct Chat {
+    pub engine: Arc<Engine>,
+    pub term: Arc<dyn Terminal>,
+    pub out: Sink,
+    pub err: Sink,
+    pub opts: ChatOpts,
+    pub session: SessionRecord,
+    /// Ce que le dernier tour a produit (rempli en sortie JSON).
+    pub last: Option<Collected>,
+    /// Ce qui a arrêté le dernier tour (budget), s'il l'a été.
+    pub stopped_by: Option<neo_core::budget::Limit>,
+    /// The last turn failed on something that may not happen again (network, rate limit, server error).
+    pub retryable: bool,
+    /// What the sub-agents of the session send while no turn runs, once [`Chat::listen`] asked for it.
+    reports: Option<mpsc::UnboundedReceiver<LocalEvent>>,
+}
+
+impl Chat {
+    /// Une nouvelle session (profil, modèle, dossier de travail de `opts`).
+    pub async fn start(
+        engine: Arc<Engine>,
+        term: Arc<dyn Terminal>,
+        out: Sink,
+        err: Sink,
+        opts: ChatOpts,
+    ) -> Result<Chat> {
+        let session = new_session(&engine, &opts).await?;
+        let chat = Chat {
+            engine,
+            term,
+            out,
+            err,
+            opts,
+            session,
+            last: None,
+            stopped_by: None,
+            retryable: false,
+            reports: None,
+        };
+        chat.apply_yolo();
+        chat.apply_plan();
+        Ok(chat)
+    }
+
+    /// Reprend une session existante.
+    pub fn resume(
+        engine: Arc<Engine>,
+        term: Arc<dyn Terminal>,
+        out: Sink,
+        err: Sink,
+        opts: ChatOpts,
+        session: SessionRecord,
+    ) -> Chat {
+        let chat = Chat {
+            engine,
+            term,
+            out,
+            err,
+            opts,
+            session,
+            last: None,
+            stopped_by: None,
+            retryable: false,
+            reports: None,
+        };
+        chat.apply_yolo();
+        chat.apply_plan();
+        chat
+    }
+
+    /// From now on this chat runs the turns that follow a background work of sub-agents (a fan-out, a
+    /// `delegate_task`), in front of the person, instead of the engine behind their back.
+    pub fn listen(&mut self) {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.engine.state.sessions.set_local(tx);
+        self.reports = Some(rx);
+    }
+
+    fn id(&self) -> SessionId {
+        self.session.id.clone()
+    }
+
+    /// Pose les plafonds de `opts` sur la session, avec les prix de son modèle. Une erreur claire si
+    /// un plafond en dollars n'a pas de prix à compter.
+    fn apply_budget(&self, model: &str) -> Result<()> {
+        let o = &self.opts;
+        let mut b = neo_core::budget::TurnBudget {
+            max_rounds: o.max_turns,
+            max_tokens: o.max_tokens,
+            max_cost_usd: o.max_budget_usd,
+            ..Default::default()
+        };
+        if let Some(c) = o.max_budget_usd {
+            if !(c.is_finite() && c > 0.0) {
+                return Err(CliError(
+                    "--max-budget-usd must be a positive number".into(),
+                ));
+            }
+        }
+        if o.max_turns == Some(0) || o.max_tokens == Some(0) {
+            return Err(CliError(
+                "--max-turns and --max-tokens must be at least 1".into(),
+            ));
+        }
+        if let Some((i, out)) = self.prices(model) {
+            b.price_input = i;
+            b.price_output = out;
+        } else if o.max_budget_usd.is_some() {
+            return Err(CliError(format!(
+                "--max-budget-usd needs a price: set price_input and price_output (dollars per million tokens) on model {model:?} in config.yaml"
+            )));
+        }
+        self.engine
+            .state
+            .sessions
+            .budgets
+            .set(&self.session.id.0, Some(b));
+        Ok(())
+    }
+
+    /// `(price_input, price_output)` du modèle, si les deux sont déclarés.
+    pub fn prices(&self, model: &str) -> Option<(f64, f64)> {
+        let m = self.engine.config.effective_models();
+        let m = m.get(model)?;
+        Some((m.price_input?, m.price_output?))
+    }
+
+    fn apply_plan(&self) {
+        self.engine
+            .state
+            .sessions
+            .plan_modes
+            .set(&self.session.id.0, self.opts.plan);
+    }
+
+    /// Active ou coupe le mode plan de la session courante.
+    pub fn set_plan(&mut self, on: bool) -> bool {
+        self.opts.plan = on;
+        self.engine
+            .state
+            .sessions
+            .plan_modes
+            .set(&self.session.id.0, on)
+    }
+
+    /// Le mode plan est-il actif sur la session (l'agent l'éteint lui-même à l'approbation) ?
+    pub fn plan_on(&self) -> bool {
+        self.engine
+            .state
+            .sessions
+            .plan_modes
+            .is_on(&self.session.id.0)
+    }
+
+    fn apply_yolo(&self) {
+        self.engine
+            .state
+            .sessions
+            .registry
+            .set_yolo(&self.session.id.0, self.opts.yolo);
+    }
+
+    pub fn set_yolo(&mut self, on: bool) -> bool {
+        let ok = self
+            .engine
+            .state
+            .sessions
+            .registry
+            .set_yolo(&self.session.id.0, on);
+        if ok {
+            self.opts.yolo = on;
+        }
+        ok
+    }
+
+    /// Passe à une autre session (`/new`, `/resume`).
+    pub fn switch_to(&mut self, session: SessionRecord) {
+        // Le yolo d'une session ne suit pas dans la suivante, sauf s'il vient de `--yolo`.
+        self.engine
+            .state
+            .sessions
+            .registry
+            .set_yolo(&self.session.id.0, false);
+        self.engine
+            .state
+            .sessions
+            .plan_modes
+            .set(&self.session.id.0, false);
+        self.session = session;
+        self.apply_yolo();
+        self.apply_plan();
+    }
+
+    pub async fn new_session(&mut self) -> Result<()> {
+        let rec = new_session(&self.engine, &self.opts).await?;
+        self.switch_to(rec);
+        Ok(())
+    }
+
+    /// Moves to a new session of the mode Code, on the choice `start`. Its folder is still to be made.
+    pub async fn new_code_session(&mut self, start: &neo_server::code::Start) -> Result<()> {
+        let profile = self.opts.profile.as_deref();
+        let model = match &self.opts.model {
+            Some(m) => Some(self.engine.validate_model(m, profile)?),
+            None => None,
+        };
+        let layer = &self.engine.state.sessions;
+        let rec = layer
+            .new_code_session(profile, model, None, start)
+            .await
+            .map_err(|e| CliError(e.message.to_string()))?;
+        self.switch_to(rec);
+        Ok(())
+    }
+
+    /// Un tour, interrompu par Ctrl-C (un second Ctrl-C quitte aussitôt).
+    pub async fn send(&mut self, text: &str) -> Result<TurnEnd> {
+        let cancel = CancellationToken::new();
+        let watcher = tokio::spawn(watch_ctrl_c(cancel.clone()));
+        let end = self.turn(text, cancel).await;
+        watcher.abort();
+        end
+    }
+
+    /// A turn, then, for as long as sub-agents it started are at work, one more turn for each of their
+    /// reports. Cancelling stops them too; what they had done is kept in the conversation.
+    pub async fn turn(&mut self, text: &str, cancel: CancellationToken) -> Result<TurnEnd> {
+        let mut end = self.send_with(text, cancel.clone()).await?;
+        while let Some(report) = self.next_report(&cancel).await {
+            if cancel.is_cancelled() {
+                self.keep_hidden(&report).await?;
+                end = TurnEnd::Interrupted;
+                continue;
+            }
+            end = self.render(&report, true, cancel.clone()).await?;
+        }
+        Ok(end)
+    }
+
+    /// Waits for the next report of the session's sub-agents, showing where they stand; `None`: nothing
+    /// left to wait for.
+    async fn next_report(&mut self, cancel: &CancellationToken) -> Option<String> {
+        /// An interrupted work reports what it has within this time, or not at all.
+        const LAST_WORDS: Duration = Duration::from_secs(10);
+        let rx = self.reports.as_mut()?;
+        let layer = self.engine.state.sessions.clone();
+        let subagents = layer.subagents.clone()?;
+        let sid = self.session.id.0.clone();
+        let st = crate::ui::Style::new(self.opts.color);
+        let shown = !self.opts.quiet && !self.opts.output.is_json();
+        let mut ticker = None;
+        let mut titles: Vec<String> = Vec::new();
+        let mut stopped_at = None;
+        loop {
+            // First what already arrived: a report is sent before its work stops being awaited.
+            let awaited = subagents.awaited(&sid);
+            let event = match rx.try_recv() {
+                Ok(ev) => ev,
+                Err(_) if !awaited => return None,
+                Err(_) => {
+                    if shown && self.opts.color && ticker.is_none() {
+                        let t = crate::status::Ticker::start();
+                        t.show("waiting for the sub-agents (Ctrl-C stops them)");
+                        ticker = Some(t);
+                    }
+                    tokio::select! {
+                        ev = rx.recv() => match ev {
+                            Some(ev) => ev,
+                            None => return None,
+                        },
+                        () = cancel.cancelled(), if stopped_at.is_none() => {
+                            stopped_at = Some(Instant::now());
+                            stop_all(&layer, &sid);
+                            continue;
+                        }
+                        () = tokio::time::sleep(Duration::from_millis(200)) => {
+                            if stopped_at.is_some_and(|t| t.elapsed() > LAST_WORDS) {
+                                subagents.interrupt_parent(&sid);
+                                return None;
+                            }
+                            continue;
+                        }
+                    }
+                }
+            };
+            match event {
+                LocalEvent::Run(v) if shown => {
+                    let run = crate::fan::Run::read(&v);
+                    if run.over() {
+                        crate::status::clear();
+                        put(&self.err, &format!("{}\n", run.summary(st)));
+                    } else if let Some(t) = &ticker {
+                        t.scene(Box::new(move |age, width| run.scene(st, age, width)));
+                    } else if !self.opts.color && !titles.contains(&run.title) {
+                        // No drawing here (a file, a pipe): one line when it starts.
+                        put(
+                            &self.err,
+                            &format!("  {}: {}\n", neo_core::fan_out::NAME, run.title),
+                        );
+                        titles.push(run.title);
+                    }
+                }
+                LocalEvent::Run(_) => {}
+                LocalEvent::Report { parent, text } if parent == sid => return Some(text),
+                // Another session (left meanwhile): it will find it when it is resumed.
+                LocalEvent::Report { parent, text } => {
+                    let _ = append(&layer.store, &SessionId(parent), text, true).await;
+                }
+            }
+        }
+    }
+
+    async fn keep_hidden(&self, text: &str) -> Result<()> {
+        append(self.engine.store(), &self.id(), text.to_owned(), true).await
+    }
+
+    /// Un tour avec un jeton d'annulation donné.
+    pub async fn send_with(&mut self, text: &str, cancel: CancellationToken) -> Result<TurnEnd> {
+        self.render(text, false, cancel).await
+    }
+
+    /// `hidden`: a text nobody typed (the report of sub-agents), which the history does not show.
+    async fn render(
+        &mut self,
+        text: &str,
+        hidden: bool,
+        cancel: CancellationToken,
+    ) -> Result<TurnEnd> {
+        self.retryable = false;
+        let sid = self.session.id.0.clone();
+        let (result, seen) = if self.opts.output.is_json() {
+            let mut jr = JsonRenderer::new(self.out.clone(), self.opts.output);
+            jr.init(&sid);
+            let result = self
+                .run_message(text, hidden, cancel, &mut |ev| jr.handle(ev))
+                .await?;
+            let seen = crate::render::Seen {
+                error: jr.got.error.clone(),
+                interrupted: jr.got.interrupted,
+                usage: jr.got.usage,
+            };
+            self.last = Some(jr.got);
+            (result, seen)
+        } else {
+            let mut renderer = Renderer::new(
+                self.out.clone(),
+                self.err.clone(),
+                self.opts.quiet,
+                self.opts.show_reasoning,
+                self.opts.color,
+            )
+            .with_waiting_line();
+            if let Some(width) = self.opts.markdown {
+                renderer = renderer.with_markdown(width);
+            }
+            let result = self
+                .run_message(text, hidden, cancel, &mut |ev| renderer.handle(ev))
+                .await?;
+            renderer.finish();
+            (result, renderer.seen().clone())
+        };
+        Ok(match result {
+            Ok(TurnOutcome::Completed { usage, .. }) => TurnEnd::Completed {
+                usage: usage.map(|u| (u.prompt, u.completion)).or(seen.usage),
+            },
+            Ok(TurnOutcome::Interrupted { .. }) => TurnEnd::Interrupted,
+            Err(e) => {
+                self.retryable = e.is_retryable();
+                TurnEnd::Failed(seen.error.unwrap_or_else(|| e.to_string()))
+            }
+        })
+    }
+
+    /// Le cœur d'un tour : enregistre le message (un texte VIDE rejoue le dernier message stocké, sans
+    /// en ajouter : reprise d'un tour qui a échoué), lance l'agent, remet chaque événement à `on_event`
+    /// (dans l'ordre), pose le titre et note ce qui a arrêté le tour. Sans rendu : c'est à l'appelant
+    /// de montrer les événements (terminal, JSON, ACP…).
+    pub async fn run_events(
+        &mut self,
+        text: &str,
+        cancel: CancellationToken,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<std::result::Result<TurnOutcome, neo_core::AgentError>> {
+        self.run_message(text, false, cancel, on_event).await
+    }
+
+    /// The custom commands of the project: `.neo/commands` in the working folder, or above it up to the root of the
+    /// repository.
+    fn project_commands(&self) -> Vec<Command> {
+        let from = match &self.session.cwd {
+            Some(c) => PathBuf::from(c),
+            None => std::env::current_dir().unwrap_or_default(),
+        };
+        for folder in from.ancestors() {
+            let dir = folder.join(".neo").join(commands::DIR);
+            if dir.is_dir() {
+                return commands::load(&dir).0;
+            }
+            if folder.join(".git").exists() {
+                break;
+            }
+        }
+        Vec::new()
+    }
+
+    /// The commands that come on top of those of neo: of the project, then custom, then of the skills.
+    pub async fn more_commands(&self) -> Vec<SlashCommand> {
+        let mut all: Vec<SlashCommand> = self
+            .project_commands()
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        if let Some(e) = &self.engine.state.sessions.extensions {
+            for c in e.slash_commands(&self.session.profile).await {
+                if !all.iter().any(|a| a.slug == c.slug) {
+                    all.push(c);
+                }
+            }
+        }
+        all
+    }
+
+    /// The message of a line that calls one of [`Chat::more_commands`].
+    pub async fn expand(&self, line: &str) -> Option<String> {
+        commands::called(line)?;
+        match commands::expand(&self.project_commands(), line) {
+            Some(m) => Some(m),
+            None => {
+                slash::expand_message(&self.engine.state.sessions, &self.session.id.0, line).await
+            }
+        }
+    }
+
+    async fn run_message(
+        &mut self,
+        text: &str,
+        hidden: bool,
+        cancel: CancellationToken,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<std::result::Result<TurnOutcome, neo_core::AgentError>> {
+        let layer = self.engine.state.sessions.clone();
+        let store = layer.store.clone();
+        // Le profil et le dossier de travail de la session, comme au premier tour du serveur.
+        let rec = store.get_session(&self.id()).await.map_err(cli_err)?;
+        self.apply_budget(&rec.model)?;
+        layer.activate_policy(&rec).await;
+        layer.roots.set_cwd(&rec.id.0, rec.cwd.as_deref());
+        // `/name …` becomes the text of the custom command or of the skill.
+        let expanded = if hidden {
+            None
+        } else {
+            self.expand(text).await
+        };
+        let text = expanded.unwrap_or_else(|| text.to_owned());
+        if !text.is_empty() {
+            append(&store, &rec.id, text.clone(), hidden).await?;
+        }
+
+        // A code session works in a clone made before its first turn (or again after a pause).
+        if let Some(code) = layer.code.get() {
+            let made = tokio::select! {
+                r = code.clone().ensure_whole(&rec.id.0) => r,
+                _ = cancel.cancelled() => Err("interrupted".into()),
+            };
+            if let Err(e) = made {
+                let e = format!("the working folder could not be made: {e}");
+                on_event(AgentEvent::Error(e.clone()));
+                return Ok(Err(neo_core::AgentError::Blocked(e)));
+            }
+        }
+
+        let (tx, mut rx) = mpsc::channel::<AgentEvent>(EVENT_BUFFER);
+        let interaction = layer.interaction.clone();
+        let run = layer
+            .agent
+            .run_turn_persisted(&rec.id.0, cancel, tx, &*interaction);
+        let drain = async {
+            while let Some(ev) = rx.recv().await {
+                on_event(ev);
+            }
+        };
+        let (result, ()) = tokio::join!(run, drain);
+
+        self.stopped_by = layer.budgets.hit(&rec.id.0);
+        // Le titre vient du premier message, comme sur le serveur.
+        if rec.title.is_none() && !text.is_empty() && !hidden {
+            if let Some(t) = auto_title(&text) {
+                if store.set_title(&rec.id, &t).await.is_ok() {
+                    self.session.title = Some(t);
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    /// Le style de ce chat (couleurs selon `opts.color`).
+    pub fn style(&self) -> crate::ui::Style {
+        crate::ui::Style::new(self.opts.color)
+    }
+
+    /// Écrit une ligne déjà habillée sur stderr (sauf en mode silencieux).
+    pub fn emit(&self, styled: &str) {
+        if !self.opts.quiet {
+            put(&self.err, &format!("{styled}\n"));
+        }
+    }
+
+    /// Écrit une note sur stderr (sauf en mode silencieux).
+    pub fn note(&self, text: &str) {
+        if !self.opts.quiet {
+            put(&self.err, &format!("{text}\n"));
+        }
+    }
+}
+
+/// A message of the user side, kept in the session. `hidden`: nobody typed it.
+async fn append(
+    store: &neo_store::Store,
+    id: &SessionId,
+    content: String,
+    hidden: bool,
+) -> Result<()> {
+    let message = NewMessage {
+        role: Role::User,
+        content,
+        tool_calls_json: None,
+        tool_call_id: None,
+        interrupted: false,
+        display_kind: hidden.then(|| "hidden".to_owned()),
+    };
+    store.append_message(id, message).await.map_err(cli_err)?;
+    Ok(())
+}
+
+/// Ctrl-C while sub-agents work: a fan-out ends with what it has, a delegation just ends.
+fn stop_all(layer: &neo_server::methods::SessionLayer, session: &str) {
+    if let Some(runs) = layer.fan_out().filter(|f| f.running(session)) {
+        for r in runs.list(session) {
+            runs.stop(session, r["run_id"].as_str().unwrap_or_default());
+        }
+    } else if let Some(s) = &layer.subagents {
+        s.interrupt_parent(session);
+    }
+}
+
+async fn new_session(engine: &Engine, opts: &ChatOpts) -> Result<SessionRecord> {
+    let model = match &opts.model {
+        Some(m) => Some(engine.validate_model(m, opts.profile.as_deref())?),
+        None => None,
+    };
+    engine
+        .state
+        .sessions
+        .new_session(opts.profile.as_deref(), model, opts.cwd.clone())
+        .await
+        .map_err(|e| CliError(e.message.to_string()))
+}
+
+/// Premier Ctrl-C : interrompt le tour ; second : sortie immédiate (code 130).
+pub(crate) async fn watch_ctrl_c(cancel: CancellationToken) {
+    if tokio::signal::ctrl_c().await.is_err() {
+        return;
+    }
+    cancel.cancel();
+    if tokio::signal::ctrl_c().await.is_ok() {
+        eprintln!("neo: second interrupt, exiting");
+        std::process::exit(130);
+    }
+}

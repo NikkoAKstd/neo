@@ -1,0 +1,98 @@
+{
+  "name": "neo-vscode",
+  "displayName": "Neo",
+  "description": "Neo in VS Code: a chat panel, native diffs, and every change under your approval",
+  "version": "1.13.0",
+  "publisher": "nikkoakstd",
+  "license": "MIT",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/NikkoAKstd/neo.git", "directory": "editors/vscode" },
+  "icon": "media/icon.png",
+  "categories": ["AI", "Chat"],
+  "keywords": ["neo", "agent", "acp", "ai"],
+  "engines": { "vscode": "^1.95.0" },
+  "main": "./out/extension.js",
+  "extensionKind": ["workspace"],
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Neo reads files and runs commands in the folder."
+    },
+    "virtualWorkspaces": { "supported": false, "description": "Neo needs a folder on a disk." }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "neo", "title": "Neo", "icon": "media/mark.svg" }]
+    },
+    "views": {
+      "neo": [{ "id": "neo.chat", "name": "Chat", "type": "webview", "icon": "media/mark.svg" }]
+    },
+    "commands": [
+      { "command": "neo.new", "title": "New Conversation", "category": "Neo", "icon": "$(add)" },
+      { "command": "neo.history", "title": "Open a Conversation...", "category": "Neo", "icon": "$(history)" },
+      { "command": "neo.sendSelection", "title": "Send Selection to Neo", "category": "Neo" },
+      { "command": "neo.addFile", "title": "Add File to Neo", "category": "Neo" },
+      { "command": "neo.focus", "title": "Focus the Chat", "category": "Neo" },
+      { "command": "neo.stop", "title": "Stop the Turn", "category": "Neo" },
+      { "command": "neo.setup", "title": "Set Up a Model...", "category": "Neo" },
+      { "command": "neo.restart", "title": "Restart the Agent", "category": "Neo" },
+      { "command": "neo.log", "title": "Show the Log", "category": "Neo" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "neo.new", "when": "view == neo.chat", "group": "navigation@1" },
+        { "command": "neo.history", "when": "view == neo.chat", "group": "navigation@2" },
+        { "command": "neo.setup", "when": "view == neo.chat", "group": "1_neo@1" },
+        { "command": "neo.restart", "when": "view == neo.chat", "group": "1_neo@2" },
+        { "command": "neo.log", "when": "view == neo.chat", "group": "1_neo@3" }
+      ],
+      "editor/context": [
+        { "command": "neo.sendSelection", "when": "editorHasSelection", "group": "1_neo@1" },
+        { "command": "neo.addFile", "when": "!editorHasSelection && resourceScheme == file", "group": "1_neo@1" }
+      ],
+      "explorer/context": [
+        { "command": "neo.addFile", "when": "!explorerResourceIsFolder && resourceScheme == file", "group": "7_neo@1" }
+      ],
+      "commandPalette": [{ "command": "neo.addFile", "when": "editorIsOpen" }]
+    },
+    "keybindings": [
+      { "command": "neo.sendSelection", "key": "ctrl+alt+n", "mac": "cmd+alt+n", "when": "editorTextFocus && editorHasSelection" }
+    ],
+    "configuration": {
+      "title": "Neo",
+      "properties": {
+        "neo.command": {
+          "type": "string",
+          "default": "neo",
+          "scope": "machine",
+          "markdownDescription": "The `neo` program: a name found in the PATH, or an absolute path."
+        },
+        "neo.arguments": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["acp"],
+          "scope": "machine",
+          "markdownDescription": "Its arguments. `[\"acp\", \"--tools\", \"sandbox\"]` keeps the agent in the tool daemon; `[\"acp\", \"--profile\", \"NAME\"]` chooses an agent."
+        },
+        "neo.openDiffs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open a diff editor when the agent asks to change a file."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "test:vscode": "npm run build && node test/vscode/run.mjs",
+    "package": "npm run build && vsce package --no-dependencies --out ../../dist/neo-vscode.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.95.0",
+    "@vscode/vsce": "^4.1.1",
+    "typescript": "^5.9.0"
+  }
+}

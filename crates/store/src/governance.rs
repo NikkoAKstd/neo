@@ -1,0 +1,524 @@
+//! Gouvernance : journal d'audit chaîné (`audit_log`), annuaire des logins (`users`), propriétaire des
+//! sessions (`sessions.owner`), consommation par login (`user_ledger`), purge par ancienneté ou par login,
+//! et copie cohérente de la base (`VACUUM INTO`).
+
+use crate::sql::{params, OptionalExtension, TransactionBehavior};
+use ring::digest::{digest, SHA256};
+use serde::Serialize;
+
+use crate::sessions::now_ms;
+use crate::{Result, SessionId, Store, StoreError};
+
+/// Empreinte de la première ligne du journal.
+pub const AUDIT_GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+/// Longueur maximale d'un champ texte du journal (au-delà : tronqué).
+const MAX_FIELD: usize = 512;
+const MAX_DETAIL: usize = 4096;
+
+/// Une entrée à écrire.
+#[derive(Debug, Clone, Default)]
+pub struct NewAudit {
+    pub actor: String,
+    pub action: String,
+    pub target: String,
+    pub outcome: String,
+    /// Objet JSON, sans secret ni contenu de message.
+    pub detail: serde_json::Value,
+}
+
+/// Une entrée lue.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AuditEntry {
+    pub id: i64,
+    pub at: i64,
+    pub actor: String,
+    pub action: String,
+    pub target: String,
+    pub outcome: String,
+    pub detail: serde_json::Value,
+    pub hash: String,
+}
+
+/// Filtre de lecture.
+#[derive(Debug, Clone, Default)]
+pub struct AuditQuery {
+    pub actor: Option<String>,
+    /// Préfixe d'action (`config.` : toutes les écritures de config).
+    pub action: Option<String>,
+    pub since_ms: Option<i64>,
+    pub before_id: Option<i64>,
+    pub limit: u32,
+}
+
+/// Résultat de la vérification de la chaîne.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AuditCheck {
+    pub entries: u64,
+    /// Première ligne dont l'empreinte ne correspond pas (modifiée, ou chaîne coupée ailleurs qu'au début).
+    pub broken_at: Option<i64>,
+}
+
+/// Un login connu du serveur.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UserRow {
+    pub login: String,
+    pub groups: Vec<String>,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub disabled: bool,
+}
+
+fn clip(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_owned();
+    }
+    let mut end = max;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_owned()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// L'empreinte d'une ligne : SHA-256 de l'empreinte précédente et des champs, séparés par `\u{1f}`.
+fn line_hash(
+    prev: &str,
+    at: i64,
+    actor: &str,
+    action: &str,
+    target: &str,
+    outcome: &str,
+    detail: &str,
+) -> String {
+    let line = format!(
+        "{prev}\u{1f}{at}\u{1f}{actor}\u{1f}{action}\u{1f}{target}\u{1f}{outcome}\u{1f}{detail}"
+    );
+    hex(digest(&SHA256, line.as_bytes()).as_ref())
+}
+
+fn audit_from_row(r: &crate::sql::Row<'_>) -> crate::sql::Result<AuditEntry> {
+    let detail: String = r.get(6)?;
+    Ok(AuditEntry {
+        id: r.get(0)?,
+        at: r.get(1)?,
+        actor: r.get(2)?,
+        action: r.get(3)?,
+        target: r.get(4)?,
+        outcome: r.get(5)?,
+        detail: serde_json::from_str(&detail).unwrap_or(serde_json::Value::Null),
+        hash: r.get(7)?,
+    })
+}
+
+impl Store {
+    // ------------------------------------------------------------------ audit
+
+    /// Ajoute une entrée au journal, chaînée à la précédente. Rend l'entrée écrite.
+    pub async fn audit_append(&self, e: NewAudit) -> Result<AuditEntry> {
+        self.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let prev: String = tx
+                .query_row("SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
+                .optional()?
+                .unwrap_or_else(|| AUDIT_GENESIS.to_owned());
+            let at = now_ms();
+            let actor = clip(&e.actor, MAX_FIELD);
+            let action = clip(&e.action, MAX_FIELD);
+            let target = clip(&e.target, MAX_FIELD);
+            let outcome = if e.outcome.is_empty() { "ok".to_owned() } else { clip(&e.outcome, 32) };
+            let mut detail = if e.detail.is_null() { "{}".to_owned() } else { e.detail.to_string() };
+            if detail.len() > MAX_DETAIL {
+                detail = serde_json::json!({"truncated": true}).to_string();
+            }
+            let hash = line_hash(&prev, at, &actor, &action, &target, &outcome, &detail);
+            tx.execute(
+                "INSERT INTO audit_log (at, actor, action, target, outcome, detail, prev_hash, hash) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![at, actor, action, target, outcome, detail, prev, hash],
+            )?;
+            let id = tx.last_insert_rowid();
+            tx.commit()?;
+            Ok(AuditEntry {
+                id,
+                at,
+                actor,
+                action,
+                target,
+                outcome,
+                detail: serde_json::from_str(&detail).unwrap_or_default(),
+                hash,
+            })
+        })
+        .await
+    }
+
+    /// Les entrées, des plus récentes aux plus anciennes.
+    pub async fn audit_list(&self, q: AuditQuery) -> Result<Vec<AuditEntry>> {
+        self.read(move |conn| {
+            let limit = q.limit.clamp(1, 1000);
+            let action = q.action.map(|a| format!("{}%", a.replace(['%', '_'], "")));
+            let mut stmt = conn.prepare(
+                "SELECT id, at, actor, action, target, outcome, detail, hash FROM audit_log \
+                 WHERE (?1 IS NULL OR actor = ?1 COLLATE NOCASE) AND (?2 IS NULL OR action LIKE ?2) \
+                 AND (?3 IS NULL OR at >= ?3) AND (?4 IS NULL OR id < ?4) \
+                 ORDER BY id DESC LIMIT ?5",
+            )?;
+            let rows = stmt
+                .query_map(params![q.actor, action, q.since_ms, q.before_id, limit], audit_from_row)?
+                .collect::<crate::sql::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await
+    }
+
+    /// Recalcule la chaîne. La première ligne conservée peut suivre une purge : son `prev_hash` est cru.
+    pub async fn audit_verify(&self) -> Result<AuditCheck> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, at, actor, action, target, outcome, detail, prev_hash, hash FROM audit_log ORDER BY id",
+            )?;
+            let mut rows = stmt.query([])?;
+            let mut expected_prev: Option<String> = None;
+            let mut n = 0u64;
+            while let Some(r) = rows.next()? {
+                n += 1;
+                let id: i64 = r.get(0)?;
+                let prev: String = r.get(7)?;
+                let hash: String = r.get(8)?;
+                if expected_prev.as_ref().is_some_and(|e| e != &prev) {
+                    return Ok(AuditCheck { entries: n, broken_at: Some(id) });
+                }
+                let h = line_hash(
+                    &prev,
+                    r.get(1)?,
+                    &r.get::<_, String>(2)?,
+                    &r.get::<_, String>(3)?,
+                    &r.get::<_, String>(4)?,
+                    &r.get::<_, String>(5)?,
+                    &r.get::<_, String>(6)?,
+                );
+                if h != hash {
+                    return Ok(AuditCheck { entries: n, broken_at: Some(id) });
+                }
+                expected_prev = Some(hash);
+            }
+            Ok(AuditCheck { entries: n, broken_at: None })
+        })
+        .await
+    }
+
+    /// Supprime les entrées plus anciennes que `before_ms`. Rend le nombre supprimé.
+    pub async fn audit_prune(&self, before_ms: i64) -> Result<u64> {
+        self.write(move |conn| {
+            Ok(conn.execute("DELETE FROM audit_log WHERE at < ?1", params![before_ms])? as u64)
+        })
+        .await
+    }
+
+    // ------------------------------------------------------------------ users
+
+    /// Note la visite d'un login (et ses groupes, quand le proxy les donne). Rend la ligne à jour.
+    pub async fn user_seen(&self, login: &str, groups: Option<Vec<String>>) -> Result<UserRow> {
+        let login = clip(login, MAX_FIELD);
+        self.write(move |conn| {
+            let now = now_ms();
+            let g = groups.map(|g| serde_json::to_string(&g).unwrap_or_else(|_| "[]".into()));
+            conn.execute(
+                "INSERT INTO users (login, groups, first_seen, last_seen) VALUES (?1, COALESCE(?2, '[]'), ?3, ?3) \
+                 ON CONFLICT(login) DO UPDATE SET last_seen = ?3, groups = COALESCE(?2, groups)",
+                params![login, g, now],
+            )?;
+            user_get(conn, &login)?.ok_or_else(|| StoreError::NotFound(format!("user {login}")))
+        })
+        .await
+    }
+
+    pub async fn user_get(&self, login: &str) -> Result<Option<UserRow>> {
+        let login = login.to_owned();
+        self.read(move |conn| user_get(conn, &login)).await
+    }
+
+    pub async fn users_list(&self) -> Result<Vec<UserRow>> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT login, groups, first_seen, last_seen, disabled FROM users ORDER BY last_seen DESC",
+            )?;
+            let rows = stmt.query_map([], user_from_row)?.collect::<crate::sql::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await
+    }
+
+    /// Désactive ou réactive un login (créé s'il n'a jamais été vu : on peut bloquer d'avance).
+    pub async fn user_set_disabled(&self, login: &str, disabled: bool) -> Result<()> {
+        let login = clip(login, MAX_FIELD);
+        self.write(move |conn| {
+            let now = now_ms();
+            conn.execute(
+                "INSERT INTO users (login, first_seen, last_seen, disabled) VALUES (?1, ?2, ?2, ?3) \
+                 ON CONFLICT(login) DO UPDATE SET disabled = ?3",
+                params![login, now, disabled],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    // ------------------------------------------------------------------ ownership
+
+    /// Donne `owner` à une session qui n'en a pas encore.
+    pub async fn session_claim(&self, id: &SessionId, owner: &str) -> Result<()> {
+        let (id, owner) = (id.0.clone(), owner.to_owned());
+        self.write(move |conn| {
+            conn.execute(
+                "UPDATE sessions SET owner = ?2 WHERE id = ?1 AND owner IS NULL",
+                params![id, owner],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Le propriétaire d'une session (`None` : sans propriétaire, ou session inconnue).
+    pub async fn session_owner(&self, id: &SessionId) -> Result<Option<String>> {
+        let id = id.0.clone();
+        self.read(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT owner FROM sessions WHERE id = ?1",
+                    params![id],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten())
+        })
+        .await
+    }
+
+    /// Les identifiants des sessions de `owner`.
+    pub async fn sessions_owned_by(&self, owner: &str) -> Result<Vec<String>> {
+        let owner = owner.to_owned();
+        self.read(move |conn| {
+            let mut stmt =
+                conn.prepare("SELECT id FROM sessions WHERE owner = ?1 COLLATE NOCASE")?;
+            let rows = stmt
+                .query_map(params![owner], |r| r.get(0))?
+                .collect::<crate::sql::Result<Vec<String>>>()?;
+            Ok(rows)
+        })
+        .await
+    }
+
+    /// Transfère les sessions de `from` à `to` (départ d'un collaborateur). Rend le nombre transféré.
+    pub async fn sessions_transfer(&self, from: &str, to: &str) -> Result<u64> {
+        let (from, to) = (from.to_owned(), to.to_owned());
+        self.write(move |conn| {
+            Ok(conn.execute(
+                "UPDATE sessions SET owner = ?2 WHERE owner = ?1 COLLATE NOCASE",
+                params![from, to],
+            )? as u64)
+        })
+        .await
+    }
+
+    // ------------------------------------------------------------------ per-user ledger
+
+    pub async fn user_ledger_add(
+        &self,
+        login: &str,
+        model: &str,
+        input: u64,
+        output: u64,
+        cost_nusd: u64,
+    ) -> Result<()> {
+        let (login, model) = (login.to_owned(), model.to_owned());
+        self.write(move |conn| {
+            conn.execute(
+                "INSERT INTO user_ledger (day, login, model, input, output, cost_nusd) VALUES (date('now'), ?1, ?2, ?3, ?4, ?5) \
+                 ON CONFLICT(day, login, model) DO UPDATE SET input = input + ?3, output = output + ?4, \
+                 cost_nusd = cost_nusd + ?5",
+                params![
+                    login,
+                    model,
+                    input.min(i64::MAX as u64) as i64,
+                    output.min(i64::MAX as u64) as i64,
+                    cost_nusd.min(i64::MAX as u64) as i64
+                ],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// Les jetons d'aujourd'hui (jour UTC) de `login`, par modèle : `(modèle, entrée, sortie, nano-dollars
+    /// facturés rapportés par le fournisseur)`.
+    pub async fn user_ledger_today(&self, login: &str) -> Result<Vec<(String, u64, u64, u64)>> {
+        let login = login.to_owned();
+        self.read(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd) FROM user_ledger WHERE day = date('now') \
+                 AND login = ?1 COLLATE NOCASE GROUP BY model",
+            )?;
+            let rows = stmt
+                .query_map(params![login], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get::<_, i64>(1)?.max(0) as u64,
+                        r.get::<_, i64>(2)?.max(0) as u64,
+                        r.get::<_, i64>(3)?.max(0) as u64,
+                    ))
+                })?
+                .collect::<crate::sql::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await
+    }
+
+    /// Les jetons des `days` derniers jours, par login : `(login, entrée, sortie)`.
+    pub async fn user_ledger_totals(&self, days: u32) -> Result<Vec<(String, u64, u64)>> {
+        self.read(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT login, SUM(input), SUM(output) FROM user_ledger \
+                 WHERE day >= date('now', ?1) GROUP BY login ORDER BY SUM(input) + SUM(output) DESC",
+            )?;
+            let since = format!("-{} days", days.saturating_sub(1));
+            let rows = stmt
+                .query_map(params![since], |r| {
+                    Ok((r.get(0)?, r.get::<_, i64>(1)?.max(0) as u64, r.get::<_, i64>(2)?.max(0) as u64))
+                })?
+                .collect::<crate::sql::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await
+    }
+
+    // ------------------------------------------------------------------ purge, export, snapshot
+
+    /// Supprime les sessions non épinglées dont la dernière activité précède `before_ms` (et dont aucune
+    /// n'est en cours : `skip`). Rend les identifiants supprimés.
+    pub async fn purge_sessions_before(
+        &self,
+        before_ms: i64,
+        skip: Vec<String>,
+    ) -> Result<Vec<String>> {
+        self.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let ids: Vec<String> = {
+                let mut stmt = tx.prepare(
+                    "SELECT id FROM sessions WHERE pinned = 0 AND updated_at < ?1 ORDER BY updated_at LIMIT 500",
+                )?;
+                let rows = stmt
+                    .query_map(params![before_ms], |r| r.get(0))?
+                    .collect::<crate::sql::Result<Vec<String>>>()?;
+                rows.into_iter().filter(|id| !skip.contains(id)).collect()
+            };
+            for id in &ids {
+                tx.execute("DELETE FROM messages WHERE session_id = ?1", params![id])?;
+                tx.execute(crate::subagent_tasks::DROP_HISTORY_OF_PARENT, params![id])?;
+                tx.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
+            }
+            tx.commit()?;
+            Ok(ids)
+        })
+        .await
+    }
+
+    /// Supprime toutes les données d'un login : ses sessions, ses artefacts, sa consommation, sa fiche. Le journal d'audit
+    /// est gardé (obligation de traçabilité), le login y reste. Rend le nombre de sessions supprimées.
+    pub async fn purge_user(&self, login: &str) -> Result<u64> {
+        let login = login.to_owned();
+        self.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute(
+                "DELETE FROM messages WHERE session_id IN (SELECT id FROM sessions WHERE owner = ?1 COLLATE NOCASE)",
+                params![login],
+            )?;
+            tx.execute(
+                "DELETE FROM subagent_history WHERE task_id IN (SELECT t.id FROM subagent_tasks t \
+                 JOIN sessions s ON s.id = t.parent WHERE s.owner = ?1 COLLATE NOCASE)",
+                params![login],
+            )?;
+            let n = tx.execute("DELETE FROM sessions WHERE owner = ?1 COLLATE NOCASE", params![login])?;
+            tx.execute(
+                "DELETE FROM artifact_versions WHERE artifact_id IN (SELECT id FROM artifacts WHERE LOWER(owner) = LOWER(?1))",
+                params![login],
+            )?;
+            tx.execute("DELETE FROM artifacts WHERE LOWER(owner) = LOWER(?1)", params![login])?;
+            tx.execute("DELETE FROM artifact_folders WHERE LOWER(owner) = LOWER(?1)", params![login])?;
+            tx.execute("DELETE FROM user_ledger WHERE login = ?1", params![login])?;
+            tx.execute("DELETE FROM scim_group_members WHERE login = ?1", params![login])?;
+            tx.execute("DELETE FROM users WHERE login = ?1", params![login])?;
+            tx.commit()?;
+            Ok(n as u64)
+        })
+        .await
+    }
+
+    /// Les sessions d'un login et leurs messages (export RGPD) : un tableau JSON.
+    pub async fn export_user(&self, login: &str) -> Result<serde_json::Value> {
+        let login = login.to_owned();
+        self.read(move |conn| {
+            let mut out = Vec::new();
+            let mut stmt = conn.prepare(
+                "SELECT id, title, model, created_at, updated_at FROM sessions WHERE owner = ?1 COLLATE NOCASE \
+                 ORDER BY created_at",
+            )?;
+            let sessions = stmt
+                .query_map(params![login], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                })?
+                .collect::<crate::sql::Result<Vec<_>>>()?;
+            let mut mstmt = conn.prepare(
+                "SELECT role, content, created_at FROM messages WHERE session_id = ?1 ORDER BY rank",
+            )?;
+            for (id, title, model, created, updated) in sessions {
+                let messages = mstmt
+                    .query_map(params![id], |r| {
+                        Ok(serde_json::json!({
+                            "role": r.get::<_, String>(0)?,
+                            "content": r.get::<_, String>(1)?,
+                            "created_at": r.get::<_, i64>(2)?,
+                        }))
+                    })?
+                    .collect::<crate::sql::Result<Vec<_>>>()?;
+                out.push(serde_json::json!({
+                    "id": id, "title": title, "model": model,
+                    "created_at": created, "updated_at": updated, "messages": messages,
+                }));
+            }
+            let user = user_get(conn, &login)?;
+            Ok(serde_json::json!({"login": login, "user": user, "sessions": out}))
+        })
+        .await
+    }
+}
+
+fn user_from_row(r: &crate::sql::Row<'_>) -> crate::sql::Result<UserRow> {
+    let groups: String = r.get(1)?;
+    Ok(UserRow {
+        login: r.get(0)?,
+        groups: serde_json::from_str(&groups).unwrap_or_default(),
+        first_seen: r.get(2)?,
+        last_seen: r.get(3)?,
+        disabled: r.get(4)?,
+    })
+}
+
+fn user_get(conn: &crate::sql::Connection, login: &str) -> Result<Option<UserRow>> {
+    Ok(conn
+        .query_row(
+            "SELECT login, groups, first_seen, last_seen, disabled FROM users WHERE login = ?1",
+            params![login],
+            user_from_row,
+        )
+        .optional()?)
+}

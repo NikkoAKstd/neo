@@ -1,0 +1,169 @@
+# Skills, MCP and memory
+
+Three ways to extend what your agent knows and does:
+
+| | What it is | Example |
+|---|---|---|
+| **Skill** | a procedure written in Markdown, which the agent follows when it applies | "how we review code" |
+| **MCP server** | a program or a service that gives the agent new tools | reading your GitHub tickets |
+| **Memory** | notes the agent keeps from one conversation to the next | "prefers short answers" |
+
+**Keep in mind**: skills, MCP tools and memory are fixed when a conversation opens. After a change, open a **new** one (`/new`).
+
+## 1. Skills
+
+### Using a skill
+
+In the chat or in the terminal, type its name, then your request:
+
+```
+/code-review look at src/auth.rs
+```
+
+The agent can also load one by itself when its description matches the task. To see them: *Settings › Skills*, or `/skills` in the terminal.
+
+### Creating a skill
+
+A skill is a folder with a `SKILL.md` file, in `skills/` of the data folder (`~/.neo` on a workstation, `/var/lib/neo` on a server):
+
+```
+skills/
+└── code-review/
+    ├── SKILL.md           # required
+    ├── references/        # optional: documents read when needed
+    ├── templates/         # optional: templates
+    └── scripts/           # optional: scripts
+```
+
+Example of `SKILL.md`:
+
+```markdown
+---
+name: code-review
+description: Use when reviewing code. Gives a review sorted by severity.
+tags: [dev]
+---
+
+# Code review
+
+1. Read the requested files.
+2. Look for security flaws, then bugs, then style.
+3. Answer with a list: critical, major, minor. Cite the file and the line.
+```
+
+On a Linux server, the folder must belong to the `neo` account:
+
+```bash
+sudo chown -R neo: /var/lib/neo/skills/code-review
+```
+
+You can also ask the agent to write the skill for you.
+
+### What the agent writes by itself
+
+By default, the agent learns from its work: it writes its own skills, in `skills/agent/`, without asking, and they are active right away. A review every ten tool calls decides whether one is worth creating or improving. It never touches a skill written by a person without an approval card, and each one goes through the same scan as an installed skill.
+
+To approve each skill, with its full text on the card, and enable it yourself (`config.yaml`):
+
+```yaml
+skills:
+  agent_create_approval: true
+  agent_created_enabled: false
+  creation_nudge_interval: 0     # no automatic review
+```
+
+### Writing a good skill
+
+- **One skill, one task.**
+- **Take care of the description**: it is what makes the agent decide to use it. "Use when…" works well.
+- **Keep it short.** Put the details in `references/`. The list of skills sent to the model is limited (`skills.index_max_bytes`, 8 KiB).
+- **No secret** in a skill.
+
+### Installing, enabling, deleting
+
+In *Settings › Skills*:
+
+- the switch enables or disables a skill; this choice wins over `skills.disabled` in `config.yaml`;
+- **Delete** removes it, after a copy in `skills/.backups/`. It is refused for a locked skill (`skills.locked`) or one provided by a plugin;
+- the **hub** installs skills from the sources the administrator has allowed. Each skill is scanned before installation and arrives disabled.
+
+## 2. MCP — Model Context Protocol
+
+MCP is a standard that lets an agent use external tools.
+
+| Type | Where it runs | When to choose it |
+|---|---|---|
+| **HTTP** | at the provider's, at an `https://` address | **preferably**: nothing to install |
+| **stdio** | on your server, in an isolated service (`neo-mcp`) | for a local program you trust |
+
+### Adding a server
+
+The simplest way: *Settings › MCP › Add an MCP server*, then **Test** to see its tools, and enable it. You need to be an administrator, and MCP must be on (`mcp.enabled: true`).
+
+The same setting in `config.yaml`:
+
+```yaml
+mcp:
+  enabled: true
+mcp_servers:
+  github:
+    url: https://api.githubcopilot.com/mcp/
+    headers:
+      Authorization: "Bearer ${GITHUB_TOKEN}"    # value in .env
+    tools:
+      include: []            # empty: all tools
+      exclude: []            # tools to hide
+    require_approval: true   # a card for each call
+```
+
+Every key: [`config.md`](config.md#mcp_servers--defining-mcp-servers). stdio servers on a Linux server (installation, memory, security): [MCP servers](administration/mcp-servers.md).
+
+### Using its tools
+
+In a new conversation, simply ask for what you want. The tools are named `mcp__<server>__<tool>`, and an approval card appears for each call if `require_approval` is `true`.
+
+Too many tools? They are then loaded on demand: the agent looks for them when it needs them.
+
+### Staying careful
+
+- An MCP server sees what the agent sends it. Only connect those you trust.
+- Secrets are written `${NAME}`, with the value in `.env`. Never in clear in `config.yaml`, nor in `args`.
+- stdio servers share the same account and can read each other's secrets.
+- `npx`, `uvx` and the other launchers are refused by default, because they download code at each start.
+
+## 3. Memory
+
+The agent keeps two files, `MEMORY.md` and `USER.md`, in `memories/` of the data folder:
+
+| File | Content | Default size |
+|---|---|---|
+| `MEMORY.md` | facts and conventions useful to its work | 8,000 characters |
+| `USER.md` | what it knows about you and your preferences | 4,000 characters |
+
+**To use it**, say "remember that…" or "forget that…". The agent also writes down by itself what seems lasting, about every six turns; a "Remembered" line shows it in the conversation.
+
+**To read and correct it**: the *Memory* page of the interface, or `/memory` in the terminal.
+
+**To stay in control** (`config.yaml`):
+
+```yaml
+memory:
+  write_approval: true     # a card before each write
+  review_interval: 0       # no automatic notes
+  per_profile: true        # one memory per agent, instead of one for all
+```
+
+`memory.memory_enabled: false` and `memory.user_profile_enabled: false` turn off one or the other. Every setting: [`config.md`](config.md#memory--persistent-memory).
+
+Do not put secrets there: these files are sent to the model in every conversation.
+
+## If something goes wrong
+
+| Symptom | What to do |
+|---|---|
+| The skill does not appear | Open a new conversation. Check that it is enabled, and that `SKILL.md` starts with `name` and `description` |
+| An MCP tool does not appear | New conversation; then **Test** in *Settings › MCP* |
+| "MCP server unavailable" | A variable is missing in `.env`, or the program does not start: `journalctl -u neo-mcp -n 50` |
+| Memory is not taken into account | New conversation; check `memory.memory_enabled` |
+
+Security: [threat model of skills, MCP and memory](fr/contributing/security/threat-model-skills-mcp-memory.md) (in French).

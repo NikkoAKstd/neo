@@ -1,0 +1,68 @@
+# Neo dans un éditeur
+
+`neo acp` parle l'[Agent Client Protocol](https://agentclientprotocol.com) (JSON-RPC sur stdin/stdout) : l'éditeur lance `neo` et lui envoie vos messages ; neo répond dans le panneau d'agent de l'éditeur. Pas de serveur, pas de port, et le même dossier de données que la CLI : modèles, skills, mémoire, profils, conversations.
+
+## VS Code
+
+![L'extension VS Code : le diff d'une modification avant l'accord](../assets/editors/vscode.png)
+
+L'extension est dans [`editors/vscode`](../../editors/vscode/README.md) : panneau de chat, diffs natifs, « Send Selection to Neo » (`Ctrl+Alt+N`, `Cmd+Alt+N` sur un Mac), commandes `/`, historique. Elle n'est pas sur le Marketplace ; `neo-vscode.vsix` est joint à chaque release :
+
+```bash
+gh release download -R NikkoAKstd/neo -p neo-vscode.vsix
+code --install-extension neo-vscode.vsix
+```
+
+Depuis les sources : `cd editors/vscode && npm ci && mkdir -p ../../dist && npm run package`, puis `code --install-extension ../../dist/neo-vscode.vsix`. Si VS Code ne trouve pas `neo`, donnez son chemin dans le réglage `neo.command`.
+
+## Zed, JetBrains et les autres
+
+Il faut `neo` sur la machine et un modèle réglé (`neo setup`). Puis :
+
+```bash
+neo acp install zed          # ajoute Neo à ~/.config/zed/settings.json
+neo acp install jetbrains    # ajoute Neo à ~/.jetbrains/acp.json
+```
+
+Seule l'entrée de neo est ajoutée ou remplacée : vos commentaires et le reste du fichier gardent leurs octets, et le fichier n'est pas touché s'il ne se lit pas. `--print` montre l'entrée sans rien écrire, `--file` désigne un autre fichier. Les options données avant `install` sont gardées : `neo acp -m rapide install zed`.
+
+- **Zed** : panneau d'agent, `+`, Neo. Zed n'a plus d'extensions d'agent depuis sa version 1.5.0 : ce réglage est la voie prévue.
+- **JetBrains** : AI Chat, liste des agents, Neo (ou « Add Custom Agent », qui ouvre le même fichier).
+- **Neovim et autres clients ACP** : commande `neo`, arguments `["acp"]`.
+- **Neo dans un sandbox Docker** : la commande est `sbx`, voir [`docs/fr/installation/docker-sandboxes.md`](installation/docker-sandboxes.md).
+
+## Où l'agent travaille
+
+| `neo acp --tools …` | Fichiers et commandes |
+|---|---|
+| `auto` (par défaut) | le démon d'outils s'il est activé (`tools.enabled`), sinon `editor` |
+| `editor` | le dossier ouvert dans l'éditeur, sur votre machine : marche sur un Mac, sans démon |
+| `sandbox` | le démon d'outils seulement ; erreur s'il n'est pas activé |
+| `none` | rien : la conversation seule |
+
+En mode `editor`, l'agent a `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` et `shell_exec`, plus la recherche web (si une clé est réglée), les skills, la mémoire et la liste de tâches. Il n'a ni sous-agents, ni `web_fetch`, ni `execute_code` : ils demandent le démon.
+
+**Ce mode n'isole rien.** Une commande que vous approuvez tourne sous votre compte, avec vos fichiers et votre réseau. Ce qui vous protège :
+
+- la même politique d'approbation que partout (`approvals.*`, plancher compris) : par défaut, une carte pour chaque écriture et chaque commande ;
+- les outils de fichiers ne sortent pas du dossier ouvert, liens symboliques suivis, et refusent les fichiers d'identifiants (`.env`, clés, `.git/config`…) ;
+- les commandes ne reçoivent ni les clés des modèles ni les variables `NEO_*`, quand c'est neo qui les lance. Dans le terminal de l'éditeur, elles ont l'environnement de l'éditeur.
+
+## Ce que montre l'éditeur
+
+- **Diffs** : la carte d'une modification montre le diff avant l'accord. Si l'éditeur sait lire et écrire (`fs`), neo voit votre texte non enregistré et écrit dans son tampon ; sinon il passe par le disque.
+- **Terminal** : si l'éditeur en offre un, la commande y tourne et s'y suit ; sinon neo la lance.
+- **Modes** : *Default* (une carte par action), *Accept edits* (les modifications de fichiers passent sans carte, pas les commandes), *Plan* (lecture seule jusqu'à l'accord sur un plan).
+- **Réglages** : modèle et effort de raisonnement.
+- **Commandes `/`** : `/review`, `/init`, `/compact`, `/context`, `/usage`, `/status`, `/btw`, `/title`, `/retry`, `/yolo`, `/permissions`, `/skills`, `/agents`, `/mcp`, `/memory`, `/learn`, `/doctor`, et celles des skills activés.
+- **Conversations** : l'historique de l'éditeur liste celles du dossier ; en rouvrir une la rejoue. Elles sont aussi dans la CLI et la WebUI. En supprimer une dans l'éditeur la supprime partout.
+- **Images** : quand `routing.vision` nomme un modèle qui voit (`supports_vision: true`).
+- La liste de tâches de l'agent devient le plan de l'éditeur ; le contexte utilisé s'affiche si l'éditeur le montre.
+
+Sans clé pour le modèle, l'éditeur propose de lancer la configuration (`neo acp --setup`), s'il sait ouvrir un terminal pour cela ; sinon il affiche l'erreur.
+
+Limites : une question de l'agent se répond par un choix unique (les autres, il les pose dans sa réponse) ; les serveurs MCP de l'éditeur ne sont pas repris (déclarez-les dans neo) ; pas d'audio.
+
+## Registre ACP
+
+Zed et JetBrains installent aussi des agents depuis le [registre ACP](https://agentclientprotocol.com/registry). `scripts/acp-registry.py DOSSIER` écrit la fiche de neo (`agent.json`, avec les sommes de contrôle des archives, et l'icône) à partir des archives d'une release. Neo n'y est **pas** publié : le registre demande un dépôt et des archives publics, et une pull request ouverte par vous.

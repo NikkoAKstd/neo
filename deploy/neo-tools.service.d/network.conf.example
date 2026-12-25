@@ -1,0 +1,22 @@
+# EXEMPLE de drop-in : isolation réseau par appel du démon d'outils.
+# NON installé par défaut : `tools.network` reste `open`. (La même directive est posée dans isolation.conf, pour
+# le git local de neo : `deploy/install.sh --tools-namespaces allow|deny`.)
+# `deploy/install.sh --tools-network allowlist|deny` écrit ce drop-in (network.conf) pour vous.
+# Procédure : docs/administration/network-and-packages.md ; modèle de menace : docs/fr/contributing/security/threat-model-network-packages.md.
+#
+# Les modes `deny` et `allowlist` de tools.network mettent chaque appel (shell_exec, execute_code) dans
+# un espace de noms réseau VIDE : le démon fait `unshare(CLONE_NEWUSER|CLONE_NEWNET)` pour l'enfant,
+# entre fork et exec. Sans root, seul un espace de noms utilisateur permet de créer un espace de noms
+# réseau. `RestrictNamespaces=yes` (unité) l'interdit : il faut ceci.
+#
+# COÛT, dit sans détour : avec `user` autorisé, les commandes de l'agent (même uid que le démon) peuvent
+# aussi créer leurs propres espaces de noms utilisateur, donc atteindre la surface noyau des espaces de
+# noms non privilégiés (une classe de vulnérabilités du noyau). Si cette surface est inacceptable,
+# gardez `open` et les règles IP de l'unité, ou utilisez network-offline.conf.example (démon entier
+# sans réseau, sans espace de noms). Un noyau qui refuse (`user.max_user_namespaces=0`, Debian
+# `kernel.unprivileged_userns_clone=0`) fait REFUSER les appels : jamais lancés sans isolement.
+#
+# À copier vers /etc/systemd/system/neo-tools.service.d/network.conf puis :
+#   sudo systemctl daemon-reload && sudo systemctl restart neo-tools
+[Service]
+RestrictNamespaces=user net

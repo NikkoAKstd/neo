@@ -1,0 +1,24 @@
+{
+  "source": "tests/contract/recorded/approval_stale.jsonl:43-44",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "method": "approval.respond",
+      "params": {
+        "session_id": "deadbeef",
+        "choice": "once",
+        "request_id": "x"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 9,
+      "error": {
+        "code": 4001,
+        "message": "session not found"
+      }
+    }
+  }
+}

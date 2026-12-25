@@ -1,0 +1,17 @@
+# EXEMPLE de drop-in : démon d'outils ENTIÈREMENT hors ligne, sans espace de noms.
+# NON installé par défaut. À utiliser à la place de network.conf.example quand l'agent n'a besoin
+# d'aucun accès réseau et qu'on refuse d'autoriser les espaces de noms utilisateur.
+#
+# `PrivateNetwork=yes` donne au démon ENTIER (outils fichiers, shell, execute_code) un espace de noms
+# réseau vide, fait par systemd (root) : aucune adresse n'est joignable, quoi que fasse une commande,
+# sans `RestrictNamespaces=user`. Conséquences : `web_fetch` ne fonctionne plus (refus à chaque appel),
+# `tools.packages: approve` n'a pas de sens, et le canal du serveur (socket Unix de socket activation)
+# reste joignable. Mettre aussi `tools.network: {mode: deny}` dans config.yaml (cohérence) et, côté
+# démon, `mode deny` dans /etc/neo/tools-network.
+#
+# À copier vers /etc/systemd/system/neo-tools.service.d/network-offline.conf puis :
+#   sudo systemctl daemon-reload && sudo systemctl restart neo-tools
+[Service]
+PrivateNetwork=yes
+RestrictAddressFamilies=
+RestrictAddressFamilies=AF_UNIX

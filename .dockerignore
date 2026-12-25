@@ -1,0 +1,16 @@
+# Contexte de build minimal : seul ce que le Dockerfile copie entre (la liste blanche l'emporte sur tout le reste).
+*
+!Cargo.toml
+!LICENSE
+!Cargo.lock
+!rust-toolchain.toml
+!crates
+!web
+!deploy/get.sh
+!deploy/docker/tools-entrypoint.sh
+!deploy/docker/net-guard.sh
+# Ce que le poste de développement a déjà construit : l'image le reconstruit.
+web/node_modules
+web/.next
+web/out
+**/target

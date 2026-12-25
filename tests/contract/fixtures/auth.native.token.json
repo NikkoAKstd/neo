@@ -1,0 +1,17 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/NativeOAuthTests.swift:187 (requête reconstituée de NativeOAuth.swift:269-272 ; réponse littérale NativeOAuthTests.swift:187)",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "code": "<code>",
+      "code_verifier": "<verifier>"
+    },
+    "response": {
+      "access_token": "access",
+      "refresh_token": "refresh",
+      "expires_at": 2000,
+      "provider": "google",
+      "user_id": "luc"
+    }
+  }
+}

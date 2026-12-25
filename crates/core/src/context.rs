@@ -1,0 +1,321 @@
+//! Gestion du contexte : seuil de compression, choix de la coupure, résumé.
+//!
+//! Reprend la logique de `agent/context_compressor.py` de l'upstream, sans l'état de session ni les
+//! plugins : déclenchement quand le prompt estimé atteint `threshold` de la fenêtre (50 % par défaut,
+//! plancher de 64 000 tokens, plafond de 85 %), derniers tours gardés tels quels, coupure JAMAIS
+//! entre un appel d'outil et son résultat, résumé par le modèle (itératif : un ancien résumé est
+//! repris), échec du résumé sans effet sur le tour. La compression MANUELLE (`session.compress`) et
+//! l'automatique passent par le même code ([`crate::Agent::compress_session`]).
+//!
+//! Écarts assumés : pas de tête protégée (`protect_first_n`) ni de seuil par modèle ; pas de
+//! rognage persistant des vieux résultats d'outils (le résumé les réduit déjà à 400 caractères) ;
+//! pas de session fille (les anciens messages sont remplacés, comme la compression manuelle de ce
+//! serveur) ; le message système et la persona vivent dans la session, hors de la portée du
+//! compactage.
+
+use std::ops::RangeInclusive;
+
+use serde::{Deserialize, Serialize};
+
+use crate::agent::HistoryMessage;
+use crate::llm::ChatMessage;
+use crate::model_meta::MINIMUM_CONTEXT_LENGTH;
+use crate::tokens::{estimate_text, MESSAGE_OVERHEAD_TOKENS};
+
+/// Étiquette du message caché de résumé.
+pub const SUMMARY_HEADER: &str = "[Summary of the earlier conversation]";
+/// Derniers tours (messages utilisateur) gardés par la compression manuelle.
+pub const KEEP_USER_TURNS: usize = 2;
+/// Caractères du transcript envoyés au modèle pour résumer.
+pub const MAX_TRANSCRIPT_CHARS: usize = 48_000;
+const MAX_MESSAGE_CHARS: usize = 2_000;
+const MAX_TOOL_CHARS: usize = 400;
+/// Un résumé précédent est repris presque en entier (il est lui-même le produit d'un résumé).
+const MAX_PREVIOUS_SUMMARY_CHARS: usize = 8_000;
+/// Taille maximale d'un résumé gardé (≈ 10 000 tokens, comme `_SUMMARY_TOKENS_CEILING`).
+pub const MAX_SUMMARY_CHARS: usize = 40_000;
+/// Longueur maximale de la demande utilisateur recopiée dans le résumé d'une coupure en plein tour.
+const MAX_ACTIVE_REQUEST_CHARS: usize = 2_000;
+pub const MAX_FOCUS_CHARS: usize = 300;
+/// Au plus ce nombre de compressions automatiques par tour (borne de coût).
+pub const MAX_AUTO_PER_TURN: usize = 2;
+/// Part du seuil que la queue gardée ne dépasse pas (`summary_target_ratio` de l'upstream : 20 %).
+pub const TAIL_BUDGET_RATIO: f64 = 0.20;
+/// Plafond du seuil quand le plancher de 64 000 s'applique à une petite fenêtre.
+const MIN_CTX_TRIGGER_RATIO: f64 = 0.85;
+
+/// Plages de la section `compression` de `config.yaml`.
+pub const THRESHOLD_RANGE: RangeInclusive<f64> = 0.10..=0.95;
+pub const PROTECT_LAST_TURNS_RANGE: RangeInclusive<usize> = 1..=20;
+pub const MIN_MESSAGES_BETWEEN_RANGE: RangeInclusive<usize> = 2..=200;
+pub const RESUME_IDLE_MINUTES_MAX: u64 = 1440;
+
+/// Section `compression` de `config.yaml`. Réglages non sensibles : ils ne touchent à aucune
+/// politique de sécurité (le plancher de l'outil `config` les laisse modifiables).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CompressionSettings {
+    /// Compression automatique avant chaque appel au modèle (actif par défaut, comme l'upstream).
+    pub enabled: bool,
+    /// Part de la fenêtre de contexte qui déclenche la compression (0,10..=0,95 ; 0,5 par défaut).
+    /// Le seuil en tokens ne descend pas sous 64 000 (plancher de l'upstream).
+    pub threshold: f64,
+    /// Derniers tours (messages utilisateur) gardés tels quels (1..=20).
+    pub protect_last_turns: usize,
+    /// Messages à ajouter après une compression avant la suivante (2..=200) : borne de coût.
+    pub min_messages_between: usize,
+    /// Reprise économe : minutes d'inactivité après lesquelles le cache de prompt du fournisseur a expiré
+    /// et où un long historique est résumé AVANT le tour (au lieu de le renvoyer en entier au prix fort).
+    /// 0 : désactivé (défaut). Jamais pour une tâche planifiée ni un tour caché.
+    pub resume_idle_minutes: u64,
+}
+
+// `threshold` is validated finite ([`CompressionSettings::validate`]), so equality is reflexive
+// for every value a loaded config holds; `Config` derives `Eq`.
+impl Eq for CompressionSettings {}
+
+impl Default for CompressionSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            threshold: 0.5,
+            protect_last_turns: KEEP_USER_TURNS,
+            min_messages_between: 8,
+            resume_idle_minutes: 0,
+        }
+    }
+}
+
+impl CompressionSettings {
+    /// Valide les plages ; le message est affichable.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.threshold.is_finite() || !THRESHOLD_RANGE.contains(&self.threshold) {
+            return Err("compression.threshold must be in 0.10..=0.95".into());
+        }
+        if !PROTECT_LAST_TURNS_RANGE.contains(&self.protect_last_turns) {
+            return Err("compression.protect_last_turns must be in 1..=20".into());
+        }
+        if !MIN_MESSAGES_BETWEEN_RANGE.contains(&self.min_messages_between) {
+            return Err("compression.min_messages_between must be in 2..=200".into());
+        }
+        if self.resume_idle_minutes > RESUME_IDLE_MINUTES_MAX {
+            return Err("compression.resume_idle_minutes must be in 0..=1440".into());
+        }
+        Ok(())
+    }
+}
+
+/// Seuil de déclenchement en tokens (`_compute_threshold_tokens` de l'upstream). Base : `pourcentage`
+/// de la fenêtre d'ENTRÉE (fenêtre moins la sortie réservée), plancher [`MINIMUM_CONTEXT_LENGTH`] ;
+/// quand le plancher s'applique à une petite fenêtre il est plafonné à 85 % (sinon le seuil
+/// égalerait la fenêtre entière et la compression ne partirait jamais) ; jamais ≥ la fenêtre.
+pub fn threshold_tokens(window: u64, max_output: Option<u64>, threshold: f64) -> u64 {
+    let eff = match window.saturating_sub(max_output.unwrap_or(0)) {
+        0 => window,
+        e => e,
+    };
+    let pct = (eff as f64 * threshold) as u64;
+    let mut floored = pct.max(MINIMUM_CONTEXT_LENGTH);
+    let cap = (eff as f64 * MIN_CTX_TRIGGER_RATIO) as u64;
+    if eff > 0 && floored > pct && floored > cap {
+        floored = pct.max(cap);
+    }
+    if eff > 0 && floored >= eff {
+        return cap.min(eff - 1).max(1);
+    }
+    floored
+}
+
+/// Tokens d'une ligne d'historique (contenu, appels d'outils, surcoût).
+pub fn estimate_row(m: &HistoryMessage) -> u64 {
+    let mut n = MESSAGE_OVERHEAD_TOKENS + estimate_text(&m.content);
+    if let Some(tc) = &m.tool_calls_json {
+        n += estimate_text(tc);
+    }
+    n
+}
+
+/// Une ligne `user` ordinaire (ni message caché, ni résumé).
+fn is_real_user(m: &HistoryMessage) -> bool {
+    m.role == "user" && m.display_kind.is_none()
+}
+
+fn is_previous_summary(m: &HistoryMessage) -> bool {
+    m.role == "user" && m.display_kind.is_some() && m.content.starts_with(SUMMARY_HEADER)
+}
+
+/// Paramètres du choix de la coupure.
+#[derive(Debug, Clone, Copy)]
+pub struct CutParams {
+    /// Derniers tours (messages utilisateur) gardés.
+    pub protect_last_turns: usize,
+    /// Autorise une coupure en plein tour (entre deux tours d'outils) quand la queue gardée dépasse
+    /// `tail_budget_tokens` : sans, seul un début de tour peut être choisi (compression manuelle).
+    pub allow_split: bool,
+    /// Tokens que la queue gardée ne dépasse pas quand la coupure est en plein tour.
+    pub tail_budget_tokens: u64,
+}
+
+fn head_count(rows: &[HistoryMessage], cut: usize) -> usize {
+    rows[..cut].iter().filter(|m| m.role != "system").count()
+}
+
+/// Indice de la première ligne GARDÉE : tout ce qui précède est résumé. `None` : rien à compresser
+/// (moins de tours que demandé, ou moins de deux messages avant la coupure).
+///
+/// La coupure n'est JAMAIS une ligne `tool` : un résultat reste avec l'appel `assistant` qui le
+/// précède, donc aucune paire appel/résultat n'est séparée.
+pub fn plan_cut(rows: &[HistoryMessage], p: &CutParams) -> Option<usize> {
+    let users: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| is_real_user(m))
+        .map(|(i, _)| i)
+        .collect();
+    let by_turns = (users.len() >= p.protect_last_turns && p.protect_last_turns > 0)
+        .then(|| users[users.len() - p.protect_last_turns])
+        .filter(|c| head_count(rows, *c) >= 2);
+    if !p.allow_split {
+        return by_turns;
+    }
+    if let Some(c) = by_turns {
+        let tail: u64 = rows[c..].iter().map(estimate_row).sum();
+        if tail <= p.tail_budget_tokens {
+            return Some(c);
+        }
+    }
+    // Queue trop lourde (un tour d'outils très long) ou un seul tour : coupure au budget.
+    let n = rows.len();
+    let mut acc = 0u64;
+    let mut cut = n;
+    for i in (0..n).rev() {
+        acc += estimate_row(&rows[i]);
+        if acc > p.tail_budget_tokens && cut < n {
+            break;
+        }
+        cut = i;
+    }
+    while cut > 0 && rows[cut].role == "tool" {
+        cut -= 1;
+    }
+    if cut > 0 && head_count(rows, cut) >= 2 {
+        return Some(cut);
+    }
+    by_turns
+}
+
+fn cut_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_owned();
+    }
+    let mut t: String = s.chars().take(max).collect();
+    t.push('…');
+    t
+}
+
+/// Le transcript des lignes à résumer, au plus [`MAX_TRANSCRIPT_CHARS`] (le plus récent est gardé).
+pub fn transcript(head: &[HistoryMessage]) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for m in head {
+        if is_previous_summary(m) {
+            let body = m.content.strip_prefix(SUMMARY_HEADER).unwrap_or(&m.content);
+            lines.push(format!(
+                "Previous summary: {}",
+                cut_chars(body.trim(), MAX_PREVIOUS_SUMMARY_CHARS)
+            ));
+            continue;
+        }
+        let (label, max) = match m.role.as_str() {
+            "user" => ("User", MAX_MESSAGE_CHARS),
+            "assistant" => ("Assistant", MAX_MESSAGE_CHARS),
+            "tool" => ("Tool result", MAX_TOOL_CHARS),
+            _ => continue,
+        };
+        let mut body = cut_chars(m.content.trim(), max);
+        if m.tool_calls_json.is_some() {
+            body.push_str(" [called tools]");
+        }
+        lines.push(format!("{label}: {body}"));
+    }
+    let mut total = 0usize;
+    let mut kept: Vec<&String> = Vec::new();
+    for l in lines.iter().rev() {
+        total += l.chars().count() + 1;
+        if total > MAX_TRANSCRIPT_CHARS {
+            break;
+        }
+        kept.push(l);
+    }
+    kept.reverse();
+    kept.iter()
+        .map(|s| s.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Les deux messages envoyés au modèle de résumé. `focus` : sujet à privilégier (manuel).
+pub fn summary_messages(head: &[HistoryMessage], focus: Option<&str>) -> Vec<ChatMessage> {
+    let focus = focus
+        .map(|f| cut_chars(f.trim(), MAX_FOCUS_CHARS))
+        .filter(|f| !f.is_empty());
+    let iterative = head.iter().any(is_previous_summary);
+    let mut ask = format!(
+        "Conversation to summarize:\n\n{}\n\nWrite the summary now.",
+        transcript(head)
+    );
+    if iterative {
+        ask.push_str(
+            " The conversation starts with a previous summary: merge it into the new summary and \
+             keep what is still relevant.",
+        );
+    }
+    if let Some(f) = &focus {
+        ask.push_str(&format!(" Pay particular attention to: {f}."));
+    }
+    let msg = |role: &str, content: String| ChatMessage {
+        role: role.into(),
+        content,
+        tool_calls: None,
+        tool_call_id: None,
+    };
+    vec![
+        msg(
+            "system",
+            "You compress a conversation so it can continue with less context. \
+             Write a faithful, compact summary: the user's goals, decisions made, \
+             key facts, names, file paths and commands, open tasks and constraints. \
+             Write the summary in the language the USER writes in (judge by the user's own \
+             messages, not by the assistant's replies, tool output or code); never translate \
+             file paths, commands, identifiers or quotations. \
+             Reply with the summary only."
+                .into(),
+        ),
+        msg("user", ask),
+    ]
+}
+
+/// Le texte du message caché : étiquette, résumé borné et, quand la coupure tombe en plein tour, la
+/// dernière demande de l'utilisateur recopiée telle quelle (elle ne reste pas dans la queue).
+pub fn summary_text(summary: &str, head: &[HistoryMessage], tail_has_user: bool) -> String {
+    // A model that repeats the header of the previous summary it was given: it is dropped, not shown twice.
+    let mut body = summary.trim();
+    while let Some(rest) = body.strip_prefix(SUMMARY_HEADER) {
+        body = rest.trim_start();
+    }
+    let summary: String = body.chars().take(MAX_SUMMARY_CHARS).collect();
+    let mut out = format!("{SUMMARY_HEADER}\n\n{summary}");
+    if !tail_has_user {
+        if let Some(u) = head.iter().rev().find(|m| is_real_user(m)) {
+            out.push_str(&format!(
+                "\n\nActive user request (verbatim):\n{}",
+                cut_chars(u.content.trim(), MAX_ACTIVE_REQUEST_CHARS)
+            ));
+        }
+    }
+    out
+}
+
+/// La queue gardée contient-elle une ligne `user` ordinaire ?
+pub fn tail_has_real_user(tail: &[HistoryMessage]) -> bool {
+    tail.iter().any(is_real_user)
+}

@@ -1,0 +1,23 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:498",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "session.title",
+      "params": {
+        "session_id": "runtime-new",
+        "title": "Bot Chat",
+        "profile": "atlas"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "title": "Bot Chat"
+      }
+    }
+  }
+}

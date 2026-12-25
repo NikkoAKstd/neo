@@ -1,0 +1,12 @@
+# EXEMPLE de plafond réseau du démon d'outils : /etc/neo/tools-network
+# (propriétaire root, mode 0644 ; le démon refuse un fichier inscriptible par un autre).
+# Une directive par ligne. `mode` : open (défaut si le fichier est absent), allowlist, deny.
+# `allow` (allowlist seulement) : un nom DNS exact `hote` ou `hote:port` (443 par défaut), ou un
+# préréglage @pypi, @npm, @crates, @registries. Ni joker, ni adresse IP, ni nom interne.
+# La politique effective d'un appel est la plus stricte de ce plafond et de `tools.network`
+# (config.yaml) : rien de ce que dit le serveur n'ouvre ce que ce fichier ferme.
+# Nécessite network.conf (RestrictNamespaces=user net) pour deny et allowlist.
+mode allowlist
+allow @registries
+# github.com n'est PAS un registre par défaut (source de code arbitraire) : à déclarer si besoin.
+#allow github.com

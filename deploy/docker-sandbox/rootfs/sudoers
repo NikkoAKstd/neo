@@ -1,0 +1,4 @@
+# Le terminal du sandbox (agent) lance la CLI sous le compte du service, et rien d'autre. Les commandes de l'agent n'y ont pas
+# droit : elles tournent avec no_new_privs. Pour administrer : `sbx exec -u root <sandbox> ...`.
+Defaults:agent env_keep += "TERM COLORTERM LANG NO_COLOR COLUMNS LINES"
+agent ALL=(neo:neo) NOPASSWD: /usr/local/libexec/neo/cli

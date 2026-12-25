@@ -1,0 +1,52 @@
+# Build artifacts
+/target
+
+# Backtraces / debug
+**/*.rs.bk
+*.pdb
+
+# Env
+.env
+
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+.vscode/
+
+# Référence upstream (clone local, hors suivi)
+/upstream
+
+# Espaces de travail des agents (worktrees, suivi SDD)
+/.claude/*
+# Le skill Impeccable (design) est versionné avec le repo
+!/.claude/skills/
+# Config Claude Code partagée : hooks graphify (graphe de code)
+!/.claude/settings.json
+/.claude/skills/*
+!/.claude/skills/impeccable/
+/.superpowers/
+
+# Cache Python des scripts de contrat
+__pycache__/
+
+# Archives de déploiement (scripts/package-release.sh)
+/dist
+
+# Graphe de code (graphify) : généré, ne se commite pas
+/graphify-out/
+
+# Secrets du déploiement Kubernetes (modèles : *.env.example)
+/deploy/kubernetes/*/llm.env
+/deploy/kubernetes/tailscale/tailscale.env
+/deploy/kubernetes/ingress/sso.env
+/deploy/kubernetes/ingress/sso-secret.env
+# Docker Sandboxes (modèle : deploy/docker-sandbox/sso.env.example)
+/sso.env
+/deploy/docker-sandbox/sso.env
+
+# Site de la documentation : construit par site.yml
+/site/.vitepress/cache/
+/site/.vitepress/dist/
+node_modules/

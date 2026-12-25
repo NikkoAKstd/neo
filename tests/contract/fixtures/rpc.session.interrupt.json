@@ -1,0 +1,20 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:2199 (requête reconstituée de HermesClient.swift:3694 et HermesClientTests.swift:2199-2212 ; réponse `{}` littérale)",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "session.interrupt",
+      "params": {
+        "session_id": "sess-1",
+        "execution_generation": 5
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {}
+    }
+  }
+}

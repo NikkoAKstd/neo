@@ -1,0 +1,10 @@
+description: Relit les PR et propose des correctifs
+description_auto: true
+display_name: Relecteur
+previous_names: [reviewer, reviewer, "  old-reviewer "]
+ui_meta:
+  hermes-bots:
+    title: Code Reviewer
+    portrait: reviewer.png
+  group-chat-logs:
+    secret: not-exposed

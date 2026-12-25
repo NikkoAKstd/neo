@@ -1,0 +1,92 @@
+# syntax=docker/sandbox-kit:3
+#
+# Neo dans Docker Sandboxes (`sbx`) : un kit « workload » (docs/installation/docker-sandboxes.md). scripts/docker-sandbox.sh assemble le
+# dossier du kit (ce fichier, neo.dockerfile et les binaires compilés) ; `sbx run ./dist/docker-sandbox/neo` le lance.
+schemaVersion: "3"
+kind: workload
+displayName: Neo
+description: The Neo agent, with its web interface, its command line and its editor protocol (ACP)
+version: "1.0.0"
+provides: ["neo"]
+
+capabilities:
+  - type: com.docker.sandbox/sbx@1
+
+  # Le serveur doit répondre au navigateur quand aucun terminal n'est ouvert.
+  - type: com.docker.sandbox/long-running@1
+
+  # Sessions, réglages, coffre et mot de passe : gardés quand le sandbox est supprimé puis recréé sous le même nom.
+  - type: com.docker.sandbox/volume@1
+    config:
+      path: /var/lib/neo
+      size: 20g
+
+  # Les commandes de l'agent tournent chacune dans leur cgroup et leur réseau à elles : le démon d'outils a besoin de droits
+  # élevés au démarrage, qu'il abandonne avant la première commande. Refusé : tout marche sauf le shell de l'agent.
+  - type: com.docker.sandbox/privileged@1
+    optional: true
+    description: Confines each command of the agent in its own cgroup and network; without it the agent has no shell
+
+  # La clé OpenRouter reste sur le Mac : le proxy de Docker la met dans les requêtes, Neo ne voit qu'un substitut.
+  - type: com.docker.sandbox/credential@1
+    description: Calls to the models through OpenRouter
+    config:
+      service: openrouter
+      phase: runtime
+      apiKey:
+        name: OPENROUTER_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: openrouter.ai
+            header: Authorization
+            format: "Bearer %s"
+
+  # Facultatif, pour le mode Code (dépôts, branches, pull requests).
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: GitHub repositories of the code mode
+    config:
+      service: github
+      phase: runtime
+      apiKey:
+        name: GITHUB_TOKEN
+        proxyManaged: true
+        inject:
+          - domain: api.github.com
+            header: Authorization
+            format: "Bearer %s"
+          - domain: github.com
+            scheme: basic
+            username: x-access-token
+
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - openrouter.ai
+          - api.github.com
+          - github.com
+          - registry.npmjs.org
+          - pypi.org
+          - files.pythonhosted.org
+          - index.crates.io
+          - static.crates.io
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      startup:
+        - command: [/usr/local/bin/neo-sandbox, serve]
+          user: "0"
+          background: true
+          env:
+            - WORKSPACE_DIR
+            - OPENROUTER_API_KEY
+            - GITHUB_TOKEN
+            - HTTP_PROXY
+            - HTTPS_PROXY
+            - NO_PROXY
+            - http_proxy
+            - https_proxy
+            - no_proxy
+            - SSL_CERT_FILE
+          description: The server, the tool daemon and the sign-in page

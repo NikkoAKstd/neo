@@ -1,0 +1,48 @@
+# Exemple de surcharge de permissions pour UN profil (bot) : /var/lib/neo/profiles/<nom>/config.yaml. Un profil hérite du config.yaml racine pour tout ce qu'il ne dit pas. Il ne peut qu'être
+# AUSSI strict ou PLUS strict que le global, jamais plus ouvert : une surcharge qui assouplirait est
+# REFUSÉE (à l'écriture comme à la lecture ; la session n'est alors pas créée).
+#
+# Édition : à la main, ou par le RPC `profiles.configure {permissions: {...}}` (`null` l'efface).
+# L'agent ne peut pas modifier ce fichier (plancher de l'outil `config`).
+# Seules les clés ci-dessous comptent pour les permissions : `approvals`, `tools.roots|network|packages`
+# `models.allowed` et `hooks` (restrictions).
+# La politique est gelée avec chaque session à sa création : resserrer un profil ne touche pas les
+# sessions déjà ouvertes.
+
+approvals:
+  mode: manual          # au plus aussi ouvert que le global : manual > smart > off
+  deny:                 # s'ajoute au global (union) : un profil ne retire rien
+    - "git push *"
+  allow: []             # sous-ensemble du global (entrées identiques) ; [] = aucune commande de confiance
+  cron_mode: deny       # deny > card > approve
+
+tools:
+  # Sous-ensemble des racines du global : même nom, même chemin s'il est donné, mode au plus aussi
+  # ouvert (ro quand le global est ro). [] = aucun dossier de l'hôte pour ce profil.
+  roots:
+    - { name: projects, mode: ro }
+
+  # deny > allowlist > open ; une allowlist doit être PLUS étroite que celle du global.
+  network:
+    mode: deny
+
+  # deny > approve (un `approve` hérité retombe sur deny si le réseau du profil n'atteint plus de registre).
+  packages: deny
+
+models:
+  # Alias de modèles (déclarés dans le config.yaml racine) que ce profil peut utiliser : ses sessions,
+  # ses modèles de secours, le routage de ses usages (`routing`, créneaux auxiliaires), `config.set
+  # model`, `/api/model/set` et les `model_override` des tâches Kanban qui lui sont assignées.
+  # Absente : tous les modèles déclarés. Présente : seulement ceux-là, au moins un ; un alias absent
+  # du global est REFUSÉ. Le `default_model` du profil doit en faire partie (sinon le premier de la
+  # liste est pris pour les nouvelles sessions). Gelée avec la session, comme le reste.
+  allowed: [fast]
+
+hooks:
+  # Un profil RESTREINT les hooks du config.yaml racine ; il n'en ajoute jamais (une commande déclarée
+  # ici ne serait pas au plancher) et ne retire pas les garde-fous pre_tool_call (ce serait assouplir).
+  # Les hooks du profil tournent déjà sous SES droits (réseau, racines) : le plus strict des deux.
+  informative: false    # false : aucun hook informatif (post_tool_call, turn_end, session_*) pour ce profil
+  modify: false         # false : un hook ne réécrit pas les arguments (true refusé si le global dit false)
+  on_timeout: deny      # deny : un hook muet refuse l'appel (allow refusé si le global dit deny)
+  timeout_s: 5          # au plus le délai du global (1..=30)

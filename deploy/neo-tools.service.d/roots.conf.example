@@ -1,0 +1,46 @@
+# EXEMPLE de drop-in pour les dossiers de l'hôte accessibles aux outils.
+# NON installé par défaut : l'unité n'expose AUCUN dossier de l'hôte (aucune racine par défaut).
+# Procédure complète : docs/administration/host-folders.md ; modèle de menace : docs/fr/contributing/security/threat-model-host-folders.md.
+#
+# Une racine se déclare à DEUX endroits qui doivent s'accorder (le démon fait foi) :
+#  1. côté démon : une ligne `nom:mode:/chemin/absolu` dans /etc/neo/tools-roots (propriétaire
+#     root, non inscriptible par d'autres : le démon refuse le fichier sinon), lu par
+#     `--roots-file` dans la ligne ExecStart de neo-tools.service ; ou des arguments
+#     `--root nom:mode:/chemin` ajoutés par un drop-in (ExecStart= vide, puis la ligne complète) ;
+#  2. côté serveur : `tools.roots` de config.yaml (nom, chemin, mode), modifiable par un humain
+#     seulement (plancher de l'outil `config`).
+# Ce fichier-ci rend ces dossiers VISIBLES au démon (ProtectSystem=strict, ProtectHome=yes) et fixe
+# le mode au niveau du système de fichiers : un `ro` est monté en lecture seule (le shell ne peut
+# pas y écrire), un `rw` inscriptible. `deploy/install.sh --tools-root nom:mode:/chemin` écrit les
+# trois (fichier de racines, ce drop-in) à partir de la même liste et affiche le fragment config.yaml.
+#
+# À copier vers /etc/systemd/system/neo-tools.service.d/roots.conf puis :
+#   sudo systemctl daemon-reload && sudo systemctl restart neo-tools
+[Service]
+
+# --- Racine HORS de /home (ex. /srv/projects, nom `projects`, mode ro) ---
+# ProtectSystem=strict rend déjà tout lisible en lecture seule ; ReadOnlyPaths= le dit
+# explicitement et monte le dossier en lecture seule (le démon le voit : `os_readonly`).
+# Le `-` ignore un dossier absent (sinon l'unité ne démarre pas).
+ReadOnlyPaths=-/srv/projects
+
+# --- Racine inscriptible hors de /home (ex. /srv/scratch, nom `scratch`, mode rw) ---
+ReadWritePaths=-/srv/scratch
+
+# --- Racine sous /home (ProtectHome=yes la masque) : tmpfs + montage ciblé ---
+# ProtectHome=tmpfs ne laisse visible que ce qui est monté ici ; le reste de /home reste caché.
+# Les lignes ci-dessous sont à décommenter, avec le chemin réel :
+#ProtectHome=tmpfs
+#BindReadOnlyPaths=/home/alice/projects
+#BindPaths=/home/alice/work
+
+# --- Fichiers sensibles DANS une racine : cachés aussi aux commandes shell ---
+# La liste de refus du démon protège les outils fichiers ; une commande shell (`cat ~/.ssh/id_rsa`)
+# ouvre ce que son uid peut ouvrir. Pour qu'elle ne le puisse pas non plus, masquer ces chemins
+# (fichier ou dossier ; `-` = ignoré s'il n'existe pas). Exemples à adapter :
+#InaccessiblePaths=-/srv/projects/app/.env -/srv/projects/app/.git/config -/srv/projects/.ssh
+
+# Droits : le démon tourne sous l'utilisateur `neo-tools`. Il doit pouvoir traverser et lire le
+# dossier (et écrire pour un `rw`) : par ACL (`setfacl -R -m u:neo-tools:rX /srv/projects`,
+# `rwX` pour un rw, plus `-d` pour les nouveaux fichiers) ou par groupe. Jamais en élargissant à
+# « tous ». Les fichiers que l'agent crée appartiennent à `neo-tools` (mode 0660, dossiers 0770).

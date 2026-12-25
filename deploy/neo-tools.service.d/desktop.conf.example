@@ -1,0 +1,25 @@
+# EXEMPLE de drop-in : le bureau isolé de l'agent (`computer.desktop.enabled`, docs/computer-use.md).
+# NON installé par défaut. Il faut Xvfb et les programmes à utiliser (Debian : `apt install xvfb`, puis
+# par exemple `libreoffice gimp chromium`).
+#
+# Chaque bureau tourne dans un espace de noms réseau VIDE, dont la seule sortie est le proxy filtrant du
+# démon. L'unité (`RestrictNamespaces=yes`) l'interdit : il faut `user`, `net` et `pid` (ce dernier pour
+# le bac à sable de Chromium). Sans eux, le bureau ne s'ouvre pas (échec fermé).
+#
+# COÛT, le même que browser.conf.example : les commandes de l'agent (même uid) peuvent alors créer leurs
+# propres espaces de noms utilisateur, donc atteindre cette surface du noyau. Ce fichier remplace
+# browser.conf (il est lu après, et accorde davantage de mémoire).
+#
+# À copier vers /etc/systemd/system/neo-tools.service.d/desktop.conf puis :
+#   sudo systemctl daemon-reload && sudo systemctl restart neo-tools
+[Service]
+RestrictNamespaces=user net pid
+# Un bureau a droit à 2 Gio (son cgroup), deux au plus à la fois ; l'unité en accorde 400 Mo. Sur une petite
+# machine, baissez ces valeurs : un programme trop lourd est alors arrêté, pas le serveur.
+MemoryHigh=4000M
+MemoryMax=4400M
+TasksMax=1600
+CPUQuota=400%
+# Le dossier personnel du bureau (vide au départ, effacé à la fermeture) est dans /tmp, privé et en mémoire.
+TemporaryFileSystem=
+TemporaryFileSystem=/tmp:size=512M,mode=1777 /var/tmp:size=64M,mode=1777 /dev/shm:size=64M,mode=1777

@@ -1,0 +1,17 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/DashboardSocketFixture.swift:59 (requête reconstituée de NativeOAuth.swift:276-279 ; réponse littérale DashboardSocketFixture.swift:59)",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "refresh_token": "refresh",
+      "provider": "self-hosted"
+    },
+    "response": {
+      "access_token": "new-access",
+      "refresh_token": "new-access-refresh",
+      "expires_at": 4000000000,
+      "provider": "self-hosted",
+      "user_id": "fixture-user"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:1928",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "gateway.ready",
+      "payload": {
+        "session_authority": true
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "source": "tests/contract/recorded/interrupt_during_tool.jsonl:41",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "request.cancel",
+      "session_id": "e36fa02b",
+      "payload": {
+        "id": "srq-77143b0d2657",
+        "method": "approval",
+        "reason": "interrupted"
+      },
+      "seq": 21
+    }
+  }
+}

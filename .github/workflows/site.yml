@@ -1,0 +1,57 @@
+name: Site
+
+# Le site de documentation (site/, construit depuis docs/), publié sur GitHub Pages à chaque merge qui le touche. Sur une
+# pull request, il est seulement construit : une page absente du menu ou un lien mort se voit avant le merge.
+# À faire une fois : Settings > Pages > Source : GitHub Actions. Un dépôt privé sans offre payante n'a pas GitHub Pages :
+# tout est alors sauté.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "docs/**"
+      - "site/**"
+      - "web/public/icon.svg"
+      - "web/public/apple-touch-icon.png"
+      - ".github/workflows/site.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: site
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/.vitepress/dist
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

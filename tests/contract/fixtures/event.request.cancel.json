@@ -1,0 +1,18 @@
+{
+  "source": "tests/contract/recorded/tool_turn.jsonl:21",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "request.cancel",
+      "session_id": "5be1ecb5",
+      "payload": {
+        "id": "srq-ea6515b6b9a5",
+        "method": "approval",
+        "reason": "resolved"
+      },
+      "seq": 9
+    }
+  }
+}

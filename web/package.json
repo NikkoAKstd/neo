@@ -1,0 +1,27 @@
+{
+  "name": "neo-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Interface web de neo : WebApp et mode CLI (export statique servi par neo-server)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "highlight.js": "11.11.1",
+    "next": "15.5.29",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.0",
+    "@types/react": "19.1.8",
+    "@types/react-dom": "19.1.6",
+    "typescript": "5.8.3",
+    "vitest": "3.2.4"
+  }
+}

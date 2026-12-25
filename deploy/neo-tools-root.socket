@@ -1,0 +1,19 @@
+# PHASE DE DÉVELOPPEMENT, OPT-IN : socket du démon d'outils ROOT (neo-tools-root.service).
+# Rien ne l'installe ni ne l'active sans décision humaine : docs/fr/contributing/security/root-tools.md.
+#
+# Seul l'utilisateur du serveur peut s'y connecter (SocketUser=neo, SocketMode=0600), comme pour les
+# autres démons d'outils. Le serveur n'y envoie que les profils de `tools.root_profiles` (config.yaml).
+[Unit]
+Description=neo ROOT tool daemon socket (development only)
+
+[Socket]
+ListenStream=/run/neo-tools-root/root.sock
+SocketUser=neo
+SocketGroup=neo
+SocketMode=0600
+DirectoryMode=0755
+Accept=no
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

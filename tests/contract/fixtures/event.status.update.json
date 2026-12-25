@@ -1,0 +1,16 @@
+{
+  "source": "upstream/hermes-conduit/Conduit/Services/StreamEventParser.swift:114 (reconstitué des champs de StreamEventParser.swift:114-124)",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "status.update",
+      "session_id": "sess-1",
+      "payload": {
+        "kind": "compacting",
+        "text": "Compacting…"
+      }
+    }
+  }
+}

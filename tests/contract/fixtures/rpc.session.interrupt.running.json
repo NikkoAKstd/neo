@@ -1,0 +1,21 @@
+{
+  "source": "tests/contract/recorded/interrupt_during_tool.jsonl:23-24",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "method": "session.interrupt",
+      "params": {
+        "session_id": "e36fa02b"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 5,
+      "result": {
+        "status": "interrupted"
+      }
+    }
+  }
+}

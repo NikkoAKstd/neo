@@ -1,0 +1,18 @@
+{
+  "name": "neo-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vitepress dev",
+    "build": "vitepress build",
+    "preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "mermaid": "^13.0.0",
+    "vitepress": "^1.6.4",
+    "vue": "^3.5.48"
+  },
+  "overrides": {
+    "vite": "^6.4.6"
+  }
+}

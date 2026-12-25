@@ -1,0 +1,19 @@
+{
+  "source": "upstream/hermes-conduit/Conduit/Services/StreamEventParser.swift:222 (reconstitué des champs de StreamEventParser.swift:222-232 (valeurs factices))",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "session.usage",
+      "session_id": "sess-1",
+      "payload": {
+        "usage": {
+          "context_max": 200000,
+          "context_used": 1000,
+          "context_percent": 0.5
+        }
+      }
+    }
+  }
+}

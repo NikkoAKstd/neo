@@ -1,0 +1,896 @@
+# Exemple COMPLET de config.yaml (config GLOBALE du serveur) : /var/lib/neo/config.yaml
+# (NEO_HOME). Le serveur en crée un avec les valeurs par défaut au premier lancement.
+#
+# Ce fichier nomme TOUTES les clés que `Config` connaît, avec leur valeur par défaut (sauf mention) :
+# le test crates/store/tests/config_examples.rs le vérifie (le fichier se charge, et toute clé ajoutée
+# au code sans l'être ici fait échouer le test). Les clés inconnues sont refusées au démarrage.
+# Quand vous ajoutez une clé de configuration : ajoutez-la ici, avec sa plage et un commentaire.
+#
+# Seul un humain modifie `auth`, `server`, `approvals`, `tools`, `mcp`, `mcp_servers`, `deployment`, `enterprise`… : l'outil `config`
+# de l'agent ne peut pas les toucher (plancher de configuration). Redémarrer après modification :
+#   sudo systemctl restart neo
+# Surcharge de permissions par profil : docs/examples/profile.config.example.yaml.
+
+# --- Qui peut se connecter (login Tailscale). Liste vide = tout le monde est refusé. ---
+auth:
+  allowed_logins: ["prenom@example.com"]   # une entrée `*@example.com` admet tout login de ce domaine
+  readers: []                              # lecture seule (même syntaxe que allowed_logins)
+  operators: []                            # converse et lance des tâches, sans config/secrets/providers/MCP/plugins/profils
+  identity_header: null                    # null : identité Tailscale. "x-forwarded-email" : proxy SSO local (oauth2-proxy), voir docs/installation/kubernetes-sso.md
+
+# --- Le serveur écoute en loopback derrière `tailscale serve` (jamais `funnel`). ---
+server:
+  listen: 127.0.0.1:9119
+
+# --- Export OpenTelemetry (OTLP/HTTP JSON) : un span par tour et par appel d'outil, sans aucun contenu. ---
+telemetry:
+  otlp_endpoint: null                    # https://collector:4318 (http:// seulement vers le loopback) ; null : rien ne sort
+  headers: {}                            # { authorization: "Bearer ${OTEL_TOKEN}" } (${VAR} = secret)
+  service_name: neo
+  timeout_s: 5
+
+# --- Registres de paquets d'entreprise (Artifactory JFrog, Nexus, Azure Artifacts…) : où `npx`, `uvx`, `npm`,
+#     `pip`, `uv` et `go` des serveurs MCP et des outils vont chercher leurs paquets. Les identifiants sont
+#     les NOMS de variables de `.env`, jamais des valeurs. Au plancher de config (l'agent n'y touche pas). ---
+registries:
+  npm: null                              # https://artifactory.example.com/artifactory/api/npm/npm-virtual/
+  pypi: null                             # https://nexus.example.com/repository/pypi-group/simple
+  go: null                               # proxy de modules Go (GOPROXY)
+  token_env: null                        # nom de la variable d'un jeton d'accès (exclusif avec username_env)
+  username_env: null                     # Basic : nom de la variable de l'identifiant…
+  password_env: null                     # … et du mot de passe / jeton d'API (les deux ensemble)
+  ca_file: null                          # PEM de l'autorité de certification de l'entreprise (chemin absolu)
+
+# --- Automatisations : sur un événement du serveur, lancer une tâche planifiée, SANS modèle entre les deux.
+#     Événements : update.available | update.failed | cron.run_finished | kanban.task_done | kanban.task_blocked | subagent.finished | turn.failed |
+#     skill.created. Une règle ne relance jamais la tâche dont vient l'événement ; 30 déclenchements par heure au plus.
+#     Au plancher de config. Pour appeler une URL signée, voir `webhooks.targets`. ---
+automations: []
+#  - name: relance-veille              # a-z, 0-9, - et _
+#    on: cron.run_finished
+#    status: failed                    # statut exact (facultatif)
+#    when: { job_id: "abc123" }        # champs de l'événement à égaler (4 au plus, facultatif)
+#    run_job: "def456"                 # identifiant de la tâche planifiée à lancer
+#    cooldown_s: 60                    # délai minimal entre deux déclenchements (10..=86400)
+
+# --- Sauvegarde vers un dépôt Git PRIVÉ : config.yaml, profils (âme, mémoire, réglages, skills) et skills ;
+#     jamais .env, le coffre, les jetons ni la base de conversations. Un fichier qui ressemble à un secret n'est pas
+#     envoyé. Bouton « Sauvegarder / Restaurer » dans Réglages › Système. Au plancher de config. ---
+backup:
+  enabled: false                         # true : sauvegarde périodique (la première quelques minutes après le démarrage)
+  repo: null                             # https://github.com/moi/neo-sauvegarde.git (https, sans identifiants)
+  branch: main
+  token_env: null                        # NOM de la variable (.env) du jeton d'accès au dépôt, droit d'écriture
+  interval_h: 24                         # 1..=720
+
+# --- Mises à jour : vérifie la dernière release GitHub (api.github.com), la note dans le journal, et, si demandé,
+#     l'installe quand le serveur est inactif (le script de `neo update`, puis redémarrage). Au plancher de config. ---
+update:
+  check: false                           # true : vérification périodique (une requête vers api.github.com)
+  auto_install: false                    # true : installe seul quand le serveur est inactif (exige check)
+  repo: NikkoAKstd/neo           # proprietaire/depot des releases
+  check_interval_h: 168                  # 1..=720 (168 : une fois par semaine)
+  idle_min: 10                           # minutes sans tour ni connexion avant l'installation (5..=1440)
+
+# --- Mode de déploiement. `personal` (défaut) : un opérateur, rien ne contraint l'usage individuel.
+#     `enterprise` (alias `corp`) : chaque login ne voit que ses sessions, rôles par groupes de l'IdP, audit
+#     obligatoire, /metrics actif, limites par login. Voir docs/enterprise.md. Au plancher de config. ---
+deployment:
+  mode: personal                         # personal | enterprise
+
+# --- Ce que l'interface web montre par défaut ; chaque personne peut choisir autrement dans Réglages > Apparence. ---
+interface:
+  reasoning: hidden                      # raisonnement du modèle : hidden | collapsed (une ligne à ouvrir) | shown
+  share_days: 30                         # durée la plus longue d'un lien vers une conversation (1 à 365) ; 0 : pas de lien
+
+# --- Métriques Prometheus sur GET /metrics (aucun contenu : compteurs et durées). ---
+metrics:
+  enabled: null                          # null : actif en enterprise, inactif en personal ; true / false pour forcer
+  token_env: null                        # NOM de la variable (.env) d'un jeton « Authorization: Bearer » pour le scraper
+
+# --- Journal d'audit : qui a fait quoi (connexions, écritures REST, méthodes WebSocket qui changent quelque chose,
+#     refus). Chaîné par empreintes SHA-256 (toute retouche se voit : GET /api/audit/verify). ---
+audit:
+  enabled: true                          # false n'a d'effet qu'en personal
+  retention_days: 365                    # 0 : pour toujours ; en enterprise, 0 ou au moins 30
+  file: null                             # /var/log/neo/audit.jsonl : une ligne JSON par événement (SIEM)
+
+# --- La base. Par défaut SQLite (neo.db dans le dossier de données). Haute disponibilité : PostgreSQL, plusieurs
+#     serveurs dont un seul actif à la fois (docs/high-availability.md). ---
+database:
+  url_env: null                          # NOM de la variable (.env) qui tient l'URL postgres://… ; null : SQLite
+
+# --- Copies de la base SQLite (conversations, mémoire, tâches), cohérentes même en marche (VACUUM INTO). ---
+db_backup:
+  enabled: false                         # true : une copie toutes les interval_h heures
+  interval_h: 24                         # 1..=720
+  keep: 7                                # copies gardées (1..=365), les plus anciennes sont supprimées
+  dir: null                              # chemin absolu ; null : <données>/backups/db
+
+# --- Conservation des conversations. Les sessions épinglées ne sont jamais supprimées. ---
+retention:
+  sessions_days: 0                       # 0 : tout garder ; sinon 7..=36500 jours sans activité
+
+# --- Réglages qui ne valent qu'en deployment.mode: enterprise. ---
+enterprise:
+  groups_header: null                    # en-tête des groupes posé par le proxy SSO (oauth2-proxy : x-forwarded-groups)
+  group_roles:                           # noms de groupes de l'IdP ; le rôle le plus strict gagne
+    admins: []
+    operators: []
+    readers: []
+  admins: []                             # logins administrateurs (ou *@domaine), sans passer par un groupe
+  default_role: operator                 # login sans groupe reconnu : admin | operator | reader
+  session_isolation: true                # chacun ne voit que ses sessions (les administrateurs voient tout)
+  rate_limit_per_min: 0                  # requêtes par minute et par login (0 : sans limite)
+  user_daily_tokens: 0                   # jetons par jour UTC et par login (0 : sans limite)
+  user_daily_usd: 0.0                    # dollars par jour UTC et par login (0 : sans limite)
+  user_limits: {}                        # plafonds propres à un login : { "chef@example.com": {daily_usd: 20.0} }
+  scim:                                  # provisionnement SCIM 2.0 par l'IdP sur /scim/v2 (voir docs/enterprise.md)
+    enabled: false
+    token_env: null                      # NOM de la variable (.env) du jeton Bearer de l'IdP (obligatoire si enabled)
+    require_provisioned: false           # true : seuls les logins provisionnés et actifs entrent (enterprise.admins toujours)
+
+# --- Dossier de données. Vide : le dossier d'état (NEO_HOME). ---
+data_dir: ""
+
+# --- Ancienne forme du provider par défaut (conservée pour les anciens fichiers). Au démarrage, le serveur la
+#     convertit en un provider nommé d'après son adresse, plus `default_provider` et `default_model`, puis retire
+#     cette section (l'ancien fichier est gardé en config.yaml.bak). Écrivez plutôt `providers:` et `default_provider:`.
+#     La clé d'API n'est JAMAIS ici : on donne le NOM de la variable d'environnement (par ex. /etc/neo.env,
+#     chargé par un drop-in EnvironmentFile=). ---
+llm:
+  base_url: https://openrouter.ai/api/v1
+  model: openai/gpt-4o-mini
+  api_key_env: OPEN_ROUTER_KEY
+
+# --- Le provider par défaut : celui des modèles qui n'en nomment pas. Un nom de `providers` (jamais `default`).
+#     Avec lui, `llm` ci-dessus n'est plus lu : adresse et clé viennent du provider, le modèle de `default_model`.
+#     Réglable dans Réglages › Modèles › Fournisseurs. Redémarrage nécessaire. ---
+default_provider: null
+
+# --- Providers, par nom. Un seul est celui par défaut (`default_provider`). Sans lui, `default` (issu de `llm:`) existe encore.
+#     `kind` est le format de fil de l'API du provider (le chemin est ajouté à `base_url`) :
+#       openai-compatible  Chat Completions, /chat/completions (OpenAI, OpenRouter, DeepSeek, Ollama, LM Studio…)
+#       openai-responses   Responses d'OpenAI, /responses
+#       anthropic-messages Messages d'Anthropic, /messages (clé dans `x-api-key`) ; l'effort part
+#                          si le modèle publie ses niveaux ; le mode rapide (`fast_tier`) n'est pas envoyé.
+#     Les outils, les images et le flux (texte, raisonnement, appels d'outils, usage) sont traduits. ---
+providers:
+  openai:
+    kind: openai-compatible
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+  # openai-resp:
+  #   kind: openai-responses
+  #   base_url: https://api.openai.com/v1
+  #   api_key_env: OPENAI_API_KEY
+  # anthropic:
+  #   kind: anthropic-messages
+  #   base_url: https://api.anthropic.com/v1
+  #   api_key_env: ANTHROPIC_API_KEY
+  #
+  # Proxy LiteLLM (ou toute passerelle compatible OpenAI), deux façons de s'authentifier :
+  #  1. une clé virtuelle (`sk-...`) : `api_key_env` comme n'importe quel provider ;
+  #  2. un jeton d'accès de VOTRE fournisseur d'identité (Okta, Entra ID, Keycloak...), obtenu par le flux OAuth 2.0
+  #     « client credentials » : `oauth` à la place de `api_key_env` (les deux sont exclusifs). Le serveur demande le
+  #     jeton, le garde jusqu'à peu avant son expiration, le renouvelle seul et le rejoue une fois sur un 401.
+  #     Le secret du client n'est JAMAIS ici : `client_secret_env` nomme sa variable (.env, environnement, coffre).
+  #     Plancher de config : l'agent ne peut pas changer ce bloc (qui recevrait le secret).
+  # litellm:
+  #   kind: openai-compatible
+  #   base_url: https://litellm.example.com/v1
+  #   oauth:
+  #     token_url: https://idp.example.com/oauth2/default/v1/token    # https obligatoire
+  #     client_id: neo
+  #     client_secret_env: LITELLM_CLIENT_SECRET
+  #     scope: litellm                    # facultatif (Entra ID : api://<id>/.default)
+  #     audience: null                    # facultatif (Auth0...)
+  #     auth_method: client_secret_basic  # ou client_secret_post (client dans le corps de la requête)
+  #     grant: client_credentials         # jwt_bearer | google_metadata | client_assertion | token_exchange
+  #     assertion_file: null              # chemin absolu d'un jeton (client_assertion, token_exchange)
+  #     subject_token_type: null          # token_exchange
+  #   api_key_envs: []                    # clés (comptes) de secours du même provider : bascule à la limite d'usage
+  #   headers: {}                         # passerelles : { x-portkey-api-key: "${PORTKEY}" } (${VAR} = secret)
+  #   query: {}                           # { api-version: "2024-10-21" } (Azure)
+  #   # kind: anthropic-vertex            # Claude sur Vertex AI (base_url …/publishers/anthropic/models)
+  #   # kind: engine-claude-code | engine-codex | engine-kimi | engine-copilot | engine-opencode   # harnais externe (CLI) : ni base_url ni auth
+  #   command: ""                         # harnais : exécutable (claude, codex, kimi, copilot, opencode), sans espace
+  #   args: []                            # harnais : arguments ajoutés (ex. [--permission-mode, acceptEdits])
+  #   env: {}                             # harnais : variables transmises au CLI (${VAR} = secret)
+
+# --- Modèles nommés (alias). Sans `default_provider`, `default` (issu de `llm:`) existe encore. Un alias sert de modèle
+#     de session, de profil, de tâche Kanban ou de créneau auxiliaire.
+#     fallbacks : modèles de secours, dans l'ordre, essayés quand ce modèle échoue AVANT d'avoir
+#     commencé à répondre, pour une raison de `fallback.on` (voir plus bas) ; au plus 4, déclarés,
+#     sans doublon ni lui-même. Un flux commencé n'est jamais rejoué.
+#     fallback_on : déclencheurs PROPRES à ce modèle (remplacent `fallback.on` pour lui) :
+#     rate_limit | server_error | timeout | network | auth | context_exceeded. null : ceux de `fallback.on`.
+#     context_window (1024..=10000000) et max_output_tokens (256..=2000000, sous la fenêtre) :
+#     absents, la table intégrée des modèles courants puis 128000 s'appliquent.
+#     supports_* : affichage seulement (absents : vision non, outils oui, raisonnement non), sauf
+#     supports_vision: true, que `vision_analyze` EXIGE du modèle de `routing.vision`. ---
+models:
+  fast:
+    provider: default
+    model: openai/gpt-4o-mini
+    label: null                         # nom affiché dans l'interface (80 caractères au plus) ; null : l'alias
+    fallbacks: []
+    fallback_on: null
+    context_window: 128000
+    max_output_tokens: 16384
+    supports_vision: true
+    supports_tools: true
+    supports_reasoning: false
+    reasoning_levels: null              # niveaux acceptés sur le fil (low, medium, high, xhigh...) ; null : ceux que publie le provider ou la table intégrée
+    fast_tier: null                     # service_tier du mode rapide (priority...) ; null : pas de mode rapide
+    price_input: null                   # dollars par million de tokens en entrée (affichage, budgets, widget Dépenses) ; null : prix indicatif de la table intégrée, sinon inconnu
+    price_output: null                  # dollars par million de tokens en sortie (affichage) ; null : inconnu
+    input_modalities: null              # entrées acceptées (text, image, audio, video, file) ; null : inconnu
+  smart:
+    provider: openai
+    model: gpt-4o
+    label: null
+    fallbacks: [fast]
+    fallback_on: [rate_limit, server_error, timeout, network, context_exceeded]
+    context_window: 128000
+    max_output_tokens: 16384
+    supports_vision: true
+    supports_tools: true
+    supports_reasoning: false
+    reasoning_levels: null
+    fast_tier: null
+    price_input: null
+    price_output: null
+    input_modalities: null
+
+# --- Alias du modèle des NOUVELLES sessions. null : `llm.model` tel quel. Un profil a son propre
+#     `default_model` (/api/model/set), sauf `default` dont le modèle est celui-ci. ---
+default_model: smart
+
+# --- Quand un modèle passe à ses `fallbacks`. Redémarrage nécessaire. ---
+fallback:
+  # Déclencheurs communs : rate_limit (HTTP 429) | server_error (5xx) | timeout (pas de réponse
+  # dans le délai, HTTP 408) | network (connexion refusée ou coupée) | auth (HTTP 401/403) |
+  # context_exceeded (fenêtre dépassée : le secours doit avoir une PLUS GRANDE fenêtre, le premier
+  # de la liste qui en a une). Défaut prudent ci-dessous : `auth` n'y est pas (un secours ne doit
+  # pas masquer une clé périmée) ni `context_exceeded`. [] coupe tout secours.
+  on: [rate_limit, server_error, timeout, network]
+  cooldown_secs: 30     # un modèle qui vient d'échouer est évité ce temps (0..=600 ; 0 : jamais évité)
+  max_switches: 4       # bascules au plus par appel (0..=4 ; 0 : jamais de bascule)
+
+# --- Quel modèle sert quel USAGE. Chaque valeur est un ALIAS déclaré dans `models`
+#     (jamais une URL ni un provider libre). null : l'ordre habituel s'applique. Redémarrage
+#     nécessaire. Ordre de résolution, le premier permis au profil qui existe :
+#       surcharge de l'objet (modèle d'une tâche Kanban, d'un job cron, `config.set model`)
+#       > créneau auxiliaire du profil (/api/model/set scope=auxiliary)
+#       > routing.<usage> > routing.default (usages câblés seulement)
+#       > modèle de l'objet (celui de la session, pour un titre ou un résumé)
+#       > default_model du profil > default_model global > llm.model.
+#     Câblés : title (titre par un modèle ; sans créneau ni routing.title, titre dérivé du premier
+#     message seulement), compression (résumés), delegation (sous-agents), cron (runs cron),
+#     kanban (workers), orchestrator (triage Kanban : specify, decompose, estimate, describe-auto).
+#     default : tout usage câblé sans route propre (travail d'arrière-plan en un seul réglage).
+#     session_search : résumé par un modèle des résultats de l'outil `session_search`
+#     (option `summarize`) ; SEULEMENT si ce routage ou le créneau `session_search` du profil est réglé
+#     (`routing.default` ne le déclenche jamais : pas de coût caché).
+#     vision : modèle de l'outil `vision_analyze` ; un alias déclaré avec
+#     `supports_vision: true` ; sans ce routage (ni créneau `vision` du profil), l'outil n'est pas proposé.
+#     image : modèle de `image_generate` ; son provider doit servir `/images/generations`
+#     (OpenAI et compatibles) ; sans ce routage, l'outil n'est pas proposé. Un coût : carte d'approbation.
+#     video : modèle de `video_generate` ; son provider doit servir l'API asynchrone `/videos`
+#     (soumission, interrogation, contenu : style OpenAI Sora) ; sans ce routage, l'outil n'est pas
+#     proposé (jamais par `routing.default`). Un coût : carte d'approbation.
+#     web_extract : résumé par un modèle du texte de `web_extract` (option `summarize`),
+#     SEULEMENT si réglé (jamais par `routing.default`).
+#     Acceptés mais SANS EFFET pour l'instant (pas encore branchés) :
+#     skills, mcp, approval, voice. ---
+routing:
+  default: null
+  title: fast
+  compression: fast
+  vision: null                          # ex. smart (avec supports_vision: true)
+  image: null                           # ex. un alias dont le provider sert /images/generations
+  video: null                           # ex. un alias dont le provider sert /videos (génération asynchrone)
+  web_extract: null
+  session_search: null
+  skills: null
+  mcp: null
+  approval: null
+  delegation: null
+  cron: fast
+  kanban: null
+  orchestrator: null
+  voice: null
+  plan: null                            # modèle d'une conversation en MODE PLAN (ex. smart) ; l'approbation du plan rend la main au modèle de la conversation
+  speech: null                  # synthèse vocale (POST /api/audio/speak) : alias openai-compatible avec clé, /audio/speech
+  auto: null                            # routage par difficulté (Jev via OpenRouter) ; voir docs/config.md « routing.auto » :
+  #  auto: {router: jev, simple: fast, intermediate: mid, complex: strong, fallback_tier: intermediate, min_confidence: 0, timeout_s: 8, effort: off}  # effort : off | tier | router (+ simple_effort, intermediate_effort, complex_effort, max_effort)
+
+# --- Politique d'approbation. Valable pour tous les profils ; un profil ne peut qu'être
+#     aussi strict ou plus strict. ---
+approvals:
+  mode: manual          # manual (une carte par action à risque) | smart | off
+  deny:                 # globs refusés sans carte, même en yolo (insensible à la casse), 64 au plus
+    - "rm -rf *"
+    - "* | sh"
+  allow: []             # commandes approuvées pour de bon (texte exact ou glob), APRÈS le plancher
+  cron_mode: card       # runs sans humain (cron, workers Kanban) : card | smart | deny | approve
+                        #   (smart : sans carte ce qui n'a aucun motif dangereux, carte pour le reste ;
+                        #    s'applique aussi à execute_code : approve l'accepte, deny le refuse)
+                        # conseillé sans humain : deny
+
+# --- Outils fichiers/shell/web, via le démon (neo-tools.service). ---
+tools:
+  enabled: true
+  socket: /run/neo/tools.sock   # socket Unix du démon (absolu)
+  profile_socket: null                  # un démon PAR PROFIL : socket d'un profil, avec {profile}, ex. /run/neo-tools/{profile}.sock (docs/fr/contributing/notes/workspaces.md) ; null = le démon unique ci-dessus
+  provisioner_socket: null              # service de provisionnement (root) : avec profile_socket, un profil sans démon est provisionné à son premier appel d'outil et son démon est arrêté à sa suppression ; ex. /run/neo-provisioner/provision.sock
+  root_socket: null                     # DÉVELOPPEMENT SEULEMENT : socket du démon d'outils ROOT (/run/neo-tools-root/root.sock), docs/fr/contributing/security/root-tools.md
+  root_profiles: []                     # profils dont shell et fichiers tournent sous ROOT sur l'hôte (ex. [default]) ; vide = aucun, comme en production
+  approval_timeout_s: 300               # attente d'une carte d'approbation, 10..=600
+  max_rounds: 50                        # tours d'outils par tour, 1..=200 (défaut 50 ; sous-agents : toujours 12)
+  shell:
+    timeout_s: 60                       # délai par défaut de shell_exec, 1..=300
+  allow:
+    always: []                          # pattern_key approuvés pour de bon (64 au plus)
+
+  # Commandes lancées AVEC identifiants (`cli_run`), par nom. Vide : l'outil n'existe pas.
+  # Le jeton va dans .env (GITHUB_TOKEN=...), jamais ici. Voir docs/administration/credential-commands.md et
+  # docs/examples/contributor.config.yaml (exemple complet git + gh).
+  credentials:
+    github:
+      program: gh                       # nom du programme (jamais un chemin, ni un shell)
+      env:
+        GH_TOKEN: ${GITHUB_TOKEN}       # ${NOM} résolu depuis .env puis l'environnement
+      allow:                            # préfixes d'arguments autorisés, mot à mot (obligatoire)
+        - [pr, view]
+        - [issue, list]
+        - [issue, create]   # les agents peuvent ouvrir des issues
+      deny: [merge, --admin, --force]   # mots refusés partout dans les arguments
+      read: []                          # préfixes lisibles même si deny_write les cite (ex. [[pr, view]])
+      deny_write: []                    # mots refusés aux seules écritures
+      timeout_s: 60                     # 1..=300
+
+  # DOSSIERS DE L'HÔTE accessibles aux outils. Liste VIDE par défaut : rien n'est exposé.
+  # Chaque racine : nom court (a-z, 0-9, - et _, 32 caractères au plus, pas « workspace »), chemin
+  # absolu sans `..`, mode ro (défaut) ou rw. L'agent les adresse par `@nom/chemin`, l'app par
+  # `/host/nom/...`. À DÉCLARER AUSSI côté démon (le démon fait foi ; la racine n'est proposée que si
+  # les deux s'accordent, au mode le plus strict) :
+  #   sudo deploy/install.sh update --tools-root projects:ro:/srv/projects
+  # (écrit /etc/neo/tools-roots et le drop-in systemd ; voir docs/administration/host-folders.md).
+  # Refusés : `/`, dossiers système et d'état, /home /var /mnt /media eux-mêmes, racines imbriquées,
+  # plus de 16 racines. Les fichiers sensibles (.ssh, .env*, *.db, *.pem…) restent refusés même en rw.
+  roots:
+    - { name: projects, path: /srv/projects, mode: ro }
+    - { name: scratch,  path: /srv/scratch,  mode: rw }
+
+  # Réseau de shell_exec et execute_code : open (défaut) | allowlist | deny. Le démon a son
+  # propre plafond (/etc/neo/tools-network) : l'effectif est le plus strict. Entrées de
+  # l'allowlist : nom DNS exact, `hote:port` (443 par défaut), ou @pypi, @npm, @crates, @registries.
+  # Pas de joker ni d'adresse IP. Recommandé : allowlist ou deny.
+  network:
+    mode: open
+    allow: []
+    # exemple : mode: allowlist  /  allow: ["@pypi", "@npm", "api.example.com:8443"]
+
+  # Installation de paquets dans l'espace de la session : deny (défaut) | approve (une carte
+  # à chaque installation ; exige un registre joignable). Jamais d'installation système.
+  packages: deny
+
+  # PROCESSUS D'ARRIÈRE-PLAN et terminal interactif. DÉSACTIVÉS par
+  # défaut : `shell_exec` gagne `background: true` (rend un identifiant) et l'outil `process`
+  # (list, poll, log, wait, write, submit, close_stdin, resize, kill, forget) les pilote. Chaque
+  # processus a son cgroup (mêmes limites que shell_exec), appartient à UNE session et meurt avec
+  # elle, avec la connexion du serveur ou à l'arrêt du démon. Le LANCEMENT demande la même
+  # approbation que shell_exec ; écrire sur son entrée aussi (une carte par envoi). Cette clé est au
+  # plancher de l'outil `config` : l'agent ne peut pas l'activer lui-même.
+  process:
+    enabled: false
+    pty: false                          # terminal interactif (`pty: true`), faux par défaut
+    max_per_session: 4                  # processus vivants par session, 1..=16
+    max_total: 16                       # processus vivants en tout, 1..=64
+    max_lifetime_s: 3600                # durée de vie maximale puis tué, 60..=86400
+
+  # Garde-fous des outils de fichiers texte. Tous actifs par défaut (comme upstream).
+  files:
+    read_before_write: true             # refuse d'écraser un fichier existant non lu / modifié depuis
+    refuse_binary: true                 # refuse le contenu binaire (octet NUL) et patcher un binaire (recommandé : true)
+    fuzzy_patch: true                   # patch_file tolère espaces/indentation (refus si ambigu)
+    syntax_check: true                  # signale un json invalide après écriture (non bloquant)
+    multi_patch: true                   # patch_file accepte `patch` : plusieurs fichiers, tout ou rien (V4A)
+
+  # Instantanés avant écriture et outil `checkpoint` (list, diff, restore). Désactivé.
+  checkpoints:
+    enabled: false
+    max_per_session: 20                 # instantanés gardés par session, 1..=100
+    max_bytes: 16777216                 # octets gardés par session, 1048576..=268435456
+
+  # Chargement PARESSEUX des outils. Liste VIDE par défaut : tous les outils sont envoyés
+  # au modèle à chaque appel (comportement d'avant). Les noms listés (outils enregistrés, en
+  # minuscules : 64 au plus, ni `tool_search`, `tool_call`, `clarify`) sont RETIRÉS de la
+  # liste envoyée : le modèle les découvre avec `tool_search` puis les appelle avec `tool_call`
+  # (même approbation, mêmes refus que l'appel direct). La liste d'outils d'un tour ne change jamais
+  # en cours de conversation (cache de prompt). Redémarrage nécessaire.
+  # exemple : lazy: [web_fetch, search_files]
+  lazy: []
+  max_turn_s: 1800                      # 60..=14400 : durée maximale d'un tour, en secondes
+  envs: true                            # Python (venv) et Node (npm prefix) PAR PROFIL ET PROJET, jamais par session ; l'installation reste tools.packages
+  code_state: true                      # execute_code garde variables, imports, fonctions et classes d'un appel au suivant (reset les oublie)
+  mcp_code_mode: false                  # Code Mode MCP : un script execute_code appelle les outils MCP de la session via neo_tools.mcp_call("mcp__serveur__outil", **args) ; chaque appel garde sa carte d'approbation (« via execute_code »)
+
+  # Secrets transmis au démon d'outils (NOMS de variables d'environnement, MAJUSCULES_AVEC_TIRETS_BAS,
+  # 64 au plus, sans doublon). La valeur est lue par le serveur seul dans `<home>/.env` (puis
+  # l'environnement) au démarrage ; le démon ne reçoit que les valeurs des noms listés ici.
+  # Vide par défaut : aucun secret transmis.
+  # exemple : secrets_passthrough: [GH_TOKEN]
+  secrets_passthrough: []
+
+# --- Web. TOUT ce bloc est au plancher de l'outil `config` : l'agent ne le change jamais,
+#     même avec approbation (il s'édite à la main). Aucune clé ici : seulement le NOM des variables
+#     (.env puis environnement). L'hôte de chaque fournisseur est fixe dans le code. ---
+web:
+  # Recherche web (outil web_search). Sans aucun fournisseur utilisable, l'outil n'est pas proposé.
+  # Résultats normalisés (titre, URL, extrait) et bornés ; leur contenu est une DONNÉE non fiable.
+  search:
+    provider: tavily                    # premier fournisseur : tavily | brave | exa | searxng | duckduckgo
+    api_key_env: TAVILY_API_KEY         # NOM de la variable de la clé tavily
+    fallbacks: []                       # essayés dans l'ordre quand le précédent échoue ; 5 au plus en tout.
+                                        # Un fournisseur sans clé (ou searxng sans URL) est ignoré.
+                                        # exemple : [brave, searxng, duckduckgo]
+    key_env: {}                         # NOM de variable par fournisseur, à la place du défaut
+                                        # (brave : BRAVE_SEARCH_API_KEY, exa : EXA_API_KEY)
+    searxng:
+      url: ""                           # ex. https://searx.example.org (http/https, sans identifiants).
+                                        # Politique SSRF de web_fetch : adresses publiques, ports 80/443.
+      allow_private: false              # DÉCISION HUMAINE : instance sur réseau privé/bouclage (RFC 1918,
+                                        # CGNAT, 127.0.0.0/8, ULA), port quelconque ; les adresses de
+                                        # métadonnées (169.254.0.0/16, fe80::/10) restent refusées.
+  # Texte lisible d'une ou plusieurs pages (outil web_extract), par la politique de web_fetch.
+  extract:
+    enabled: false                      # offrir l'outil (désactivé : la liste d'outils ne change pas)
+    cache_ttl_s: 300                    # cache en mémoire d'une page déjà extraite, 0..=3600 (0 : aucun)
+    max_urls: 5                         # URL par appel, 1..=10
+    max_chars: 20000                    # caractères gardés par page, 2000..=100000
+  # Navigateur de l'agent (outil browser). Il faut Chromium sur la machine du démon, et le drop-in
+  # deploy/neo-tools.service.d/browser.conf.example.
+  browser:
+    enabled: false                      # offrir l'outil
+    max_chars: 20000                    # caractères d'une page rendus par action, 2000..=40000
+    idle_s: 600                         # secondes sans action avant fermeture, 60..=3600
+  # Recherche X (Twitter) par l'API xAI (outil x_search). Sans clé, l'outil n'est pas proposé.
+  x_search:
+    api_key_env: XAI_API_KEY            # NOM de la variable de la clé xAI
+    model: grok-4.5                     # modèle xAI qui répond
+    timeout_s: 120                      # délai de la requête, 10..=300
+  # Politique de sites : web_fetch, web_extract, web_search (résultats filtrés),
+  # vision_analyze et image_generate (URL). Jugée sur le NOM d'hôte AVANT la résolution DNS et de
+  # nouveau à chaque redirection, en plus du filtre SSRF. Listes vides : aucun effet.
+  policy:
+    deny: []                            # domaines refusés, sous-domaines compris (`example.com` et
+                                        # `*.example.com` ont le même sens) ; noms seulement, pas d'IP ;
+                                        # 256 au plus. Prime sur `allow`.
+    allow: []                           # si non vide : SEULS ces domaines (sous-domaines compris) ;
+                                        # une IP littérale est alors refusée ; 256 au plus.
+
+# --- Écran, souris et clavier pour l'agent (outil computer, docs/computer-use.md). Au plancher de l'outil `config`. ---
+computer:
+  # Un bureau isolé par conversation, sur la machine du démon. Il faut Xvfb et les programmes à utiliser, et le
+  # drop-in deploy/neo-tools.service.d/desktop.conf.example.
+  desktop:
+    enabled: false                      # offrir l'outil
+    size: 1280x800                      # 1280x800 | 1024x768 | 1280x1024 | 1440x900
+    idle_s: 900                         # secondes sans action avant fermeture, 60..=7200
+  # L'ordinateur de la personne, quand elle lance `neo computer share` dessus.
+  share:
+    enabled: false                      # accepter ces partages
+
+# --- Classement des modèles par capacité (indice d'intelligence d'Artificial Analysis). Au plancher de l'outil
+#     `config`. Les listes de modèles mettent en haut les plus capables. Sans clé : table intégrée. ---
+model_ranking:
+  api_key_env: ARTIFICIAL_ANALYSIS_API_KEY # secret (coffre ou .env) qui contient la clé d'API gratuite ; "" : jamais d'appel
+  refresh_hours: 24                     # heures entre deux lectures, 1..=168 (palier gratuit : 100 requêtes par jour)
+
+# --- Images. Au plancher de l'outil `config`. Les modèles viennent de `routing.vision` et
+#     `routing.image` ; ici seulement les bornes. ---
+media:
+  vision:                               # outil vision_analyze (URL via la politique SSRF, ou fichier de
+                                        # l'espace de travail / d'une racine)
+    max_image_bytes: 8388608            # taille maximale d'une image, 65536..=20971520
+    timeout_s: 90                       # délai de l'appel au modèle, 10..=300
+  image:                                # outil image_generate (carte d'approbation : un coût)
+    size: 1024x1024                     # LARGEURxHAUTEUR, chacune 256..=2048
+    response_format: b64_json           # b64_json | default (gpt-image-* : ne pas envoyer response_format)
+    edit_api: auto                      # retouche IA du Studio : auto | images (/images/edits) | chat (/chat/completions, OpenRouter, Nano Banana)
+    max_per_session: 5                  # images par session, 1..=50
+    max_per_hour: 20                    # images par heure pour tout le serveur, 1..=500
+    max_bytes: 10485760                 # octets d'une image reçue, 65536..=10485760
+    timeout_s: 120                      # délai de la requête, 30..=300
+  video:                                # outil video_generate (carte d'approbation : un coût)
+    size: 1280x720                      # LARGEURxHAUTEUR, chacune 256..=4096
+    seconds: 4                          # durée demandée, 1..=60
+    max_per_session: 2                  # vidéos par session, 1..=20
+    max_per_hour: 5                     # vidéos par heure pour tout le serveur, 1..=100
+    max_bytes: 10485760                 # octets d'une vidéo reçue, 65536..=10485760 (limite d'écriture du démon)
+    timeout_s: 600                      # délai total (soumission, attente, téléchargement), 30..=1800
+    poll_s: 5                           # pause entre deux interrogations de l'état, 1..=30
+  studio:                               # médias du Studio de la WebUI (image retouchée, extrait vidéo)
+    max_mb: 200                         # taille maximale d'un fichier écrit ou lu par le Studio, en Mo, 1..=1024 (envoi et lecture en flux)
+    services: []                        # services d'image auto-hébergés (6 au plus) que l'éditeur d'image appelle, sans authentification :
+    #  - { id: detourer, label: "Détourer le fond", url: "http://127.0.0.1:7000/api/remove", protocol: multipart, field: file, timeout_s: 120 }   # rembg : `rembg s`
+    #  - { id: agrandir, label: "Agrandir ×4", url: "http://127.0.0.1:8001/upscale", protocol: raw, timeout_s: 300 }                              # protocol raw : l'image en corps de requête
+
+# --- Sous-agents (delegate_task). ---
+delegation:
+  max_children: 3                       # simultanés par session, 1..=5
+  max_rounds: 50                        # tours d'outils par sous-agent, 1..=200
+  fallback: false                       # un sous-agent sur un modèle moins cher (routing.delegation, model: d'un agent) qui échoue ou boucle est relancé UNE fois sur le modèle du parent ; plancher de config
+  worktrees: false                      # un sous-agent peut avoir son worktree git (worktree: true ; carte à chaque appel ; plancher de config)
+  # Mode Matrix : l'outil `fan_out` disperse un travail entre beaucoup de sous-agents. Il ne s'offre à l'agent que dans une
+  # session où VOUS avez activé le mode (WebUI, `/matrix`), ou si votre message dit « mode Matrix ». Ce sont des COÛTS :
+  # au plancher de l'outil `config` (l'agent ne les change pas). Redémarrage requis.
+  fan_out:
+    enabled: true                       # false : le mode disparaît partout
+    concurrency: 6                      # sous-agents au travail en même temps par exécution, 1..=16 (en plus de max_children)
+    max_agents: 60                      # sous-agents d'une exécution, toutes phases comprises, 1..=200
+    confirm_above: 25                   # au-delà, une carte demande votre accord avant de lancer, 0..=200 (0 : toujours)
+
+# --- Mode Code (docs/web.md, docs/cli.md) : une session liée à un dépôt GitHub ou GitLab, une branche, un environnement. Le
+#     serveur clone, pousse et ouvre la PR ; le jeton n'entre jamais dans le bac à sable de l'agent. Le dossier de travail
+#     est détruit avec la session. Au plancher de l'outil `config`. Redémarrage requis. ---
+code:
+  enabled: true                         # false : le mode disparaît partout
+  token_env: ""                         # NOM du secret qui porte le jeton GitHub partagé ; vide : GITHUB_TOKEN, puis GH_TOKEN
+  client_id: ""                         # application OAuth GitHub (« device flow » activé) : chacun se connecte alors avec son compte
+  clone_depth: 50                       # commits d'historique clonés, 0..=100000 (0 : tout)
+  git_timeout_s: 300                    # délai d'un échange avec GitHub ou GitLab, 10..=1800
+  keep_days: 14                         # dossier d'une session inactive et entièrement poussée détruit après, 1..=365 (recréé à la reprise)
+  branch_prefix: "neo/"              # préfixe des branches créées quand la branche choisie est la branche par défaut ou protégée
+  api_url: https://api.github.com       # GitHub Enterprise : https://<hôte>/api/v3
+  web_url: https://github.com           # GitHub Enterprise : https://<hôte>
+  # GitLab : gitlab.com, ou le vôtre. Les deux forges peuvent servir en même temps.
+  gitlab:
+    token_env: ""                       # NOM du secret qui porte le jeton GitLab partagé ; vide : GITLAB_TOKEN
+    client_id: ""                       # application OAuth GitLab (non confidentielle, droit « api ») : chacun se connecte avec son compte
+    web_url: https://gitlab.com         # GitLab hébergé chez vous : https://<hôte>
+  # Suivi d'une PR : l'agent est relancé sur un contrôle en échec, un conflit ou un commentaire.
+  watch:
+    enabled: true                       # propose de suivre la PR d'une session
+    interval_s: 120                     # pause entre deux passages, 30..=3600
+    max_rounds: 5                       # relances sans intervention de la personne avant la pause, 1..=50
+    authors: []                         # comptes écoutés en plus de ceux qui écrivent dans le dépôt, ex. ["relecteur[bot]"]
+  # Issues confiées à l'agent : une étiquette ouvre une session, qui propose une PR. Les dépôts se choisissent dans l'écran Code.
+  issues:
+    enabled: true                       # false : aucun dépôt n'est regardé
+    interval_s: 120                     # pause entre deux passages, 30..=3600
+    max_per_day: 10                     # sessions ouvertes par 24 h, tous dépôts confondus, 1..=500 ; les suivantes attendent
+
+# --- Salons de bots (Group Chat de hermex). Chaque message peut lancer un tour de modèle par membre :
+# ce sont des COÛTS, au plancher de l'outil `config` (l'agent ne les change pas). Redémarrage requis. ---
+rooms:
+  enabled: true                         # faux : les salons disparaissent de l'app (les existants se lisent encore)
+  max_concurrent_turns: 3               # tours de membres en même temps sur tout le serveur, 1..=8
+  max_pending_per_room: 20              # messages en attente ou en cours par salon, 1..=100
+  max_rounds: 6                         # tours d'une discussion (message, puis membres cités), 1..=20 ; un salon choisit sa longueur
+  max_member_messages: 30               # tours de membres d'une discussion, 1..=100
+  max_members: 12                       # membres d'un salon, 1..=12
+  max_trigger_posts_per_hour: 30        # messages automatiques (tâche planifiée, Kanban) postés dans UN salon par heure, 1..=1000
+  max_turns_per_day: 0                  # tours de membres par 24 h sur tout le serveur ; 0 : sans limite (garde-fou de coût)
+
+# --- Tâches planifiées. Les jobs s'éditent dans tous les cas ; `enabled` ne règle que l'ordonnanceur. ---
+cron:
+  enabled: false
+  approval_timeout_s: 1800              # attente d'une carte pour un run, 60..=21600
+  retention_days: 30                    # runs terminés purgés après N jours, 1..=3650
+  # Outil `cronjob_manage` de l'agent. Chaque écriture (create, update, remove, run) pose
+  # une carte avec le job complet ; un run suit la politique d'approbation GLOBALE (`approvals.cron_mode`).
+  # Règles de SÉCURITÉ : au plancher de l'outil `config` (l'agent ne les change pas). Redémarrage nécessaire.
+  agent:
+    enabled: true                       # false : l'outil n'est pas offert
+    max_jobs: 20                        # jobs créés par l'agent encore existants, 1..=200
+    max_prompt_chars: 4000              # longueur du prompt d'un job, 200..=20000
+    min_interval_minutes: 15            # intervalle minimal d'un job récurrent, 1..=1440 (ponctuel : sans limite)
+    scripts: true                       # un job peut NOMMER un script déposé par un humain dans <données>/cron-scripts/ (script, no_agent, monitor)
+    script_timeout_s: 60                # durée maximale d'un script, 5..=300
+    script_max_output: 16384            # sortie gardée d'un script, 1024..=65536 octets
+  # Webhooks entrants : une tâche à laquelle une personne a donné une adresse s'exécute quand cette adresse
+  # est appelée avec son secret. Au plancher de l'outil `config`. Redémarrage nécessaire.
+  hooks:
+    enabled: true                       # false : toute adresse répond 404
+    max_per_minute: 30                  # appels acceptés par adresse et par minute, 1..=600
+    public_url: ""                      # adresse vue par les émetteurs ("https://hooks.example.com"), pour l'affichage
+
+# --- Kanban : la boucle qui lance les workers (tâches `ready` assignées). Rechargé à chaud, sauf
+#     `dispatch` (au redémarrage). ---
+kanban:
+  dispatch: true                        # actif par défaut, comme upstream
+  max_concurrent: 2                     # workers simultanés, 1..=16
+  max_failures: 2                       # échecs avant `blocked`, 1..=20
+  tick_s: 30                            # période de la boucle, 1..=3600
+  heartbeat_s: 30                       # battement d'un worker, 5..=600
+  stale_heartbeat_s: 300                # worker sans battement signalé, 30..=86400
+  max_runtime_s: 3600                   # durée max d'un worker, 30..=86400
+  retry_delay_s: 10                     # délai avant de relancer une tâche en échec, 0..=3600
+  approval_timeout_s: 1800              # attente d'une carte d'un worker, 60..=21600
+  auto_decompose_per_tick: 3            # tâches `triage` décomposées par tour, 1..=50
+  attachment_max_bytes: 26214400        # pièce jointe max, 1024..=268435456 (25 Mio)
+
+# --- Skills. ---
+skills:
+  enabled: true
+  disabled: []                          # skills désactivés, par nom
+  index_max_bytes: 8192                 # index dans le prompt, 1024..=32768
+  index_desc_limit: 200                # description par skill dans l index, 0..=400
+  agent_created_scope: all             # all | profile : un skill créé par l agent est actif pour tous les profils, ou seulement pour le sien
+  locked: []                           # skills verrouillés contre l agent (lecture seule pour lui)
+  agent_create: true                    # l'agent peut créer un skill (skill_create) : actif par défaut, c'est lui qui apprend
+  agent_manage: true                    # l'agent peut améliorer ses skills (skill_manage). Au PLANCHER de l'outil `config`
+                                        # (comme hub, bundled et curator), ainsi que les trois clés suivantes.
+  agent_create_approval: false          # true : une carte avec le contenu complet à chaque écriture (sinon : aucune carte pour
+                                        # SES skills, catégorie agent/ ; un skill écrit par une personne demande toujours une carte)
+  agent_created_enabled: true           # un skill créé par l'agent est actif tout de suite (false : désactivé jusqu'à activation)
+  creation_nudge_interval: 10           # tous les N appels d'outils, une relecture décide s'il faut créer ou affiner un skill
+                                        # (0..=200 ; 0 = jamais)
+  template_vars: true                   # ${NEO_SKILL_DIR} et ${NEO_SESSION_ID} dans un skill invoqué par /nom
+  bundled:                              # skills livrés avec le serveur (jamais d'écrasement d'un skill modifié)
+    enabled: false                      # copie au démarrage vers skills/ (nouveaux skills, mises à jour des non modifiés)
+    dir: bundled-skills                 # dossier (un seul nom) du dossier d'état, lu en plus des skills embarqués
+  hub:                                  # hub de skills : FERMÉ par défaut
+    enabled: false                      # recherche, aperçu, scan, mises à jour (réseau, hôtes autorisés seulement)
+    install_enabled: false              # installation dans skills/ (désactivée jusqu'à activation humaine du skill)
+    sources: []                         # au plus 8 ; exactement un de repo / url par source. Exemple :
+                                        #   - {id: mon-depot, repo: "propriétaire/dépôt", ref: main,
+                                        #      index: skills-index.json, trusted: false}
+                                        #   - {id: interne, url: "https://skills.example.com/skills-index.json"}
+                                        # Hôtes joignables : github.com, raw.githubusercontent.com,
+                                        # codeload.github.com + l'hôte d'une source `url`.
+    timeout_s: 30                       # délai d'une requête, 5..=120
+    max_files: 30                       # fichiers par skill téléchargé, 1..=50
+    max_file_bytes: 131072              # taille d'un fichier, 1024..=262144
+    max_total_bytes: 524288             # taille totale d'un skill, 4096..=1048576
+    max_index_bytes: 524288             # taille d'un index de source, 4096..=2097152
+  curator:                              # revue périodique en arrière-plan : PROPOSE seulement (jamais appliqué sans approbation)
+    enabled: false                      # éteint par défaut (il appelle le modèle du créneau `skills_hub`)
+    interval_days: 7                    # un cycle au plus tous les N jours, 1..=90
+    min_failures: 5                     # échecs de skills qui avancent un cycle (après 1 jour), 1..=100
+    max_proposals: 5                    # propositions par cycle, 1..=20
+    max_skills_reviewed: 10             # skills relus par cycle, 1..=50
+    max_input_bytes: 60000              # texte envoyé au modèle par cycle, 8192..=200000
+    max_output_tokens: 4000             # plafond de sortie, 256..=16000
+    proposal_ttl_days: 30               # une proposition non traitée expire, 1..=365
+    archive_unused_days: 90             # skill inutilisé depuis N jours : archivage proposable, 7..=730
+
+# --- Plugins. Un plugin = un dossier <data_dir>/plugins/<nom>/ avec un plugin.yaml ; il
+#     apporte des skills et des serveurs MCP (jamais du code chargé dans le serveur ; ses outils MCP
+#     gardent la carte d'approbation). Toute la section est AU PLANCHER de l'outil `config`. ---
+plugins:
+  enabled: []                           # plugins « ÉPINGLÉS » : `nom` ou `catégorie/nom` (clés upstream : lettres,
+                                        # chiffres, . _ - ; 256 au plus), toujours actifs, non désactivables depuis
+                                        # l'app. Écrit par `neo plugins enable`. Redémarrage requis.
+  disabled: []                          # liste de refus (même grammaire) : un plugin listé ici n'est JAMAIS actif,
+                                        # même épinglé ou activé par l'app ; elle gagne toujours. Écrite par
+                                        # `neo plugins disable`.
+  entries: {}                           # plugins.entries.<clé> : réglages (`settings`), consentement
+                                        # (`granted_capabilities`) d'un plugin ; chaque valeur est un mapping.
+  clone_timeout_seconds: 300            # délai de CHAQUE étape réseau de Git à l'installation (clone, fetch d'un
+                                        # commit épinglé), 1..=3600 ; un clone lent : l'augmenter ici
+  app_activation: true                  # true|false : l'app (jeton authentifié) active/désactive un plugin
+                                        # installé, hors `enabled` (état plugins/app-state.json, lié à l'empreinte
+                                        # du plugin). false : enable/disable répondent 403 et cet état est ignoré.
+                                        # Un plugin présent mais ni épinglé ni activé par l'app n'apporte rien.
+  install:                              # installation depuis une source par l'app : FERMÉE par défaut
+    enabled: false                      # un plugin installé arrive toujours DÉSACTIVÉ
+    sources: []                         # au plus 8, mêmes règles que skills.hub.sources ; l'index d'une
+                                        # source `repo` est plugins-index.json ({"plugins":[...]})
+    timeout_s: 30                       # 5..=120
+    max_files: 30                       # 1..=50
+    max_file_bytes: 131072              # 1024..=262144
+    max_total_bytes: 524288             # 4096..=1048576
+    max_index_bytes: 524288             # 4096..=2097152
+
+# --- Webhooks sortants, au PLANCHER de l'outil `config`. Vide par défaut : rien ne sort. ---
+#     Corps JSON : identifiants et statuts seulement (jamais de secret ni de conversation sauf
+#     include_excerpt), signé HMAC-SHA256 (en-tête X-Neo-Signature-256: sha256=<hex>) avec le secret
+#     de la variable `secret_env` ; https seulement, SSRF de web_fetch, aucune redirection suivie.
+webhooks:
+  targets: []                           # 8 au plus. Exemple :
+                                        #   - id: ops
+                                        #     url: "https://hooks.example.com/neo"
+                                        #     events: [cron.run_finished, kanban.task_blocked, approval.pending]
+                                        #     secret_env: NEO_WEBHOOK_OPS_SECRET
+                                        #     include_excerpt: false
+                                        # événements : cron.run_finished, kanban.task_done, kanban.task_blocked,
+                                        #   approval.pending, turn.failed, subagent.finished
+  timeout_s: 5                          # délai d'une livraison, 1..=30
+  max_attempts: 3                       # tentatives (backoff 1 s, 2 s, 4 s...), 1..=6
+  queue_size: 64                        # livraisons en attente, 16..=1024 (au-delà : abandonnées)
+  max_body_bytes: 4096                  # taille du corps, 512..=16384
+
+# --- Profils (bots). ---
+profiles:
+  agent_create: false                   # l'agent peut proposer un profil et partager un projet (carte qui montre tout)
+
+# --- Mémoire. ---
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  memory_char_limit: 8000               # 200..=8000
+  user_char_limit: 4000                 # 100..=4000
+  write_approval: false                 # les écritures de l'outil `memory` demandent une carte
+  review_interval: 6                    # 0..=200 : relecture en arrière-plan tous les N tours (0 = jamais)
+  per_profile: false                  # une mémoire par profil (le profil racine garde <données>/memories)
+  # Fournisseur EXTERNE, au PLANCHER de l'outil `config` : "" ou local = magasin intégré
+  # seul (défaut) ; http = un service JSON que VOUS déclarez (POST {url}/recall, {url}/retain).
+  # Le texte rappelé est une donnée non fiable (filtré, borné, clôturé dans <memory-context>).
+  # Revue périodique (au plancher de l'outil `config`) : un modèle relit MEMORY.md / USER.md et PROPOSE une
+  # version dédoublonnée et fusionnée ; rien n'est écrit sans votre accord (page Mémoire, ou REST).
+  consolidation:
+    enabled: false
+    interval_days: 7                    # 1..=90
+    min_entries: 8                      # 3..=200 : un fichier plus court n'est pas revu
+  provider: ""
+  http:
+    url: ""                             # https://<nom de domaine>/chemin (ni IP ni nom local) ; SEUL hôte joignable
+    api_key_env: ""                     # NOM de la variable d'environnement de la clé (Authorization: Bearer)
+    timeout_s: 5                        # 1..=30
+    max_results: 5                      # extraits par rappel, 1..=20
+    max_context_chars: 2000             # taille du contexte injecté, 200..=8000
+    sync_turns: false                   # envoie chaque tour terminé au service (/retain) : à n'activer qu'en connaissance de cause
+
+# --- Compression du contexte (automatique avant chaque appel au modèle). Le seuil en tokens ne
+#     descend pas sous 64000. Créneau de modèle : `compression` (/api/model/auxiliary). ---
+compression:
+  enabled: true
+  threshold: 0.5                        # part de la fenêtre qui déclenche, 0.10..=0.95
+  protect_last_turns: 2                 # derniers tours gardés tels quels, 1..=20
+  min_messages_between: 8               # messages avant la compression suivante, 2..=200
+  resume_idle_minutes: 0                # reprise économe : minutes d'inactivité après lesquelles un long historique est résumé avant le tour (0 = jamais, 0..=1440)
+
+# --- Harnais externes (providers engine-*) sous un uid dédié. Réservé à un humain (plancher de l'outil `config`). ---
+# Par défaut le harnais tourne sous l'uid du serveur et seul un administrateur s'en sert. Avec `sandbox`, il tourne dans
+# `neo-toolrunner --engine` (uid neo-engine) ; seulement alors `allow_operators` l'ouvre aux opérateurs.
+engines:
+  sandbox: false                        # true : harnais lancés par le démon --engine (deploy/neo-engine.service)
+  socket: /run/neo/engine.sock  # socket du démon (Kubernetes : /run/neo-engine/engine.sock)
+  allow_operators: false                # true : les opérateurs (jamais les lecteurs) peuvent s'en servir ; exige sandbox: true
+
+# --- Démon MCP (serveurs d'outils externes). Désactivé par défaut. ---
+mcp:
+  enabled: false
+  max_live: 2                           # serveurs vivants en même temps, 1..=2
+  idle_timeout_s: 300                   # 60..=3600
+  acquire_timeout_s: 30                 # 5..=60
+  init_timeout_s: 30                    # 5..=120
+  call_timeout_s: 120                   # 5..=600
+  memory_max_mb: 128                    # 64..=256
+  allow_launchers: false                # autorise npx, uvx… comme `command`
+  npm_packages: []                      # paquets npm permis par `npx -y <paquet>@x.y.z` (WebUI : « Ajouter un serveur npm »)
+  max_schema_bytes_per_session: 24576   # 4096..=65536
+  socket: /run/neo/mcp.sock      # socket Unix du démon MCP (absolu)
+  # Santé et vivacité : un serveur qui ne répond plus est relancé avec un délai croissant,
+  # « dégradé » (plus d'outil proposé aux nouvelles sessions) puis « désactivé jusqu'à intervention »
+  # (reload.mcp ou test) après trop d'échecs de suite.
+  ping_interval_s: 0                    # 0 (aucun ping actif) ou 10..=600 : `ping` MCP des serveurs vivants
+  ping_timeout_s: 10                    # 2..=60
+  max_consecutive_failures: 5           # 2..=20 : échecs de suite qui désactivent le serveur
+  restart_backoff_s: 1                  # 0..=60 : premier délai de relance (dès le 2e échec de suite, il double)
+  restart_backoff_max_s: 30             # 1..=600 : borne du délai de relance
+  # Garde des schémas : un outil dont la description ou le schéma change après son
+  # approbation n'est plus proposé aux nouvelles sessions (POST /api/mcp/servers/{nom}/approve).
+  pin_tools: true
+  # Sampling, par serveur via `mcp_servers.<nom>.sampling` ; ces bornes s'appliquent alors.
+  sampling_max_tokens: 1024             # 16..=8192 : plafond de maxTokens
+  sampling_max_per_call: 3              # 1..=10 : demandes par appel d'outil
+  sampling_max_per_hour: 20             # 1..=100 : demandes par serveur et par heure
+  # Contrôle OSV des paquets lancés par npx/uvx/pipx (avec allow_launchers) : un avis de
+  # malware (MAL-*) bloque le lancement ; hôte fixe api.osv.dev.
+  osv_check: false
+  osv_on_error: deny                    # deny | allow : si l'API OSV ne répond pas
+  # Outils MCP que chaque agent peut utiliser : `serveur/outil` ou `serveur/*`. Un agent absent de la
+  # table : tous les outils des serveurs activés. L'agent peut encore restreindre (tools.mcp_tools de
+  # sa config.yaml), jamais élargir. Réglage : WebUI, Réglages › MCP.
+  agent_tools: {}                       # ex. { architect: ["drawio/*", "notes/search"] }
+  # OAuth des serveurs `auth: oauth`.
+  oauth:
+    redirect_base: null                 # https://neo.exemple.ts.net : origine publique du serveur ; le
+                                        # retour est <redirect_base>/api/mcp/oauth/callback. null : OAuth refusé
+    allowed_hosts: []                   # noms d'hôtes joignables par les flux OAuth, en plus de celui du
+                                        # serveur MCP (16 au plus, minuscules, sans port ni schéma)
+
+# --- Serveurs MCP, par nom. Exactement UN de `url` (https) ou `command`. Une entrée invalide
+#     n'invalide pas le fichier (elle est signalée). ---
+mcp_servers:
+  exemple:
+    url: https://mcp.example.com/mcp    # null si `command`
+    headers: {}                         # en-têtes (valeurs : ${NOM} résolu depuis .env)
+    command: null                       # programme lancé par le démon (null si `url`)
+    args: []
+    env: {}
+    enabled: true
+    require_approval: true              # chaque appel d'outil demande une carte
+    timeout_s: 60                       # 5..=600 ; null : mcp.call_timeout_s
+    tools:
+      include: []                       # noms d'outils gardés (vide : tous)
+      exclude: []                       # noms d'outils retirés
+    auth: null                          # null | oauth (url https seulement ; pas avec un en-tête Authorization)
+    oauth: null                         # client OAuth pré-enregistré (client_id, client_secret_env, scope…)
+    elicitation: false                  # le serveur peut poser des questions (carte `question`, jamais de réponse auto)
+    sampling: false                     # le serveur peut demander une complétion au modèle (carte d'approbation à chaque demande)
+
+# --- Coffre de secrets chiffré. Au plancher de l'outil `config`. L'app y
+#     enregistre les clés d'API (PUT /api/env) ; seules les variables que ce fichier déclare
+#     (`*.api_key_env`, `secret_env`, `${SECRET}`) sont acceptées. Le fichier chiffré est
+#     <data_dir>/vault.enc ; sa CLÉ ne vit jamais dans le dossier de données. ---
+vault:
+  key_file: ""                          # chemin ABSOLU d'un fichier de clé (32 octets en base64, p. ex.
+                                        # `openssl rand -base64 32`), mode 0600/0400, propriété de
+                                        # l'utilisateur du serveur, hors du dossier de données. Vide : la
+                                        # clé vient de la variable NEO_VAULT_KEY ; sans l'une ni
+                                        # l'autre le coffre est indisponible (écriture refusée).
+
+# --- Sécurité transversale. Au plancher de l'outil `config`. ---
+security:
+  redact_tool_output: true              # masque les secrets (valeurs connues du serveur + formes de clés,
+                                        # jetons, mots de passe) dans la sortie d'un outil AVANT le modèle,
+                                        # l'app et la base. false : coupe ce masquage (faux positifs) ;
+                                        # journaux et erreurs restent masqués.
+  taint: warn                           # provenance du contexte (docs/fr/contributing/notes/approval-provenance.md) :
+                                        # off | warn | strict. Dès qu'un outil non fiable (web, MCP, ou
+                                        # `taint_tools`) a répondu, la carte d'approbation de chaque appel
+                                        # suivant dit ce que le contexte a lu. strict : en plus, aucune
+                                        # approbation mémorisée (session, toujours) ne couvre l'appel.
+  taint_tools: []                       # noms d'outils à traiter comme sources non fiables, en plus de
+                                        # web_fetch, web_extract, web_search, x_search et des outils MCP.
+
+# --- Hooks d'événements, DÉCLARÉS PAR L'HUMAIN ; au plancher de l'outil `config`.
+#     Chaque hook est une ligne de commande exécutée DANS LE DÉMON D'OUTILS (jamais dans le serveur),
+#     sous les mêmes confinements que shell_exec (utilisateur, cgroup, réseau tools.network, racines),
+#     sans carte d'approbation (c'est vous qui l'avez écrite). L'événement arrive en JSON sur son
+#     entrée standard (identifiants, nom d'outil, arguments masqués, 8 Kio au plus). ---
+hooks:
+  timeout_s: 10                         # 1..=30 ; délai par défaut d'un hook
+  on_timeout: deny                      # deny | allow : pre_tool_call quand le hook dépasse son délai, ne peut
+                                        # pas s'exécuter (démon absent) ou donne une réponse JSON illisible
+  allow_modify: false                   # un hook pre_tool_call peut-il RÉÉCRIRE les arguments (sortie JSON
+                                        # {"action":"modify","args":{...}}) ? Faux : une réécriture est un refus.
+                                        # Une réécriture repasse par la validation, la carte d'approbation et le
+                                        # plancher comme des arguments du modèle ; les champs du serveur (réseau,
+                                        # racines, politique de sites) sont reposés. Il n'existe pas de réécriture
+                                        # de la SORTIE d'un outil.
+  # Forme d'un hook : {command, tools: [noms], matcher: "motif", timeout_s}. `matcher` : expression
+  # régulière couvrant le nom d'outil ENTIER (`terminal|file_.*`), pre/post_tool_call seulement ; il se
+  # cumule avec `tools`. Un motif invalide est refusé à la lecture.
+  # L'événement (stdin, JSON sur une ligne) : {hook_event_name, tool_name, tool_input, session_id, cwd,
+  # profile, extra: {kanban_task_id, ...}} ; `cwd` = nom de racine virtuel (jamais un chemin hôte).
+  # Réponse d'un pre_tool_call : code != 0 = refus ; sinon un objet JSON sur la dernière ligne :
+  # {"action":"block","message":"..."} ou {"decision":"block","reason":"..."} (refus), {"action":"modify",
+  # "args":{...}} / {"decision":"modify","tool_input":{...}} (réécriture si allow_modify). {"action":"approve"}
+  # (escalade vers un humain) n'est pas reprise : refus.
+  pre_llm_call: []                      # 4 au plus ; avant la première requête d un tour : code != 0 = tour refusé (aucune requête)
+                                        # extra.prompt = le message de la personne (masqué, 4000 caractères au plus) : c'est le « user_prompt_submit » de Claude Code.
+                                        # Tout événement porte extra.plan_mode (vrai si la session est en mode plan).
+  pre_tool_call: []                     # 4 au plus ; avant la carte d'approbation. Exemple :
+                                        # - {command: "/usr/local/bin/check-tool", tools: [shell_exec], timeout_s: 5}
+                                        # - {command: "/usr/local/bin/audit", matcher: "web_.*|read_file"}
+  post_tool_call: []                    # informatif : ne bloque ni n'attend ; échec ignoré (journalisé)
+  turn_end: []                          # informatif : tour terminé normalement
+  session_start: []                     # informatif : premier tour d'une session (jamais un sous-agent)
+  session_end: []                       # informatif : fin de CHAQUE tour, quelle qu'en soit l'issue
+                                        # (extra.completed / interrupted / failed), comme on_session_end d'upstream
+  notification: []                      # informatif : l'agent attend l'humain (extra.kind : approval | plan)
+  plan_approved: []                     # informatif : le plan du mode plan est approuvé (le mode plan est levé)
+  post_compact: []                      # informatif : après chaque compaction du contexte (extra.removed, before_tokens,
+                                        # after_tokens, auto). Ne peut pas injecter de texte : voir `bootstrap` des plugins
+
+# Plafonds de consommation (tous facultatifs ; absent = pas de plafond). Par tour : un tour qui l'atteint se
+# clôt par une réponse de repli. Par jour (UTC) : agent principal ET sous-agents, tous les tours confondus ;
+# le plafond atteint, un nouveau tour est refusé avec un message. Les dollars se calculent avec
+# price_input / price_output du modèle (par million de tokens) ; à défaut, le prix indicatif de la table intégrée, sinon 0 $.
+# Réservé à l'humain : l'outil `config` de l'agent ne peut pas le modifier.
+budget:
+  turn_rounds: null                     # tours d'outils maximum par tour
+  turn_tokens: null                     # tokens (entrée + sortie) maximum par tour
+  turn_usd: null                        # dollars maximum par tour
+  daily_tokens: null                    # tokens maximum par jour, tous profils
+  daily_usd: null                       # dollars maximum par jour, tous profils
+  profiles: {}                          # surcharge champ par champ, par profil. Exemple :
+                                        # work: {daily_usd: 5.0, turn_rounds: 30}

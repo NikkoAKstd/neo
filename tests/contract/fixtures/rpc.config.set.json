@@ -1,0 +1,22 @@
+{
+  "source": "upstream/hermes-conduit/Conduit/Services/HermesClient.swift:3175 (params littéraux HermesClient.swift:3175 ; champ `value` de la réponse lu à HermesClient.swift:3177 (valeur factice))",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "config.set",
+      "params": {
+        "key": "busy",
+        "value": "status"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "value": "queue"
+      }
+    }
+  }
+}

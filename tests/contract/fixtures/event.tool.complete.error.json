@@ -1,0 +1,34 @@
+{
+  "source": "tests/contract/recorded/tool_turn_error.jsonl:18 (read_file sur un chemin absent (not_found))",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.complete",
+      "session_id": "f0205f3b",
+      "payload": {
+        "tool_id": "call_fake1",
+        "name": "read_file",
+        "args": {
+          "path": "no-such-file.txt"
+        },
+        "duration_s": 0.13652825355529785,
+        "result": {
+          "content": "",
+          "total_lines": 0,
+          "file_size": 0,
+          "truncated": false,
+          "is_binary": false,
+          "is_image": false,
+          "error": "File not found: <tmp>/cwd/no-such-file.txt",
+          "not_found": true,
+          "similar_files": [
+            "<tmp>/cwd/notes.txt"
+          ]
+        }
+      },
+      "seq": 9
+    }
+  }
+}

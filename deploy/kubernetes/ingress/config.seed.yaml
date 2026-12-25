@@ -1,0 +1,59 @@
+# config.yaml de DÉPART (variante Ingress + SSO) : copié dans le volume /data au tout premier démarrage SEULEMENT (si le
+# fichier n'existe pas). Ensuite le volume fait foi : les réglages faits dans la WebUI y sont écrits et survivent aux
+# redémarrages ; modifier ce ConfigMap ne change plus rien. Référence : docs/examples/config.example.yaml.
+
+auth:
+  # Qui peut se connecter : des adresses e-mail, telles que l'IdP les donne. `*@example.com` admet tout un domaine.
+  # Liste vide = tout le monde est refusé. À REMPLACER. (oauth2-proxy filtre d'abord, par OAUTH2_PROXY_EMAIL_DOMAINS
+  # et éventuellement des groupes ; cette liste est le second verrou, celui du serveur.)
+  allowed_logins: ["*@example.com"]
+  # L'identité vient du proxy SSO voisin (oauth2-proxy), qui pose cet en-tête après la connexion à l'IdP. Il n'est cru
+  # que sur une connexion loopback du pod : tout ce qui vient de l'extérieur passe par oauth2-proxy.
+  identity_header: x-forwarded-email
+
+# Le serveur écoute en loopback DU POD : oauth2-proxy (conteneur voisin, même réseau) lui parle, rien d'autre.
+server:
+  listen: 127.0.0.1:9119
+
+# Modèle implicite. La clé d'API n'est jamais ici : `api_key_env` nomme la variable d'environnement, fournie par le
+# Secret `neo-llm` (llm.env).
+llm:
+  base_url: https://openrouter.ai/api/v1
+  model: openai/gpt-4o-mini
+  api_key_env: OPEN_ROUTER_KEY
+
+# Outils (shell, fichiers, execute_code) : à décommenter AVEC le composant `../components/tools` (kustomization.yaml),
+# jamais sans lui. Sur un volume déjà initialisé, c'est config.yaml du volume qu'il faut modifier (docs/installation/kubernetes-options.md).
+# tools:
+#   enabled: true
+#   socket: /run/neo/tools.sock
+
+# Proxy LiteLLM de l'entreprise : une clé virtuelle (`api_key_env: LITELLM_API_KEY`) ou un jeton de votre IdP (`oauth`, ci-dessous).
+# Le secret du client se met dans llm.env (LITELLM_CLIENT_SECRET=...). Voir docs/config.md, « providers ».
+# providers:
+#   litellm:
+#     kind: openai-compatible
+#     base_url: https://litellm.example.com/v1
+#     oauth:
+#       token_url: https://login.example.com/realms/corp/protocol/openid-connect/token
+#       client_id: neo
+#       client_secret_env: LITELLM_CLIENT_SECRET
+# models:
+#   gpt:
+#     provider: litellm
+#     model: gpt-4o
+# default_model: gpt
+
+# Serveurs MCP stdio : à décommenter AVEC le composant `../components/mcp` (kustomization.yaml). Les serveurs MCP HTTP
+# (`url:`) n'ont pas besoin de ce composant. Un serveur stdio exige une commande présente dans l'image (voir docs/installation/kubernetes-options.md).
+# mcp:
+#   enabled: true
+#   socket: /run/neo-mcp/mcp.sock
+#   allow_launchers: true   # npx / uvx, présents dans l'image ; le démon MCP du composant les accepte aussi
+# mcp_servers:
+#   fichiers:
+#     command: npx
+#     args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+#   fetch:
+#     command: uvx
+#     args: ["mcp-server-fetch"]

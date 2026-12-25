@@ -1,0 +1,55 @@
+[package]
+name = "neo-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "neo: chat en terminal sur le même noyau que le serveur, sans serveur"
+
+# Le binaire s'appelle `neo`, comme celui de hermes-agent : les outils clients
+# qui l'appellent (`neo chat -q …`, `neo sessions list`) fonctionnent tels quels.
+[[bin]]
+name = "neo"
+path = "src/main.rs"
+
+[lib]
+name = "neo_cli"
+path = "src/lib.rs"
+
+[dependencies]
+async-trait = "0.1.92"
+base64 = "0.22"
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+flate2 = "1.1"
+futures = "0.3"
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+clap_complete = "4"
+ignore = "0.4"
+crossterm = { version = "0.28", default-features = false, features = ["events"] }
+neo-core = { path = "../core" }
+neo-desktop = { path = "../desktop" }
+neo-extensions = { path = "../extensions" }
+neo-plugins = { path = "../plugins" }
+neo-server = { path = "../server" }
+neo-store = { path = "../store" }
+neo-tools = { path = "../tools" }
+mimalloc = { version = "0.1", default-features = false }
+rustyline = { version = "14", default-features = false }
+unicode-width = "0.2"
+serde-saphyr = "2.1.1"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "signal", "io-util", "io-std", "net"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+# The GitHub played for the mode Code (`crates/server/tests/code_hub`).
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json", "query"] }
+neo-testkit = { path = "../testkit" }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
+tempfile = "3"
+rusqlite = { version = "0.42", features = ["bundled"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "sync"] }

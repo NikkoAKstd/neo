@@ -1,0 +1,146 @@
+# Les outils isolés de l'agent
+
+L'agent ne lance jamais une commande depuis le serveur neo. Un programme séparé, le **démon d'outils** (`neo-toolrunner`), s'en charge sous un autre compte Linux, `neo-tools`. Il ne voit ni vos clés, ni vos conversations, ni la configuration.
+
+L'[installateur](../installation/vps-linux.md) met tout cela en place. Cette page explique ce qu'il a fait et ce que vous pouvez régler.
+
+## 1. Ce qu'un outil peut faire
+
+| Outil | Ce qu'il fait | Carte d'approbation par défaut |
+|---|---|---|
+| lecture de fichiers, recherche | dans l'espace de travail de l'agent | non |
+| `write_file`, `patch_file` | écrit dans cet espace | oui |
+| `shell_exec` | lance une commande | oui |
+| `execute_code` | lance un script Python, qui peut appeler d'autres outils | oui, avec le code en entier |
+| `web_fetch` | lit une page publique | non |
+| `web_search` | cherche sur le web | non |
+
+Une *carte d'approbation* est la demande d'accord affichée avant l'action. Les règles se changent dans [`config.md`](../config.md#tools--outils-isolés).
+
+**Espace de travail** : un dossier par profil, partagé par toutes ses conversations. Supprimer une conversation ne supprime aucun fichier. Supprimer un profil supprime son dossier ; si cela échoue, le journal le dit (`tool workspace of deleted profile … not removed`).
+
+**Limites** : chaque commande a au plus 256 Mio de mémoire, 64 processus et un cœur. L'ensemble du démon a 400 Mio, 320 tâches et un cœur et demi. Les outils de fichiers ont un quota de 200 Mio par espace de travail.
+
+Pour changer ce quota, modifiez la valeur `--quota-bytes` du service (elle n'est **pas** dans `config.yaml`) :
+
+```bash
+systemctl cat neo-tools          # copiez la ligne ExecStart= complète
+sudo systemctl edit neo-tools    # sous [Service] : une ligne « ExecStart= » vide, puis la ligne complète modifiée
+sudo systemctl restart neo-tools
+```
+
+Gardez les options `--roots-file` et `--network-file` de la ligne d'origine : sans elles, les dossiers ouverts et la limite réseau ne sont plus lus.
+
+## 2. Le disque des outils
+
+Le quota ne compte que les outils de fichiers : une commande peut écrire davantage. Tout ce que le démon écrit durablement est donc sur un disque de **taille fixe**, monté sur `/var/lib/neo-tools`. Plein, il gêne l'agent, pas le serveur. Le service refuse de démarrer si le montage manque.
+
+L'installateur le crée (2 Go, `--tools-disk-size` pour une autre taille). À la main :
+
+```bash
+sudo fallocate -l 2G /var/lib/neo-tools.img
+sudo chmod 0600 /var/lib/neo-tools.img
+sudo mkfs.ext4 -q -m 0 /var/lib/neo-tools.img
+sudo install -d -m 0700 /var/lib/neo-tools
+echo '/var/lib/neo-tools.img /var/lib/neo-tools ext4 loop,nodev,nosuid 0 2' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload && sudo mount /var/lib/neo-tools
+sudo chown neo-tools: /var/lib/neo-tools && sudo chmod 0700 /var/lib/neo-tools
+```
+
+`findmnt /var/lib/neo-tools` doit montrer l'image, y compris après un redémarrage de la machine.
+
+**Le montage échoue ?** Certains serveurs sont eux-mêmes des conteneurs (LXC, OpenVZ) et n'ont pas de périphérique *loop*. Montez alors une petite partition ou un volume dédié au même endroit, avec la même ligne dans `/etc/fstab`. Sinon : `sudo modprobe loop`, puis `sudo dmesg | tail`.
+
+## 3. DNS des outils
+
+Les outils accèdent à Internet, mais pas à votre réseau privé. Le service refuse :
+
+- la machine elle-même (`127.0.0.0/8`, `::1`), donc le port du serveur neo ;
+- les réseaux privés (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`) ;
+- le lien local (`169.254/16`, `fe80::/10`), donc les métadonnées du fournisseur de cloud ;
+- votre tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`).
+
+Seule exception : le résolveur local de systemd (`127.0.0.53` et `127.0.0.54`).
+
+Conséquence : si `/etc/resolv.conf` désigne un résolveur DNS **privé**, les outils ne résolvent plus aucun nom. Pour le savoir, depuis le dossier de l'archive (`~/neo`) :
+
+```bash
+sudo scripts/diagnose-vps.sh      # section « DNS des outils »
+```
+
+Si un résolveur est signalé, deux solutions :
+
+1. **De préférence**, passez par `systemd-resolved` ou par un résolveur public : il n'y a alors rien à ouvrir.
+2. Sinon, ouvrez cette seule adresse : `sudo ./install.sh install --allow-resolvers`. L'ouverture vaut aussi pour les serveurs MCP. C'est le cas de MagicDNS (`100.100.100.100`), quand Tailscale écrit lui-même `/etc/resolv.conf`.
+
+À la main, l'équivalent est une ligne `IPAddressAllow=<adresse>/32` ajoutée par `sudo systemctl edit neo-tools`.
+
+**Ce que l'installateur refuse d'ouvrir** : une adresse de la machine elle-même (`127.0.0.1` d'un `unbound` ou `dnsmasq` local), car elle donnerait accès au serveur neo. **Ce qu'il n'ouvre qu'après confirmation** : un autre appareil du tailnet et `169.254.x`. N'ouvrez pas `169.254.169.254` sans y réfléchir : sur certains clouds, cette adresse donne aussi les identifiants de la machine.
+
+## 4. Recherche web et tâches planifiées
+
+Ces réglages se font dans `/var/lib/neo/config.yaml`, puis `sudo systemctl restart neo`.
+
+**Recherche web.** `web_fetch` marche dès que les outils sont actifs. `web_search` demande un fournisseur et, le plus souvent, sa clé :
+
+```yaml
+web:
+  search:
+    provider: tavily               # ou brave, exa, searxng, duckduckgo
+    api_key_env: TAVILY_API_KEY    # le NOM de la variable, jamais la clé
+```
+
+La clé va dans `/var/lib/neo/.env` (compte `neo`, mode `0600`). Pour l'ajouter sans la laisser dans l'historique du terminal :
+
+```bash
+read -rs -p 'TAVILY_API_KEY: ' K; printf 'TAVILY_API_KEY=%s\n' "$K" | sudo -u neo sh -c 'umask 077; cat >> /var/lib/neo/.env'; unset K
+```
+
+**Tâches planifiées.** Elles ne partent seules que si le planificateur est actif :
+
+```yaml
+cron:
+  enabled: true
+  approval_timeout_s: 1800   # attente d'une approbation avant refus
+  retention_days: 30         # durée de garde des exécutions terminées
+```
+
+Une tâche qui demande une approbation occupe la file des tâches planifiées jusqu'à votre réponse ou l'expiration du délai. Les conversations, elles, continuent.
+
+**Sous-agents.** `delegation.max_children` fixe leur nombre en parallèle (1 à 5, 3 par défaut).
+
+## 5. Vérifier et suivre
+
+```bash
+systemctl status neo neo-tools          # état et mémoire
+journalctl -u neo-tools -n 50           # journal du démon
+sudo scripts/verify-isolation.sh        # depuis ~/neo
+```
+
+- « shell_exec is disabled » dans le journal : le noyau (5.14 au moins) ou la délégation de cgroup manque. Les outils de fichiers marchent, pas les commandes.
+- « execute_code is unavailable » : installez `python3`, puis `sudo systemctl restart neo-tools`.
+- Échec au démarrage sur `TemporaryFileSystem=/dev/shm` : votre version de systemd refuse cette ligne. Dans `sudo systemctl edit neo-tools`, sous `[Service]`, remettez `TemporaryFileSystem=` à vide puis recopiez la ligne d'origine sans `/dev/shm`, et ajoutez `InaccessiblePaths=/dev/shm`. Relancez ensuite la vérification.
+
+## 6. Un démon d'outils par profil
+
+Par défaut, tous les profils partagent un seul démon. Vous pouvez donner à chacun le sien, sous son propre compte Linux : un profil ne lit alors plus les fichiers d'un autre.
+
+```bash
+sudo ./install.sh update --provision-profile recherche   # crée le démon du profil « recherche »
+sudo ./install.sh update --auto-provision                # ou : à la demande, au premier appel d'outil
+sudo neo-provision-profile --list
+sudo neo-provision-profile --remove recherche            # retire le compte ET ses fichiers
+```
+
+L'installateur affiche les lignes à ajouter à `config.yaml`. Nom du profil : lettres minuscules, chiffres, `_` et `-`, 20 caractères au plus. Le profil `default` garde le démon commun.
+
+`--auto-provision` active un service root qui crée ces comptes pour le serveur ; ses garde-fous et son risque restant sont dans le [modèle de menace](../contributing/security/threat-model-provisioner.md).
+
+## 7. Risques à connaître
+
+- **Internet reste ouvert par défaut.** Ce qu'un outil peut lire peut partir vers un site public, y compris dans l'adresse d'une page lue par `web_fetch`, qui ne demande pas d'accord. Pour limiter les commandes : [Réseau et paquets](network-and-packages.md).
+- **Une commande que vous approuvez a les droits du démon.** Sans démon par profil, une commande hostile peut lire les espaces des autres profils ou arrêter le démon. Les plafonds du service protègent le serveur neo.
+- **Une autorisation permanente vaut aussi pour les tâches planifiées**, donc sans personne devant l'écran. Ne mettez dans `tools.allow.always` que des actions exactes que vous acceptez dans ce cas.
+- **Le fournisseur de recherche voit vos requêtes.**
+
+Analyse complète : [modèle de menace des outils](../contributing/security/threat-model-tools.md) et [du web, du code et des tâches planifiées](../contributing/security/threat-model-web-code-cron.md).

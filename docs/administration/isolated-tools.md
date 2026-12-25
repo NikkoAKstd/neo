@@ -1,0 +1,146 @@
+# The agent's isolated tools
+
+The agent never runs a command from the neo server. A separate program, the **tools daemon** (`neo-toolrunner`), does it under another Linux account, `neo-tools`. It sees neither your keys, nor your conversations, nor the configuration.
+
+The [installer](../installation/vps-linux.md) sets all this up. This page explains what it did and what you can adjust.
+
+## 1. What a tool can do
+
+| Tool | What it does | Approval card by default |
+|---|---|---|
+| reading files, searching | in the agent's workspace | no |
+| `write_file`, `patch_file` | writes in that workspace | yes |
+| `shell_exec` | runs a command | yes |
+| `execute_code` | runs a Python script, which can call other tools | yes, with the full code |
+| `web_fetch` | reads a public page | no |
+| `web_search` | searches the web | no |
+
+An *approval card* is the request shown before the action. The rules are changed in [`config.md`](../config.md#tools--isolated-tools).
+
+**Workspace**: one folder per profile, shared by all its conversations. Deleting a conversation deletes no file. Deleting a profile deletes its folder; if that fails, the log says so (`tool workspace of deleted profile … not removed`).
+
+**Limits**: each command has at most 256 MiB of memory, 64 processes and one core. The whole daemon has 400 MiB, 320 tasks and one and a half cores. The file tools have a quota of 200 MiB per workspace.
+
+To change that quota, edit the service's `--quota-bytes` value (it is **not** in `config.yaml`):
+
+```bash
+systemctl cat neo-tools          # copy the full ExecStart= line
+sudo systemctl edit neo-tools    # under [Service]: an empty "ExecStart=" line, then the full edited line
+sudo systemctl restart neo-tools
+```
+
+Keep the `--roots-file` and `--network-file` options of the original line: without them, the open folders and the network limit are no longer read.
+
+## 2. The tools' disk
+
+The quota only counts the file tools: a command can write more. So everything the daemon writes durably is on a **fixed-size** disk, mounted on `/var/lib/neo-tools`. When it is full, it hinders the agent, not the server. The service refuses to start if the mount is missing.
+
+The installer creates it (2 GB, `--tools-disk-size` for another size). By hand:
+
+```bash
+sudo fallocate -l 2G /var/lib/neo-tools.img
+sudo chmod 0600 /var/lib/neo-tools.img
+sudo mkfs.ext4 -q -m 0 /var/lib/neo-tools.img
+sudo install -d -m 0700 /var/lib/neo-tools
+echo '/var/lib/neo-tools.img /var/lib/neo-tools ext4 loop,nodev,nosuid 0 2' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload && sudo mount /var/lib/neo-tools
+sudo chown neo-tools: /var/lib/neo-tools && sudo chmod 0700 /var/lib/neo-tools
+```
+
+`findmnt /var/lib/neo-tools` must show the image, including after the machine restarts.
+
+**The mount fails?** Some servers are themselves containers (LXC, OpenVZ) and have no *loop* device. In that case, mount a small partition or a dedicated volume in the same place, with the same line in `/etc/fstab`. Otherwise: `sudo modprobe loop`, then `sudo dmesg | tail`.
+
+## 3. DNS for the tools
+
+The tools can reach the Internet, but not your private network. The service refuses:
+
+- the machine itself (`127.0.0.0/8`, `::1`), and so the neo server's port;
+- private networks (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`);
+- link-local addresses (`169.254/16`, `fe80::/10`), and so the cloud provider's metadata;
+- your tailnet (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`).
+
+The only exception: systemd's local resolver (`127.0.0.53` and `127.0.0.54`).
+
+As a result, if `/etc/resolv.conf` points to a **private** DNS resolver, the tools can no longer resolve any name. To find out, from the archive's folder (`~/neo`):
+
+```bash
+sudo scripts/diagnose-vps.sh      # section « DNS des outils »
+```
+
+If a resolver is reported, there are two solutions:
+
+1. **Preferably**, use `systemd-resolved` or a public resolver: there is then nothing to open.
+2. Otherwise, open that single address: `sudo ./install.sh install --allow-resolvers`. The opening also applies to the MCP servers. This is the case for MagicDNS (`100.100.100.100`), when Tailscale writes `/etc/resolv.conf` itself.
+
+By hand, the equivalent is an `IPAddressAllow=<address>/32` line added with `sudo systemctl edit neo-tools`.
+
+**What the installer refuses to open**: an address of the machine itself (`127.0.0.1` of a local `unbound` or `dnsmasq`), because it would give access to the neo server. **What it only opens after confirmation**: another device of the tailnet, and `169.254.x`. Think twice before opening `169.254.169.254`: on some clouds, this address also gives out the machine's credentials.
+
+## 4. Web search and scheduled tasks
+
+These settings go in `/var/lib/neo/config.yaml`, followed by `sudo systemctl restart neo`.
+
+**Web search.** `web_fetch` works as soon as the tools are enabled. `web_search` needs a provider and, most often, its key:
+
+```yaml
+web:
+  search:
+    provider: tavily               # or brave, exa, searxng, duckduckgo
+    api_key_env: TAVILY_API_KEY    # the NAME of the variable, never the key
+```
+
+The key goes into `/var/lib/neo/.env` (account `neo`, mode `0600`). To add it without leaving it in the terminal's history:
+
+```bash
+read -rs -p 'TAVILY_API_KEY: ' K; printf 'TAVILY_API_KEY=%s\n' "$K" | sudo -u neo sh -c 'umask 077; cat >> /var/lib/neo/.env'; unset K
+```
+
+**Scheduled tasks.** They only start by themselves if the scheduler is on:
+
+```yaml
+cron:
+  enabled: true
+  approval_timeout_s: 1800   # how long to wait for an approval before refusing
+  retention_days: 30         # how long finished runs are kept
+```
+
+A task that asks for an approval holds the queue of scheduled tasks until you answer or the delay expires. Conversations go on meanwhile.
+
+**Sub-agents.** `delegation.max_children` sets how many run in parallel (1 to 5, 3 by default).
+
+## 5. Checking and monitoring
+
+```bash
+systemctl status neo neo-tools          # state and memory
+journalctl -u neo-tools -n 50           # the daemon's log
+sudo scripts/verify-isolation.sh        # from ~/neo
+```
+
+- "shell_exec is disabled" in the log: the kernel (5.14 at least) or the cgroup delegation is missing. File tools work, commands do not.
+- "execute_code is unavailable": install `python3`, then `sudo systemctl restart neo-tools`.
+- Failure at startup on `TemporaryFileSystem=/dev/shm`: your version of systemd refuses this line. In `sudo systemctl edit neo-tools`, under `[Service]`, reset `TemporaryFileSystem=` to empty, copy the original line without `/dev/shm`, and add `InaccessiblePaths=/dev/shm`. Then run the check again.
+
+## 6. One tools daemon per profile
+
+By default, all profiles share a single daemon. You can give each its own, under its own Linux account: a profile then no longer reads another's files.
+
+```bash
+sudo ./install.sh update --provision-profile research    # creates the daemon of the "research" profile
+sudo ./install.sh update --auto-provision                # or: on demand, at the first tool call
+sudo neo-provision-profile --list
+sudo neo-provision-profile --remove research             # removes the account AND its files
+```
+
+The installer prints the lines to add to `config.yaml`. Profile name: lowercase letters, digits, `_` and `-`, 20 characters at most. The `default` profile keeps the shared daemon.
+
+`--auto-provision` enables a root service that creates these accounts for the server; its safeguards and its remaining risk are in the [threat model](../fr/contributing/security/threat-model-provisioner.md) (in French).
+
+## 7. Risks to know about
+
+- **The Internet stays open by default.** What a tool can read can leave for a public site, including in the address of a page read by `web_fetch`, which does not ask for approval. To limit the commands: [Network and packages](network-and-packages.md).
+- **A command you approve has the daemon's rights.** Without one daemon per profile, a hostile command can read the other profiles' workspaces or stop the daemon. The service's limits protect the neo server.
+- **A permanent authorization also applies to scheduled tasks**, so with nobody in front of the screen. Only put in `tools.allow.always` the exact actions you accept in that case.
+- **The search provider sees your queries.**
+
+Full analysis (in French): [threat model of the tools](../fr/contributing/security/threat-model-tools.md) and [of the web, code and scheduled tasks](../fr/contributing/security/threat-model-web-code-cron.md).

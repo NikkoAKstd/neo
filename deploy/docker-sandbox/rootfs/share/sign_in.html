@@ -1,0 +1,47 @@
+{{define "sign_in.html"}}
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neo</title>
+<style>
+  :root { color-scheme: light dark; --bg: #edf1ee; --text: #111a15; --line: #7f8c85; --field: #fff; --accent: #0f7a43; --ink: #fff; --bad: #a3001b; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0c110e; --text: #e4eae6; --line: #74837a; --field: #080c0a; --accent: #3ddc84; --ink: #07130c; --bad: #ff9a9a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  main { width: min(100%, 340px); }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 20px; }
+  label { display: block; margin-bottom: 6px; }
+  input, button { width: 100%; min-height: 44px; font: inherit; border-radius: 6px; padding: 0 12px; }
+  input { border: 1px solid var(--line); background: var(--field); color: inherit; margin-bottom: 12px; }
+  button { border: 0; background: var(--accent); color: var(--ink); font-weight: 600; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .bad { color: var(--bad); margin: 0 0 12px; }
+  .help { margin: 16px 0 0; font-size: 14px; }
+  code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Neo</h1>
+  {{ if .CustomLogin }}
+  <form method="post" action="{{.ProxyPrefix}}/sign_in">
+    <input type="hidden" name="rd" value="{{.Redirect}}">
+    <input type="hidden" name="username" value="moi@sandbox.local">
+    {{ if eq .StatusCode 400 401 }}<p class="bad" role="alert">Mot de passe refusé.</p>{{ end }}
+    <label for="password">Mot de passe</label>
+    <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
+    <button>Se connecter</button>
+  </form>
+  <p class="help">Pour en créer un nouveau, sur le Mac :<br><code>sbx exec -u root neo neo-sandbox password</code></p>
+  {{ else }}
+  <form method="get" action="{{.ProxyPrefix}}/start">
+    <input type="hidden" name="rd" value="{{.Redirect}}">
+    <button>Se connecter</button>
+  </form>
+  {{ end }}
+</main>
+</body>
+</html>
+{{end}}

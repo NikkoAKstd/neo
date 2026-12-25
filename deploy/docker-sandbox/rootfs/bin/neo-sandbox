@@ -1,0 +1,266 @@
+#!/bin/bash
+# Les services de Neo dans un sandbox Docker (docs/installation/docker-sandboxes.md), et leur administration depuis le Mac :
+#   sbx exec -u root neo neo-sandbox password             nouveau mot de passe de la page web (affiché une fois)
+#   sbx exec -i -u root neo neo-sandbox sso EMAIL... < sso.env    connexion par un fournisseur d'identité ; --off l'arrête
+#   sbx exec -u root neo neo-sandbox network [HÔTE...]    hôtes que les commandes de l'agent peuvent joindre
+#   sbx exec -u root neo neo-sandbox status | logs | restart
+# `serve` est lancé par le kit à chaque démarrage du sandbox (neo.yaml, startup).
+set -euo pipefail
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+STATE=/var/lib/neo # le volume : survit à la suppression du sandbox
+DATA=$STATE/data      # NEO_HOME, au compte neo
+KEYS=$STATE/keys      # clé du coffre : hors du dossier de données, lisible du serveur seul
+ADMIN=$STATE/admin    # à root : page de connexion, réseau des outils
+RUN=/run/neo-sandbox
+LOGS=/var/log/neo-sandbox
+SHARE=/usr/local/share/neo-sandbox
+CLI=/usr/local/libexec/neo/cli
+LOGIN=moi@sandbox.local
+SERVER_UID=10001
+PASSED=(OPENROUTER_API_KEY GITHUB_TOKEN HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy SSL_CERT_FILE)
+
+die() {
+    printf 'neo-sandbox: %s\n' "$*" >&2
+    exit 1
+}
+as_server() { setpriv --reuid "$SERVER_UID" --regid "$SERVER_UID" --clear-groups -- "$@"; }
+restart() { [ ! -r "$RUN/$1.pid" ] || kill "$(cat "$RUN/$1.pid")" 2>/dev/null || true; }
+
+set_password() {
+    local hash
+    hash=$(PW=$1 python3 -W ignore -c 'import crypt, os
+print(crypt.crypt(os.environ["PW"], crypt.mksalt(crypt.METHOD_BLOWFISH, rounds=1 << 12)))')
+    (umask 077 && printf '%s:%s\n' "$LOGIN" "$hash" >"$ADMIN/htpasswd")
+}
+
+prepare() {
+    install -d -m 0755 "$STATE" "$RUN" "$LOGS"
+    install -d -o "$SERVER_UID" -g "$SERVER_UID" -m 0700 "$DATA" "$KEYS"
+    install -d -m 0711 "$ADMIN"
+    [ -s "$KEYS/vault.key" ] || (umask 077 && openssl rand -base64 32 >"$KEYS/vault.key")
+    chown "$SERVER_UID:$SERVER_UID" "$KEYS/vault.key"
+    [ -s "$ADMIN/cookie.key" ] || (umask 077 && openssl rand -hex 16 >"$ADMIN/cookie.key")
+    # La page de connexion exige un compte : au départ, un mot de passe que personne n'a vu.
+    [ -s "$ADMIN/htpasswd" ] || set_password "$(openssl rand -base64 32)"
+    [ -e "$ADMIN/tools-network" ] || printf 'mode allowlist\nallow @registries\nallow github.com\n' >"$ADMIN/tools-network"
+    chmod 0644 "$ADMIN/tools-network"
+    [ -e "$DATA/config.yaml" ] ||
+        install -o "$SERVER_UID" -g "$SERVER_UID" -m 0600 "$SHARE/config.seed.yaml" "$DATA/config.yaml"
+}
+
+# L'environnement du service, que la CLI reprend : seulement ce que neo.yaml déclare, mis entre apostrophes.
+environment() {
+    local v
+    install -o "$SERVER_UID" -g "$SERVER_UID" -m 0600 /dev/null "$RUN/env"
+    for v in "${PASSED[@]}"; do
+        [ -z "${!v:-}" ] || printf "%s='%s'\n" "$v" "${!v//\'/\'\\\'\'}"
+    done >>"$RUN/env"
+    printf 'HOME=%s\nNEO_HOME=%s\nNEO_WEB_DIR=/usr/local/share/neo/web\n' "$DATA" "$DATA" >>"$RUN/env"
+}
+
+# Le projet monté par `sbx run ... ~/projet` est au même chemin que sur le Mac : c'est une racine des outils, sous ce chemin
+# (Zed envoie le même). Sans projet monté, l'agent travaille dans ses espaces privés.
+project() {
+    PROJECT="" TOOLS_UID=10002
+    local dir=${WORKSPACE_DIR:-}
+    { [ -n "$dir" ] && [ -d "$dir" ] && mountpoint -q "$dir"; } || return 0
+    PROJECT=$dir
+    # Les commandes de l'agent ont leur propre compte. S'il ne peut pas écrire dans le projet, elles prennent celui à qui le
+    # projet appartient dans le sandbox : rien n'est changé aux droits de vos fichiers.
+    setpriv --reuid "$TOOLS_UID" --regid "$SERVER_UID" --clear-groups -- test -w "$dir" || TOOLS_UID=1000
+}
+
+# cgroup v2 : un cgroup dont les enfants sont limités ne peut plus contenir de processus. Ceux du sandbox descendent donc dans
+# `init`, comme le fait l'image docker:dind, et le démon d'outils reçoit le sien.
+cgroups() {
+    local cg=/sys/fs/cgroup p i
+    TOOLS_CGROUP=""
+    [ -f $cg/cgroup.controllers ] || return 0
+    mkdir -p $cg/init 2>/dev/null || mount -o remount,rw $cg 2>/dev/null || return 0
+    mkdir -p $cg/init $cg/neo-tools 2>/dev/null || return 0
+    # Des processus naissent pendant qu'on déplace les autres (un terminal qui s'ouvre) : on recommence jusqu'à ce que ça passe.
+    for ((i = 0; i < 50; i++)); do
+        while read -r p; do echo "$p" 2>/dev/null >$cg/init/cgroup.procs || true; done < <(cat $cg/cgroup.procs)
+        if echo "+memory +pids +cpu" 2>/dev/null >$cg/cgroup.subtree_control; then
+            TOOLS_CGROUP=$cg/neo-tools
+            return 0
+        fi
+        sleep 0.1
+    done
+}
+
+run_tools() {
+    local args=(--network-file "$ADMIN/tools-network")
+    [ -z "$PROJECT" ] || args+=(--root "projet:rw:$PROJECT")
+    mkdir -p /run/neo
+    if [ -n "$TOOLS_CGROUP" ]; then
+        # Au redémarrage : rien ne survit au démon précédent, et le cgroup accepte de nouveau un processus.
+        echo 1 >"$TOOLS_CGROUP/cgroup.kill"
+        echo "-memory -pids -cpu" >"$TOOLS_CGROUP/cgroup.subtree_control"
+        echo "$BASHPID" >"$TOOLS_CGROUP/cgroup.procs"
+    else
+        echo "neo-sandbox: pas de cgroup v2 à confier (capacité privileged@1 refusée ?) : l'agent n'a pas de shell"
+    fi
+    exec env -i PATH=/usr/local/bin:/usr/bin:/bin NEO_TOOLS_UID="$TOOLS_UID" NEO_TOOLS_CGROUP="$TOOLS_CGROUP" \
+        NEO_TOOLS_NETWORK_FILE=1 neo-tools-entrypoint "${args[@]}"
+}
+
+run_server() {
+    exec setpriv --reuid "$SERVER_UID" --regid "$SERVER_UID" --clear-groups --no-new-privs -- \
+        env -i PATH=/usr/local/bin:/usr/bin:/bin sh -c 'set -a; . /run/neo-sandbox/env; set +a; exec neo-server'
+}
+
+run_front() {
+    local prefer=false
+    set -a
+    OAUTH2_PROXY_COOKIE_SECRET=$(cat "$ADMIN/cookie.key")
+    OAUTH2_PROXY_COOKIE_NAME=_neo
+    OAUTH2_PROXY_COOKIE_SECURE=false # http://localhost ; à mettre à true dans sso.env derrière un Ingress en HTTPS
+    OAUTH2_PROXY_COOKIE_SAMESITE=lax
+    if [ -s "$ADMIN/sso.env" ]; then
+        OAUTH2_PROXY_REVERSE_PROXY=true
+        OAUTH2_PROXY_SKIP_PROVIDER_BUTTON=true
+        prefer=true # l'identité est l'adresse e-mail, pas l'identifiant interne du fournisseur
+        # shellcheck disable=SC1090,SC1091
+        . "$ADMIN/sso.env"
+        OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE=$ADMIN/emails
+    else
+        OAUTH2_PROXY_HTPASSWD_FILE=$ADMIN/htpasswd
+        # Aucun fournisseur d'identité : valeurs exigées mais inutilisées, et aucun e-mail n'est admis par là.
+        OAUTH2_PROXY_CLIENT_ID=none
+        OAUTH2_PROXY_CLIENT_SECRET=none
+        OAUTH2_PROXY_EMAIL_DOMAINS=none.invalid
+    fi
+    # Après sso.env : le serveur croit l'en-tête d'identité, il est donc toujours réécrit ici, jamais repris du navigateur.
+    OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180
+    OAUTH2_PROXY_UPSTREAMS=http://127.0.0.1:9119
+    OAUTH2_PROXY_CUSTOM_TEMPLATES_DIR=$SHARE
+    OAUTH2_PROXY_PASS_USER_HEADERS=true
+    OAUTH2_PROXY_PREFER_EMAIL_TO_USER=$prefer
+    OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS=true
+    set +a
+    exec oauth2-proxy
+}
+
+# Relance un service qui s'arrête ; son numéro de processus sert à `restart` et à `status`.
+keep() {
+    local name=$1 child=""
+    trap '[ -z "$child" ] || kill "$child" 2>/dev/null; exit 0' TERM INT
+    while :; do
+        "run_$name" >>"$LOGS/$name.log" 2>&1 &
+        child=$!
+        echo "$child" >"$RUN/$name.pid"
+        wait "$child" || true
+        rm -f "${RUN:?}/${name:?}.pid"
+        sleep 1
+    done
+}
+
+serve() {
+    local s
+    prepare
+    exec 9>"$RUN/lock"
+    flock -n 9 || exit 0 # déjà lancé
+    rm -f "${RUN:?}/ready"
+    environment
+    project
+    cgroups
+    # La racine côté serveur : config.yaml et le démon doivent dire la même chose, et le projet peut changer d'un sandbox à l'autre.
+    if [ -n "$PROJECT" ]; then
+        cp -p "$DATA/config.yaml" "$RUN/config.before"
+        (cd / && as_server /usr/local/libexec/neo/project-root "$DATA/config.yaml" "$PROJECT" &&
+            as_server "$CLI" config validate) >"$LOGS/config.log" 2>&1 || {
+            cp -p "$RUN/config.before" "$DATA/config.yaml"
+            echo "neo-sandbox: le dossier du projet n'a pas pu être déclaré, config.yaml est inchangé" >>"$LOGS/config.log"
+        }
+    fi
+    trap 'kill $(jobs -p) 2>/dev/null; wait; exit 0' TERM INT
+    for s in tools server front; do
+        : >"$LOGS/$s.log"
+        keep "$s" 9>&- &
+    done
+    touch "$RUN/ready"
+    wait
+}
+
+password() {
+    local pw
+    prepare
+    [ ! -s "$ADMIN/sso.env" ] || die "la connexion passe par le fournisseur d'identité ; pour revenir au mot de passe : neo-sandbox sso --off"
+    pw=$(openssl rand -base64 18 | tr '+/' '-_')
+    set_password "$pw"
+    # Un nouveau mot de passe ferme aussi les sessions déjà ouvertes.
+    (umask 077 && openssl rand -hex 16 >"$ADMIN/cookie.key")
+    restart front
+    printf 'Mot de passe de Neo, affiché cette fois seulement : %s\n' "$pw"
+}
+
+sso() {
+    local e
+    if [ "${1:-}" = --off ]; then
+        prepare
+        rm -f "${ADMIN:?}/sso.env" "${ADMIN:?}/emails"
+        (cd / && as_server "$CLI" config set auth.allowed_logins "[\"$LOGIN\"]")
+        restart server
+        restart front
+        echo "Connexion par mot de passe : neo-sandbox password en crée un."
+        return
+    fi
+    [ $# -gt 0 ] || die "sso attend au moins une adresse e-mail admise, et la configuration sur l'entrée standard (sso.env)"
+    for e in "$@"; do [[ $e =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || die "adresse refusée : $e"; done
+    prepare
+    # Des affectations NOM=valeur seulement, mises entre apostrophes : ce fichier est relu par le shell de root.
+    (umask 077 && sed -n "s/^\(OAUTH2_PROXY_[A-Z0-9_]*\)=\([^']*\)\$/\1='\2'/p" >"$ADMIN/sso.new")
+    [ -s "$ADMIN/sso.new" ] || die "aucune variable OAUTH2_PROXY_* reçue"
+    printf '%s\n' "$@" >"$ADMIN/emails"
+    (cd / && as_server "$CLI" config set auth.allowed_logins "$(printf '%s\n' "$@" | jq -Rnc '[inputs]')")
+    mv "$ADMIN/sso.new" "$ADMIN/sso.env"
+    restart server
+    restart front
+    echo "Connexion par le fournisseur d'identité, pour : $*"
+}
+
+network() {
+    local h
+    for h in "$@"; do [[ $h =~ ^(@[a-z]+|[A-Za-z0-9.-]+(:[0-9]+)?)$ ]] || die "hôte refusé : $h"; done
+    if [ $# -gt 0 ]; then
+        prepare
+        for h in "$@"; do
+            grep -qxF "allow $h" "$ADMIN/tools-network" || echo "allow $h" >>"$ADMIN/tools-network"
+        done
+        restart tools
+        echo "Le pare-feu de Docker garde le dernier mot, sur le Mac : sbx policy allow network HÔTE" >&2
+    fi
+    sed -n 's/^allow //p' "$ADMIN/tools-network"
+}
+
+status() {
+    local s
+    for s in tools server front; do
+        if [ -r "$RUN/$s.pid" ] && kill -0 "$(cat "$RUN/$s.pid")" 2>/dev/null; then
+            echo "$s : en marche"
+        else
+            echo "$s : arrêté"
+        fi
+    done
+    if [ -s "$ADMIN/sso.env" ]; then
+        echo "connexion : fournisseur d'identité"
+    else
+        echo "connexion : mot de passe (neo-sandbox password en crée un nouveau)"
+    fi
+}
+
+[ "$(id -u)" = 0 ] || die "à lancer en root : sbx exec -u root neo neo-sandbox ${1:-}"
+case "${1:-}" in
+    serve) serve ;;
+    password) password ;;
+    sso) shift && sso "$@" ;;
+    network) shift && network "$@" ;;
+    status) status ;;
+    logs) tail -n "${2:-40}" "$LOGS"/*.log ;;
+    restart) for s in tools server front; do restart $s; done ;;
+    *)
+        sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+        exit 2
+        ;;
+esac

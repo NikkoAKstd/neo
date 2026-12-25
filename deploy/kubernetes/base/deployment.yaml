@@ -1,0 +1,79 @@
+# La BASE : le serveur seul, en loopback du pod (127.0.0.1:9119). Elle ne s'applique pas telle quelle : une variante
+# (../tailscale ou ../ingress) y ajoute le conteneur qui authentifie les personnes et les amène jusqu'à lui, le
+# ConfigMap `neo-config` (config.yaml de départ) et le Secret `neo-llm` (clés des modèles).
+# Redémarrer depuis la WebUI (Réglages > Système) fait sortir le serveur avec le code 75 : le kubelet relance le conteneur.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: neo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: neo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: neo
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Premier démarrage : pose le config.yaml de départ, sans jamais écraser celui du volume.
+        - name: seed-config
+          image: neo
+          command:
+            - sh
+            - -c
+            - 'if [ ! -f /data/config.yaml ]; then cp /seed/config.yaml /data/config.yaml && echo "config.yaml posé"; else echo "config.yaml déjà présent"; fi'
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: seed, mountPath: /seed, readOnly: true }
+      containers:
+        - name: neo
+          image: neo
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          envFrom:
+            - secretRef:
+                name: neo-llm
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+          # Le serveur n'écoute qu'en loopback : le kubelet ne l'atteint pas par le réseau, d'où `exec`.
+          startupProbe:
+            exec:
+              command: [curl, -fsS, --max-time, "3", -o, /dev/null, "http://127.0.0.1:9119/api/status"]
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: [curl, -fsS, --max-time, "3", -o, /dev/null, "http://127.0.0.1:9119/api/status"]
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: [curl, -fsS, --max-time, "3", -o, /dev/null, "http://127.0.0.1:9119/api/status"]
+            periodSeconds: 10
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: neo-data
+        - name: seed
+          configMap:
+            name: neo-config

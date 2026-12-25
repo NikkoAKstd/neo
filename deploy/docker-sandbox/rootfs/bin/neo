@@ -1,0 +1,15 @@
+#!/bin/sh
+# La CLI `neo` du sandbox : elle tourne sous le compte du service, sur les mêmes sessions et les mêmes réglages que la WebUI.
+# Aucune option n'est lue ici : `sbx exec -i <sandbox> neo acp` passe tel quel (un éditeur parle sur stdin/stdout).
+cli=/usr/local/libexec/neo/cli
+i=0
+while [ ! -r /run/neo-sandbox/ready ]; do
+    i=$((i + 1))
+    [ "$i" -le 150 ] || { echo "neo: les services du sandbox n'ont pas démarré ; voir : sbx exec -u root <sandbox> neo-sandbox logs" >&2; exit 1; }
+    sleep 0.2
+done
+case "$(id -u)" in
+    10001) exec "$cli" "$@" ;;
+    0) exec setpriv --reuid 10001 --regid 10001 --clear-groups -- "$cli" "$@" ;;
+    *) exec sudo -n -u neo -g neo "$cli" "$@" ;;
+esac

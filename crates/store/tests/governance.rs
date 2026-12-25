@@ -1,0 +1,166 @@
+//! Journal d'audit chaîné, annuaire, propriétaires de sessions, purge et copie de la base.
+
+use neo_store::{AuditQuery, NewAudit, NewMessage, NewSession, Role, Store};
+
+fn new_session() -> NewSession {
+    NewSession {
+        model: "m".into(),
+        system_prompt: "sys".into(),
+        tools_json: "[]".into(),
+        mcp_tools_json: "[]".into(),
+        cwd: None,
+    }
+}
+
+fn open() -> (Store, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("neo.db")).unwrap();
+    (store, dir)
+}
+
+fn audit(actor: &str, action: &str) -> NewAudit {
+    NewAudit {
+        actor: actor.into(),
+        action: action.into(),
+        target: "t".into(),
+        outcome: String::new(),
+        detail: serde_json::json!({"k": 1}),
+    }
+}
+
+#[tokio::test]
+async fn the_audit_chain_detects_a_tampered_row() {
+    let (store, _dir) = open();
+    for i in 0..5 {
+        store
+            .audit_append(audit("alice", &format!("config.write.{i}")))
+            .await
+            .unwrap();
+    }
+    let check = store.audit_verify().await.unwrap();
+    assert_eq!((check.entries, check.broken_at), (5, None));
+    let rows = store
+        .audit_list(AuditQuery {
+            action: Some("config.".into()),
+            limit: 3,
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows[0].id > rows[1].id);
+    assert_eq!(rows[0].outcome, "ok");
+
+    // Quelqu'un réécrit une ligne directement dans la base.
+    store
+        .exec_for_tests("UPDATE audit_log SET actor = 'mallory' WHERE id = 3", &[])
+        .unwrap();
+    let check = store.audit_verify().await.unwrap();
+    assert_eq!(check.broken_at, Some(3));
+}
+
+#[tokio::test]
+async fn pruning_keeps_the_rest_of_the_chain_valid() {
+    let (store, _dir) = open();
+    for _ in 0..3 {
+        store.audit_append(audit("a", "x")).await.unwrap();
+    }
+    let n = store.audit_prune(i64::MAX).await.unwrap();
+    assert_eq!(n, 3);
+    store.audit_append(audit("a", "y")).await.unwrap();
+    assert_eq!(store.audit_verify().await.unwrap().broken_at, None);
+}
+
+#[tokio::test]
+async fn users_are_seen_disabled_and_purged_with_their_sessions() {
+    let (store, _dir) = open();
+    let u = store
+        .user_seen("Alice@ex.com", Some(vec!["staff".into()]))
+        .await
+        .unwrap();
+    assert_eq!(u.groups, vec!["staff".to_owned()]);
+    // Une visite sans groupes connus garde les derniers.
+    let u = store.user_seen("alice@ex.com", None).await.unwrap();
+    assert_eq!(u.groups, vec!["staff".to_owned()]);
+    store.user_set_disabled("alice@ex.com", true).await.unwrap();
+    assert!(
+        store
+            .user_get("ALICE@ex.com")
+            .await
+            .unwrap()
+            .unwrap()
+            .disabled
+    );
+
+    let s = store.create_session(new_session()).await.unwrap();
+    store.session_claim(&s.id, "alice@ex.com").await.unwrap();
+    store.session_claim(&s.id, "bob@ex.com").await.unwrap(); // déjà prise
+    assert_eq!(
+        store.session_owner(&s.id).await.unwrap().as_deref(),
+        Some("alice@ex.com")
+    );
+    store
+        .append_message(
+            &s.id,
+            NewMessage {
+                role: Role::User,
+                content: "bonjour".into(),
+                tool_calls_json: None,
+                tool_call_id: None,
+                interrupted: false,
+                display_kind: None,
+            },
+        )
+        .await
+        .unwrap();
+    let export = store.export_user("alice@ex.com").await.unwrap();
+    assert_eq!(export["sessions"][0]["messages"][0]["content"], "bonjour");
+
+    store
+        .user_ledger_add("alice@ex.com", "m", 10, 5, 7)
+        .await
+        .unwrap();
+    assert_eq!(
+        store.user_ledger_today("alice@ex.com").await.unwrap(),
+        vec![("m".into(), 10, 5, 7)]
+    );
+
+    assert_eq!(store.purge_user("alice@ex.com").await.unwrap(), 1);
+    assert!(store.get_session(&s.id).await.is_err());
+    assert!(store.user_get("alice@ex.com").await.unwrap().is_none());
+    assert!(store
+        .user_ledger_today("alice@ex.com")
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn old_unpinned_sessions_are_purged_and_the_database_is_snapshotted() {
+    let (store, dir) = open();
+    let a = store.create_session(new_session()).await.unwrap();
+    let b = store.create_session(new_session()).await.unwrap();
+    store
+        .update_session_flags(
+            &b.id,
+            neo_store::SessionPatch {
+                pinned: Some(true),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let gone = store.purge_sessions_before(i64::MAX, vec![]).await.unwrap();
+    assert_eq!(gone, vec![a.id.0.clone()]);
+    assert!(store.get_session(&b.id).await.is_ok());
+
+    let dest = dir.path().join("copy.db");
+    if neo_store::testing_on_postgres() {
+        // No SQLite snapshot of a PostgreSQL database: pg_dump's job.
+        assert!(store.snapshot_to(&dest).await.is_err());
+        return;
+    }
+    store.snapshot_to(&dest).await.unwrap();
+    let copy = Store::open(&dest).unwrap();
+    assert!(copy.get_session(&b.id).await.is_ok());
+}

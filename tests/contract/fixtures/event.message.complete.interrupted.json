@@ -1,0 +1,48 @@
+{
+  "source": "tests/contract/recorded/interrupt_during_tool.jsonl:26",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "message.complete",
+      "session_id": "e36fa02b",
+      "payload": {
+        "text": null,
+        "usage": {
+          "model": "fake-model",
+          "input": 10,
+          "output": 0,
+          "reasoning": 0,
+          "prompt": 10,
+          "completion": 0,
+          "total": 10,
+          "calls": 1,
+          "context_used": 10,
+          "context_max": 256000,
+          "context_percent": 0,
+          "context_source": "provider_usage",
+          "context_estimated": false,
+          "compressions": 0,
+          "avg_latency_s": 0.0,
+          "active_subagents": 0
+        },
+        "status": "interrupted",
+        "persisted_turn": {
+          "row_ids": [
+            27,
+            28,
+            29,
+            30
+          ],
+          "complete": false,
+          "user_row_id": 27,
+          "user_row_ids": [
+            27
+          ]
+        }
+      },
+      "seq": 12
+    }
+  }
+}

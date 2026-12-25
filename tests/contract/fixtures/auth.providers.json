@@ -1,0 +1,17 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/NativeAuthClientTests.swift:918",
+  "kind": "static",
+  "frame": {
+    "providers": [
+      {
+        "name": "self-hosted",
+        "display_name": "Self-Hosted",
+        "supports_password": false
+      }
+    ],
+    "auth_flows": [
+      "cookie",
+      "native_pkce"
+    ]
+  }
+}

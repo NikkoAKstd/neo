@@ -1,0 +1,137 @@
+# Installer neo sur votre poste (Mac, Linux)
+
+**Pour qui** : vous voulez neo dans votre **terminal** ou votre **éditeur**, sans serveur. C'est aussi la façon la plus rapide de l'essayer.
+
+Vos conversations, vos réglages et vos clés sont dans un dossier de votre poste, `~/.neo`.
+
+**Ce que ce mode ne donne pas** :
+
+- **Pas d'outils isolés.** La conversation, la mémoire et les skills marchent dans le terminal, mais l'agent n'y a ni fichiers ni commandes. Dans un éditeur, il en a, et ils tournent **sous votre compte** : lisez [ce qui vous protège](../editors.md#où-lagent-travaille).
+- **Pas de tâches planifiées** tant que `neo-server` ne tourne pas.
+
+Pour des outils isolés sur votre poste : [Docker Sandboxes](docker-sandboxes.md). Pour tout avoir en permanence : [serveur Linux](vps-linux.md).
+
+## Ce qu'il vous faut
+
+- Un Mac (Apple Silicon ou Intel), ou un Linux `x86_64`.
+- Une clé d'API pour un modèle, ou un modèle local comme Ollama.
+
+Il n'y a pas de version Windows : utilisez [Docker Sandboxes](docker-sandboxes.md).
+
+## Installer
+
+### Sur un Mac
+
+```bash
+curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | bash
+```
+
+Le script vérifie l'archive, puis pose `neo` et `neo-server` dans `~/.local/bin` et l'interface web dans `~/.local/share/neo/web`. Pour un autre dossier : `| bash -s -- --prefix DOSSIER`. Si `~/.local/bin` n'est pas dans votre `PATH`, il affiche la ligne à ajouter.
+
+### Sur Linux
+
+Sans `--download-only`, le script installe le service complet du [mode serveur](vps-linux.md). Pour la CLI seule :
+
+```bash
+curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | bash -s -- --download-only
+mkdir -p ~/.local/bin
+install -m 0755 ~/neo/bin/neo ~/.local/bin/neo
+```
+
+### Depuis les sources
+
+Pour une autre architecture, ou pour modifier le code. Il faut Rust (version de `rust-toolchain.toml`) et un compilateur C.
+
+```bash
+cargo build --release -p neo-cli
+install -m 0755 target/release/neo ~/.local/bin/neo
+```
+
+### Régler le modèle
+
+```bash
+neo setup
+```
+
+Cet assistant demande le fournisseur, la clé et le modèle par défaut. La clé va dans `~/.neo/.env`.
+
+## Vérifier que ça marche
+
+```bash
+neo doctor                  # dossier, configuration, base, clé du modèle
+neo -q "bonjour" -Q         # une question, la réponse seule
+neo                         # la conversation interactive ; /help liste les commandes
+```
+
+## Dans votre éditeur
+
+VS Code, Zed, JetBrains et tout éditeur compatible ACP : [neo dans un éditeur](../editors.md). Pour Zed, par exemple : `neo acp install zed`.
+
+## Piloter un neo installé ailleurs
+
+Si neo tourne déjà sur votre serveur, la CLI peut lui parler depuis votre poste, sans clé ni base locale :
+
+```bash
+neo --server https://neo.<tailnet>.ts.net
+```
+
+La conversation et les outils restent sur le serveur. Il faut Tailscale sur les deux machines. Détail : [serveur distant](../cli.md#serveur-distant--neo---server).
+
+## L'interface web sur votre poste
+
+`neo-server` sert la page, mais il ne laisse entrer personne sans identité vérifiée : ouvrir `http://127.0.0.1:9119` directement ne marche pas. Il faut Tailscale sur le poste.
+
+1. Ajoutez votre login Tailscale à `~/.neo/config.yaml` :
+
+   ```yaml
+   auth:
+     allowed_logins: ["vous@example.com"]
+   ```
+
+2. Lancez le serveur (sur un Mac, l'installation a posé l'interface ici) :
+
+   ```bash
+   NEO_WEB_DIR=~/.local/share/neo/web neo-server
+   ```
+
+3. Publiez-le dans votre tailnet, jamais avec `funnel` :
+
+   ```bash
+   tailscale serve --bg 9119
+   tailscale serve status        # l'adresse à ouvrir
+   ```
+
+Sur un Linux installé avec `--download-only`, les programmes sont dans `~/neo/bin` et l'interface dans `~/neo/web`.
+
+## Mettre à jour
+
+- **Mac** : `neo update --check`, puis `neo update`.
+- **Linux, CLI seule** : refaites l'installation. N'utilisez pas `neo update` : il installerait le service complet.
+- **Depuis les sources** : `git pull`, puis recompilez.
+
+Sauvegardez avant avec `neo backup`.
+
+## Revenir en arrière
+
+- **Mac** : `neo update --tag vX.Y.Z`.
+- **Linux** : ajoutez `--tag vX.Y.Z` après `--download-only`.
+
+Une version plus ancienne refuse une base déjà convertie par une version plus récente. Il faut alors restaurer la sauvegarde faite avant : `neo restore <archive> --force`.
+
+## Désinstaller
+
+Il n'y a pas de script. Supprimez les fichiers :
+
+```bash
+rm ~/.local/bin/neo ~/.local/bin/neo-server       # Linux, CLI seule : neo uniquement
+rm -r ~/.local/share/neo                          # l'interface web (Mac)
+```
+
+Vos données restent dans `~/.neo` ; supprimez ce dossier pour tout effacer, conversations et clés comprises.
+
+## Et ensuite
+
+- [La ligne de commande](../cli.md)
+- [Neo dans un éditeur](../editors.md)
+- [Configurer les modèles et les budgets](../config.md)
+- [Dépannage](../troubleshooting.md)

@@ -1,0 +1,505 @@
+//! Mode de déploiement (`deployment.mode` : `personal` ou `enterprise`) et les réglages qui en dépendent :
+//! métriques Prometheus (`metrics`), journal d'audit (`audit`), copies de la base (`db_backup`), durée de
+//! conservation des conversations (`retention`) et réglages propres à l'entreprise (`enterprise`).
+//!
+//! Le mode ne fait que changer des **valeurs par défaut** et rendre **obligatoires** quelques garde-fous :
+//!
+//! | | `personal` (défaut) | `enterprise` |
+//! |---|---|---|
+//! | métriques `/metrics` | désactivées (opt-in) | actives |
+//! | journal d'audit | actif, désactivable | toujours actif |
+//! | sessions de chaque login | toutes visibles (un seul opérateur) | chacun voit les siennes (admins : toutes) |
+//! | rôles par groupes de l'IdP | non | oui (`enterprise.group_roles`) |
+//! | limite de requêtes et budgets par login | non | oui |
+//!
+//! Tout est au plancher de config : l'outil `config` de l'agent n'y touche jamais.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::config::{login_matches, ConfigError, Role};
+
+/// `deployment.mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeploymentMode {
+    /// Un opérateur (et quelques proches de confiance) : rien ne contraint l'usage individuel.
+    #[default]
+    Personal,
+    /// Une organisation : cloisonnement par login, rôles par groupes, audit obligatoire.
+    #[serde(alias = "corp")]
+    Enterprise,
+}
+
+impl DeploymentMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeploymentMode::Personal => "personal",
+            DeploymentMode::Enterprise => "enterprise",
+        }
+    }
+    pub fn is_enterprise(self) -> bool {
+        self == DeploymentMode::Enterprise
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeploymentSettings {
+    pub mode: DeploymentMode,
+}
+
+// ------------------------------------------------------------------ metrics
+
+/// `metrics` : un point `GET /metrics` au format texte Prometheus.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MetricsSettings {
+    /// Absent : actif en `enterprise`, inactif en `personal`.
+    pub enabled: Option<bool>,
+    /// NOM de la variable (`.env`) d'un jeton exigé en `Authorization: Bearer` pour lire `/metrics`. Absent :
+    /// seule l'authentification habituelle (identité du proxy) protège le point.
+    pub token_env: Option<String>,
+}
+
+impl MetricsSettings {
+    pub fn active(&self, mode: DeploymentMode) -> bool {
+        self.enabled.unwrap_or(mode.is_enterprise())
+    }
+    fn validate(&self) -> Result<(), ConfigError> {
+        if let Some(t) = &self.token_env {
+            if !crate::secrets::valid_secret_name(t) {
+                return Err(ConfigError::Invalid(
+                    "metrics: token_env must name an environment variable (letters, digits, _)"
+                        .into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+// ------------------------------------------------------------------ audit
+
+/// `audit` : journal d'audit, dans la base (table `audit_log`, chaînée par empreintes) et, au choix, dans un
+/// fichier JSON Lines (pour un SIEM).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AuditSettings {
+    /// `false` ne vaut qu'en `personal` : en `enterprise` le journal est toujours tenu.
+    pub enabled: bool,
+    /// Jours de conservation dans la base (0 : pour toujours). En `enterprise`, au moins 30.
+    pub retention_days: u32,
+    /// Fichier JSON Lines (chemin absolu) qui reçoit aussi chaque entrée, une ligne par événement.
+    pub file: Option<PathBuf>,
+}
+
+impl Default for AuditSettings {
+    fn default() -> Self {
+        AuditSettings {
+            enabled: true,
+            retention_days: 365,
+            file: None,
+        }
+    }
+}
+
+impl AuditSettings {
+    pub fn active(&self, mode: DeploymentMode) -> bool {
+        self.enabled || mode.is_enterprise()
+    }
+    fn validate(&self, mode: DeploymentMode) -> Result<(), ConfigError> {
+        let bad = |m: &str| Err(ConfigError::Invalid(format!("audit: {m}")));
+        if self.retention_days > 36_500 {
+            return bad("retention_days must be at most 36500");
+        }
+        if mode.is_enterprise() && self.retention_days != 0 && self.retention_days < 30 {
+            return bad("in enterprise mode, retention_days must be 0 (forever) or at least 30");
+        }
+        if let Some(f) = &self.file {
+            if !f.is_absolute() || f.to_string_lossy().contains("..") {
+                return bad("file must be an absolute path");
+            }
+        }
+        Ok(())
+    }
+}
+
+// ------------------------------------------------------------------ db_backup
+
+/// `db_backup` : copie cohérente de la base SQLite (`VACUUM INTO`) toutes les `interval_h` heures, dans
+/// `dir` (par défaut `<données>/backups/db`), en gardant les `keep` dernières.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DbBackupSettings {
+    pub enabled: bool,
+    pub interval_h: u32,
+    pub keep: u32,
+    pub dir: Option<PathBuf>,
+}
+
+impl Default for DbBackupSettings {
+    fn default() -> Self {
+        DbBackupSettings {
+            enabled: false,
+            interval_h: 24,
+            keep: 7,
+            dir: None,
+        }
+    }
+}
+
+impl DbBackupSettings {
+    fn validate(&self) -> Result<(), ConfigError> {
+        let bad = |m: &str| Err(ConfigError::Invalid(format!("db_backup: {m}")));
+        if !(1..=720).contains(&self.interval_h) {
+            return bad("interval_h must be 1..=720");
+        }
+        if !(1..=365).contains(&self.keep) {
+            return bad("keep must be 1..=365");
+        }
+        if let Some(d) = &self.dir {
+            if !d.is_absolute() || d.to_string_lossy().contains("..") {
+                return bad("dir must be an absolute path");
+            }
+        }
+        Ok(())
+    }
+}
+
+// ------------------------------------------------------------------ retention
+
+/// `retention` : supprime les conversations inactives depuis `sessions_days` jours (0 : jamais). Les sessions
+/// épinglées ne sont jamais supprimées.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RetentionSettings {
+    pub sessions_days: u32,
+}
+
+impl RetentionSettings {
+    fn validate(&self) -> Result<(), ConfigError> {
+        if self.sessions_days != 0 && !(7..=36_500).contains(&self.sessions_days) {
+            return Err(ConfigError::Invalid(
+                "retention: sessions_days must be 0 (keep) or 7..=36500".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+// ------------------------------------------------------------------ enterprise
+
+/// Rôles donnés par les groupes de l'IdP (en-tête `enterprise.groups_header`). Le rôle le plus strict gagne,
+/// comme pour `auth.readers` / `auth.operators`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GroupRoles {
+    pub admins: Vec<String>,
+    pub operators: Vec<String>,
+    pub readers: Vec<String>,
+}
+
+/// `enterprise` : ce qui ne s'applique qu'en `deployment.mode: enterprise`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EnterpriseSettings {
+    /// En-tête (posé par le proxy d'authentification, lu seulement en loopback) qui porte les groupes du login,
+    /// séparés par des virgules. oauth2-proxy : `x-forwarded-groups`.
+    pub groups_header: Option<String>,
+    pub group_roles: GroupRoles,
+    /// Administrateurs déclarés par login (même syntaxe que `allowed_logins`), sans passer par un groupe :
+    /// pour démarrer, ou sans IdP qui transmet les groupes.
+    pub admins: Vec<String>,
+    /// Un login sans groupe reconnu : `admin`, `operator` ou `reader`. Défaut : `operator` (un administrateur se
+    /// déclare, il ne se devine pas).
+    pub default_role: String,
+    /// Chaque login ne voit que ses sessions (les administrateurs voient tout). Défaut : oui.
+    pub session_isolation: bool,
+    /// Requêtes REST et WebSocket par minute et par login (0 : sans limite).
+    pub rate_limit_per_min: u32,
+    /// Jetons (entrée + sortie) par jour UTC et par login (0 : sans limite).
+    pub user_daily_tokens: u64,
+    /// Dollars par jour UTC et par login (0 : sans limite).
+    pub user_daily_usd: f64,
+    /// Plafonds propres à certains logins (même syntaxe que `allowed_logins`).
+    pub user_limits: BTreeMap<String, UserLimit>,
+    /// Provisionnement SCIM 2.0 par l'IdP (`/scim/v2`).
+    pub scim: ScimSettings,
+}
+
+/// `enterprise.scim` : l'IdP (Okta, Entra ID…) crée, désactive et range dans des groupes les logins par
+/// SCIM 2.0, sur `/scim/v2/Users` et `/scim/v2/Groups`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ScimSettings {
+    pub enabled: bool,
+    /// NOM de la variable (`.env`) du jeton que l'IdP envoie en `Authorization: Bearer`. Obligatoire.
+    pub token_env: Option<String>,
+    /// Seuls les logins provisionnés (et actifs) par SCIM sont admis ; les logins de `enterprise.admins`
+    /// le sont toujours (pour ne jamais s'enfermer dehors).
+    pub require_provisioned: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UserLimit {
+    pub daily_tokens: Option<u64>,
+    pub daily_usd: Option<f64>,
+}
+
+impl Eq for UserLimit {}
+
+impl Default for EnterpriseSettings {
+    fn default() -> Self {
+        EnterpriseSettings {
+            groups_header: None,
+            group_roles: GroupRoles::default(),
+            admins: Vec::new(),
+            default_role: "operator".into(),
+            session_isolation: true,
+            rate_limit_per_min: 0,
+            user_daily_tokens: 0,
+            user_daily_usd: 0.0,
+            user_limits: BTreeMap::new(),
+            scim: ScimSettings::default(),
+        }
+    }
+}
+
+impl Eq for EnterpriseSettings {}
+
+pub fn parse_role(s: &str) -> Option<Role> {
+    match s {
+        "admin" => Some(Role::Admin),
+        "operator" => Some(Role::Operator),
+        "reader" => Some(Role::Reader),
+        _ => None,
+    }
+}
+
+impl EnterpriseSettings {
+    fn validate(&self) -> Result<(), ConfigError> {
+        let bad = |m: &str| Err(ConfigError::Invalid(format!("enterprise: {m}")));
+        if let Some(h) = &self.groups_header {
+            if h.is_empty()
+                || h.len() > 64
+                || !h
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            {
+                return bad("groups_header must be an HTTP header name");
+            }
+        }
+        if parse_role(&self.default_role).is_none() {
+            return bad("default_role must be admin, operator or reader");
+        }
+        if self.admins.iter().any(|a| a.is_empty() || a.len() > 256) {
+            return bad("admins must be logins or *@domain");
+        }
+        let g = &self.group_roles;
+        for name in g.admins.iter().chain(&g.operators).chain(&g.readers) {
+            if name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+                return bad("group names must be 1..=256 printable characters");
+            }
+        }
+        if !self.user_daily_usd.is_finite() || self.user_daily_usd < 0.0 {
+            return bad("user_daily_usd must be a positive number");
+        }
+        if self.scim.enabled {
+            match &self.scim.token_env {
+                Some(t) if crate::secrets::valid_secret_name(t) => {}
+                _ => {
+                    return bad(
+                        "scim.enabled needs scim.token_env (the NAME of an environment variable)",
+                    )
+                }
+            }
+        } else if self.scim.require_provisioned {
+            return bad("scim.require_provisioned needs scim.enabled");
+        }
+        for (k, l) in &self.user_limits {
+            if k.is_empty() || k.len() > 256 {
+                return bad("user_limits keys must be logins or *@domain");
+            }
+            if l.daily_usd.is_some_and(|v| !v.is_finite() || v < 0.0) {
+                return bad("user_limits.*.daily_usd must be a positive number");
+            }
+        }
+        Ok(())
+    }
+
+    /// Le rôle donné par les groupes : le plus strict des groupes reconnus ; sans groupe reconnu,
+    /// `default_role`.
+    pub fn role_from_groups(&self, groups: &[String]) -> Role {
+        let has = |list: &[String]| {
+            groups
+                .iter()
+                .any(|g| list.iter().any(|e| e.eq_ignore_ascii_case(g)))
+        };
+        let g = &self.group_roles;
+        if has(&g.readers) {
+            Role::Reader
+        } else if has(&g.operators) {
+            Role::Operator
+        } else if has(&g.admins) {
+            Role::Admin
+        } else {
+            parse_role(&self.default_role).unwrap_or(Role::Operator)
+        }
+    }
+
+    /// Plafonds du jour pour un login : `(jetons, dollars)`, 0 = sans limite.
+    pub fn daily_limits(&self, login: &str) -> (u64, f64) {
+        let mut t = self.user_daily_tokens;
+        let mut d = self.user_daily_usd;
+        // L'entrée exacte l'emporte sur `*@domaine`.
+        let mut entries: Vec<_> = self
+            .user_limits
+            .iter()
+            .filter(|(k, _)| login_matches(k, login))
+            .collect();
+        entries.sort_by_key(|(k, _)| !k.starts_with("*@"));
+        for (_, l) in entries {
+            if let Some(v) = l.daily_tokens {
+                t = v;
+            }
+            if let Some(v) = l.daily_usd {
+                d = v;
+            }
+        }
+        (t, d)
+    }
+}
+
+// ------------------------------------------------------------------ database
+
+/// `database` : où vit la base. Par défaut SQLite, `neo.db` dans le dossier de données. Avec
+/// `url_env`, PostgreSQL (haute disponibilité : plusieurs serveurs, un seul actif à la fois, voir
+/// docs/high-availability.md).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DatabaseSettings {
+    /// NOM de la variable (`.env`, environnement) qui tient l'URL `postgres://…` : elle contient un
+    /// mot de passe, elle n'est donc jamais écrite dans config.yaml.
+    pub url_env: Option<String>,
+}
+
+impl DatabaseSettings {
+    fn validate(&self) -> Result<(), ConfigError> {
+        if let Some(t) = &self.url_env {
+            if !crate::secrets::valid_secret_name(t) {
+                return Err(ConfigError::Invalid(
+                    "database: url_env must name an environment variable (letters, digits, _)"
+                        .into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// L'URL PostgreSQL, si la base en est une : `Ok(None)` pour SQLite, une erreur si la variable
+    /// nommée manque.
+    pub fn postgres_url(&self, home: &std::path::Path) -> Result<Option<String>, ConfigError> {
+        let Some(name) = &self.url_env else {
+            return Ok(None);
+        };
+        match crate::config::read_env_secret(home, name).filter(|v| !v.trim().is_empty()) {
+            Some(url) => Ok(Some(url)),
+            None => Err(ConfigError::Invalid(format!(
+                "database.url_env names {name}, which is not set (.env or the environment)"
+            ))),
+        }
+    }
+}
+
+/// Valide les sections de ce module (appelé par `Config::validate`).
+pub fn validate_all(
+    deployment: &DeploymentSettings,
+    metrics: &MetricsSettings,
+    audit: &AuditSettings,
+    db_backup: &DbBackupSettings,
+    retention: &RetentionSettings,
+    enterprise: &EnterpriseSettings,
+    database: &DatabaseSettings,
+) -> Result<(), ConfigError> {
+    database.validate()?;
+    metrics.validate()?;
+    audit.validate(deployment.mode)?;
+    db_backup.validate()?;
+    retention.validate()?;
+    enterprise.validate()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_roles_strictest_wins() {
+        let e = EnterpriseSettings {
+            group_roles: GroupRoles {
+                admins: vec!["it".into()],
+                operators: vec!["staff".into()],
+                readers: vec!["audit".into()],
+            },
+            ..Default::default()
+        };
+        assert_eq!(e.role_from_groups(&["IT".into()]), Role::Admin);
+        assert_eq!(
+            e.role_from_groups(&["it".into(), "staff".into()]),
+            Role::Operator
+        );
+        assert_eq!(
+            e.role_from_groups(&["audit".into(), "it".into()]),
+            Role::Reader
+        );
+        assert_eq!(e.role_from_groups(&[]), Role::Operator);
+    }
+
+    #[test]
+    fn exact_user_limit_beats_domain() {
+        let mut e = EnterpriseSettings {
+            user_daily_tokens: 100,
+            ..Default::default()
+        };
+        e.user_limits.insert(
+            "*@ex.com".into(),
+            UserLimit {
+                daily_tokens: Some(10),
+                daily_usd: None,
+            },
+        );
+        e.user_limits.insert(
+            "bob@ex.com".into(),
+            UserLimit {
+                daily_tokens: Some(50),
+                daily_usd: Some(2.0),
+            },
+        );
+        assert_eq!(e.daily_limits("bob@ex.com"), (50, 2.0));
+        assert_eq!(e.daily_limits("eve@ex.com"), (10, 0.0));
+        assert_eq!(e.daily_limits("x@other"), (100, 0.0));
+    }
+
+    #[test]
+    fn defaults_depend_on_mode() {
+        let m = MetricsSettings::default();
+        assert!(!m.active(DeploymentMode::Personal));
+        assert!(m.active(DeploymentMode::Enterprise));
+        let a = AuditSettings {
+            enabled: false,
+            ..Default::default()
+        };
+        assert!(!a.active(DeploymentMode::Personal));
+        assert!(a.active(DeploymentMode::Enterprise));
+    }
+
+    #[test]
+    fn corp_alias() {
+        let d: DeploymentSettings = serde_saphyr::from_str("mode: corp").unwrap();
+        assert_eq!(d.mode, DeploymentMode::Enterprise);
+    }
+}

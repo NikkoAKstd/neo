@@ -1,0 +1,202 @@
+//! What a finished run does with its reply (`CronJob::deliver`):
+//!
+//! - `local`: nothing, the reply stays in the run's own session;
+//! - `origin`: the reply is written into the conversation the job was created from, as a message
+//!   (like upstream's local mirror: seen when the conversation is reopened and by its next turn,
+//!   no model call);
+//! - `new`: the reply opens a NEW conversation, in the same folder (so the same project) as the
+//!   origin conversation.
+//!
+//! The reply `[SILENT]` delivers nothing. A failed run delivers a one-line notice. An origin that
+//! no longer exists falls back to `local`: the run's session still holds the reply.
+
+use neo_store::{CronJob, CronRunState, NewMessage, NewSession, Role, SessionId, SessionRecord};
+
+use super::CronService;
+use crate::push::silence;
+
+/// `deliver` values that need a conversation to report to.
+pub const DELIVER_ORIGIN: &str = "origin";
+pub const DELIVER_NEW: &str = "new";
+/// `room:<room_id>`: the reply is posted in that Group Chat room, as an automatic message that starts a
+/// discussion among its members.
+pub const DELIVER_ROOM_PREFIX: &str = "room:";
+const MAX_REPORT_CHARS: usize = 20_000;
+
+/// The header of a delivered message (the app and the next turn see where it comes from).
+fn framed(job: &CronJob, title: &str, body: &str) -> String {
+    let body: String = body.chars().take(MAX_REPORT_CHARS).collect();
+    format!(
+        "[Scheduled job \u{ab} {} \u{bb} \u{2014} {title}]\n\n{body}",
+        job.name
+    )
+}
+
+/// The text to deliver for a run that ended in `state`; `None`: nothing to deliver.
+fn report(
+    job: &CronJob,
+    state: CronRunState,
+    error: Option<&str>,
+    reply: Option<&str>,
+) -> Option<String> {
+    match state {
+        CronRunState::Succeeded => {
+            let reply = reply?.trim();
+            (!reply.is_empty() && !silence::is_intentional_silence(reply))
+                .then(|| framed(job, "result", silence::strip_trailing_marker(reply).trim()))
+        }
+        CronRunState::Failed => Some(framed(
+            job,
+            "failed",
+            error.unwrap_or("the run failed without a message"),
+        )),
+        _ => None,
+    }
+}
+
+/// Delivers the outcome of the run held by session `run_session` (best effort: a failure is
+/// logged, the run's outcome is already recorded).
+pub(super) async fn deliver(
+    svc: &CronService,
+    job: &CronJob,
+    run_session: &str,
+    state: CronRunState,
+    error: Option<&str>,
+    title: &str,
+) {
+    // `failure_deliver` overrides the target of a FAILURE notice (`local` sends none).
+    let mut job = job.clone();
+    if state == CronRunState::Failed {
+        if let Ok(o) = svc.store.cron_options(&job.id).await {
+            if let Some(d) = o.failure_deliver {
+                job.deliver = d;
+            }
+        }
+    }
+    let job = &job;
+    if let Some(room_id) = job.deliver.strip_prefix(DELIVER_ROOM_PREFIX) {
+        deliver_to_room(svc, job, run_session, state, error, room_id).await;
+        return;
+    }
+    if job.deliver != DELIVER_ORIGIN && job.deliver != DELIVER_NEW {
+        return;
+    }
+    let log = &svc.layer.log;
+    let reply = match svc
+        .store
+        .last_messages(&SessionId(run_session.to_owned()), 8)
+        .await
+    {
+        Ok((msgs, _)) => msgs
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::Assistant && !m.content.trim().is_empty())
+            .map(|m| m.content.clone()),
+        Err(_) => None,
+    };
+    let Some(text) = report(job, state, error, reply.as_deref()) else {
+        return;
+    };
+    let origin: Option<SessionRecord> = match &job.origin_session {
+        Some(id) => svc.store.get_session(&SessionId(id.clone())).await.ok(),
+        None => None,
+    };
+    let target = if job.deliver == DELIVER_NEW {
+        new_conversation(svc, job, run_session, origin.as_ref(), title).await
+    } else {
+        origin.map(|o| o.id)
+    };
+    let Some(target) = target else {
+        log.warn(&format!(
+            "cron: job {} reports to a conversation that is gone; the reply stays in the run's session",
+            job.id
+        ));
+        return;
+    };
+    let msg = NewMessage {
+        role: Role::User,
+        content: text,
+        tool_calls_json: None,
+        tool_call_id: None,
+        interrupted: false,
+        display_kind: None,
+    };
+    if let Err(e) = svc.store.append_message(&target, msg).await {
+        log.warn(&format!("cron: job {} not delivered ({e})", job.id));
+    }
+}
+
+/// The reply of the run (or its failure notice) posted in a room, as an automatic message from the job.
+async fn deliver_to_room(
+    svc: &CronService,
+    job: &CronJob,
+    run_session: &str,
+    state: CronRunState,
+    error: Option<&str>,
+    room_id: &str,
+) {
+    let log = &svc.layer.log;
+    let reply = match svc
+        .store
+        .last_messages(&SessionId(run_session.to_owned()), 8)
+        .await
+    {
+        Ok((msgs, _)) => msgs
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::Assistant && !m.content.trim().is_empty())
+            .map(|m| m.content.clone()),
+        Err(_) => None,
+    };
+    let Some(text) = report(job, state, error, reply.as_deref()) else {
+        return;
+    };
+    if let Err(e) = crate::methods::rooms::post_trigger(
+        &svc.layer,
+        room_id,
+        &format!("cron:{}", job.name),
+        &text,
+    )
+    .await
+    {
+        log.warn(&format!(
+            "cron: job {} not delivered to room {room_id} ({e})",
+            job.id
+        ));
+    }
+}
+
+/// Opens the conversation of a `new` delivery: the frozen setup of the run's session, the folder
+/// of the origin conversation, the profile of the job.
+async fn new_conversation(
+    svc: &CronService,
+    job: &CronJob,
+    run_session: &str,
+    origin: Option<&SessionRecord>,
+    title: &str,
+) -> Option<SessionId> {
+    let run = svc
+        .store
+        .get_session(&SessionId(run_session.to_owned()))
+        .await
+        .ok()?;
+    let new = NewSession {
+        model: run.model,
+        system_prompt: run.system_prompt,
+        tools_json: run.tools_json,
+        mcp_tools_json: run.mcp_tools_json,
+        cwd: origin.and_then(|o| o.cwd.clone()),
+    };
+    let rec = svc
+        .store
+        .create_session_in_profile(new, &job.profile)
+        .await
+        .ok()?;
+    let _ = svc.store.set_title(&rec.id, title).await;
+    let policy = svc.layer.resolve_policy(&job.profile).ok()?;
+    svc.layer
+        .freeze_policy(&rec.id, policy.as_ref())
+        .await
+        .ok()?;
+    Some(rec.id)
+}

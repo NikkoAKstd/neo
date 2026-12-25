@@ -1,0 +1,208 @@
+name: Release
+
+# RELEASE AUTOMATIQUE AU MERGE D'UNE PR SUR main :
+#   1. dans la PR : scripts/bump-version.sh patch|minor|major   (Cargo.toml + Cargo.lock), puis scripts/ci-local.sh
+#   2. merge sur main -> le job `plan` (quelques secondes) lit la version : si le tag vX.Y.Z n'existe pas, la release
+#      est construite et publiée (le tag est créé sur le commit du merge) ; sinon rien d'autre ne tourne.
+# Une PR qui ne change pas la version ne produit donc aucune release.
+#
+#   scripts/release.sh v0.21.3          -> à la main : vérifie en local, tague, pousse (même workflow)
+#   Actions > Release > Run workflow    -> archive Linux en artefact, sans release (macOS : case à cocher)
+#
+# Release = archive Linux x86_64 (VPS) + archives macOS (arm64 et x86_64) + get.sh + sommes de contrôle.
+# Installation : `curl -fsSL …/releases/latest/download/get.sh | sudo bash`, puis `neo update` (deploy/get.sh).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "Construire aussi les archives macOS (plus long)"
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+permissions:
+  contents: read
+
+# Jamais d'annulation : deux merges rapprochés se publient tous les deux, l'un après l'autre.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Décide, en quelques secondes et sans compiler, s'il y a une release à publier.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # Tag poussé à la main (scripts/release.sh) : il doit correspondre à la version du dépôt.
+            want=$(scripts/release-plan.sh --tags-from /dev/null | sed -n 's/^tag=//p')
+            if [ "$GITHUB_REF_NAME" != "$want" ]; then
+              echo "::error::le tag $GITHUB_REF_NAME ne correspond pas à la version de Cargo.toml ($want)"
+              exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            # Merge sur main : release si la version n'a pas encore de tag.
+            out=$(scripts/release-plan.sh)
+            echo "$out"
+            echo "publish=$(echo "$out" | sed -n 's/^release=//p')" >> "$GITHUB_OUTPUT"
+            echo "tag=$(echo "$out" | sed -n 's/^tag=//p')" >> "$GITHUB_OUTPUT"
+          else
+            # Lancement manuel : on construit, on ne publie jamais.
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "tag=manual" >> "$GITHUB_OUTPUT"
+          fi
+
+  linux:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # créer la release et y joindre les archives
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # `git describe` nomme l'archive d'après le tag
+
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: x86_64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # Même chaîne de compilation que sur le poste de développement : cargo-zigbuild + zig (glibc 2.31).
+      # `pip install ziglang` ne pose PAS de binaire `zig` dans le PATH (seulement le module : `python -m ziglang`),
+      # alors que scripts/package-release.sh exige `zig` : un petit lanceur le fournit.
+      - name: cargo-zigbuild et zig
+        run: |
+          pip install --user cargo-zigbuild ziglang
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/zig" version
+
+      - name: Archive Linux
+        run: scripts/package-release.sh
+
+      - name: Sommes de contrôle et script d'installation
+        run: |
+          cd dist
+          for f in neo-*-x86_64-linux.tar.gz; do
+            sha256sum "$f" | tee "$f.sha256"
+            # `hermes update` (≤ 0.61) cherche l'archive sous l'ancien nom ; son install.sh reprend tout en neo.
+            old=hermes-rust-${f#neo-}
+            cp "$f" "$old"
+            sha256sum "$old" > "$old.sha256"
+          done
+          cp ../deploy/get.sh get.sh
+          ls -l
+
+      - name: Contenu de l'archive
+        run: |
+          a=$(ls dist/neo-*-x86_64-linux.tar.gz)
+          tar tzf "$a" | grep -E '(^|/)(install.sh|VERSION|SHA256SUMS|bin/neo-server|bin/neo|web/index.html)$'
+          tar xzOf "$a" VERSION
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neo-linux
+          path: dist/*
+          retention-days: 14
+
+      # Merge sur main : le tag n'existe pas, il est créé sur CE commit (--target). Tag poussé à la main : il existe.
+      - name: Publier la release
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then extra=--verify-tag; else extra="--target $GITHUB_SHA"; fi
+          # shellcheck disable=SC2086
+          gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/get.sh \
+            --title "$TAG" --generate-notes $extra
+
+  # Extension VS Code : un .vsix joint à la release déjà publiée ; comme macOS, jamais bloquant.
+  vscode:
+    needs: [plan, linux]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: mkdir -p ../../dist && npm run package
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: gh release upload "$TAG" ../../dist/neo-vscode.vsix --clobber
+
+  # macOS : jamais bloquant pour la release Linux, déjà publiée quand ce job démarre ; s'il échoue, on relance ce job
+  # seul (Re-run) : les archives sont ajoutées à la release existante (--clobber).
+  macos:
+    needs: [plan, linux]
+    if: needs.plan.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && inputs.macos)
+    runs-on: macos-latest # Apple Silicon ; la cible x86_64 se compile depuis ce runner (macos-14 était refusé : « configuration not supported »)
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Archive aarch64 (l'interface web est construite ici)
+        run: scripts/package-release-macos.sh --target aarch64-apple-darwin
+      - name: Archive x86_64 (interface déjà construite)
+        run: scripts/package-release-macos.sh --target x86_64-apple-darwin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neo-macos
+          path: dist/*
+          retention-days: 14
+      - name: Joindre à la release
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: gh release upload "$TAG" dist/*-macos.tar.gz dist/*-macos.tar.gz.sha256 --clobber

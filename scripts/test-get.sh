@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Test de deploy/get.sh SANS réseau : un faux « GitHub » (python3 -m http.server) sert une release et ses actifs ;
+# install.sh de l'archive est un faux qui journalise ses arguments. Vérifie : --check, installation, mise à jour,
+# archive corrompue refusée, somme de contrôle absente refusée, --download-only.
+set -u
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+GET=$ROOT/deploy/get.sh
+T=$(mktemp -d)
+PORT=$((20000 + RANDOM % 20000))
+SRV=
+trap '[ -n "$SRV" ] && kill "$SRV" 2>/dev/null; rm -rf "$T"' EXIT
+PASS=0 FAIL=0
+pass() { PASS=$((PASS + 1)); printf 'ok   %s\n' "$*"; }
+fail() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$*"; }
+
+[ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || { echo "test-get.sh : Linux x86_64 seulement (archive factice x86_64-linux)"; exit 0; }
+command -v python3 >/dev/null || { echo "python3 requis"; exit 0; }
+
+mk_release() { # $1 = version
+    local v=$1 n=neo-$1-x86_64-linux
+    mkdir -p "$T/pkg/bin" "$T/www/repos/o/r/releases/assets"
+    printf '#!/bin/sh\necho "install.sh $*" >> "%s/install.log"\n' "$T" >"$T/pkg/install.sh"
+    chmod 0755 "$T/pkg/install.sh"
+    echo "$v" >"$T/pkg/VERSION"
+    echo bin >"$T/pkg/bin/neo"
+    (cd "$T/pkg" && sha256sum install.sh VERSION bin/* >SHA256SUMS && tar czf "$T/www/repos/o/r/releases/assets/1" *)
+    (cd "$T/www/repos/o/r/releases/assets" && cp 1 "$n.tar.gz" && sha256sum "$n.tar.gz" >2.txt && sed "s/ .*/  $n.tar.gz/" 2.txt >2 && rm 2.txt "$n.tar.gz")
+    cat >"$T/www/repos/o/r/releases/latest" <<J
+{
+  "tag_name": "$v",
+  "assets": [
+    {
+      "url": "http://127.0.0.1:$PORT/repos/o/r/releases/assets/1",
+      "id": 1,
+      "name": "$n.tar.gz"
+    },
+    {
+      "url": "http://127.0.0.1:$PORT/repos/o/r/releases/assets/2",
+      "id": 2,
+      "name": "$n.tar.gz.sha256"
+    }
+  ]
+}
+J
+    cp "$T/www/repos/o/r/releases/latest" "$T/www/repos/o/r/releases/tags_$v" 2>/dev/null
+}
+# Les sommes décrivent le nom de l'archive : on la sert sous ce nom dans le répertoire courant du contrôle.
+mk_release v1.2.0
+(cd "$T/www" && python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
+SRV=$!
+sleep 1
+run() { NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/r HOME="$T/home" PATH="$T/nobin:$PATH" "$GET" "$@" 2>&1; }
+mkdir -p "$T/home" "$T/nobin"
+
+out=$(NEO_CURRENT_VERSION=1.1.0 run --check); echo "$out" | grep -q "1.1.0 -> 1.2.0" && pass "--check annonce la mise à jour" || fail "--check : $out"
+out=$(NEO_CURRENT_VERSION=1.2.0 run --check); echo "$out" | grep -q "À jour" && pass "--check : à jour" || fail "--check à jour : $out"
+out=$(NEO_CURRENT_VERSION=1.2.0 run); echo "$out" | grep -q "Déjà à jour" && pass "rien à faire si à jour" || fail "déjà à jour : $out"
+
+rm -f "$T/install.log"
+out=$(run -- --tailscale-login me@example.org); rc=$?
+if [ "$(id -u)" -eq 0 ] && [ $rc -eq 0 ] && grep -q "install.sh --tailscale-login me@example.org" "$T/install.log"; then pass "première installation : install.sh reçoit les arguments"; else fail "installation ($rc) : $out"; fi
+
+out=$(NEO_CURRENT_VERSION=1.1.0 run --download-only --dir "$T/dl"); [ -f "$T/dl/VERSION" ] && [ ! -s "$T/install.log.2" ] && pass "--download-only décompresse sans installer" || fail "download-only : $out"
+
+# Une installation Hermes-rust, l'ancien nom : version lue par son enveloppeur ; un AUTRE programme `neo` est ignoré.
+mkdir -p "$T/home/.local/bin"
+printf '#!/bin/sh\necho "hermes 0.61.0"\n' >"$T/home/.local/bin/hermes"; chmod +x "$T/home/.local/bin/hermes"
+printf '#!/bin/sh\ntouch "%s/pluie"\n' "$T" >"$T/nobin/neo"; chmod +x "$T/nobin/neo"
+out=$(run --check); echo "$out" | grep -q "0.61.0 -> 1.2.0" && pass "installation Hermes-rust reconnue" || fail "ancienne installation : $out"
+[ ! -e "$T/pluie" ] && pass "un autre programme nommé neo n'est jamais lancé" || fail "un autre programme neo a été lancé"
+
+# Dépôt pas encore renommé : repli sur l'ancien nom.
+mkdir -p "$T/www/repos/NikkoAKstd"; ln -s ../o/r "$T/www/repos/NikkoAKstd/hermes-rust"
+out=$(NEO_API=http://127.0.0.1:$PORT NEO_CURRENT_VERSION=1.1.0 HOME="$T/home" "$GET" --check 2>&1)
+echo "$out" | grep -q "1.1.0 -> 1.2.0" && pass "repli sur l'ancien nom du dépôt" || fail "repli : $out"
+
+# macOS (uname simulé) : les anciennes commandes deviennent des liens, `neo` apparaît même à version égale.
+printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; esac\n' >"$T/nobin/uname"; chmod +x "$T/nobin/uname"
+echo bin >"$T/pkg/bin/neo-server"; mkdir -p "$T/pkg/web"; echo page >"$T/pkg/web/index.html"
+mk_release v1.2.0; sed -i s/x86_64-linux/aarch64-macos/ "$T/www/repos/o/r/releases/latest" "$T/www/repos/o/r/releases/assets/2"
+L=$T/home/.local; echo old >"$L/bin/hermes-server"; mkdir -p "$L/share/hermes-rust/web"
+out=$(NEO_CURRENT_VERSION=1.2.0 run)
+if [ "$(readlink "$L/bin/hermes")" = neo ] && [ "$(readlink "$L/bin/hermes-server")" = neo-server ] && [ -f "$L/bin/neo" ] && [ "$(cat "$L/share/hermes-rust/web/index.html")" = page ]; then pass "macOS : hermes devient un lien vers neo"; else fail "macOS : $out"; fi
+rm "$T/nobin/uname" "$T/nobin/neo"; rm -r "$T/pkg/web" "$T/pkg/bin/neo-server"; mk_release v1.2.0
+
+# Archive corrompue : la somme ne correspond plus.
+printf 'x' >>"$T/www/repos/o/r/releases/assets/1"
+out=$(run --force); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q "invalide" && pass "archive corrompue refusée" || fail "corrompue ($rc) : $out"
+
+# Release sans somme de contrôle.
+mk_release v1.2.0
+sed -i '/"name": ".*sha256"/,+1d' "$T/www/repos/o/r/releases/latest" 2>/dev/null
+python3 - "$T/www/repos/o/r/releases/latest" <<'P'
+import json,re,sys
+p=sys.argv[1]; s=open(p).read()
+s=re.sub(r',\s*\{[^{}]*sha256[^{}]*\}','',s) if '"name": "neo-v1.2.0-x86_64-linux.tar.gz.sha256"' in s else s
+open(p,'w').write(s)
+P
+out=$(run --force); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q "somme de contrôle" && pass "release sans somme refusée" || fail "sans somme ($rc) : $out"
+
+printf '\n%d ok, %d échec(s)\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

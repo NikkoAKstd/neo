@@ -1,0 +1,28 @@
+# systemd socket of the neo engine daemon (optional: `engines.sandbox: true`).
+#
+# Install with neo-engine.service (deploy/install.sh --engine does all of it):
+#   sudo install -m 0644 deploy/neo-engine.socket deploy/neo-engine.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now neo-engine.socket
+#
+# Only the server's user can connect (SocketUser=neo, SocketMode=0600). This matters: the daemon does
+# NOT check its peer (no SO_PEERCRED), and the harnesses it runs share its uid (neo-engine). Were the
+# socket reachable by neo-engine, a harness could start another one (with its own environment and
+# folder) through it; reachable by neo-tools or neo-mcp, a shell command or an MCP server could.
+# IPAddressDeny= does not cover unix sockets: the file mode is the only barrier.
+#
+# The path matches the server's default `engines.socket`.
+
+[Unit]
+Description=neo engine daemon socket
+
+[Socket]
+ListenStream=/run/neo/engine.sock
+SocketUser=neo
+SocketGroup=neo
+SocketMode=0600
+DirectoryMode=0755
+Accept=no
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,8 @@
+{
+  "name": "neo-drawio-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@drawio/mcp": "1.15.1"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "source": "tests/contract/recorded/tool_turn.jsonl:15",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.generating",
+      "session_id": "5be1ecb5",
+      "payload": {
+        "name": "terminal"
+      },
+      "seq": 6
+    }
+  }
+}

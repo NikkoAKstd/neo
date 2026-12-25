@@ -1,0 +1,30 @@
+{
+  "source": "tests/contract/recorded/tool_turn.jsonl:43 (outil en lecture seule, sans approbation)",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.complete",
+      "session_id": "5be1ecb5",
+      "payload": {
+        "tool_id": "call_fake1_d2",
+        "name": "read_file",
+        "args": {
+          "path": "notes.txt"
+        },
+        "duration_s": 0.004601955413818359,
+        "result": {
+          "content": "1|hello from the recorded file",
+          "total_lines": 1,
+          "file_size": 29,
+          "truncated": false,
+          "is_binary": false,
+          "is_image": false,
+          "not_found": false
+        }
+      },
+      "seq": 28
+    }
+  }
+}

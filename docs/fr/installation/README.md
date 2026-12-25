@@ -1,0 +1,42 @@
+# Installer neo : choisir son mode
+
+Il y a cinq façons d'installer neo. Répondez à deux questions : **où** doit-il tourner, et **qui** doit y accéder ?
+
+| Votre situation | Mode | Page |
+|---|---|---|
+| J'ai un serveur Linux et je veux mon agent partout, téléphone compris | **Serveur Linux (VPS)**, accès par Tailscale | [vps-linux.md](vps-linux.md) |
+| J'ai un cluster Kubernetes et mon équipe utilise Tailscale | **Kubernetes + Tailscale** | [kubernetes-tailscale.md](kubernetes-tailscale.md) |
+| J'ai un cluster Kubernetes et un annuaire d'entreprise (Okta, Entra ID, Keycloak, Google…) | **Kubernetes + SSO** | [kubernetes-sso.md](kubernetes-sso.md) |
+| Je veux tout sur mon poste, outils isolés compris | **Docker Sandboxes** (Mac, Windows, Linux) | [docker-sandboxes.md](docker-sandboxes.md) |
+| Je veux neo dans mon terminal ou mon éditeur, sans serveur | **Poste local** (Mac, Linux) | [poste-local.md](local.md) |
+
+Vous hésitez ? Pour essayer en quelques minutes : [poste local](local.md). Pour un usage quotidien : [serveur Linux](vps-linux.md).
+
+## Ce que chaque mode permet
+
+| | Serveur Linux | Kubernetes | Docker Sandboxes | Poste local |
+|---|---|---|---|---|
+| Interface web | oui | oui | oui | avec Tailscale sur le poste |
+| Terminal (`neo`) | oui | oui, par `kubectl exec` | oui, par `sbx exec` | oui |
+| Outils de l'agent isolés (fichiers, commandes, code) | oui | en option | oui | non : dans l'éditeur, ils tournent sous votre compte |
+| Tâches planifiées, Kanban, salons | oui | oui | oui | seulement quand `neo-server` tourne |
+| Mise à jour | `neo update` | nouvelle image | nouveau kit | `neo update` sur Mac, à la main sur Linux |
+| Déjà essayé en conditions réelles | oui | **non** : jamais déployé sur un vrai cluster | **non** : jamais lancé avec `sbx` sur un Mac | oui |
+
+*Outils isolés* : les commandes de l'agent tournent dans un programme séparé, sous un autre utilisateur, sans accès à vos clés ni aux données de neo.
+
+## Ce qu'il faut dans tous les cas
+
+- **Un modèle de langage** : une clé d'API (OpenRouter par défaut, Anthropic, OpenAI ou toute API compatible), ou un modèle local comme Ollama. Voir [`config.md`](../config.md#providers--providers-de-modèles).
+- **Une façon de prouver qui vous êtes**, pour l'interface web : Tailscale, l'annuaire de l'entreprise, ou un mot de passe (Docker Sandboxes). Le serveur n'écoute que sur sa propre machine et refuse toute personne absente de `auth.allowed_logins`.
+
+> L'image Docker seule n'est pas un mode d'installation : le serveur n'écoute que sur l'adresse locale du conteneur, donc `docker run -p` ne le rend pas joignable. Il lui faut un voisin qui vérifie l'identité, ce que fournissent les modes Kubernetes et Docker Sandboxes.
+
+## Après l'installation
+
+1. [Régler les modèles et les options](../config.md)
+2. [Découvrir l'interface web](../web.md) ou [la ligne de commande](../cli.md)
+3. [Administrer les outils de l'agent](../administration/README.md) (serveur Linux)
+4. Un problème ? [Dépannage](../troubleshooting.md)
+
+Vous veniez de Hermes-rust, l'ancien nom de neo ? Voir [Migration](../migration.md#de-hermes-rust-à-neo-10).

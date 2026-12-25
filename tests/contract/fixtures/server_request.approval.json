@@ -1,0 +1,28 @@
+{
+  "source": "tests/contract/recorded/tool_turn.jsonl:18",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "id": "srq-ea6515b6b9a5",
+    "method": "approval",
+    "params": {
+      "session_id": "5be1ecb5",
+      "command": "touch rec.txt && chmod 777 rec.txt && echo recorded",
+      "pattern_key": "world/other-writable permissions",
+      "pattern_keys": [
+        "world/other-writable permissions"
+      ],
+      "description": "world/other-writable permissions",
+      "allow_permanent": true,
+      "allow_session": true,
+      "request_id": "28e80f21c4344d3997fe70751d197d34",
+      "timeout_s": 300,
+      "choices": [
+        "once",
+        "session",
+        "always",
+        "deny"
+      ]
+    }
+  }
+}

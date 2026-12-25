@@ -1,0 +1,23 @@
+{
+  "source": "tests/contract/recorded/tool_turn.jsonl:19-20",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "method": "approval.respond",
+      "params": {
+        "session_id": "5be1ecb5",
+        "choice": "once",
+        "request_id": "28e80f21c4344d3997fe70751d197d34"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 4,
+      "result": {
+        "resolved": 1
+      }
+    }
+  }
+}

@@ -1,0 +1,94 @@
+name: Nightly soak
+
+# Endurance and resource tests of the real neo-server binary against a
+# fake LLM, under the VPS constraints: 1 GiB, 2 CPUs.
+
+# Lancement manuel. Pour le lancer chaque nuit, remettre le bloc ci-dessous sous `on:`.
+#
+#   schedule:
+#     - cron: "17 3 * * *"
+on:
+  workflow_dispatch:
+    inputs:
+      turns:
+        description: "Number of turns of the plateau test"
+        default: "2000"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # Build WITHOUT the memory limit (compilation needs more than 1 GiB).
+      # The test binary is then run inside the constrained container.
+      - name: Build the soak test and the server (release)
+        shell: bash
+        run: |
+          mkdir -p soak-out
+          # JSON messages on stdout (kept apart from cargo's stderr progress)
+          # tell us exactly which executable is the soak test.
+          docker run --rm -v "$PWD":/src -w /src \
+            -e CARGO_TARGET_DIR=/src/target-soak \
+            rust:1.94.1 \
+            cargo test --release --locked -p neo-server --test soak --no-run \
+            --message-format=json > soak-out/build.json
+          bin=$(jq -r 'select(.executable != null and .target.name == "soak") | .executable' soak-out/build.json | tail -n 1)
+          test -n "$bin" || { echo "no soak test executable produced"; exit 1; }
+          # Host path of the binary (the container mounts $PWD at /src).
+          host_bin="${bin/#\/src\/target-soak\//target-soak/}"
+          test -x "$host_bin" || { echo "soak test binary not found or not executable on the host: $host_bin (container path: $bin)"; exit 1; }
+          echo "$bin" > soak-out/bin-path.txt
+          echo "soak test binary (in container): $bin"
+
+      - name: Run the soak tests under --memory=1g --cpus=2
+        shell: bash
+        env:
+          TURNS: ${{ github.event.inputs.turns || '2000' }}
+        run: |
+          [[ "$TURNS" =~ ^[0-9]+$ ]] || { echo "turns input must be a non-negative integer, got: '$TURNS'"; exit 1; }
+          mkdir -p soak-out
+          bin=$(cat soak-out/bin-path.txt)
+          {
+            echo "## Soak results (1 GiB, 2 CPUs, ${TURNS} turns)"
+            echo
+            echo "| test | measure | value |"
+            echo "|---|---|---|"
+          } > soak-out/summary.md
+          # The test binary needs the server binary: cargo sets
+          # CARGO_BIN_EXE_neo-server at COMPILE time, so it embeds the
+          # absolute /src/target-soak path; run in a container with the same
+          # mount point.
+          docker run --rm --memory=1g --memory-swap=1g --cpus=2 \
+            -v "$PWD":/src -w /src \
+            -e NEO_SOAK_TURNS="$TURNS" \
+            -e NEO_SOAK_SUMMARY=/src/soak-out/summary.md \
+            rust:1.94.1 \
+            "$bin" --ignored --nocapture --test-threads=1 \
+            2>&1 | tee soak-out/log.txt
+
+      - name: Job summary
+        if: always()
+        shell: bash
+        run: |
+          if [ -f soak-out/summary.md ]; then cat soak-out/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo '<details><summary>Raw log</summary>' >> "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          grep '^SOAK\|^test ' soak-out/log.txt >> "$GITHUB_STEP_SUMMARY" || true
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo '</details>' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soak-results
+          path: soak-out/

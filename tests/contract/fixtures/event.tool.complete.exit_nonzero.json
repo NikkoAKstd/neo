@@ -1,0 +1,27 @@
+{
+  "source": "tests/contract/recorded/tool_turn_error.jsonl:43 (terminal approuve dont la commande echoue (exit_code 1))",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.complete",
+      "session_id": "f0205f3b",
+      "payload": {
+        "tool_id": "call_fake1_d2",
+        "name": "terminal",
+        "args": {
+          "command": "chmod 777 /nonexistent-recording-target"
+        },
+        "duration_s": 0.06278491020202637,
+        "result": {
+          "output": "chmod: /nonexistent-recording-target: No such file or directory",
+          "exit_code": 1,
+          "error": null,
+          "approval": "Command required approval (world/other-writable permissions) and was approved by the user."
+        }
+      },
+      "seq": 28
+    }
+  }
+}

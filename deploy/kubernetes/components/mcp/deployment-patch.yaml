@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: neo
+spec:
+  template:
+    spec:
+      initContainers:
+        # Pose, dans le réseau du pod, les règles qui interdisent à l'uid 10003 (les serveurs MCP) le loopback, les réseaux
+        # privés et les métadonnées du fournisseur ; Internet et le DNS restent ouverts. S'il échoue, le pod reste en Init.
+        - name: net-guard
+          image: neo
+          command: [/usr/local/bin/neo-net-guard]
+          env:
+            - { name: GUARD_UID, value: "10003" }
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_ADMIN]
+          volumeMounts:
+            - { name: guard-run, mountPath: /run }
+      containers:
+        # Le serveur ne fait que se connecter à la socket du démon MCP.
+        - name: neo
+          volumeMounts:
+            - { name: mcp-run, mountPath: /run/neo-mcp }
+        # Le démon MCP : son propre conteneur et son propre uid (10003), distincts du serveur ET du démon d'outils, car sa
+        # mémoire contient les secrets (`env`) de chaque serveur démarré. Il lance chaque serveur dans son sous-cgroup.
+        - name: mcp
+          image: neo
+          command: [/usr/local/bin/neo-tools-entrypoint]
+          # `npx` et `uvx` sont dans l'image et acceptés (--allow-launchers) : un serveur MCP stdio se lance d'ordinaire par eux.
+          args: [--allow-launchers]
+          env:
+            - { name: NEO_DAEMON, value: mcp }
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: true # exigé par Kubernetes avec CAP_SYS_ADMIN ; no_new_privs est posé par l'entrypoint
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: Unconfined
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              drop: [ALL]
+              add: [SYS_ADMIN, CHOWN, SETUID, SETGID, SETPCAP]
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 640Mi }
+          readinessProbe:
+            exec:
+              command: [test, -S, /run/neo-mcp/mcp.sock]
+            periodSeconds: 10
+          volumeMounts:
+            - { name: mcp-run, mountPath: /run/neo-mcp }
+            - { name: mcp-state, mountPath: /var/lib/neo-mcp }
+            - { name: mcp-tmp, mountPath: /tmp }
+      volumes:
+        - name: mcp-run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: mcp-state
+          emptyDir: { sizeLimit: 512Mi }
+        - name: mcp-tmp
+          emptyDir: { sizeLimit: 256Mi }
+        - name: guard-run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }

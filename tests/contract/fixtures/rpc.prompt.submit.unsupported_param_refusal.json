@@ -1,0 +1,12 @@
+{
+  "source": "upstream/hermes-conduit/Conduit/Services/HermesClient.swift:206-209 (RpcError.refusesUnknownParam, used at :3483-3486 for display_kind); message text from upstream/hermes-agent/tui_gateway/contracts/registry.py:148-150; reconstituted, not recorded",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "error": {
+      "code": 4000,
+      "message": "invalid params for prompt.submit: display_kind: Extra inputs are not permitted — the client and the Hermes backend are out of sync (different versions); run `hermes update` and restart both"
+    }
+  }
+}

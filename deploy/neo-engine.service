@@ -1,0 +1,104 @@
+# systemd unit of the neo engine daemon (optional: `engines.sandbox: true` in config.yaml).
+#
+# Runs the external harnesses (providers `engine-claude`, `engine-codex`, `engine-kimi`, `engine-copilot`,
+# `engine-opencode`: coding-agent CLIs with their OWN tool loop, outside Neo' approvals) under a uid of
+# their own (neo-engine), away from the server's state (vault, database, every session), the tool
+# daemon and the MCP daemon. Without it, a harness runs under the server's uid and only an administrator
+# may use it. With it, `engines.allow_operators: true` may open harnesses to operators.
+# Threat model: docs/fr/contributing/security/threat-model-engine.md.
+#
+# Install: deploy/install.sh --engine, or by hand:
+#   sudo install -m 0644 deploy/sysusers.d/neo.conf /etc/sysusers.d/ && sudo systemd-sysusers
+#   sudo install -m 0755 target/release/neo-toolrunner /usr/local/bin/
+#   sudo install -m 0644 deploy/neo-engine.socket deploy/neo-engine.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now neo-engine.socket
+#
+# The harness CLIs are installed FOR THIS UID, where it can run them (the server's own copy, installed from the
+# app under its data directory, is out of reach by design):
+#   sudo -u neo-engine npm install -g --prefix /var/lib/neo-engine/npm @anthropic-ai/claude-code
+# (`/var/lib/neo-engine/npm/bin` is on the daemon's PATH, `--engine-path` below). The subscription token
+# (CLAUDE_CODE_OAUTH_TOKEN) is still the server's: it sets it from its vault in the run request.
+#
+# Folders a harness may work in: the daemon's OWN list of read-write roots (/etc/neo/engine-roots,
+# same format as tools-roots, root-owned, or `--root NAME:rw:/PATH`). Without a root, a harness works in a
+# private per-session directory of /var/lib/neo-engine only. A root must be writable by neo-engine
+# (a directory ACL, not a chmod 777), and be added to ReadWritePaths= by a drop-in (the unit mounts the
+# filesystem read-only otherwise); under /home it also needs ProtectHome=no.
+#
+# ONE uid for every run (as neo-mcp): two harnesses of this unit would see each other's /proc/<pid>/environ.
+# The default is ONE run at a time (--max-live 1), which is also what a 1 GB VPS can bear.
+
+[Unit]
+Description=neo engine daemon (external harnesses)
+Requires=neo-engine.socket
+After=neo-engine.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/neo-toolrunner --engine --socket /run/neo/engine.sock --mcp-state /var/lib/neo-engine --engine-path /var/lib/neo-engine/npm/bin --roots-file /etc/neo/engine-roots --max-live 1
+Restart=on-failure
+RestartSec=3
+
+# Static user, distinct from neo, neo-tools and neo-mcp, member of none of their groups. No secret in
+# the unit: no Environment=/EnvironmentFile= here, ever.
+User=neo-engine
+Group=neo-engine
+StateDirectory=neo-engine
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/neo-engine
+UMask=0077
+
+# cgroup delegation: the daemon creates one sub-cgroup per run (memory.max, pids.max from the request, swap 0),
+# killed as a whole with cgroup.kill. Without a usable delegation it starts nothing (engine_cgroup_failed).
+Delegate=yes
+KillMode=control-group
+
+# Backstop for the whole service: a `claude` (Node) weighs several hundred MB.
+MemoryHigh=640M
+MemoryMax=768M
+MemorySwapMax=0
+TasksMax=640
+# One vCPU of the two at most: the server keeps the other.
+CPUQuota=100%
+
+# Network: a harness needs the Internet (its model's API) and nothing else. Same rules as neo-mcp.service:
+# outbound open EXCEPT the server's loopback port, the tailnet and every private or link-local range, the cloud
+# metadata service included. It must not reach 127.0.0.1:9119 (the server trusts an identity header from a
+# loopback peer). Keep the lists identical to neo-tools.service and neo-mcp.service.
+IPAddressDeny=127.0.0.0/8 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10 fd7a:115c:a1e0::/48
+IPAddressAllow=127.0.0.53/32 127.0.0.54/32
+# A resolver in a denied range needs the same /32 drop-in as the other units (deploy/install.sh --allow-resolvers).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# Sandbox (as neo-mcp.service).
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+# Writable: the state directory (HOME of the harnesses, one private workspace per session).
+ReadWritePaths=/var/lib/neo-engine
+ProtectHome=yes
+TemporaryFileSystem=/tmp:size=64M,mode=1777 /var/tmp:size=32M,mode=1777 /dev/shm:size=32M,mode=1777
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+# NOT ProtectControlGroups=: the daemon writes its delegated subtree.
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+# NOT MemoryDenyWriteExecute=: Node.js (Claude Code, Codex, ...) needs a JIT.
+# Hidden outright: the server's state (vault, database, sessions), the tool and MCP daemons' state, the
+# environment file, tailscaled's local API, and /run/neo (the daemon gets its socket from systemd).
+InaccessiblePaths=-/var/lib/neo -/var/lib/private/neo -/var/lib/neo-tools -/var/lib/neo-mcp -/etc/neo.env
+InaccessiblePaths=-/run/tailscale -/var/run/tailscale -/run/neo
+
+[Install]
+Also=neo-engine.socket

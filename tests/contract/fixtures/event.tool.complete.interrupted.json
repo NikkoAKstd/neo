@@ -1,0 +1,27 @@
+{
+  "source": "tests/contract/recorded/interrupt_during_tool.jsonl:25 (session.interrupt pendant l'execution)",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.complete",
+      "session_id": "e36fa02b",
+      "payload": {
+        "tool_id": "call_fake1",
+        "name": "terminal",
+        "args": {
+          "command": "chmod 777 . && sleep 20"
+        },
+        "duration_s": 2.1766762733459473,
+        "result": {
+          "output": "[Command interrupted]",
+          "exit_code": 130,
+          "error": null,
+          "approval": "Command required approval (world/other-writable permissions) and was approved by the user, then interrupted."
+        }
+      },
+      "seq": 11
+    }
+  }
+}

@@ -1,0 +1,67 @@
+# Documentation de neo
+
+neo est un agent IA que vous hébergez vous-même. Première visite ? Commencez par [choisir un mode d'installation](installation/README.md).
+
+## Utiliser neo
+
+### Installer
+
+| Page | Pour |
+|---|---|
+| [Choisir son mode](installation/README.md) | comparer et décider |
+| [Serveur Linux](installation/vps-linux.md) | votre agent partout, par Tailscale |
+| [Kubernetes + Tailscale](installation/kubernetes-tailscale.md) | un cluster, une équipe sur Tailscale |
+| [Kubernetes + SSO](installation/kubernetes-sso.md) | un cluster, l'annuaire de l'entreprise |
+| [Docker Sandboxes](installation/docker-sandboxes.md) | tout sur votre poste, outils isolés compris |
+| [Poste local](installation/local.md) | le terminal et l'éditeur, sans serveur |
+
+Pour aller plus loin sur Kubernetes : [outils, MCP, sauvegardes, haute disponibilité](installation/kubernetes-options.md).
+
+### S'en servir au quotidien
+
+| Page | Contenu |
+|---|---|
+| [Interface web](web.md) | chat, agents, projets, salons, tâches, mode Code, réglages |
+| [Ligne de commande](cli.md) | `neo` dans le terminal et dans les scripts |
+| [Éditeurs](editors.md) | VS Code, Zed, JetBrains |
+| [Donner accès à un autre agent](mcp-serve.md) | Claude Code, Cursor ou Codex lisent vos conversations, votre mémoire et vos documents |
+| [Un écran pour l'agent](computer-use.md) | il se sert d'un tableur ou d'un logiciel à fenêtres, sur un bureau isolé ou sur votre ordinateur |
+| [Oracle](oracle.md) | un seul assistant qui répartit le travail |
+| [Interroger vos documents](documents.md) | des PDF et des notes dans un projet, des réponses qui citent la page |
+| [Webhooks entrants](webhooks.md) | une alerte, un formulaire ou un déploiement déclenche une tâche |
+| [Skills, MCP et mémoire](skills.md) | apprendre à l'agent vos procédures, brancher vos services |
+
+### Régler et administrer
+
+| Page | Contenu |
+|---|---|
+| [Configuration](config.md) | toutes les sections de `config.yaml` ; [exemple complet](../examples/config.example.yaml) |
+| [Administrer un serveur Linux](administration/README.md) | outils isolés, dossiers, réseau, MCP, vérification de l'isolation |
+| [Mode entreprise](enterprise.md) | rôles, audit, métriques, données personnelles |
+| [Haute disponibilité](high-availability.md) | PostgreSQL et serveurs de secours |
+
+### Mettre à jour, dépanner
+
+| Page | Contenu |
+|---|---|
+| [Migration et sauvegardes](migration.md) | mettre à jour, sauvegarder, revenir en arrière |
+| [Dépannage](troubleshooting.md) | par symptôme |
+
+## Contribuer à neo
+
+Pour les personnes et les agents qui modifient le code :
+
+| Page | Contenu |
+|---|---|
+| [Guide de contribution](../../CONTRIBUTING.fr.md) | cloner, tester, proposer |
+| [Documentation technique](contributing/README.md) | par où commencer, selon ce que vous changez |
+| [Architecture](contributing/architecture.md) | composants et frontières |
+| [Vérifications et releases](contributing/ci-cd.md) | `scripts/ci-local.sh`, publication |
+| [Contrats](contributing/contract/README.md) | méthodes, routes, événements |
+| [Modèles de menace](contributing/security/README.md) | ce qu'on protège, et comment |
+| [Décisions d'architecture](contributing/adr/README.md) | les choix et leurs raisons |
+| [Écrire la documentation](contributing/documentation.md) | où écrire, avec quelles règles |
+
+## Licence et avertissement
+
+neo est distribué sous licence [MIT](../../LICENSE). Consultez aussi l'[avertissement d'utilisation](../../DISCLAIMER.fr.md) pour connaître les limites propres aux réponses d'IA, aux actions et aux intégrations tierces.

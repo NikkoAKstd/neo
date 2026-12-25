@@ -1,0 +1,53 @@
+# Variante INGRESS : le conteneur `oauth2-proxy` fait l'authentification SSO (OIDC : Okta, Entra ID, Keycloak...) et
+# transmet au serveur, par le loopback du pod, les requêtes des personnes connectées avec leur e-mail dans
+# `X-Forwarded-Email`. C'est le SEUL port du pod joignable de l'extérieur (4180) : le serveur, lui, n'écoute qu'en
+# 127.0.0.1:9119 et ne se laisse pas atteindre autrement, même depuis un autre pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: neo
+spec:
+  template:
+    spec:
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy
+          ports:
+            - { name: http, containerPort: 4180 }
+          env:
+            - { name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4180" }
+            - { name: OAUTH2_PROXY_UPSTREAMS, value: "http://127.0.0.1:9119" }
+            # Fait confiance aux X-Forwarded-Proto/Host de l'Ingress (URL de redirection, cookie « secure »).
+            - { name: OAUTH2_PROXY_REVERSE_PROXY, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_SECURE, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_HTTPONLY, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_SAMESITE, value: lax }
+            # Va droit à l'IdP au lieu d'afficher une page « Se connecter avec… ».
+            - { name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON, value: "true" }
+            # Pose X-Forwarded-User / -Email (remplacés, jamais repris du client) vers le serveur.
+            - { name: OAUTH2_PROXY_PASS_USER_HEADERS, value: "true" }
+            # INDISPENSABLE : retire des requêtes reçues les X-Forwarded-User/-Email envoyés par le client, avant de
+            # poser les siens (c'est la valeur par défaut ; la mettre à false laisserait n'importe qui se dire quelqu'un).
+            - { name: OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS, value: "true" }
+            - { name: OAUTH2_PROXY_SILENCE_PING_LOGGING, value: "true" }
+          envFrom:
+            - configMapRef:
+                name: neo-sso
+            - secretRef:
+                name: neo-sso
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          readinessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 20

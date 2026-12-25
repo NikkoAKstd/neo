@@ -1,0 +1,29 @@
+# L'Ingress : le seul point d'entrée, en HTTPS. À adapter : le nom d'hôte, la classe, le certificat.
+# Toute requête passe par oauth2-proxy (SSO) avant d'atteindre neo ; ne publiez pas d'autre route vers le pod.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: neo
+  annotations:
+    # ingress-nginx : le WebSocket du chat et les réponses en flux sont de longues connexions.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 64m
+    # cert-manager : décommentez et nommez votre émetteur pour obtenir le certificat automatiquement.
+    # cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [neo.example.com]
+      secretName: neo-tls
+  rules:
+    - host: neo.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: neo
+                port:
+                  name: http

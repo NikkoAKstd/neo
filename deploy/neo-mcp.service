@@ -1,0 +1,148 @@
+# systemd unit of the neo MCP daemon: runs the stdio
+# MCP servers of config.yaml (`mcp_servers.<name>.command`) for the server,
+# under a uid of their own (neo-mcp), away from the server's state, the
+# tool daemon and its workspaces. The MCP protocol itself stays in the server
+# (crates/extensions); this daemon is a pipe of bounded JSON lines.
+# Threat model: docs/fr/contributing/security/threat-model-skills-mcp-memory.md (section 6 lists criteria 16
+# to 21 that scripts/verify-isolation.sh checks on the VPS).
+#
+# Install (full procedure: docs/administration/mcp-servers.md; deploy/install.sh
+# does all of it):
+#   sudo install -m 0644 deploy/sysusers.d/neo.conf /etc/sysusers.d/
+#   sudo systemd-sysusers /etc/sysusers.d/neo.conf
+#   sudo install -m 0755 target/release/neo-toolrunner /usr/local/bin/
+#   sudo install -m 0644 deploy/neo-mcp.socket deploy/neo-mcp.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now neo-mcp.socket
+#
+# Socket-activated: it starts on the server's first connection to
+# /run/neo/mcp.sock (neo-mcp.socket). Nothing MCP happens unless
+# config.yaml says `mcp.enabled: true`.
+#
+# ONE uid for every stdio server (modèle de menace de MCP, T13, residual risk): two
+# MCP servers of this unit can read each other's /proc/<pid>/environ (their
+# secrets) and HOME, signal each other, rewrite each other's sub-cgroup limits
+# and leave their own sub-cgroup (then outliving a stop). The per-server
+# sub-cgroup bounds accidents (a leak, a fork bomb), not a hostile server. The
+# daemon itself is non-dumpable (PR_SET_DUMPABLE 0): its memory, which holds
+# the `env` of every start, is out of their reach without CAP_SYS_PTRACE. The
+# backstop against a hostile server is this unit's own limits below.
+
+[Unit]
+Description=neo MCP daemon (stdio MCP servers)
+Requires=neo-mcp.socket
+After=neo-mcp.socket
+
+[Service]
+Type=simple
+# --max-live: stdio servers alive at once (the server applies
+# `mcp.max_live` too, this is the defence in depth). Package launchers (npx,
+# uvx, pipx, bunx, pnpm, pnpx) are refused; to allow them, a drop-in
+# (deploy/install.sh --mcp-allow-launchers writes it) replaces this line with
+# the same one plus `--allow-launchers`, AND config.yaml needs
+# `mcp.allow_launchers: true`. A launcher downloads code at each start.
+ExecStart=/usr/local/bin/neo-toolrunner --mcp --socket /run/neo/mcp.sock --mcp-state /var/lib/neo-mcp --max-live 2
+Restart=on-failure
+RestartSec=3
+
+# Static user, distinct from neo and neo-tools, member of neither of
+# their groups (deploy/sysusers.d/neo.conf). No secret in the unit:
+# no Environment=/EnvironmentFile= here, ever. The secrets of an MCP server
+# (`env:` entries with ${NAME}) are resolved by the SERVER from its .env and
+# reach this daemon in the start request only, then the server's process
+# environment; they are never logged.
+User=neo-mcp
+Group=neo-mcp
+StateDirectory=neo-mcp
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/neo-mcp
+UMask=0077
+
+# cgroup delegation: the daemon moves itself into a `supervisor` child and
+# creates one sub-cgroup `mcp-<server>` per stdio server (memory.max =
+# mcp.memory_max_mb, memory.swap.max 0, pids.max 64, CPU 100 %), killed as a
+# whole with cgroup.kill (Linux >= 5.14). Without a usable delegation the
+# daemon starts nothing (mcp_cgroup_failed).
+Delegate=yes
+# When the daemon dies or stops, systemd kills the WHOLE cgroup, servers
+# included, even one that left its sub-cgroup.
+KillMode=control-group
+
+# Backstop for the whole service: 2 servers x 128 MiB by default, plus
+# the daemon. The sum of the three units' caps (350M + 400M + 288M = 1038 MB)
+# exceeds the 1 GB of the VPS: accepted, the MemoryHigh= of each unit
+# throttles first and the real case is measured (load test). If the kernel
+# OOM killer shows up: `mcp.max_live: 1` (and --max-live 1 here).
+MemoryHigh=256M
+MemoryMax=288M
+MemorySwapMax=0
+# 2 servers x pids.max 64 = 128 tasks, plus 32 for the daemon's own threads.
+TasksMax=160
+# One vCPU of the two at most: the server keeps the other.
+CPUQuota=100%
+
+# Network: the SAME rules as neo-tools.service (see the long comment
+# there): outbound open EXCEPT the server's loopback port, the tailnet and
+# every private or link-local range, the cloud metadata service included. An
+# MCP server is third-party code: it must not reach 127.0.0.1:9119 (the
+# daemon itself has no loopback check, this list is the only barrier), the
+# provider's network or 169.254.169.254. Keep the two lists identical
+# (scripts/test-diagnose-dns.sh compares them).
+IPAddressDeny=127.0.0.0/8 ::1/128 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10 fd7a:115c:a1e0::/48
+# DNS: the stubs of systemd-resolved only (/32: 127.0.0.1 stays refused).
+IPAddressAllow=127.0.0.53/32 127.0.0.54/32
+# A resolver of /etc/resolv.conf in a denied range (MagicDNS 100.100.100.100,
+# the provider's private resolver) needs the same /32 drop-in as the tools:
+# deploy/install.sh --allow-resolvers writes it for BOTH units
+# (neo-tools.service.d/resolver.conf and neo-mcp.service.d/resolver.conf).
+# By hand: `systemctl edit neo-mcp`, then
+#   [Service]
+#   IPAddressAllow=100.100.100.100/32
+# scripts/verify-isolation.sh (criterion 20) refuses any Allow entry that is
+# not a /32 (/128) of a resolver the machine really uses.
+# IPAddressDeny= does not cover unix sockets: see neo-mcp.socket.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+# Sandbox (as neo-tools.service).
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+# Writable: the state directory only (servers/<name>, the HOME and working
+# directory of each server, 0700), plus the private tmpfs below.
+# CAUTION, disk: /var/lib/neo-mcp lives on the root filesystem, with no
+# size bound (unlike /var/lib/neo-tools): a server that writes without end
+# can fill the root disk. Accepted (modèle de menace de MCP, T16).
+ReadWritePaths=/var/lib/neo-mcp
+ProtectHome=yes
+# Private, size-limited /tmp, /var/tmp and /dev/shm (their pages count in
+# MemoryMax; PrivateDevices would otherwise bind the host's /dev/shm).
+TemporaryFileSystem=/tmp:size=32M,mode=1777 /var/tmp:size=16M,mode=1777 /dev/shm:size=16M,mode=1777
+PrivateDevices=yes
+# Other users' processes (the server, the tool daemon, the shells) are
+# invisible in /proc; only the process directories are mounted. The MCP
+# servers of this unit DO see each other (same uid).
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+# NOT ProtectControlGroups=: the daemon writes its delegated subtree.
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+# NOT MemoryDenyWriteExecute=: Node.js (most MCP servers) needs a JIT.
+# Hidden outright: the server's state (its .env holds the LLM key), the tool
+# daemon's workspaces, the environment file, tailscaled's local API, and
+# /run/neo (tools.sock and mcp.sock: 0600 neo already; the daemon
+# gets its listening socket from systemd and never needs the path).
+InaccessiblePaths=-/var/lib/neo -/var/lib/private/neo -/var/lib/neo-tools -/var/lib/neo-engine -/etc/neo.env
+InaccessiblePaths=-/run/tailscale -/var/run/tailscale -/run/neo
+
+[Install]
+# Started by its socket; enabling the socket is enough.
+Also=neo-mcp.socket

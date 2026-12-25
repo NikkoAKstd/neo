@@ -1,0 +1,16 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:2285",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "message.delta",
+      "session_id": "sess-1",
+      "execution_generation": 5,
+      "payload": {
+        "text": "hi"
+      }
+    }
+  }
+}

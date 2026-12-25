@@ -1,0 +1,306 @@
+"use client";
+
+import { intlLocale, tr } from "@/lib/i18n";
+import { Menu } from "../Menu";
+import { useState } from "react";
+import { ConfigPanel } from "./ConfigPanel";
+import { PANELS, txt } from "@/lib/configMeta";
+import { Err, useLoad } from "./common";
+import { askConfirm } from "../Dialogs";
+import { errorText } from "@/lib/rpc";
+import { ago } from "@/lib/sessions";
+import { compact } from "@/lib/settings";
+import {
+  dbBackupNow,
+  download,
+  getDeployment,
+  listAudit,
+  listDbBackups,
+  listUsers,
+  purgeUser,
+  setUserDisabled,
+  verifyAudit,
+  type OrgUser,
+} from "@/lib/governance";
+import { Info } from "../Info";
+
+const ROLE_LABEL: Record<string, string> = {
+  admin: tr("Administrateur"),
+  operator: tr("Opérateur"),
+  reader: tr("Lecteur"),
+};
+
+const fmtTime = (ms: number) => new Date(ms).toLocaleString(intlLocale(), { dateStyle: "short", timeStyle: "medium" });
+const mib = (b: number) => `${(b / 1048576).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} ${tr("Mio")}`;
+
+/** Mode de déploiement et garde-fous en vigueur. */
+function DeploymentPanel() {
+  const d = useLoad(getDeployment);
+  const v = d.data;
+  const on = (b: boolean) => (b ? tr("actif") : tr("inactif"));
+  return (
+    <section className="panel form">
+      <div className="card-title">
+        {tr("Mode de déploiement")} : <b>{v ? (v.mode === "enterprise" ? tr("Entreprise") : tr("Personnel")) : "…"}</b>
+        <Info about={tr("Mode de déploiement")}>{tr("Se règle dans les écrans « Identité et SSO », « Plafonds et budgets » et « Audit et conservation » de cet onglet.")}</Info>
+      </div>
+      <Err text={d.err} />
+      {v && (
+        <ul className="muted small" style={{ margin: 0, paddingLeft: 18 }}>
+          <li>{tr("Cloisonnement des sessions par login :")} {on(v.session_isolation)}</li>
+          <li>{tr("Journal d'audit :")} {on(v.audit)}</li>
+          <li>{tr("Métriques Prometheus (/metrics) :")} {on(v.metrics)}</li>
+          <li>{tr("Copies périodiques de la base :")} {on(v.db_backup)}</li>
+          <li>{v.retention_days ? tr("Conservation des conversations : {0} jours", v.retention_days) : tr("Conservation des conversations : illimitée")}</li>
+          {v.mode === "enterprise" && <li>{v.rate_limit_per_min ? tr("Limite : {0} requêtes par minute et par login", v.rate_limit_per_min) : tr("Pas de limite de requêtes")}</li>}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function UserRow({ u, onChange, setErr }: { u: OrgUser; onChange: () => void; setErr: (s: string) => void }) {
+  const act = async (f: () => Promise<unknown>) => {
+    setErr("");
+    try {
+      await f();
+      onChange();
+    } catch (e) {
+      setErr(errorText(e).includes("your own login") ? tr("Vous ne pouvez pas désactiver ou effacer votre propre compte.") : errorText(e));
+    }
+  };
+  return (
+    <tr className={u.disabled ? "muted" : undefined}>
+      <td>
+        {u.login}
+        {u.groups.length > 0 && <div className="muted small">{u.groups.join(", ")}</div>}
+      </td>
+      <td data-label={tr("Rôle")}>{ROLE_LABEL[u.role] ?? u.role}</td>
+      <td data-label={tr("Sessions")}>{u.sessions}</td>
+      <td data-label={tr("Jetons (30 j)")}>{compact(u.tokens_30d.input + u.tokens_30d.output)}</td>
+      <td data-label={tr("Vu")}>{ago(Math.floor(u.last_seen / 1000))}</td>
+      <td>
+        <div className="row-actions" style={{ margin: 0 }}>
+          <Menu
+            label={tr("Actions de l'utilisateur {0}", u.login)}
+            items={[
+              { label: tr("Exporter ses données"), icon: "download", onSelect: () => void act(() => download(`/api/users/${encodeURIComponent(u.login)}/export`, `neo-${u.login}.json`)) },
+              {
+                label: u.disabled ? tr("Réactiver") : tr("Désactiver"),
+                icon: "shield",
+                onSelect: () =>
+                  void (u.disabled ? Promise.resolve(true) : askConfirm({ title: tr("Désactiver {0} ?", u.login), help: tr("Cette personne ne pourra plus se connecter. Ses conversations restent, et vous pourrez la réactiver."), ok: tr("Désactiver"), danger: true })).then(
+                    (ok) => void (ok && act(() => setUserDisabled(u.login, !u.disabled))),
+                  ),
+              },
+              { kind: "separator" },
+              {
+                label: tr("Effacer ses données"),
+                icon: "trash",
+                danger: true,
+                onSelect: () =>
+                  void askConfirm({ title: tr("Effacer les données de {0} ?", u.login), help: tr("Ses {0} session(s) et ses données sont supprimées définitivement.", u.sessions), ok: tr("Effacer"), danger: true }).then(
+                    (ok) => void (ok && act(() => purgeUser(u.login))),
+                  ),
+              },
+            ]}
+          />
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+/** Logins connus : rôle, sessions, consommation sur 30 jours ; désactiver, exporter, effacer (RGPD). */
+function UsersPanel() {
+  const users = useLoad(listUsers);
+  const [err, setErr] = useState("");
+  const rows = users.data?.users ?? [];
+  return (
+    <section className="panel form">
+      <div className="card-title">{tr("Utilisateurs")}</div>
+      <Err text={err || users.err} />
+      {users.data && rows.length === 0 && <p className="muted small">{tr("Aucun login ne s'est encore connecté.")}</p>}
+      {rows.length > 0 && (
+        <div className="tbl-wrap">
+          <table className="tbl tbl-cards">
+            <thead>
+              <tr>
+                <th>{tr("Login")}</th>
+                <th>{tr("Rôle")}</th>
+                <th>{tr("Sessions")}</th>
+                <th>{tr("Jetons (30 j)")}</th>
+                <th>{tr("Vu")}</th>
+                <th><span className="sr-only">{tr("Actions")}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((u) => (
+                <UserRow key={u.login} u={u} onChange={users.reload} setErr={setErr} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Les dernières entrées du journal d'audit, la vérification de la chaîne et l'export JSON Lines. */
+function AuditPanel() {
+  const [actor, setActor] = useState("");
+  const log = useLoad(() => listAudit({ actor: actor || undefined, limit: 50 }), [actor]);
+  const [check, setCheck] = useState("");
+  const [err, setErr] = useState("");
+  const verify = async () => {
+    setErr("");
+    try {
+      setCheck("");
+      const c = await verifyAudit();
+      if (c.broken_at === null) setCheck(tr("Chaîne intacte : {0} entrées vérifiées.", c.entries));
+      else setErr(tr("Chaîne rompue à l'entrée #{0} : le journal a été modifié.", c.broken_at));
+    } catch (e) {
+      setErr(errorText(e));
+    }
+  };
+  const rows = log.data?.entries ?? [];
+  return (
+    <section className="panel form">
+      <div className="card-title">{tr("Journal d'audit")}</div>
+      <Err text={err || log.err} />
+      {log.data && !log.data.enabled && <p className="muted small">{tr("Le journal est désactivé (audit.enabled: false).")}</p>}
+      <div className="row-actions">
+        <input className="input" aria-label={tr("Filtrer par login")} placeholder={tr("Filtrer par login")} value={actor} onChange={(e) => setActor(e.target.value.trim())} style={{ maxWidth: 260 }} />
+        <button type="button" className="btn" onClick={() => void verify()}>
+          {tr("Vérifier la chaîne")}
+        </button>
+        <button type="button" className="btn" onClick={() => download("/api/audit/export", "neo-audit.jsonl").catch((e) => setErr(errorText(e)))}>
+          {tr("Exporter (JSONL)")}
+        </button>
+      </div>
+      {check && <div className="banner ok">{check}</div>}
+      {rows.length > 0 ? (
+        <div className="tbl-wrap">
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>{tr("Quand")}</th>
+                <th>{tr("Qui")}</th>
+                <th>{tr("Action")}</th>
+                <th>{tr("Cible")}</th>
+                <th>{tr("Issue")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((e) => (
+                <tr key={e.id}>
+                  <td>{fmtTime(e.at)}</td>
+                  <td>{e.actor || "—"}</td>
+                  <td>
+                    <code>{e.action}</code>
+                  </td>
+                  <td>{e.target || "—"}</td>
+                  <td className={e.outcome === "ok" ? "t-ok" : e.outcome === "denied" || e.outcome === "error" ? "error" : undefined}>{e.outcome}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        log.data && <p className="muted small">{tr("Aucune entrée.")}</p>
+      )}
+    </section>
+  );
+}
+
+/** Copies locales de la base SQLite. */
+function DbBackupPanel() {
+  const b = useLoad(listDbBackups);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const d = b.data;
+  const now = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await dbBackupNow();
+      b.reload();
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel form">
+      <div className="card-title">{tr("Copies de la base")}</div>
+      <Err text={err || b.err} />
+      {d && (
+        <>
+          <div className="muted small">
+            {d.enabled ? tr("Une copie toutes les {0} h, {1} gardées, dans", d.interval_h, d.keep) : tr("Copies périodiques désactivées (db_backup.enabled). Dossier :")} <code>{d.dir}</code>
+          </div>
+          {d.copies.length > 0 ? (
+            <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+              {d.copies.slice(0, 10).map((c) => (
+                <li key={c.name}>
+                  <code>{c.name}</code> · {mib(c.bytes)}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small">{tr("Aucune copie pour l'instant.")}</p>
+          )}
+          <div className="row-actions">
+            <button type="button" className="btn primary" disabled={busy} onClick={() => void now()}>
+              {tr("Copier la base maintenant")}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+const VIEWS = ["overview", "identity", "budgets", "audit"] as const;
+type View = (typeof VIEWS)[number];
+
+/** Réglages › Organisation (administrateurs) : un écran par thème (vue d'ensemble, identité et SSO, plafonds, audit). */
+export function OrganizationTab() {
+  const [view, setView] = useState<View>("overview");
+  const label: Record<View, string> = {
+    overview: tr("Vue d'ensemble"),
+    identity: txt(PANELS.identity.title),
+    budgets: txt(PANELS.budgets.title),
+    audit: txt(PANELS.audit.title),
+  };
+  const panel = (id: "identity" | "budgets" | "audit") => (
+    <ConfigPanel title={txt(PANELS[id].title)} help={txt(PANELS[id].help)} match={PANELS[id].match} />
+  );
+  return (
+    <div className="stack-lg">
+      <div className="seg" role="tablist" aria-label={tr("Organisation")}>
+        {VIEWS.map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
+            {label[v]}
+          </button>
+        ))}
+      </div>
+      {view === "overview" && (
+        <>
+          <DeploymentPanel />
+          <UsersPanel />
+        </>
+      )}
+      {view === "identity" && panel("identity")}
+      {view === "budgets" && panel("budgets")}
+      {view === "audit" && (
+        <>
+          {panel("audit")}
+          <AuditPanel />
+          <DbBackupPanel />
+        </>
+      )}
+    </div>
+  );
+}

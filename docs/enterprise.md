@@ -1,0 +1,170 @@
+# Deployment modes: `personal` and `enterprise`
+
+neo is deployed in one of two modes (`deployment.mode` in `config.yaml`):
+
+- **`personal`** (default): one operator, possibly a few trusted people. Nothing gets in the way of individual use: everyone sees every session, there is no quota per person and no request limit.
+- **`enterprise`** (alias `corp`): an organization. Each login only sees its own conversations, roles come from the identity provider's groups, the audit log is mandatory, `/metrics` is on and the limits per login apply.
+
+The mode only changes **default values** and makes a few safeguards **mandatory**. Everything that is also useful to a single person (interface language, audit log, database copies, conversation retention, metrics) exists in both modes.
+
+| | `personal` | `enterprise` |
+|---|---|---|
+| Interface in English / French | yes | yes |
+| Periodic database copies (`db_backup`) | opt-in | opt-in (recommended) |
+| Conversation retention (`retention`) | opt-in | opt-in |
+| Audit log (`audit`) | on, can be turned off | **always on**, retention 0 or ≥ 30 days |
+| Prometheus metrics (`/metrics`) | opt-in | on by default |
+| Each login's sessions | all visible | **each person sees their own** (administrators: all) |
+| Roles | `auth.readers` / `auth.operators` | the same, **plus** the identity provider's groups and `enterprise.admins` |
+| Request limit per login | no | `enterprise.rate_limit_per_min` |
+| Token / dollar limits per login | no | `enterprise.user_daily_*`, `enterprise.user_limits` |
+| SCIM 2.0 provisioning | no | `enterprise.scim` |
+| Settings › Organization page | yes (administrators) | yes (administrators) |
+
+All these sections are on the **configuration floor**: the agent's `config` tool cannot change them. A restart applies a change.
+
+## Switching to enterprise mode
+
+Requirement: an **SSO authentication proxy** in front of the server (oauth2-proxy with Okta, Entra ID, Keycloak…, the Ingress mode of [Kubernetes + SSO](installation/kubernetes-sso.md)), which sets the identity (`auth.identity_header`) and, if possible, the groups.
+
+```yaml
+auth:
+  allowed_logins: ["*@example.com"]
+  identity_header: x-forwarded-email
+
+deployment:
+  mode: enterprise
+
+enterprise:
+  groups_header: x-forwarded-groups      # oauth2-proxy: add "groups" to OAUTH2_PROXY_SCOPE
+  group_roles:
+    admins: ["neo-admins"]
+    operators: ["neo-users"]
+    readers: ["auditors"]
+  admins: ["it@example.com"]             # to get started, or without an identity provider that sends groups
+  default_role: operator                 # a login without a recognized group
+  rate_limit_per_min: 600
+  user_daily_usd: 10.0
+  user_limits:
+    "lead@example.com": { daily_usd: 50.0 }
+
+audit:
+  retention_days: 400
+  file: /var/log/neo/audit.jsonl # for a SIEM (optional)
+
+metrics:
+  token_env: NEO_METRICS_TOKEN        # the Prometheus scraper's token, in .env
+
+db_backup:
+  enabled: true
+  keep: 14
+
+retention:
+  sessions_days: 365
+```
+
+### Roles
+
+The three roles are those of `auth`: **administrator** (everything), **operator** (talks and starts tasks, without configuration, secrets, providers, MCP, plugins or profiles) and **reader** (read-only). In enterprise mode:
+
+1. a login listed in `auth.readers` / `auth.operators` can never rise above that role;
+2. a login in `enterprise.admins` is an administrator;
+3. otherwise, its groups decide: the **strictest** role among its recognized groups (`readers` wins over `operators`, which wins over `admins`);
+4. without a recognized group: `default_role` (`operator` by default; an administrator is declared, not guessed).
+
+Groups are read at sign-in (web interface or CLI), **only on a loopback connection** (the proxy), and kept in the database: a request that only carries a token keeps the role of the latest sign-in.
+
+### Separate conversations
+
+Each session created remembers its **owner** (the login that opened it), in both modes. In enterprise mode with `session_isolation: true` (default):
+
+- the list of sessions, full-text search and the agent's `session_search` tool only show the login's own conversations;
+- resuming, reading, changing, exporting or deleting someone else's session is refused (403 in REST, an error over WebSocket), and the refusal is **audited**;
+- administrators see everything;
+- a session without an owner (created before the update, by a scheduled task, the Kanban board or Oracle) stays visible to everyone.
+
+To reassign the sessions of a colleague who leaves: Settings › Organization, or `POST /api/users/{login}/transfer?to={other login}`.
+
+### Agent tools reserved for administrators
+
+What the REST API refuses to an operator, their agent cannot do either: the `config`, `profile_create`, `profile_update`, `project_share` and `plugin_install` tools only succeed if the **owner of the session** is an administrator (the agent is told of the refusal, and it is counted in `neo_access_denied_total`). The same goes for models served by an external harness (`engine-*`), which runs under the server's uid: only `engines.sandbox: true` (the `neo-toolrunner --engine` daemon, dedicated uid `neo-engine`) allows them, with `engines.allow_operators: true`, to be opened to **operators** (never to readers); see the [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French). A session without an owner (created by the server) is not concerned.
+
+### Limits per login
+
+- `rate_limit_per_min`: REST requests and WebSocket messages per minute and per login; beyond that, **429**.
+- `user_daily_tokens` / `user_daily_usd`: consumption per UTC day and per login (the owner of the session), sub-agents included. Once the limit is reached, a new turn is refused with a message. `user_limits` gives a login or a domain (`*@example.com`) its own limit; the exact entry wins.
+- The global limits of `budget` still apply on top.
+
+A login can be **disabled** (Settings › Organization, or `POST /api/users/{login}/disable`): it is refused (403) even if the identity provider still admits it. An administrator cannot disable themselves.
+
+## SCIM 2.0 provisioning
+
+The identity provider (Okta, Entra ID, Keycloak, OneLogin…) can create and disable logins and put them in groups through SCIM 2.0, instead of waiting for their first sign-in. A colleague who leaves is cut off **as soon as** the identity provider disables them, even if their SSO session is still running.
+
+```yaml
+enterprise:
+  scim:
+    enabled: true
+    token_env: NEO_SCIM_TOKEN         # in .env: a random token of at least 16 characters
+    require_provisioned: true            # only provisioned, active logins get in
+```
+
+- **Endpoint**: `https://<host>/scim/v2`; authentication `Authorization: Bearer <token>` ("HTTP Header" / "OAuth Bearer Token" in the identity provider). These routes do not go through the SSO: with oauth2-proxy, let them through (`OAUTH2_PROXY_SKIP_AUTH_ROUTES=^/scim/`); the token protects them.
+- **Users** (`/Users`): `userName` is the login (the address the SSO proxy sends) and must be admitted by `auth.allowed_logins`. `active: false` disables; `DELETE` disables and removes from groups, **without erasing** conversations (GDPR erasure remains `DELETE /api/users/{login}`). A login that has already signed in is adopted with its sessions. `userName` does not change: a rename is refused (`mutability`); deprovision, then provision again.
+- **Groups** (`/Groups`): their names (`displayName`) count like the groups in the proxy's header for `enterprise.group_roles`. A change of group applies to the login's next request.
+- **Supported**: create, read, replace (`PUT`), `PATCH` (including Entra ID's form, `"False"` as text and `members[value eq "…"]`), delete, pagination, `eq` filters on `userName`, `externalId`, `id` and `displayName`. No `bulk`, sorting or ETag (stated in `/ServiceProviderConfig`).
+- `require_provisioned: true`: a login the identity provider has not provisioned is refused (403), except those in `enterprise.admins` (so that you never lock yourself out).
+- Each operation is **audited** under the actor `scim` (`scim.user.create`, `scim.group.patch`…); a wrong token, as a refused `scim.auth`.
+
+## Audit log
+
+The server records who did what: sign-ins (`auth.login`), each REST write (`rest.POST /api/…` with its status), each WebSocket method that changes something (`ws.turn.start`, `ws.approval.respond` with the choice…), each refusal (`denied`), and administration actions (`user.disable`, `user.purge`, `audit.export`, `db_backup.manual`…). **No content** of any conversation goes into it.
+
+- Stored in the database (table `audit_log`), each line **chained** to the previous one by a SHA-256 hash: a line changed or deleted in the middle is detected (`GET /api/audit/verify`, button "Verify the chain").
+- `audit.file`: a JSON Lines copy, one line per event, for your log agent to forward.
+- `GET /api/audit?actor=&action=&before_id=&limit=` to read, `GET /api/audit/export` to export everything (JSONL).
+- `audit.retention_days`: older lines are deleted every hour (the chain can still be checked from the oldest one kept).
+
+In personal mode, the log is on by default (useful to know what an agent did while you were away); `audit.enabled: false` turns it off.
+
+## Prometheus metrics
+
+`GET /metrics` (Prometheus text format), on in enterprise mode, opt-in in personal mode (`metrics.enabled: true`). Reading is reserved for an administrator or, for a scraper, for `Authorization: Bearer <token>` with the token named by `metrics.token_env`. No label carries a login or any content.
+
+| Metric | Type | Description |
+|---|---|---|
+| `neo_info{version,mode}` | gauge | Version and mode |
+| `neo_http_requests_total{status}` | counter | HTTP requests by status class (`2xx`…) |
+| `neo_ws_connections` | gauge | Open WebSocket connections |
+| `neo_running_turns` | gauge | Turns in progress |
+| `neo_turns_total{outcome}` | counter | Finished turns (`ok`, `error`, `interrupted`) |
+| `neo_turn_duration_seconds` | histogram | Duration of turns |
+| `neo_tokens_total{direction}` | counter | Input and output tokens |
+| `neo_tool_calls_total`, `neo_tool_errors_total` | counter | Tool calls |
+| `neo_access_denied_total`, `neo_rate_limited_total` | counter | Refusals by role / separation, 429 |
+| `neo_audit_events_total` | counter | Audit entries written |
+| `neo_db_backups_total`, `neo_db_backup_failures_total` | counter | Database copies |
+| `neo_sessions_purged_total` | counter | Sessions deleted by retention |
+
+For traces, see `telemetry` (OpenTelemetry) in [config.md](config.md).
+
+## Database copies and retention
+
+- `db_backup`: a **consistent** copy of the SQLite database (`VACUUM INTO`, without stopping the server) every `interval_h` hours, in `dir` (default `<data>/backups/db`), files `neo-<date>.db` in mode 0600, the latest `keep` ones kept. "Copy the database now" in Settings › Organization, or `POST /api/db-backup`. To restore: stop the server, replace `neo.db` with a copy, restart. On Kubernetes, put `dir` on a volume that is backed up (snapshot): the copy is local. On PostgreSQL ([high availability](high-availability.md)), these copies are disabled: back up the database with `pg_dump` or the managed offer's backups.
+- `retention.sessions_days`: conversations **without activity** for that number of days are deleted (every hour, in batches); **pinned** sessions and sessions in progress never are.
+
+Do not confuse this with `backup` (private Git repository), which backs up the configuration, profiles and skills, never the conversations.
+
+## Personal data (GDPR)
+
+- **Access / portability**: `GET /api/users/{login}/export` (the login itself, or an administrator) returns a JSON document with the login's profile, its sessions and their messages, and its consumption.
+- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its consumption and its record. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
+- **Minimization**: the retention of conversations (`retention.sessions_days`) and of the audit log can be set.
+
+Settings › Organization offers the same actions (exporting, erasing).
+
+![Settings: organization](assets/screenshots/web/settings-organization.png)
+
+## High availability
+
+By default, the server keeps **a single instance** per data folder (SQLite, one writer; `replicas: 1` on Kubernetes): availability relies on a fast restart and on the database copies. With `database.url_env`, the database moves to **PostgreSQL** and several servers share it, only one active at a time: if the active one goes down, a standby takes over within seconds. Setup, moving an existing database (`neo db copy-to-postgres`) and the Kubernetes component: [`high-availability.md`](high-availability.md).

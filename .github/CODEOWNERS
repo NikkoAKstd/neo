@@ -1,0 +1,35 @@
+# Fichiers qui définissent les frontières de sécurité de neo : toute modification, y compris
+# par l'agent lui-même (docs/fr/contributing/notes/self-improvement.md), exige la revue de leur propriétaire.
+# Effectif seulement avec la règle de branche « Require review from Code Owners » sur main.
+
+/.github/                                       @NikkoAKstd
+/deploy/                                        @NikkoAKstd
+/scripts/                                       @NikkoAKstd
+/docs/fr/contributing/security/                 @NikkoAKstd
+/docs/fr/contributing/notes/self-improvement.md @NikkoAKstd
+/docs/administration/credential-commands.md     @NikkoAKstd
+/docs/examples/                                 @NikkoAKstd
+
+# Confinement des outils et politique des commandes à identifiants
+/crates/tools/src/daemon/                       @NikkoAKstd
+/crates/tools/src/cli_tool.rs                   @NikkoAKstd
+/crates/tools/src/wire.rs                       @NikkoAKstd
+/crates/core/src/cli.rs                         @NikkoAKstd
+
+# Création persistante par l'agent (garde-fous : carte complète, désactivé, filtre)
+/crates/extensions/src/skills/author.rs         @NikkoAKstd
+/crates/extensions/src/memory/threat.rs         @NikkoAKstd
+/crates/server/src/profile_tool.rs              @NikkoAKstd
+/docs/fr/contributing/notes/agent-created.md    @NikkoAKstd
+
+# Authentification, réglages (server, auth, tools) et secrets
+/crates/server/src/auth/                        @NikkoAKstd
+/crates/server/src/routes_auth.rs               @NikkoAKstd
+/crates/store/src/config.rs                     @NikkoAKstd
+/crates/store/src/auth.rs                       @NikkoAKstd
+
+# Chaîne d'approvisionnement
+/Cargo.toml                                     @NikkoAKstd
+/Cargo.lock                                     @NikkoAKstd
+/deny.toml                                      @NikkoAKstd
+/rust-toolchain.toml                            @NikkoAKstd

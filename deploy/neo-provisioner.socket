@@ -1,0 +1,26 @@
+# Socket du service de provisionnement des démons d'outils par profil (docs/fr/contributing/notes/workspaces.md).
+#
+# Inerte tant qu'il n'est pas activé : `install.sh --auto-provision` l'active. Seul l'utilisateur du serveur
+# (neo) peut s'y connecter (0600) ; le service vérifie EN PLUS l'uid du pair (SO_PEERCRED).
+# Accept=yes : un processus (neo-provisioner@N.service) PAR connexion, qui traite UNE demande et sort.
+# MaxConnections borne les processus root simultanés.
+#
+# Modèle de menace et garde-fous : docs/fr/contributing/security/threat-model-provisioner.md.
+
+[Unit]
+Description=neo provisioning service socket (per-profile tool daemons)
+
+[Socket]
+ListenStream=/run/neo-provisioner/provision.sock
+SocketUser=neo
+SocketGroup=neo
+SocketMode=0600
+# /run/neo-provisioner reste à root (0755) : personne d'autre n'y crée ni n'y remplace rien.
+DirectoryMode=0755
+Accept=yes
+MaxConnections=4
+MaxConnectionsPerSource=4
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

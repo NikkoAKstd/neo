@@ -1,0 +1,228 @@
+# Modes de déploiement : `personal` et `enterprise`
+
+Neo se déploie dans l'un de deux modes (`deployment.mode` dans `config.yaml`) :
+
+- **`personal`** (défaut) : un opérateur, éventuellement quelques proches de confiance. Rien ne contraint l'usage
+  individuel : tout le monde voit toutes les sessions, aucun quota par personne, aucune limite de requêtes.
+- **`enterprise`** (alias `corp`) : une organisation. Chaque login ne voit que ses conversations, les rôles viennent
+  des groupes de l'IdP, le journal d'audit est obligatoire, `/metrics` est actif et les plafonds par login s'appliquent.
+
+Le mode ne change que des **valeurs par défaut** et rend **obligatoires** quelques garde-fous. Tout ce qui sert aussi à
+une personne seule (langue anglaise, journal d'audit, copies de la base, conservation des conversations, métriques)
+existe dans les deux modes.
+
+| | `personal` | `enterprise` |
+|---|---|---|
+| Interface en français / anglais | oui | oui |
+| Copies périodiques de la base (`db_backup`) | opt-in | opt-in (recommandé) |
+| Conservation des conversations (`retention`) | opt-in | opt-in |
+| Journal d'audit (`audit`) | actif, désactivable | **toujours actif**, rétention 0 ou ≥ 30 jours |
+| Métriques Prometheus (`/metrics`) | opt-in | actives par défaut |
+| Sessions de chaque login | toutes visibles | **chacun voit les siennes** (administrateurs : toutes) |
+| Rôles | `auth.readers` / `auth.operators` | les mêmes, **plus** les groupes de l'IdP et `enterprise.admins` |
+| Limite de requêtes par login | non | `enterprise.rate_limit_per_min` |
+| Plafonds de jetons / dollars par login | non | `enterprise.user_daily_*`, `enterprise.user_limits` |
+| Provisionnement SCIM 2.0 | non | `enterprise.scim` |
+| Page Réglages › Organisation | oui (administrateurs) | oui (administrateurs) |
+
+Toutes ces sections sont au **plancher de config** : l'outil `config` de l'agent ne peut pas les modifier. Un
+redémarrage applique un changement.
+
+## Passer en mode entreprise
+
+Prérequis : un **proxy d'authentification SSO** devant le serveur (oauth2-proxy avec Okta, Entra ID, Keycloak… — le
+mode Ingress de [kubernetes-options.md](installation/kubernetes-options.md)), qui pose l'identité (`auth.identity_header`) et, si possible, les
+groupes.
+
+```yaml
+auth:
+  allowed_logins: ["*@example.com"]
+  identity_header: x-forwarded-email
+
+deployment:
+  mode: enterprise
+
+enterprise:
+  groups_header: x-forwarded-groups      # oauth2-proxy : ajoutez « groups » à OAUTH2_PROXY_SCOPE
+  group_roles:
+    admins: ["neo-admins"]
+    operators: ["neo-users"]
+    readers: ["auditeurs"]
+  admins: ["dsi@example.com"]            # pour démarrer, ou sans IdP qui transmet les groupes
+  default_role: operator                 # un login sans groupe reconnu
+  rate_limit_per_min: 600
+  user_daily_usd: 10.0
+  user_limits:
+    "chef@example.com": { daily_usd: 50.0 }
+
+audit:
+  retention_days: 400
+  file: /var/log/neo/audit.jsonl # pour un SIEM (facultatif)
+
+metrics:
+  token_env: NEO_METRICS_TOKEN        # jeton du scraper Prometheus, dans .env
+
+db_backup:
+  enabled: true
+  keep: 14
+
+retention:
+  sessions_days: 365
+```
+
+### Rôles
+
+Les trois rôles sont ceux de `auth` : **administrateur** (tout), **opérateur** (converse et lance des tâches, sans config,
+secrets, providers, MCP, plugins ni profils) et **lecteur** (lecture seule). En mode entreprise :
+
+1. un login listé dans `auth.readers` / `auth.operators` ne peut jamais monter au-dessus de ce rôle ;
+2. un login de `enterprise.admins` est administrateur ;
+3. sinon, ses groupes décident : le rôle **le plus strict** parmi ses groupes reconnus (`readers` l'emporte sur
+   `operators`, qui l'emporte sur `admins`) ;
+4. sans groupe reconnu : `default_role` (`operator` par défaut ; un administrateur se déclare, il ne se devine pas).
+
+Les groupes sont lus à la connexion (WebUI ou CLI), **seulement sur une connexion loopback** (le proxy), et retenus en
+base : une requête qui ne passe que par un jeton garde le rôle de la dernière connexion.
+
+### Cloisonnement des conversations
+
+Chaque session créée retient son **propriétaire** (le login qui l'a ouverte), dans les deux modes. En mode entreprise
+avec `session_isolation: true` (défaut) :
+
+- la liste des sessions, la recherche plein texte et l'outil `session_search` de l'agent ne montrent que les
+  conversations du login ;
+- reprendre, lire, modifier, exporter ou supprimer la session d'un autre est refusé (403 en REST, erreur en
+  WebSocket), et le refus est **audité** ;
+- les administrateurs voient tout ;
+- une session sans propriétaire (créée avant la mise à jour, par une tâche planifiée, le Kanban ou Oracle) reste visible
+  de tous.
+
+Pour rattacher les sessions d'un collaborateur qui part : Réglages › Organisation, ou
+`POST /api/users/{login}/transfer?to={autre login}`.
+
+### Outils d'agent réservés à l'administrateur
+
+Ce que l'API REST refuse à un opérateur, son agent ne le fait pas non plus : les outils `config`, `profile_create`,
+`profile_update`, `project_share` et `plugin_install` n'aboutissent que si le **propriétaire de la session** est
+administrateur (le refus est dit à l'agent, et compté dans `neo_access_denied_total`). Il en va de même des modèles
+servis par un harnais externe (`engine-*`), qui tourne sous l'uid du serveur : seul `engines.sandbox: true` (démon `neo-toolrunner --engine`,
+uid dédié `neo-engine`) permet, avec `engines.allow_operators: true`, de les ouvrir aux **opérateurs** (jamais aux lecteurs) ; voir
+`docs/fr/contributing/security/threat-model-engine.md`. Une session sans propriétaire (créée par le serveur) n'est pas concernée.
+
+### Limites et plafonds par login
+
+- `rate_limit_per_min` : requêtes REST et messages WebSocket par minute et par login ; au-delà, **429**.
+- `user_daily_tokens` / `user_daily_usd` : consommation par jour UTC et par login (le propriétaire de la session),
+  sous-agents compris. Le plafond atteint, un nouveau tour est refusé avec un message. `user_limits` donne un plafond
+  propre à un login ou à un domaine (`*@example.com`) ; l'entrée exacte l'emporte.
+- Les plafonds globaux de `budget` s'appliquent toujours en plus.
+
+Un login peut être **désactivé** (Réglages › Organisation, ou `POST /api/users/{login}/disable`) : il est refusé
+(403) même si l'IdP l'admet encore. Un administrateur ne peut pas se désactiver lui-même.
+
+## Provisionnement SCIM 2.0
+
+L'IdP (Okta, Entra ID, Keycloak, OneLogin…) peut créer, désactiver et ranger les logins dans des groupes par SCIM 2.0,
+au lieu d'attendre leur première connexion. Un collaborateur qui part est coupé **dès** que l'IdP le désactive, même si
+sa session SSO court encore.
+
+```yaml
+enterprise:
+  scim:
+    enabled: true
+    token_env: NEO_SCIM_TOKEN         # dans .env : un jeton aléatoire d'au moins 16 caractères
+    require_provisioned: true            # seuls les logins provisionnés et actifs entrent
+```
+
+- **Point d'entrée** : `https://<hôte>/scim/v2` ; authentification `Authorization: Bearer <jeton>` (« HTTP Header » /
+  « OAuth Bearer Token » dans l'IdP). Ces routes ne passent pas par le SSO : avec oauth2-proxy, laissez-les passer
+  (`OAUTH2_PROXY_SKIP_AUTH_ROUTES=^/scim/`) ; le jeton les protège.
+- **Utilisateurs** (`/Users`) : `userName` est le login (l'adresse que transmet le proxy SSO) et doit être admis par
+  `auth.allowed_logins`. `active: false` désactive ; `DELETE` désactive et retire des groupes, **sans effacer** les
+  conversations (l'effacement RGPD reste `DELETE /api/users/{login}`). Un login déjà venu se connecter est adopté
+  avec ses sessions. `userName` ne change pas : un renommage est refusé (`mutability`) ; déprovisionnez puis
+  reprovisionnez.
+- **Groupes** (`/Groups`) : leurs noms (`displayName`) comptent comme les groupes de l'en-tête du proxy pour
+  `enterprise.group_roles`. Un changement de groupe s'applique à la requête suivante du login.
+- **Pris en charge** : création, lecture, remplacement (`PUT`), `PATCH` (y compris la forme d'Entra ID, `"False"` en
+  texte et `members[value eq "…"]`), suppression, pagination, filtres `eq` sur `userName`, `externalId`, `id` et
+  `displayName`. Pas de `bulk`, ni de tri, ni d'ETag (annoncé dans `/ServiceProviderConfig`).
+- `require_provisioned: true` : un login que l'IdP n'a pas provisionné est refusé (403), sauf ceux de
+  `enterprise.admins` (pour ne jamais s'enfermer dehors).
+- Chaque opération est **auditée** sous l'acteur `scim` (`scim.user.create`, `scim.group.patch`…) ; un jeton faux,
+  `scim.auth` refusé.
+
+## Journal d'audit
+
+Le serveur note qui a fait quoi : connexions (`auth.login`), chaque écriture REST (`rest.POST /api/…` avec son statut),
+chaque méthode WebSocket qui change quelque chose (`ws.turn.start`, `ws.approval.respond` avec le choix…), chaque refus
+(`denied`), et les actions d'administration (`user.disable`, `user.purge`, `audit.export`, `db_backup.manual`…). **Aucun
+contenu** de conversation n'y entre.
+
+- Stocké en base (table `audit_log`), chaque ligne **chaînée** à la précédente par une empreinte SHA-256 : une ligne
+  modifiée ou supprimée au milieu se détecte (`GET /api/audit/verify`, bouton « Vérifier la chaîne »).
+- `audit.file` : une copie JSON Lines, une ligne par événement, à faire suivre par votre agent de logs.
+- `GET /api/audit?actor=&action=&before_id=&limit=` pour lire, `GET /api/audit/export` pour tout exporter (JSONL).
+- `audit.retention_days` : les lignes plus anciennes sont supprimées chaque heure (la chaîne reste vérifiable à partir
+  de la plus ancienne gardée).
+
+En mode personnel, le journal est actif par défaut (utile pour savoir ce qu'un agent a fait en votre absence) ;
+`audit.enabled: false` le coupe.
+
+## Métriques Prometheus
+
+`GET /metrics` (format texte Prometheus), actif en entreprise, opt-in en personnel (`metrics.enabled: true`). Lecture
+réservée à un administrateur ou, pour un scraper, à `Authorization: Bearer <jeton>` avec le jeton nommé par
+`metrics.token_env`. Aucune étiquette ne porte de login ni de contenu.
+
+| Métrique | Type | Description |
+|---|---|---|
+| `neo_info{version,mode}` | gauge | Version et mode |
+| `neo_http_requests_total{status}` | counter | Requêtes HTTP par classe de statut (`2xx`…) |
+| `neo_ws_connections` | gauge | Connexions WebSocket ouvertes |
+| `neo_running_turns` | gauge | Tours en cours |
+| `neo_turns_total{outcome}` | counter | Tours terminés (`ok`, `error`, `interrupted`) |
+| `neo_turn_duration_seconds` | histogram | Durée des tours |
+| `neo_tokens_total{direction}` | counter | Jetons d'entrée et de sortie |
+| `neo_tool_calls_total`, `neo_tool_errors_total` | counter | Appels d'outils |
+| `neo_access_denied_total`, `neo_rate_limited_total` | counter | Refus de rôle / cloisonnement, 429 |
+| `neo_audit_events_total` | counter | Entrées d'audit écrites |
+| `neo_db_backups_total`, `neo_db_backup_failures_total` | counter | Copies de la base |
+| `neo_sessions_purged_total` | counter | Sessions supprimées par la rétention |
+
+Pour les traces, voir `telemetry` (OpenTelemetry) dans [config.md](config.md).
+
+## Copies de la base et conservation
+
+- `db_backup` : une copie **cohérente** de la base SQLite (`VACUUM INTO`, sans arrêter le serveur) toutes les
+  `interval_h` heures, dans `dir` (défaut `<données>/backups/db`), fichiers `neo-<date>.db` en mode 0600, les
+  `keep` dernières gardées. « Copier la base maintenant » dans Réglages › Organisation, ou `POST /api/db-backup`.
+  Restaurer : arrêter le serveur, remplacer `neo.db` par une copie, redémarrer. Sur Kubernetes, placez `dir` sur un
+  volume sauvegardé (snapshot) : la copie est locale. Sur PostgreSQL ([haute disponibilité](high-availability.md)),
+  ces copies sont désactivées : sauvegardez la base avec `pg_dump` ou les sauvegardes de l'offre gérée.
+- `retention.sessions_days` : les conversations **sans activité** depuis ce nombre de jours sont supprimées (chaque
+  heure, par lots) ; les sessions **épinglées** et les sessions en cours ne le sont jamais.
+
+Ne confondez pas avec `backup` (dépôt Git privé) : celui-ci sauvegarde la configuration, les profils et les skills,
+jamais les conversations.
+
+## Données personnelles (RGPD)
+
+- **Accès / portabilité** : `GET /api/users/{login}/export` (le login lui-même, ou un administrateur) rend un JSON
+  avec le profil du login, ses sessions et leurs messages, et sa consommation.
+- **Effacement** : `DELETE /api/users/{login}` (administrateur) supprime ses sessions, leurs messages, sa
+  consommation et sa fiche. Les entrées d'audit restent (obligation de traçabilité) ; leur durée de vie est
+  `audit.retention_days`.
+- **Minimisation** : la rétention des conversations (`retention.sessions_days`) et de l'audit se règle.
+
+Réglages › Organisation offre les mêmes actions (Exporter, Effacer).
+
+![Réglages : organisation](../assets/screenshots/web/settings-organization.png)
+
+## Haute disponibilité
+
+Par défaut, le serveur garde **une seule instance** par dossier de données (SQLite, un seul écrivain ; `replicas: 1`
+sur Kubernetes) : la disponibilité repose sur un redémarrage rapide et sur les copies de la base. Avec
+`database.url_env`, la base passe sur **PostgreSQL** et plusieurs serveurs la partagent, un seul actif à la fois : si
+l'actif tombe, un standby prend le relais en quelques secondes. Mise en place, passage d'une base existante
+(`neo db copy-to-postgres`) et composant Kubernetes : [`high-availability.md`](high-availability.md).

@@ -1,0 +1,35 @@
+# systemd socket of the neo MCP daemon.
+#
+# Install with neo-mcp.service (see that unit and
+# docs/administration/mcp-servers.md):
+#   sudo install -m 0644 deploy/neo-mcp.socket deploy/neo-mcp.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now neo-mcp.socket
+#
+# systemd creates the socket itself and passes it to the daemon (descriptor
+# 3, LISTEN_FDS=1); the daemon never owns the socket file. Only the server's
+# user can connect (SocketUser=neo, SocketMode=0600). This matters: the
+# MCP daemon does NOT check its peer (no SO_PEERCRED), and the stdio MCP
+# servers it runs share its uid (neo-mcp). Were the socket reachable by
+# neo-mcp, a hostile MCP server could start other commands through it;
+# reachable by neo-tools, a shell_exec command could. IPAddressDeny= does
+# not cover unix sockets: the file mode is the only barrier
+# (scripts/verify-isolation.sh, criterion 16, checks both uids are refused).
+#
+# The path matches the server's default `mcp.socket`.
+
+[Unit]
+Description=neo MCP daemon socket
+
+[Socket]
+ListenStream=/run/neo/mcp.sock
+SocketUser=neo
+SocketGroup=neo
+SocketMode=0600
+# /run/neo itself stays root's (0755): nobody else can create or
+# replace anything in it.
+DirectoryMode=0755
+Accept=no
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

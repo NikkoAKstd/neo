@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="{{csp}}" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="{{style}}" />
+    <title>Neo</title>
+  </head>
+  <body>
+    <main id="feed" aria-live="polite" tabindex="-1"></main>
+    <form id="composer">
+      <div id="slash" role="listbox" aria-label="Commands" hidden></div>
+      <div id="pieces"></div>
+      <textarea id="text" rows="1" aria-label="Message to Neo" placeholder="Ask Neo, or type / for a command"></textarea>
+      <div id="bar">
+        <span id="choices"></span>
+        <span id="usage"></span>
+        <button id="go" type="submit">Send</button>
+      </div>
+    </form>
+    <script nonce="{{nonce}}" src="{{markdown}}"></script>
+    <script nonce="{{nonce}}" src="{{script}}"></script>
+  </body>
+</html>

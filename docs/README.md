@@ -1,0 +1,64 @@
+# neo documentation
+
+neo is an AI agent you host yourself. First visit? Start by [choosing an installation mode](installation/README.md).
+
+## Using neo
+
+### Install
+
+| Page | For |
+|---|---|
+| [Choosing a mode](installation/README.md) | comparing and deciding |
+| [Linux server](installation/vps-linux.md) | your agent everywhere, through Tailscale |
+| [Kubernetes + Tailscale](installation/kubernetes-tailscale.md) | a cluster, a team on Tailscale |
+| [Kubernetes + SSO](installation/kubernetes-sso.md) | a cluster, the company directory |
+| [Docker Sandboxes](installation/docker-sandboxes.md) | everything on your own machine, isolated tools included |
+| [Local machine](installation/local.md) | the terminal and the editor, without a server |
+
+Going further on Kubernetes: [tools, MCP, backups, high availability](installation/kubernetes-options.md).
+
+### Use it every day
+
+| Page | Content |
+|---|---|
+| [Web interface](web.md) | chat, agents, projects, rooms, tasks, Code mode, settings |
+| [Command line](cli.md) | `neo` in the terminal and in scripts |
+| [Editors](editors.md) | VS Code, Zed, JetBrains |
+| [Giving access to another agent](mcp-serve.md) | Claude Code, Cursor or Codex read your conversations, your memory and your documents |
+| [A screen for the agent](computer-use.md) | it uses a spreadsheet or any windowed program, on an isolated desktop or on your computer |
+| [Oracle](oracle.md) | a single assistant that hands out the work |
+| [Asking your documents](documents.md) | PDFs and notes in a project, answers that cite the page |
+| [Inbound webhooks](webhooks.md) | an alert, a form or a deployment starts a task |
+| [Skills, MCP and memory](skills.md) | teach the agent your procedures, connect your services |
+
+### Configure and run
+
+| Page | Content |
+|---|---|
+| [Configuration](config.md) | every section of `config.yaml`; [full example](examples/config.example.yaml) |
+| [Running a Linux server](administration/README.md) | isolated tools, folders, network, MCP, checking the isolation |
+| [Enterprise mode](enterprise.md) | roles, audit, metrics, personal data |
+| [High availability](high-availability.md) | PostgreSQL and standby servers |
+
+### Update, troubleshoot
+
+| Page | Content |
+|---|---|
+| [Migration and backups](migration.md) | updating, backing up, rolling back |
+| [Troubleshooting](troubleshooting.md) | by symptom |
+
+## Contributing to neo
+
+For the people and agents who change the code:
+
+| Page | Content |
+|---|---|
+| [Contribution guide](../CONTRIBUTING.md) | cloning, testing, proposing a change |
+| [Technical documentation](contributing/README.md) | where to start, depending on what you change |
+| [Architecture](contributing/architecture.md) | components and boundaries |
+| [Checks and releases](contributing/ci-cd.md) | `scripts/ci-local.sh`, publishing |
+| [Writing documentation](contributing/documentation.md) | where to write, with which rules |
+
+## License and disclaimer
+
+neo is distributed under the [MIT license](../LICENSE). Also read the [disclaimer](../DISCLAIMER.md) about the limits of AI answers, actions and third-party integrations.

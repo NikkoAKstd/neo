@@ -1,0 +1,69 @@
+import { apiFetch, apiJson } from "./api";
+
+/** Ce que le serveur dit de son mode de déploiement (`GET /api/deployment`). */
+export type Deployment = {
+  mode: "personal" | "enterprise";
+  session_isolation: boolean;
+  audit: boolean;
+  metrics: boolean;
+  db_backup: boolean;
+  retention_days: number;
+  rate_limit_per_min: number;
+  groups_header: boolean;
+  role?: string;
+  login?: string;
+};
+
+export type OrgUser = {
+  login: string;
+  groups: string[];
+  role: "admin" | "operator" | "reader";
+  first_seen: number;
+  last_seen: number;
+  disabled: boolean;
+  sessions: number;
+  tokens_30d: { input: number; output: number };
+};
+
+export type AuditEntry = {
+  id: number;
+  at: number;
+  actor: string;
+  action: string;
+  target: string;
+  outcome: string;
+  detail: unknown;
+};
+
+export type DbBackups = { enabled: boolean; interval_h: number; keep: number; dir: string; copies: Array<{ name: string; bytes: number }> };
+
+const seg = (s: string) => encodeURIComponent(s);
+
+export const getDeployment = () => apiJson<Deployment>("/api/deployment");
+export const listUsers = () => apiJson<{ users: OrgUser[]; mode: string }>("/api/users");
+export const setUserDisabled = (login: string, disabled: boolean) =>
+  apiJson<{ login: string; disabled: boolean }>(`/api/users/${seg(login)}/${disabled ? "disable" : "enable"}`, { method: "POST" });
+export const transferSessions = (login: string, to: string) =>
+  apiJson<{ transferred: number }>(`/api/users/${seg(login)}/transfer?to=${seg(to)}`, { method: "POST" });
+export const purgeUser = (login: string) => apiJson<{ deleted_sessions: number }>(`/api/users/${seg(login)}`, { method: "DELETE" });
+export const listAudit = (q: { actor?: string; action?: string; before_id?: number; limit?: number } = {}) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
+  const qs = p.toString();
+  return apiJson<{ entries: AuditEntry[]; enabled: boolean }>(`/api/audit${qs ? `?${qs}` : ""}`);
+};
+export const verifyAudit = () => apiJson<{ entries: number; broken_at: number | null }>("/api/audit/verify");
+export const listDbBackups = () => apiJson<DbBackups>("/api/db-backup");
+export const dbBackupNow = () => apiJson<{ written: string | null }>("/api/db-backup", { method: "POST" });
+
+/** Télécharge une réponse (export d'audit ou de données d'un login) sous le nom donné. */
+export async function download(path: string, name: string): Promise<void> {
+  const r = await apiFetch(path);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

@@ -1,0 +1,56 @@
+# PHASE DE DÉVELOPPEMENT, OPT-IN : démon d'outils sous ROOT, pour analyser le VPS depuis Neo.
+# Procédure, risques et retrait : docs/fr/contributing/security/root-tools.md. NE PAS LAISSER EN PRODUCTION.
+#
+# Ce que ça change, sans détour : les commandes (shell_exec, execute_code) des profils de
+# `tools.root_profiles` tournent sous l'uid 0 de l'hôte, SANS le bac à sable des autres démons. Elles
+# lisent donc /var/lib/neo, /etc/neo.env (clés des modèles), les jetons de session,
+# et peuvent tout modifier. Les approbations (autonomie, `approvals.*`) restent la seule barrière : un
+# profil en autonomie « tout » donne à un modèle (ou à une injection de prompt) un shell root.
+#
+# Ce qui est gardé : le socket n'est joignable que par le serveur (neo-tools-root.socket), le démon
+# reste dans ses plafonds de mémoire, de tâches et de CPU (le VPS ne doit pas tomber), et sa
+# configuration n'est jamais écrite par l'agent (`tools.*` est au plancher de l'outil `config`).
+#
+# Installation :
+#   sudo install -m 0755 target/release/neo-toolrunner /usr/local/bin/
+#   sudo install -m 0644 deploy/neo-tools-root.socket deploy/neo-tools-root.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now neo-tools-root.socket
+# puis dans config.yaml (à la main) :
+#   tools:
+#     root_socket: /run/neo-tools-root/root.sock
+#     root_profiles: [default]
+# et redémarrer neo.
+[Unit]
+Description=neo ROOT tool daemon (development only, full host access)
+Requires=neo-tools-root.socket
+After=neo-tools-root.socket
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/neo-toolrunner --allow-root --socket /run/neo-tools-root/root.sock --workspaces /var/lib/neo-tools-root/workspaces --quota-bytes 209715200 --network-file /etc/neo/tools-network
+Restart=on-failure
+RestartSec=3
+User=root
+Group=root
+StateDirectory=neo-tools-root
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/neo-tools-root
+UMask=0077
+
+# Délégation cgroup : un sous-cgroupe par appel, tué en bloc (comme neo-tools.service).
+Delegate=yes
+KillMode=control-group
+
+# Plafonds du service entier : le serveur et le SSH de secours doivent survivre à une commande folle.
+MemoryHigh=360M
+MemoryMax=400M
+MemorySwapMax=0
+TasksMax=320
+CPUQuota=150%
+
+# VOLONTAIREMENT absents (c'est le but) : NoNewPrivileges, CapabilityBoundingSet, ProtectSystem, ProtectHome,
+# PrivateDevices, TemporaryFileSystem, InaccessiblePaths, IPAddressDeny, Restrict*. Le réseau est ouvert,
+# y compris la boucle locale (les services de l'hôte sont ce qu'on veut analyser).
+
+[Install]
+Also=neo-tools-root.socket

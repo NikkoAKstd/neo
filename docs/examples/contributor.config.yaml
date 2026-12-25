@@ -1,0 +1,59 @@
+# Configuration d'un profil « contributeur » : l'agent peut lire le dépôt sur GitHub, pousser UNE
+# BRANCHE et ouvrir une pull request. Il ne peut ni fusionner, ni pousser sur main, ni forcer.
+# Voir docs/fr/contributing/notes/self-improvement.md. Chargé par un test (crates/store/tests/config_credentials.rs) :
+# toute modification invalide doit casser le test, pas la production.
+#
+# Le jeton va dans .env (GITHUB_TOKEN=...), jamais ici. Jeton à granularité fine, limité à CE dépôt :
+#   Contents: lecture/écriture, Pull requests: lecture/écriture, Metadata: lecture. Rien d'autre.
+tools:
+  enabled: true
+  credentials:
+    github:
+      program: gh
+      env:
+        GH_TOKEN: ${GITHUB_TOKEN}
+        # Dépôt visé par gh (issue create, pr create…) : --repo et -R sont refusés, le modèle ne choisit pas.
+        GH_REPO: OWNER/REPO
+      allow:
+        - [pr, create]
+        - [pr, view]
+        - [pr, list]
+        - [pr, diff]
+        - [pr, checks]
+        - [pr, comment]
+        - [issue, view]
+        - [issue, list]
+        - [issue, create]
+        - [issue, comment]
+        - [repo, view]
+        - [run, list]
+        - [run, view]
+      # Défense en profondeur : la vraie barrière est la protection de branche côté GitHub.
+      deny: [merge, close, delete, --admin, --force, --delete, --repo, -R]
+      timeout_s: 60
+    git:
+      program: git
+      env:
+        # git demande ses identifiants à `gh`, qui lit GH_TOKEN : aucun fichier, aucun jeton dans l'URL.
+        GH_TOKEN: ${GITHUB_TOKEN}
+        GIT_CONFIG_COUNT: "1"
+        GIT_CONFIG_KEY_0: credential.helper
+        GIT_CONFIG_VALUE_0: "!gh auth git-credential"
+        GIT_TERMINAL_PROMPT: "0"
+      allow:
+        - [clone]
+        - [fetch]
+        # Mise à jour sans fusion ni réécriture : `git pull --ff-only` (branche amont déjà suivie).
+        - [pull, --ff-only]
+        - [push, origin]
+      # Sous-commandes qui ne font que LIRE : `main` y est permis (`fetch origin main`,
+      # `pull --ff-only origin main`) ; en écriture (`push`…) il reste refusé par `deny_write`.
+      read:
+        - [clone]
+        - [fetch]
+        - [pull, --ff-only]
+      deny_write: [main, master]
+      deny:
+        [--force, -f, --force-with-lease, --delete, -d, --mirror, --all, --prune,
+         --receive-pack, --upload-pack, --exec, --config, -c, --no-verify]
+      timeout_s: 120

@@ -1,0 +1,13 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:2213",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "message.start",
+      "session_id": "sess-1",
+      "execution_generation": 5
+    }
+  }
+}

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Lancé sous le compte `neo` (rootfs/sudoers) : la vraie CLI, avec l'environnement du service (clé des modèles, proxy).
+set -a
+. /run/neo-sandbox/env
+set +a
+exec /usr/local/libexec/neo/neo "$@"

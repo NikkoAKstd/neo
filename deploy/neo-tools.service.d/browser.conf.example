@@ -1,0 +1,25 @@
+# EXEMPLE de drop-in : le navigateur de l'agent (`web.browser.enabled`, docs/config.md).
+# NON installé par défaut. Il faut Chromium sur la machine (Debian : `apt install chromium`).
+#
+# Chaque navigateur tourne dans un espace de noms réseau VIDE, dont la seule sortie est le proxy
+# filtrant du démon, et Chromium garde son propre bac à sable, qui crée ses espaces de noms. L'unité
+# (`RestrictNamespaces=yes`) les interdit : il faut `user`, `net` et `pid`. Sans eux, le navigateur ne
+# démarre pas (échec fermé) : il n'est jamais lancé sans isolement.
+#
+# COÛT, le même que network.conf.example : les commandes de l'agent (même uid) peuvent alors créer
+# leurs propres espaces de noms utilisateur, donc atteindre cette surface du noyau. Si network.conf
+# est déjà installé, ce fichier (lu avant, par ordre alphabétique) ajoute `pid` au sien.
+#
+# À copier vers /etc/systemd/system/neo-tools.service.d/browser.conf puis :
+#   sudo systemctl daemon-reload && sudo systemctl restart neo-tools
+[Service]
+RestrictNamespaces=user net pid
+# Un navigateur a droit à 1 Gio (son cgroup), deux au plus à la fois ; l'unité en accorde 400 Mo.
+# Sur une petite machine, baissez ces valeurs : une page trop lourde est alors arrêtée, pas le serveur.
+MemoryHigh=1600M
+MemoryMax=1800M
+TasksMax=1200
+CPUQuota=250%
+# Le profil (vide au départ, effacé à la fermeture) et le cache sont dans /tmp, privé et en mémoire.
+TemporaryFileSystem=
+TemporaryFileSystem=/tmp:size=256M,mode=1777 /var/tmp:size=64M,mode=1777 /dev/shm:size=16M,mode=1777

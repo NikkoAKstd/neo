@@ -1,0 +1,13 @@
+# Le Service n'expose QUE oauth2-proxy (4180) : le serveur n'a pas de port joignable par le réseau du cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: neo
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: neo
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

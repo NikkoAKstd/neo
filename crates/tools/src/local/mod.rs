@@ -1,0 +1,667 @@
+//! File and command tools on a folder of THIS machine, under the account that runs the process: what an
+//! editor (`neo acp`) offers the agent, with no tool daemon. Same names, arguments and outputs as the
+//! daemon's tools (`read_file`, `list_dir`, `search_files`, `write_file`, `patch_file`, `shell_exec`), so
+//! prompts, skills, plan mode and the approval policy see no difference.
+//!
+//! What differs from the daemon, and must be said to the person:
+//! - **no isolation**: an approved command runs as the person, with their files and their network. Only the
+//!   card (and the floor of the policy) stands between the model and the machine;
+//! - the file tools stay in the folder: a path that leaves it, links followed, is refused before a card is
+//!   shown, and so are the files that hold credentials (`neo_core::sensitive`), as in a host root.
+//!
+//! Where a file is read or a command runs is the [`Host`]'s business: the disk ([`disk::Disk`]), or an
+//! editor that knows the unsaved text of its buffers and shows the command in its own terminal.
+
+pub mod disk;
+mod find;
+
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use neo_core::approval::floor;
+use neo_core::sensitive;
+use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
+use serde_json::Value;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use crate::daemon::edit;
+use crate::daemon::files::{self, FilePolicy};
+use crate::proxy::{self, Kind};
+
+/// Output of a command kept for the model (start and end), as in the daemon.
+const SHELL_MAX_OUTPUT: usize = neo_core::MAX_TOOL_OUTPUT_BYTES;
+/// Passages of documents in one answer.
+const DOCUMENTS_MAX_OUTPUT: usize = 48 * 1024;
+/// Files remembered as read, per session.
+const SEEN_MAX: usize = 1000;
+/// Sessions with a folder; the process of an editor opens far fewer.
+const FOLDERS_MAX: usize = 1000;
+
+/// Why a file could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadError {
+    NotFound,
+    Other(String),
+}
+
+/// A command to run, already approved.
+pub struct Run<'a> {
+    pub session: &'a str,
+    pub call_id: &'a str,
+    pub command: &'a str,
+    pub cwd: &'a Path,
+    pub timeout: Duration,
+    /// Bytes of output kept.
+    pub max_output: usize,
+    pub cancel: &'a CancellationToken,
+    pub progress: &'a mpsc::Sender<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Exit {
+    Code(i32),
+    Signal(String),
+    TimedOut,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ran {
+    pub output: String,
+    pub truncated: bool,
+    pub exit: Exit,
+}
+
+/// A change of one file: where, what it held (`None`: it did not exist), what it will hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub path: PathBuf,
+    pub old: Option<String>,
+    pub new: String,
+}
+
+/// Reads, writes and runs for the tools. Paths are absolute and already checked.
+#[async_trait::async_trait]
+pub trait Host: Send + Sync {
+    async fn read_text(&self, session: &str, path: &Path) -> Result<String, ReadError>;
+    async fn write_text(&self, session: &str, path: &Path, text: &str) -> Result<(), String>;
+    async fn run(&self, run: Run<'_>) -> Result<Ran, String>;
+    /// A file was changed by the call `call_id`: a chance to show it.
+    fn changed(&self, _session: &str, _call_id: &str, _change: &Change) {}
+}
+
+/// What the tools of a process share: where each session works, and what it has read there.
+pub struct Local {
+    host: Arc<dyn Host>,
+    shell_default_s: u64,
+    policy: FilePolicy,
+    folders: Mutex<HashMap<String, PathBuf>>,
+    /// Session, then path in its folder: hash of the text it last saw.
+    seen: Mutex<HashMap<String, HashMap<String, u64>>>,
+    /// Session: the arguments of its last write asked for, under the key of its card.
+    asked: Mutex<HashMap<String, (String, Value)>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
+const NO_FOLDER: &str = "no folder is open: this session has no file or command tools here";
+
+impl Local {
+    /// `policy`: the guards of `tools.files` (the snapshots of `tools.checkpoints` belong to the daemon and
+    /// are ignored: the editor has its own undo and history).
+    pub fn new(host: Arc<dyn Host>, shell_default_s: u64, policy: FilePolicy) -> Arc<Local> {
+        Arc::new(Local {
+            host,
+            shell_default_s,
+            policy,
+            folders: Mutex::default(),
+            seen: Mutex::default(),
+            asked: Mutex::default(),
+        })
+    }
+
+    /// The tools, to register in the agent.
+    pub fn tools(self: &Arc<Local>) -> Vec<Box<dyn Tool>> {
+        proxy::ALL
+            .iter()
+            // `web_fetch` is filtered by the daemon, not here.
+            .filter(|(_, k)| *k != Kind::WebFetch)
+            .map(|(name, kind)| {
+                Box::new(LocalTool {
+                    local: self.clone(),
+                    name,
+                    kind: *kind,
+                }) as Box<dyn Tool>
+            })
+            .collect()
+    }
+
+    /// The folder a session works in. An error when it is not a folder.
+    pub fn open(&self, session: &str, folder: &Path) -> Result<(), String> {
+        let real = folder
+            .canonicalize()
+            .ok()
+            .filter(|p| p.is_dir())
+            .ok_or_else(|| format!("{} is not a folder", folder.display()))?;
+        let mut g = lock(&self.folders);
+        if g.len() >= FOLDERS_MAX && !g.contains_key(session) {
+            return Err("too many open sessions".into());
+        }
+        g.insert(session.to_owned(), real);
+        Ok(())
+    }
+
+    pub fn close(&self, session: &str) {
+        lock(&self.folders).remove(session);
+        lock(&self.seen).remove(session);
+        lock(&self.asked).remove(session);
+    }
+
+    pub fn folder(&self, session: &str) -> Option<PathBuf> {
+        lock(&self.folders).get(session).cloned()
+    }
+
+    /// What the write behind the card `key` would change, to show it before it is approved. `None`: not a
+    /// write of this session, or one that would fail anyway.
+    pub async fn preview(&self, session: &str, key: &str) -> Option<Change> {
+        let args = {
+            let g = lock(&self.asked);
+            let (k, args) = g.get(session)?;
+            (k == key).then(|| args.clone())?
+        };
+        let kind = if key.starts_with("write_file:") {
+            Kind::WriteFile
+        } else {
+            Kind::PatchFile
+        };
+        self.plan(session, kind, &args).await.ok().map(|p| p.change)
+    }
+
+    fn note_seen(&self, session: &str, rel: &str, text: &str) {
+        let mut g = lock(&self.seen);
+        let files = g.entry(session.to_owned()).or_default();
+        if files.len() >= SEEN_MAX && !files.contains_key(rel) {
+            files.clear();
+        }
+        files.insert(rel.to_owned(), hash(text));
+    }
+
+    fn check_seen(&self, session: &str, rel: &str, now: &str) -> Result<(), String> {
+        if !self.policy.read_before_write {
+            return Ok(());
+        }
+        let shown = files::escape_pub(rel);
+        match lock(&self.seen).get(session).and_then(|f| f.get(rel)) {
+            None => Err(format!(
+                "refused: {shown} exists and was not read in this session before being modified; read it \
+                 with read_file first (tools.files.read_before_write)"
+            )),
+            Some(h) if *h != hash(now) => Err(format!(
+                "refused: {shown} changed since you read it (another command, tool or person modified it); \
+                 read it again with read_file, then redo your change"
+            )),
+            Some(_) => Ok(()),
+        }
+    }
+
+    /// Where `path` leads in the folder of the session.
+    fn target(&self, session: &str, path: &str) -> Result<Target, String> {
+        let root = self.folder(session).ok_or(NO_FOLDER)?;
+        let rel = inside(&root, path)?;
+        if let Some(why) = sensitive::reason_of_path(&rel) {
+            return Err(format!("refused: this is a {}", why.as_str()));
+        }
+        Ok(Target {
+            path: if rel.is_empty() {
+                root
+            } else {
+                root.join(&rel)
+            },
+            rel,
+        })
+    }
+
+    /// The bytes of a file of the folder, at most `max` (images).
+    pub async fn read_bytes(&self, session: &str, path: &str, max: u64) -> Result<Vec<u8>, String> {
+        let t = self.target(session, path)?;
+        let size = tokio::fs::metadata(&t.path).await;
+        if size.is_ok_and(|m| m.len() > max) {
+            return Err(format!("the image is larger than {max} bytes"));
+        }
+        tokio::fs::read(&t.path)
+            .await
+            .map_err(|e| format!("the file could not be read: {e}"))
+    }
+
+    /// Reads what a write needs and works out its result; nothing is written.
+    async fn plan(&self, session: &str, kind: Kind, args: &Value) -> Result<Planned, String> {
+        let path = proxy::str_arg(args, "path");
+        let t = self.target(session, path)?;
+        if t.path.is_dir() {
+            return Err("this is a directory, not a file".into());
+        }
+        if self.policy.refuse_binary && is_binary(&t.path) {
+            return Err("refused: this is a binary file; the file tools edit text".into());
+        }
+        let old = match self.host.read_text(session, &t.path).await {
+            Ok(text) => Some(text),
+            Err(ReadError::NotFound) => None,
+            Err(ReadError::Other(e)) => return Err(e),
+        };
+        if let Some(old) = &old {
+            self.check_seen(session, &t.rel, old)?;
+        }
+        let shown = files::escape_pub(&t.rel);
+        let (new, done) = if kind == Kind::WriteFile {
+            let new = proxy::str_arg(args, "content").to_owned();
+            if self.policy.refuse_binary && new.as_bytes().contains(&0) {
+                return Err(
+                    "refused: the content has NUL bytes (binary data); write_file writes text"
+                        .into(),
+                );
+            }
+            let done = format!("wrote {} bytes to {shown}", new.len());
+            (new, done)
+        } else {
+            let old = old.as_deref().ok_or("no such file")?;
+            let e = edit::replace(
+                old,
+                proxy::str_arg(args, "old_string"),
+                proxy::str_arg(args, "new_string"),
+                args["replace_all"].as_bool().unwrap_or(false),
+                &self.policy,
+            )?;
+            let plural = if e.count == 1 { "" } else { "s" };
+            let done = format!(
+                "patched {shown}: {} replacement{plural}{}",
+                e.count,
+                e.how()
+            );
+            (e.text, done)
+        };
+        Ok(Planned {
+            rel: t.rel,
+            done,
+            change: Change {
+                path: t.path,
+                old,
+                new,
+            },
+        })
+    }
+
+    async fn write(&self, ctx: &ToolCtx, kind: Kind, args: &Value) -> Result<String, String> {
+        let p = self.plan(&ctx.session_id, kind, args).await?;
+        if let Some(dir) = p.change.path.parent() {
+            tokio::fs::create_dir_all(dir)
+                .await
+                .map_err(|e| format!("the folder could not be made: {e}"))?;
+        }
+        self.host
+            .write_text(&ctx.session_id, &p.change.path, &p.change.new)
+            .await?;
+        self.note_seen(&ctx.session_id, &p.rel, &p.change.new);
+        self.host.changed(&ctx.session_id, &ctx.call_id, &p.change);
+        let mut out = p.done;
+        if self.policy.syntax_check {
+            if let Some(n) = edit::json_note(&p.rel, p.change.new.as_bytes()) {
+                out.push_str(&format!("\n{n}"));
+            }
+        }
+        if let (Kind::PatchFile, Some(old)) = (kind, &p.change.old) {
+            if let Ok(d) = edit::unified_diff(&p.rel, old, &p.change.new) {
+                out.push_str(&format!("\n{d}"));
+            }
+        }
+        Ok(out)
+    }
+
+    async fn read(&self, session: &str, args: &Value) -> Result<(String, bool), String> {
+        let t = self.target(session, proxy::str_arg(args, "path"))?;
+        let offset = args["offset"].as_i64();
+        let limit = args["limit"].as_u64().map(|n| n as usize);
+        files::check_page(offset, limit)?;
+        if t.path.is_dir() {
+            return self.list(session, args).await;
+        }
+        let max = LocalTool::output_of(Kind::ReadFile);
+        let size = std::fs::metadata(&t.path).map_or(0, |m| m.len());
+        if size > files::READ_FILE_MAX {
+            return Err("the file is too large to read".into());
+        }
+        if is_binary(&t.path) {
+            // A document read as its text, or refused.
+            let path = t.path.clone();
+            return tokio::task::spawn_blocking(move || {
+                let data = std::fs::read(path).map_err(|e| e.to_string())?;
+                files::page(data, offset, limit, max)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+        match self.host.read_text(session, &t.path).await {
+            Ok(text) => {
+                self.note_seen(session, &t.rel, &text);
+                files::page(text.into_bytes(), offset, limit, max)
+            }
+            Err(ReadError::NotFound) => {
+                let near = find::similar(&t.path);
+                let mut m = "no such file".to_owned();
+                if !near.is_empty() {
+                    m.push_str(&format!(
+                        "; similar names in that folder: {}",
+                        near.join(", ")
+                    ));
+                }
+                Err(m)
+            }
+            Err(ReadError::Other(e)) => Err(e),
+        }
+    }
+
+    async fn list(&self, session: &str, args: &Value) -> Result<(String, bool), String> {
+        let t = self.target(session, args["path"].as_str().unwrap_or("."))?;
+        let depth = args["depth"].as_u64().unwrap_or(1).clamp(1, 8) as usize;
+        tokio::task::spawn_blocking(move || find::list(&t.path, &t.rel, depth))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    async fn search(&self, ctx: &ToolCtx, args: &Value) -> Result<(String, bool), String> {
+        let t = self.target(&ctx.session_id, args["path"].as_str().unwrap_or("."))?;
+        let root = self.folder(&ctx.session_id).ok_or(NO_FOLDER)?;
+        let cancel = ctx.cancel.clone();
+        if args["target"].as_str() == Some("documents") {
+            let args = args.clone();
+            return tokio::task::spawn_blocking(move || {
+                find::documents(&root, &t.path, &args, DOCUMENTS_MAX_OUTPUT, &cancel)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+        let q = find::Query::read(args)?;
+        tokio::task::spawn_blocking(move || find::search(&root, &t.path, &q, &cancel))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    async fn shell(&self, ctx: &ToolCtx, args: &Value) -> Result<(String, bool), String> {
+        let folder = match args["cwd"].as_str().filter(|c| !c.trim().is_empty()) {
+            Some(c) => self.target(&ctx.session_id, c)?.path,
+            None => self.folder(&ctx.session_id).ok_or(NO_FOLDER)?,
+        };
+        if !folder.is_dir() {
+            return Err("`cwd` is not a folder".into());
+        }
+        let timeout_s = args["timeout_s"]
+            .as_u64()
+            .unwrap_or(self.shell_default_s)
+            .clamp(1, proxy::SHELL_MAX_TIMEOUT_S);
+        let ran = self
+            .host
+            .run(Run {
+                session: &ctx.session_id,
+                call_id: &ctx.call_id,
+                command: proxy::str_arg(args, "command"),
+                cwd: &folder,
+                timeout: Duration::from_secs(timeout_s),
+                max_output: SHELL_MAX_OUTPUT - 256,
+                cancel: &ctx.cancel,
+                progress: &ctx.progress,
+            })
+            .await?;
+        let mut out = ran.output;
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&match ran.exit {
+            Exit::Code(c) => format!("[exit code {c}]"),
+            Exit::Signal(s) => format!("[killed by signal {s}]"),
+            Exit::TimedOut => format!("[killed: time limit of {timeout_s} s reached]"),
+            Exit::Cancelled => "[killed: the call was cancelled]".to_owned(),
+        });
+        Ok((out, ran.truncated))
+    }
+}
+
+struct Target {
+    path: PathBuf,
+    /// In the folder, `/` between components; empty for the folder itself.
+    rel: String,
+}
+
+struct Planned {
+    rel: String,
+    done: String,
+    change: Change,
+}
+
+/// The path of `raw` in `root` (canonical), links followed for as far as the path exists. A `file:` URI, an
+/// absolute path of the folder and a relative path all work; anything that leaves the folder is refused.
+fn inside(root: &Path, raw: &str) -> Result<String, String> {
+    const OUT: &str = "refused: this path is outside the folder open in the editor";
+    let raw = raw.trim();
+    let decoded = raw
+        .starts_with("file://")
+        .then(|| url::Url::parse(raw).ok()?.to_file_path().ok())
+        .flatten();
+    let given = decoded.unwrap_or_else(|| PathBuf::from(raw));
+    if raw.contains('\0') || raw.starts_with('~') {
+        return Err(OUT.into());
+    }
+    // `..` is folded before any link is followed, as an editor does.
+    let mut at = PathBuf::new();
+    let full = if given.is_absolute() {
+        given
+    } else {
+        root.join(given)
+    };
+    for c in full.components() {
+        match c {
+            Component::ParentDir => {
+                at.pop();
+            }
+            Component::CurDir => {}
+            c => at.push(c),
+        }
+    }
+    // The deepest part that exists, its links followed; the rest is only names.
+    let (mut head, mut tail) = (at.clone(), Vec::new());
+    let real = loop {
+        match head.canonicalize() {
+            Ok(r) => break r,
+            // A dangling link would be followed by a write.
+            Err(_) if head.symlink_metadata().is_ok() => {
+                return Err("refused: this path goes through a link that leads nowhere".into())
+            }
+            Err(_) => {
+                let name = head.file_name().ok_or(OUT)?.to_owned();
+                tail.push(name);
+                head.pop();
+            }
+        }
+    };
+    let mut rel = real.strip_prefix(root).map_err(|_| OUT)?.to_path_buf();
+    rel.extend(tail.iter().rev());
+    rel.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "the path is not valid UTF-8".into())
+}
+
+fn is_binary(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = Vec::new();
+    let opened = std::fs::File::open(path).and_then(|f| f.take(8192).read_to_end(&mut head));
+    opened.is_ok() && (edit::looks_binary(&head) || crate::daemon::docs::detect(&head).is_some())
+}
+
+struct LocalTool {
+    local: Arc<Local>,
+    name: &'static str,
+    kind: Kind,
+}
+
+impl LocalTool {
+    fn output_of(kind: Kind) -> usize {
+        match kind {
+            Kind::ReadFile => proxy::READ_MAX_OUTPUT,
+            _ => proxy::OTHER_MAX_OUTPUT,
+        }
+    }
+
+    fn writes(&self) -> bool {
+        matches!(self.kind, Kind::WriteFile | Kind::PatchFile)
+    }
+}
+
+#[async_trait::async_trait]
+impl Tool for LocalTool {
+    fn name(&self) -> &str {
+        self.name
+    }
+
+    fn schema(&self) -> Value {
+        let mut s = proxy::schema_of(self.kind, self.name, false, None, false);
+        if let Some(d) = s["description"].as_str() {
+            let d = d
+                .replace("in the session workspace", "in the project folder")
+                .replace("a workspace", "a project");
+            s["description"] = Value::String(d);
+        }
+        if self.kind == Kind::ShellExec {
+            s["parameters"]["properties"]["cwd"] = serde_json::json!({
+                "type": "string",
+                "description": "Folder to run in, relative to the project folder (default: the project folder)."
+            });
+        }
+        s
+    }
+
+    fn prepare_args(&self, session: &str, mut args: Value) -> Value {
+        let Some(root) = self.local.folder(session) else {
+            return args;
+        };
+        let Value::Object(m) = &mut args else {
+            return args;
+        };
+        if self.kind == Kind::ShellExec {
+            for (theirs, ours) in [("workdir", "cwd"), ("timeout", "timeout_s")] {
+                if let Some(v) = m.remove(theirs) {
+                    m.entry(ours).or_insert(v);
+                }
+            }
+        }
+        // The card, the remembered approvals and the floor all see the one path that is meant.
+        let key = if self.kind == Kind::ShellExec {
+            "cwd"
+        } else {
+            "path"
+        };
+        if let Some(p) = m.get(key).and_then(Value::as_str) {
+            if let Ok(rel) = inside(&root, p) {
+                let rel = if rel.is_empty() { ".".into() } else { rel };
+                m.insert(key.into(), Value::String(rel));
+            }
+        }
+        if self.writes() {
+            if let Some(spec) = self.approval(&args) {
+                lock(&self.local.asked)
+                    .insert(session.to_owned(), (spec.pattern_key, args.clone()));
+            }
+        }
+        args
+    }
+
+    fn max_output_bytes(&self) -> usize {
+        LocalTool::output_of(self.kind)
+    }
+
+    fn approval(&self, args: &Value) -> Option<ApprovalSpec> {
+        if proxy::validate(self.kind, args).is_err() || args.get("patch").is_some() {
+            return None;
+        }
+        let path = proxy::display(proxy::str_arg(args, "path"));
+        let (command, description, pattern_key) = match self.kind {
+            Kind::WriteFile => (
+                format!(
+                    "write_file {path} (create or replace, {} bytes)",
+                    proxy::str_arg(args, "content").len()
+                ),
+                "Create or replace a file of the project".to_owned(),
+                format!("write_file:{}", proxy::str_arg(args, "path")),
+            ),
+            Kind::PatchFile => (
+                format!("patch_file {path}"),
+                format!(
+                    "Edit a file of the project. Replace: {} With: {}",
+                    proxy::preview(proxy::str_arg(args, "old_string")),
+                    proxy::preview(proxy::str_arg(args, "new_string"))
+                ),
+                format!("patch_file:{}", proxy::str_arg(args, "path")),
+            ),
+            Kind::ShellExec => {
+                let command = proxy::str_arg(args, "command");
+                let place = match args["cwd"].as_str() {
+                    Some(c) if !c.is_empty() && c != "." => format!(" in `{}`", proxy::display(c)),
+                    _ => String::new(),
+                };
+                (
+                    proxy::display(command),
+                    format!("Run this command on your machine{place}, as you, without isolation"),
+                    format!("shell_exec:{}", command.trim()),
+                )
+            }
+            _ => return None,
+        };
+        // Installing packages is asked every time, as with the daemon.
+        let install = self.kind == Kind::ShellExec && {
+            use neo_core::approval::{packages, shell};
+            let raw = proxy::str_arg(args, "command");
+            packages::classify(&shell::parse(&floor::clean_text(raw)), raw).is_some()
+        };
+        Some(ApprovalSpec {
+            command,
+            description,
+            pattern_key,
+            allow_session: !install,
+            allow_permanent: !install,
+            tainted_by: Vec::new(),
+        })
+    }
+
+    async fn call(&self, ctx: ToolCtx, args: Value) -> Result<ToolOutput, String> {
+        proxy::validate(self.kind, &args)?;
+        if args.get("patch").is_some() {
+            return Err("invalid arguments: give `path`, `old_string` and `new_string`".into());
+        }
+        let (content, truncated) = match self.kind {
+            Kind::ReadFile => self.local.read(&ctx.session_id, &args).await?,
+            Kind::ListDir => self.local.list(&ctx.session_id, &args).await?,
+            Kind::SearchFiles => self.local.search(&ctx, &args).await?,
+            Kind::WriteFile | Kind::PatchFile => {
+                // Whatever was approved before: the resolved path goes through the floor again.
+                if floor::write_path_floor(proxy::str_arg(&args, "path")).is_some() {
+                    return Err("BLOCKED: this is a protected path".into());
+                }
+                (self.local.write(&ctx, self.kind, &args).await?, false)
+            }
+            Kind::ShellExec => self.local.shell(&ctx, &args).await?,
+            Kind::WebFetch | Kind::Process | Kind::Checkpoint => {
+                return Err("not available here".into())
+            }
+        };
+        Ok(ToolOutput { content, truncated })
+    }
+}

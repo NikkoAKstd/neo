@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: neo
+spec:
+  template:
+    spec:
+      containers:
+        # Le serveur ne fait que se connecter à la socket du démon.
+        - name: neo
+          volumeMounts:
+            - { name: tools-run, mountPath: /run/neo }
+        # Le démon d'outils : ses commandes tournent ICI, dans un conteneur à part (son système de fichiers, sans /data, sans
+        # les secrets du serveur), sous un autre uid (10002) et sans aucune capacité une fois lancé. Pour la raison de chaque
+        # droit : deploy/docker/tools-entrypoint.sh.
+        - name: tools
+          image: neo
+          command: [/usr/local/bin/neo-tools-entrypoint]
+          # deny (défaut) : aucun réseau pour les commandes. allowlist : ajoutez des `args: [--network-allow, host:443, ...]`.
+          env:
+            - { name: TOOLS_NETWORK_MODE, value: deny }
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: true # exigé par Kubernetes avec CAP_SYS_ADMIN ; no_new_privs est posé par l'entrypoint
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: Unconfined
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              drop: [ALL]
+              add: [SYS_ADMIN, CHOWN, SETUID, SETGID, SETPCAP]
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 1Gi }
+          readinessProbe:
+            exec:
+              command: [test, -S, /run/neo/tools.sock]
+            periodSeconds: 10
+          volumeMounts:
+            - { name: tools-run, mountPath: /run/neo }
+            - { name: tools-work, mountPath: /var/lib/neo-tools }
+            - { name: tools-tmp, mountPath: /tmp }
+      volumes:
+        - name: tools-run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        # Les espaces de travail des outils : perdus à la suppression du pod (le dépôt de l'agent, lui, est sur /data).
+        - name: tools-work
+          emptyDir: { sizeLimit: 2Gi }
+        - name: tools-tmp
+          emptyDir: { sizeLimit: 512Mi }

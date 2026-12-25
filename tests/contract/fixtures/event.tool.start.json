@@ -1,0 +1,21 @@
+{
+  "source": "tests/contract/recorded/tool_turn.jsonl:17",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "tool.start",
+      "session_id": "5be1ecb5",
+      "payload": {
+        "tool_id": "call_fake1",
+        "name": "terminal",
+        "context": "touch rec.txt + 2 commands",
+        "args": {
+          "command": "touch rec.txt && chmod 777 rec.txt && echo recorded"
+        }
+      },
+      "seq": 8
+    }
+  }
+}

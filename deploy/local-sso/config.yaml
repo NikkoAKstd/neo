@@ -1,0 +1,10 @@
+# config.yaml de test local (banc SSO) : copié par run.sh dans $NEO_HOME au premier lancement.
+auth:
+  # Second verrou : à remplacer par votre adresse e-mail (celle du compte de test chez l'IdP).
+  allowed_logins: ["vous@example.com"]
+  identity_header: x-forwarded-email
+server:
+  listen: 127.0.0.1:9119
+llm:
+  base_url: http://127.0.0.1:9/v1   # factice : on ne teste que la connexion
+  model: test

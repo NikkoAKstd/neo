@@ -1,0 +1,22 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:1034 (params reconstitués de HermesClientTests.swift:1034-1038 et HermesClient.swift:3474 ; statuts littéraux HermesClientTests.swift:1010-1015)",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "prompt.submit",
+      "params": {
+        "session_id": "sess-1",
+        "text": "Hello"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "status": "streaming"
+      }
+    }
+  }
+}

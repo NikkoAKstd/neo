@@ -1,0 +1,15 @@
+{
+  "source": "upstream/hermes-conduit/Conduit/Services/HermesClient.swift:4485 (requête reconstituée de HermesClient.swift:4485-4493 ; réponse non fixée par l'app)",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "model.options",
+      "params": {
+        "explicit_only": true,
+        "session_id": "sess-1"
+      }
+    }
+  }
+}

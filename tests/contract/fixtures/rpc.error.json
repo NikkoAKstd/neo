@@ -1,0 +1,15 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:2185",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "error": {
+      "code": 4001,
+      "message": "stale_generation",
+      "data": {
+        "reason": "stale_generation"
+      }
+    }
+  }
+}

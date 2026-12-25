@@ -1,0 +1,30 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:2929",
+  "kind": "static",
+  "frame": {
+    "jsonrpc": "2.0",
+    "method": "event",
+    "params": {
+      "type": "session.info",
+      "session_id": "sess-q",
+      "payload": {
+        "running": false,
+        "pending": [
+          {
+            "admission_id": "adm-3",
+            "input_id": "sub-3",
+            "text": "later",
+            "status": "queued",
+            "sequence": 3,
+            "execution_generation": null,
+            "controls": [
+              "steer",
+              "replace"
+            ],
+            "steering": false
+          }
+        ]
+      }
+    }
+  }
+}

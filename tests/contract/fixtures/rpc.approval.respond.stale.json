@@ -1,0 +1,23 @@
+{
+  "source": "tests/contract/recorded/approval_stale.jsonl:24-26",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "method": "approval.respond",
+      "params": {
+        "session_id": "49b0edae",
+        "choice": "once",
+        "request_id": "34eea704ea18455aae436a796309f553"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 7,
+      "result": {
+        "resolved": 0
+      }
+    }
+  }
+}

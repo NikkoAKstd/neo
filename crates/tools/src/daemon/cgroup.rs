@@ -1,0 +1,329 @@
+//! cgroup v2 sub-cgroups that confine `shell_exec`.
+//!
+//! The daemon is started in a cgroup delegated to it (systemd `Delegate=yes`).
+//! cgroup v2 forbids processes in a cgroup whose controllers are enabled for
+//! its children ("no internal processes"), so at startup the daemon:
+//! 1. moves itself into a `supervisor` child of its cgroup;
+//! 2. enables `memory pids cpu` for the children of its cgroup;
+//! 3. kills and removes the call cgroups a previous run left behind (a
+//!    daemon killed mid-call leaves no orphan process past its restart).
+//!
+//! Each call then gets its own child cgroup with [`CgroupLimits`] (the MCP
+//! daemon: one `mcp-<server>` child per stdio MCP server); it is
+//! killed as a whole (`cgroup.kill`, Linux 5.14) and removed when the call
+//! ends. Nothing here falls back to running unconfined: when the delegation
+//! is not usable, the caller gets an error and `shell_exec` refuses to run.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Where the cgroup v2 hierarchy is mounted.
+pub const CGROUP_MOUNT: &str = "/sys/fs/cgroup";
+/// The child the daemon moves itself into.
+pub const SUPERVISOR: &str = "supervisor";
+/// Prefix of the per-call cgroups.
+pub const CALL_PREFIX: &str = "call-";
+/// Prefix of the per-server cgroups of the MCP daemon.
+pub const MCP_PREFIX: &str = "mcp-";
+/// Controllers the call cgroups need.
+const CONTROLLERS: [&str; 3] = ["memory", "pids", "cpu"];
+/// How long `remove` waits for the killed processes to be gone.
+const REMOVE_WAIT: Duration = Duration::from_secs(5);
+
+/// Resource limits of one call cgroup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CgroupLimits {
+    /// `memory.max`, bytes (swap is disabled: `memory.swap.max = 0`).
+    pub memory_max: u64,
+    /// `pids.max`.
+    pub pids_max: u64,
+    /// CPU share in percent of one CPU (`cpu.max`, 100 ms period).
+    pub cpu_percent: u64,
+}
+
+impl Default for CgroupLimits {
+    /// `MemoryMax` 256 MiB, `TasksMax` 64, `CPUQuota` 100 %.
+    fn default() -> Self {
+        CgroupLimits {
+            memory_max: 256 * 1024 * 1024,
+            pids_max: 64,
+            cpu_percent: 100,
+        }
+    }
+}
+
+fn write(path: &Path, value: &str) -> io::Result<()> {
+    fs::write(path, value)
+}
+
+fn read(path: &Path) -> io::Result<String> {
+    fs::read_to_string(path)
+}
+
+/// Value of `key` in a flat-keyed cgroup file (`cgroup.events`, `*.events`).
+fn keyed(path: &Path, key: &str) -> Option<u64> {
+    let text = read(path).ok()?;
+    text.lines().find_map(|l| {
+        let mut it = l.split_whitespace();
+        (it.next() == Some(key))
+            .then(|| it.next()?.parse().ok())
+            .flatten()
+    })
+}
+
+/// `usage_usec` of a `cpu.stat` text: CPU time used by the cgroup and its
+/// descendants, microseconds.
+pub fn parse_usage_usec(stat: &str) -> Option<u64> {
+    stat.lines().find_map(|l| {
+        let mut it = l.split_whitespace();
+        (it.next() == Some("usage_usec"))
+            .then(|| it.next()?.parse().ok())
+            .flatten()
+    })
+}
+
+/// The cgroup this process belongs to (cgroup v2 only).
+fn own_cgroup() -> Result<PathBuf, String> {
+    let text = read(Path::new("/proc/self/cgroup"))
+        .map_err(|e| format!("cannot read /proc/self/cgroup: {e}"))?;
+    let rel = text
+        .lines()
+        .find_map(|l| l.strip_prefix("0::"))
+        .ok_or("cgroup v2 is not in use (no unified hierarchy entry)")?;
+    let rel = rel.trim_start_matches('/');
+    if rel.contains("..") {
+        return Err("unexpected cgroup path".to_string());
+    }
+    Ok(Path::new(CGROUP_MOUNT).join(rel))
+}
+
+/// A cgroup in which the daemon may create call cgroups: controllers enabled
+/// for its children, no process of its own.
+#[derive(Debug, Clone)]
+pub struct Delegation {
+    base: PathBuf,
+}
+
+impl Delegation {
+    /// Production setup, from the cgroup the daemon was started in: moves
+    /// this process into `supervisor`, then prepares the cgroup with
+    /// [`Delegation::at`]. Idempotent: called again from `supervisor`, it
+    /// works on the parent.
+    pub fn setup_own() -> Result<Delegation, String> {
+        let mut base = own_cgroup()?;
+        if base.file_name().is_some_and(|n| n == SUPERVISOR) {
+            base.pop();
+        } else {
+            let sup = base.join(SUPERVISOR);
+            match fs::create_dir(&sup) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(format!("cannot create the supervisor cgroup: {e}")),
+            }
+            // The whole process (every thread) moves.
+            write(&sup.join("cgroup.procs"), &std::process::id().to_string())
+                .map_err(|e| format!("cannot move the daemon into its supervisor cgroup: {e}"))?;
+        }
+        Delegation::at(&base)
+    }
+
+    /// Uses `base` (which must hold no process) for call cgroups: enables
+    /// `memory pids cpu` for its children, then kills and removes any call
+    /// cgroup left there by a previous run.
+    pub fn at(base: &Path) -> Result<Delegation, String> {
+        let available = read(&base.join("cgroup.controllers"))
+            .map_err(|e| format!("not a usable cgroup v2 directory: {e}"))?;
+        for c in CONTROLLERS {
+            if !available.split_whitespace().any(|a| a == c) {
+                return Err(format!(
+                    "the cgroup controller `{c}` is not delegated to the daemon"
+                ));
+            }
+        }
+        if !base.join("cgroup.kill").exists() {
+            return Err("cgroup.kill is missing (Linux 5.14 or later is required)".to_string());
+        }
+        let enable = CONTROLLERS
+            .iter()
+            .map(|c| format!("+{c}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        write(&base.join("cgroup.subtree_control"), &enable).map_err(|e| {
+            format!("cannot enable the cgroup controllers (is a process left in the daemon's cgroup?): {e}")
+        })?;
+        let d = Delegation {
+            base: base.to_path_buf(),
+        };
+        d.reap_stale()?;
+        Ok(d)
+    }
+
+    /// The cgroup that holds the call cgroups.
+    pub fn base(&self) -> &Path {
+        &self.base
+    }
+
+    /// Creates the cgroup of one call.
+    pub fn create(&self, name: &str, limits: &CgroupLimits) -> io::Result<Cgroup> {
+        Cgroup::create(&self.base, &format!("{CALL_PREFIX}{name}"), limits)
+    }
+
+    /// Creates the cgroup `mcp-<server>` of one stdio MCP server. One left
+    /// behind under that name (its removal timed out) is killed and removed
+    /// first.
+    pub fn create_mcp(&self, server: &str, limits: &CgroupLimits) -> io::Result<Cgroup> {
+        let name = format!("{MCP_PREFIX}{server}");
+        match Cgroup::create(&self.base, &name, limits) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                let stale = Cgroup {
+                    path: self.base.join(&name),
+                };
+                stale.kill_all()?;
+                stale.remove()?;
+                Cgroup::create(&self.base, &name, limits)
+            }
+            other => other,
+        }
+    }
+
+    fn reap_stale(&self) -> Result<(), String> {
+        let entries = fs::read_dir(&self.base).map_err(|e| format!("cannot list cgroups: {e}"))?;
+        for e in entries.flatten() {
+            let name = e.file_name();
+            let is_call = name
+                .to_str()
+                .is_some_and(|n| n.starts_with(CALL_PREFIX) || n.starts_with(MCP_PREFIX));
+            if is_call && e.file_type().is_ok_and(|t| t.is_dir()) {
+                let cg = Cgroup { path: e.path() };
+                cg.kill_all()
+                    .and_then(|()| cg.remove())
+                    .map_err(|err| format!("cannot remove a stale call cgroup: {err}"))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One call cgroup.
+#[derive(Debug)]
+pub struct Cgroup {
+    path: PathBuf,
+}
+
+impl Cgroup {
+    /// Creates `parent/name` with `limits`. Fails if it already exists.
+    pub fn create(parent: &Path, name: &str, limits: &CgroupLimits) -> io::Result<Cgroup> {
+        let path = parent.join(name);
+        fs::create_dir(&path)?;
+        let cg = Cgroup { path };
+        let set = || -> io::Result<()> {
+            write(&cg.path.join("memory.max"), &limits.memory_max.to_string())?;
+            // Without swap the memory limit is a hard limit; absent when the
+            // kernel has no swap accounting.
+            match write(&cg.path.join("memory.swap.max"), "0") {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                other => other?,
+            }
+            // An out-of-memory kill takes the whole call, not one process.
+            write(&cg.path.join("memory.oom.group"), "1")?;
+            write(&cg.path.join("pids.max"), &limits.pids_max.to_string())?;
+            write(
+                &cg.path.join("cpu.max"),
+                &format!("{} 100000", limits.cpu_percent.max(1) * 1000),
+            )
+        };
+        if let Err(e) = set() {
+            let _ = fs::remove_dir(&cg.path);
+            return Err(e);
+        }
+        Ok(cg)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// `cgroup.procs` of this cgroup, for a child to join it before exec.
+    pub fn procs_file(&self) -> PathBuf {
+        self.path.join("cgroup.procs")
+    }
+
+    /// Kills every process of the cgroup, descendants included.
+    pub fn kill_all(&self) -> io::Result<()> {
+        write(&self.path.join("cgroup.kill"), "1")
+    }
+
+    /// Freezes the cgroup: its processes stop running (and forking) but
+    /// still die on SIGKILL.
+    pub fn freeze(&self) -> io::Result<()> {
+        write(&self.path.join("cgroup.freeze"), "1")
+    }
+
+    /// Pids of the processes directly in the cgroup.
+    pub fn pids(&self) -> io::Result<Vec<i32>> {
+        Ok(read(&self.procs_file())?
+            .lines()
+            .filter_map(|l| l.trim().parse().ok())
+            .collect())
+    }
+
+    /// Whether a process of the cgroup still lives (true when unknown).
+    pub fn populated(&self) -> bool {
+        keyed(&self.path.join("cgroup.events"), "populated") != Some(0)
+    }
+
+    /// CPU time used by the processes of the cgroup so far, microseconds
+    /// (`cpu.stat`); `None` when it cannot be read.
+    pub fn cpu_usage_usec(&self) -> Option<u64> {
+        parse_usage_usec(&read(&self.path.join("cpu.stat")).ok()?)
+    }
+
+    /// Times the memory limit killed a process.
+    pub fn oom_kills(&self) -> u64 {
+        keyed(&self.path.join("memory.events"), "oom_kill").unwrap_or(0)
+    }
+
+    /// Times a fork failed on the process limit.
+    pub fn pids_limit_hits(&self) -> u64 {
+        keyed(&self.path.join("pids.events"), "max").unwrap_or(0)
+    }
+
+    /// Removes the cgroup, waiting (blocking, bounded) for its processes to
+    /// be gone. Call [`Cgroup::kill_all`] first.
+    pub fn remove(&self) -> io::Result<()> {
+        let deadline = Instant::now() + REMOVE_WAIT;
+        loop {
+            match fs::remove_dir(&self.path) {
+                Ok(()) => return Ok(()),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(e) if Instant::now() >= deadline => return Err(e),
+                Err(_) => std::thread::sleep(Duration::from_millis(5)),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cpu_usage_is_read_from_cpu_stat() {
+        let stat = "usage_usec 2500000\nuser_usec 2000000\nsystem_usec 500000\n\
+                    nr_periods 10\nnr_throttled 0\nthrottled_usec 0\n";
+        assert_eq!(parse_usage_usec(stat), Some(2_500_000));
+        assert_eq!(parse_usage_usec("user_usec 1\n"), None);
+        assert_eq!(parse_usage_usec("usage_usec x\n"), None);
+        assert_eq!(parse_usage_usec(""), None);
+    }
+
+    #[test]
+    fn a_missing_cpu_stat_reads_as_unknown() {
+        let cg = Cgroup {
+            path: PathBuf::from("/nonexistent/neo-cgroup"),
+        };
+        assert_eq!(cg.cpu_usage_usec(), None);
+    }
+}

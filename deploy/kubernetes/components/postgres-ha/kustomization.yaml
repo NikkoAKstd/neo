@@ -1,0 +1,21 @@
+# Composant OPTIONNEL « haute disponibilité » : la base passe sur PostgreSQL, deux pods tournent, un seul est actif.
+# À activer dans la variante choisie :  components: [../components/postgres-ha]   (docs/high-availability.md)
+# Prérequis : une base PostgreSQL (≥ 13, extensions citext et pg_trgm), le Secret `neo-postgres` (clé `url`),
+# `database.url_env: NEO_DATABASE_URL` dans config.yaml, et une StorageClass ReadWriteMany pour le volume de données.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - pdb.yaml
+patches:
+  - path: deployment-patch.yaml
+    target:
+      kind: Deployment
+      name: neo
+  # Les deux pods montent le même volume (profils, skills, coffre, config.yaml) : il doit être partagé.
+  - patch: |-
+      - op: replace
+        path: /spec/accessModes
+        value: [ReadWriteMany]
+    target:
+      kind: PersistentVolumeClaim
+      name: neo-data

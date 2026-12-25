@@ -1,0 +1,838 @@
+//! Gouvernance du serveur : rôle effectif d'un login (listes `auth.*` et, en mode `enterprise`, groupes de
+//! l'IdP), logins désactivés, limite de requêtes par login, journal d'audit (base + fichier JSON Lines),
+//! métriques Prometheus, et tâches de fond (copies de la base, rétention des conversations, purge du
+//! journal).
+//!
+//! En mode `personal` (défaut), rien ici ne contraint l'usage : les rôles sont ceux de `auth.*`, aucune
+//! limite de requêtes, aucune isolation des sessions ; l'audit et les métriques sont de simples outils.
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use http::HeaderMap;
+use neo_store::config::{Config, Role};
+use neo_store::deployment_config::DeploymentMode;
+use neo_store::{NewAudit, SessionId, Store};
+use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
+
+use crate::log::Logger;
+
+/// Une visite de login n'est réécrite dans la base qu'une fois par minute au plus.
+const SEEN_EVERY: Duration = Duration::from_secs(60);
+/// Taille maximale de l'en-tête des groupes et nombre de groupes gardés.
+const MAX_GROUPS_HEADER: usize = 8192;
+const MAX_GROUPS: usize = 256;
+/// Bornes des histogrammes de durée de tour (secondes).
+const TURN_BUCKETS: [f64; 9] = [1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 900.0];
+
+#[derive(Clone, Default)]
+struct Cached {
+    /// Groupes de l'en-tête du proxy, puis ceux de SCIM.
+    groups: Vec<String>,
+    disabled: bool,
+    provisioned: bool,
+    loaded: bool,
+    seen: Option<Instant>,
+}
+
+fn merge_scim(c: &mut Cached, scim: Option<(bool, Vec<String>)>) {
+    if let Some((provisioned, groups)) = scim {
+        c.provisioned = provisioned;
+        for g in groups {
+            if !c.groups.iter().any(|x| x.eq_ignore_ascii_case(&g)) {
+                c.groups.push(g);
+            }
+        }
+    }
+}
+
+/// Pourquoi une requête authentifiée est refusée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Denied {
+    Disabled,
+    RateLimited,
+    /// `enterprise.scim.require_provisioned` : ce login n'a pas été provisionné par l'IdP.
+    NotProvisioned,
+}
+
+/// Compteurs exposés par `GET /metrics`.
+#[derive(Default)]
+pub struct Metrics {
+    pub http: [AtomicU64; 5],
+    pub turns_ok: AtomicU64,
+    pub turns_error: AtomicU64,
+    pub turns_interrupted: AtomicU64,
+    turn_buckets: [AtomicU64; TURN_BUCKETS.len()],
+    /// Somme des durées de tour, en millisecondes.
+    turn_ms_sum: AtomicU64,
+    pub tokens_in: AtomicU64,
+    pub tokens_out: AtomicU64,
+    pub tool_calls: AtomicU64,
+    pub tool_errors: AtomicU64,
+    pub audit_events: AtomicU64,
+    pub rate_limited: AtomicU64,
+    pub access_denied: AtomicU64,
+    pub db_backups: AtomicU64,
+    pub db_backup_failures: AtomicU64,
+    pub sessions_purged: AtomicU64,
+}
+
+impl Metrics {
+    pub fn http_status(&self, status: u16) {
+        let i = (status / 100).clamp(1, 5) as usize - 1;
+        self.http[i].fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn turn(
+        &self,
+        outcome: &str,
+        seconds: f64,
+        usage: Option<(u32, u32)>,
+        tools: usize,
+        tool_errors: usize,
+    ) {
+        match outcome {
+            "ok" => &self.turns_ok,
+            "error" => &self.turns_error,
+            _ => &self.turns_interrupted,
+        }
+        .fetch_add(1, Ordering::Relaxed);
+        for (i, b) in TURN_BUCKETS.iter().enumerate() {
+            if seconds <= *b {
+                self.turn_buckets[i].fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        self.turn_ms_sum
+            .fetch_add((seconds * 1000.0).max(0.0) as u64, Ordering::Relaxed);
+        if let Some((i, o)) = usage {
+            self.tokens_in.fetch_add(u64::from(i), Ordering::Relaxed);
+            self.tokens_out.fetch_add(u64::from(o), Ordering::Relaxed);
+        }
+        self.tool_calls.fetch_add(tools as u64, Ordering::Relaxed);
+        self.tool_errors
+            .fetch_add(tool_errors as u64, Ordering::Relaxed);
+    }
+
+    /// Le texte Prometheus (format d'exposition 0.0.4).
+    pub fn render(
+        &self,
+        mode: DeploymentMode,
+        ws_connections: usize,
+        running_turns: usize,
+    ) -> String {
+        let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        let mut s = String::with_capacity(4096);
+        let mut metric = |name: &str, kind: &str, help: &str, lines: &[(String, u64)]| {
+            s.push_str(&format!("# HELP {name} {help}\n# TYPE {name} {kind}\n"));
+            for (labels, v) in lines {
+                s.push_str(&format!("{name}{labels} {v}\n"));
+            }
+        };
+        metric(
+            "neo_info",
+            "gauge",
+            "Server version and deployment mode.",
+            &[(
+                format!(
+                    "{{version=\"{}\",mode=\"{}\"}}",
+                    env!("CARGO_PKG_VERSION"),
+                    mode.as_str()
+                ),
+                1,
+            )],
+        );
+        let classes = ["1xx", "2xx", "3xx", "4xx", "5xx"];
+        metric(
+            "neo_http_requests_total",
+            "counter",
+            "HTTP requests by status class.",
+            &classes
+                .iter()
+                .enumerate()
+                .map(|(i, c)| (format!("{{status=\"{c}\"}}"), g(&self.http[i])))
+                .collect::<Vec<_>>(),
+        );
+        metric(
+            "neo_turns_total",
+            "counter",
+            "Agent turns by outcome.",
+            &[
+                ("{outcome=\"ok\"}".into(), g(&self.turns_ok)),
+                ("{outcome=\"error\"}".into(), g(&self.turns_error)),
+                (
+                    "{outcome=\"interrupted\"}".into(),
+                    g(&self.turns_interrupted),
+                ),
+            ],
+        );
+        let total = g(&self.turns_ok) + g(&self.turns_error) + g(&self.turns_interrupted);
+        s.push_str("# HELP neo_turn_duration_seconds Duration of agent turns.\n# TYPE neo_turn_duration_seconds histogram\n");
+        for (i, b) in TURN_BUCKETS.iter().enumerate() {
+            s.push_str(&format!(
+                "neo_turn_duration_seconds_bucket{{le=\"{b}\"}} {}\n",
+                g(&self.turn_buckets[i])
+            ));
+        }
+        s.push_str(&format!(
+            "neo_turn_duration_seconds_bucket{{le=\"+Inf\"}} {total}\nneo_turn_duration_seconds_sum {:.3}\nneo_turn_duration_seconds_count {total}\n",
+            g(&self.turn_ms_sum) as f64 / 1000.0
+        ));
+        let mut metric = |name: &str, kind: &str, help: &str, lines: &[(String, u64)]| {
+            s.push_str(&format!("# HELP {name} {help}\n# TYPE {name} {kind}\n"));
+            for (labels, v) in lines {
+                s.push_str(&format!("{name}{labels} {v}\n"));
+            }
+        };
+        metric(
+            "neo_tokens_total",
+            "counter",
+            "Model tokens of the main agent.",
+            &[
+                ("{direction=\"input\"}".into(), g(&self.tokens_in)),
+                ("{direction=\"output\"}".into(), g(&self.tokens_out)),
+            ],
+        );
+        let one = |v: u64| vec![(String::new(), v)];
+        metric(
+            "neo_tool_calls_total",
+            "counter",
+            "Tool calls.",
+            &one(g(&self.tool_calls)),
+        );
+        metric(
+            "neo_tool_errors_total",
+            "counter",
+            "Tool calls that failed.",
+            &one(g(&self.tool_errors)),
+        );
+        metric(
+            "neo_ws_connections",
+            "gauge",
+            "Open WebSocket connections.",
+            &one(ws_connections as u64),
+        );
+        metric(
+            "neo_running_turns",
+            "gauge",
+            "Turns running now.",
+            &one(running_turns as u64),
+        );
+        metric(
+            "neo_audit_events_total",
+            "counter",
+            "Audit log entries written.",
+            &one(g(&self.audit_events)),
+        );
+        metric(
+            "neo_rate_limited_total",
+            "counter",
+            "Requests refused by the per-login rate limit.",
+            &one(g(&self.rate_limited)),
+        );
+        metric(
+            "neo_access_denied_total",
+            "counter",
+            "Requests refused by a role, a disabled login or session isolation.",
+            &one(g(&self.access_denied)),
+        );
+        metric(
+            "neo_db_backups_total",
+            "counter",
+            "Database backups written.",
+            &one(g(&self.db_backups)),
+        );
+        metric(
+            "neo_db_backup_failures_total",
+            "counter",
+            "Database backups that failed.",
+            &one(g(&self.db_backup_failures)),
+        );
+        metric(
+            "neo_sessions_purged_total",
+            "counter",
+            "Sessions deleted by the retention policy.",
+            &one(g(&self.sessions_purged)),
+        );
+        s
+    }
+}
+
+pub struct Governance {
+    store: Store,
+    config: Arc<Config>,
+    pub metrics: Metrics,
+    users: Mutex<HashMap<String, Cached>>,
+    rate: Mutex<HashMap<String, (u64, u32)>>,
+    file: Option<Mutex<std::fs::File>>,
+    log: Logger,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Les groupes d'un en-tête `a,b,c` (ou `a b c`), sans vide, au plus [`MAX_GROUPS`].
+pub fn parse_groups(raw: &str) -> Vec<String> {
+    raw.split([',', ' '])
+        .map(str::trim)
+        .filter(|g| !g.is_empty() && g.len() <= 256 && !g.chars().any(char::is_control))
+        .take(MAX_GROUPS)
+        .map(str::to_owned)
+        .collect()
+}
+
+impl Governance {
+    pub fn new(store: Store, config: Arc<Config>) -> Arc<Governance> {
+        let log = Logger::stderr();
+        let file = config
+            .audit
+            .file
+            .as_ref()
+            .filter(|_| config.audit.active(config.deployment.mode))
+            .and_then(|p| {
+                if let Some(dir) = p.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let mut o = std::fs::OpenOptions::new();
+                o.create(true).append(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    o.mode(0o600);
+                }
+                match o.open(p) {
+                    Ok(f) => Some(Mutex::new(f)),
+                    Err(e) => {
+                        log.warn(&format!("audit: cannot open {}: {e}", p.display()));
+                        None
+                    }
+                }
+            });
+        Arc::new(Governance {
+            store,
+            config,
+            metrics: Metrics::default(),
+            users: Mutex::new(HashMap::new()),
+            rate: Mutex::new(HashMap::new()),
+            file,
+            log,
+        })
+    }
+
+    pub fn mode(&self) -> DeploymentMode {
+        self.config.deployment.mode
+    }
+
+    pub fn enterprise(&self) -> bool {
+        self.mode().is_enterprise()
+    }
+
+    /// Chaque login ne voit-il que ses sessions ?
+    pub fn isolation(&self) -> bool {
+        self.enterprise() && self.config.enterprise.session_isolation
+    }
+
+    pub fn metrics_enabled(&self) -> bool {
+        self.config.metrics.active(self.mode())
+    }
+
+    async fn cached(&self, login: &str) -> Cached {
+        let key = login.to_ascii_lowercase();
+        if let Some(c) = lock(&self.users).get(&key).filter(|c| c.loaded) {
+            return c.clone();
+        }
+        let row = self.store.user_get(login).await.ok().flatten();
+        let scim = self.scim_state(login).await;
+        let mut users = lock(&self.users);
+        let c = users.entry(key).or_default();
+        if let Some(r) = row {
+            c.groups = r.groups;
+            c.disabled = r.disabled;
+        }
+        merge_scim(c, scim);
+        c.loaded = true;
+        c.clone()
+    }
+
+    /// Le rôle effectif d'un login admis. `personal` : `auth.readers` / `auth.operators`, sinon
+    /// administrateur. `enterprise` : le plus strict de `auth.*` (un login qui n'y est pas ne compte pas) et
+    /// des groupes de l'IdP (`enterprise.group_roles`, sinon `enterprise.default_role`) ; `enterprise.admins`
+    /// nomme les administrateurs déclarés par login.
+    pub async fn role(&self, login: &str) -> Role {
+        if login == crate::auth::LOCAL_LOGIN {
+            return Role::Admin;
+        }
+        let auth = &self.config.auth;
+        let listed = auth.role_of(login);
+        if !self.enterprise() {
+            return listed;
+        }
+        let e = &self.config.enterprise;
+        let groups = self.cached(login).await.groups;
+        let by_group = if self.declared_admin(login) {
+            Role::Admin
+        } else {
+            e.role_from_groups(&groups)
+        };
+        listed.min(by_group)
+    }
+
+    /// Un login authentifié peut-il passer ? (désactivé, limite de requêtes). Note aussi sa visite.
+    pub async fn admit(&self, login: &str) -> Result<(), Denied> {
+        let c = self.cached(login).await;
+        if c.disabled {
+            self.metrics.access_denied.fetch_add(1, Ordering::Relaxed);
+            return Err(Denied::Disabled);
+        }
+        if self.scim_required() && !c.provisioned && !self.declared_admin(login) {
+            self.metrics.access_denied.fetch_add(1, Ordering::Relaxed);
+            return Err(Denied::NotProvisioned);
+        }
+        if self.enterprise() {
+            let max = self.config.enterprise.rate_limit_per_min;
+            if max > 0 {
+                let minute = crate::app::now_secs() as u64 / 60;
+                let mut rate = lock(&self.rate);
+                if rate.len() > 10_000 {
+                    rate.retain(|_, (m, _)| *m == minute);
+                }
+                let e = rate
+                    .entry(login.to_ascii_lowercase())
+                    .or_insert((minute, 0));
+                if e.0 != minute {
+                    *e = (minute, 0);
+                }
+                e.1 += 1;
+                if e.1 > max {
+                    self.metrics.rate_limited.fetch_add(1, Ordering::Relaxed);
+                    return Err(Denied::RateLimited);
+                }
+            }
+        }
+        let due = {
+            let mut users = lock(&self.users);
+            let c = users.entry(login.to_ascii_lowercase()).or_default();
+            let due = c.seen.is_none_or(|t| t.elapsed() >= SEEN_EVERY);
+            if due {
+                c.seen = Some(Instant::now());
+            }
+            due
+        };
+        if due {
+            let _ = self.store.user_seen(login, None).await;
+        }
+        Ok(())
+    }
+
+    /// Une ouverture de session (navigateur, CLI) : note le login et, en mode `enterprise` avec
+    /// `enterprise.groups_header`, ses groupes (en-tête posé par le proxy, cru seulement en loopback : le
+    /// même contrôle que l'identité, déjà fait par l'appelant).
+    pub async fn note_login(&self, login: &str, headers: &HeaderMap, how: &str) {
+        let groups = self
+            .config
+            .enterprise
+            .groups_header
+            .as_deref()
+            .filter(|_| self.enterprise())
+            .map(|h| {
+                let raw: Vec<String> = headers
+                    .get_all(h)
+                    .iter()
+                    .filter_map(|v| v.to_str().ok())
+                    .filter(|v| v.len() <= MAX_GROUPS_HEADER)
+                    .flat_map(parse_groups)
+                    .collect();
+                raw
+            });
+        if let Ok(row) = self.store.user_seen(login, groups).await {
+            let scim = self.scim_state(login).await;
+            let mut users = lock(&self.users);
+            let c = users.entry(login.to_ascii_lowercase()).or_default();
+            c.groups = row.groups;
+            c.disabled = row.disabled;
+            merge_scim(c, scim);
+            c.loaded = true;
+            c.seen = Some(Instant::now());
+        }
+        let role = self.role(login).await;
+        self.audit(
+            login,
+            "auth.login",
+            how,
+            "ok",
+            json!({"role": role.as_str()}),
+        );
+    }
+
+    /// Désactive ou réactive un login, et l'applique tout de suite.
+    pub async fn set_disabled(&self, login: &str, disabled: bool) -> neo_store::Result<()> {
+        self.store.user_set_disabled(login, disabled).await?;
+        let mut users = lock(&self.users);
+        let c = users.entry(login.to_ascii_lowercase()).or_default();
+        c.disabled = disabled;
+        Ok(())
+    }
+
+    /// SCIM est-il actif (mode `enterprise` et `enterprise.scim.enabled`) ?
+    pub fn scim_enabled(&self) -> bool {
+        self.enterprise() && self.config.enterprise.scim.enabled
+    }
+
+    fn scim_required(&self) -> bool {
+        self.scim_enabled() && self.config.enterprise.scim.require_provisioned
+    }
+
+    fn declared_admin(&self, login: &str) -> bool {
+        self.config
+            .enterprise
+            .admins
+            .iter()
+            .any(|a| neo_store::config::login_matches(a, login))
+    }
+
+    async fn scim_state(&self, login: &str) -> Option<(bool, Vec<String>)> {
+        if !self.scim_enabled() {
+            return None;
+        }
+        self.store.scim_login_state(login).await.ok()
+    }
+
+    /// Oublie ce qu'on sait d'un login (après une purge, ou un changement SCIM) : relu à la prochaine requête.
+    pub fn forget(&self, login: &str) {
+        lock(&self.users).remove(&login.to_ascii_lowercase());
+    }
+
+    /// `login` (de rôle `role`) peut-il ouvrir la session `id` ? Toujours en `personal` ; en `enterprise`
+    /// avec isolation : l'administrateur, le propriétaire, ou une session sans propriétaire (créée par le
+    /// serveur : tâche planifiée, Kanban, Oracle). Une session inconnue passe (le handler répond 404) ; une
+    /// erreur de la base refuse : le cloisonnement ne s'ouvre jamais sur une panne.
+    pub async fn can_access_session(&self, login: &str, role: Role, id: &str) -> bool {
+        if !self.isolation() || role == Role::Admin {
+            return true;
+        }
+        match self.store.session_owner(&SessionId(id.to_owned())).await {
+            Ok(Some(owner)) => owner.eq_ignore_ascii_case(login),
+            Ok(None) => true,
+            Err(_) => false,
+        }
+    }
+
+    /// Les identifiants des sessions qu'un login ne doit pas voir dans une liste : `None` quand il voit
+    /// tout.
+    pub async fn hidden_owner_filter(&self, login: &str, role: Role) -> Option<String> {
+        (self.isolation() && role != Role::Admin).then(|| login.to_owned())
+    }
+
+    /// Écrit une entrée du journal d'audit (sans attendre : une tâche de fond, jamais bloquante).
+    pub fn audit(&self, actor: &str, action: &str, target: &str, outcome: &str, detail: Value) {
+        if !self.config.audit.active(self.mode()) {
+            return;
+        }
+        self.metrics.audit_events.fetch_add(1, Ordering::Relaxed);
+        let entry = NewAudit {
+            actor: actor.to_owned(),
+            action: action.to_owned(),
+            target: target.to_owned(),
+            outcome: outcome.to_owned(),
+            detail,
+        };
+        let store = self.store.clone();
+        let log = self.log.clone();
+        let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let line_sink = self.file.is_some().then(|| self.file_line_sink());
+        handle.spawn(async move {
+            match store.audit_append(entry).await {
+                Ok(e) => {
+                    if let Some(sink) = line_sink {
+                        sink(&e);
+                    }
+                }
+                Err(err) => log.warn(&format!("audit: entry not written: {err}")),
+            }
+        });
+    }
+
+    fn file_line_sink(&self) -> impl FnOnce(&neo_store::AuditEntry) + Send + 'static {
+        // Le fichier est partagé par une copie du descripteur : chaque ligne est écrite d'un seul `write`.
+        let f = self.file.as_ref().and_then(|m| lock(m).try_clone().ok());
+        move |e: &neo_store::AuditEntry| {
+            if let (Some(mut f), Ok(mut line)) = (f, serde_json::to_string(e)) {
+                line.push('\n');
+                let _ = f.write_all(line.as_bytes());
+            }
+        }
+    }
+
+    /// Les tâches de fond : copies de la base, rétention des conversations, purge du journal. Un passage au
+    /// démarrage puis toutes les heures.
+    pub async fn run(
+        self: Arc<Self>,
+        db_path: PathBuf,
+        running: impl Fn() -> Vec<String> + Send + Sync + 'static,
+        shutdown: CancellationToken,
+    ) {
+        let mut last_backup: Option<Instant> = None;
+        loop {
+            self.tick(&db_path, &running, &mut last_backup).await;
+            tokio::select! {
+                _ = shutdown.cancelled() => return,
+                _ = tokio::time::sleep(Duration::from_secs(3600)) => {}
+            }
+        }
+    }
+
+    async fn tick(
+        &self,
+        db_path: &std::path::Path,
+        running: &(impl Fn() -> Vec<String> + Send + Sync),
+        last_backup: &mut Option<Instant>,
+    ) {
+        let c = &self.config;
+        // PostgreSQL is backed up by the database itself (pg_dump, the provider's snapshots).
+        if c.db_backup.enabled
+            && !self.store.is_postgres()
+            && last_backup.is_none_or(|t| {
+                t.elapsed() >= Duration::from_secs(u64::from(c.db_backup.interval_h) * 3600)
+            })
+        {
+            match self.backup_now(db_path).await {
+                Ok(p) => {
+                    *last_backup = Some(Instant::now());
+                    self.log.info(&format!("db_backup: wrote {}", p.display()));
+                }
+                Err(e) => {
+                    self.metrics
+                        .db_backup_failures
+                        .fetch_add(1, Ordering::Relaxed);
+                    self.log.warn(&format!("db_backup: failed: {e}"));
+                }
+            }
+        }
+        if c.retention.sessions_days > 0 {
+            let cutoff =
+                crate::app::now_secs() * 1000 - i64::from(c.retention.sessions_days) * 86_400_000;
+            match self.store.purge_sessions_before(cutoff, running()).await {
+                Ok(ids) if !ids.is_empty() => {
+                    self.metrics
+                        .sessions_purged
+                        .fetch_add(ids.len() as u64, Ordering::Relaxed);
+                    self.audit(
+                        "system",
+                        "retention.purge",
+                        "sessions",
+                        "ok",
+                        json!({"count": ids.len(), "days": c.retention.sessions_days}),
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => self.log.warn(&format!("retention: purge failed: {e}")),
+            }
+        }
+        if c.audit.retention_days > 0 {
+            let cutoff =
+                crate::app::now_secs() * 1000 - i64::from(c.audit.retention_days) * 86_400_000;
+            let _ = self.store.audit_prune(cutoff).await;
+        }
+    }
+
+    /// Le dossier des copies de la base.
+    pub fn backup_dir(&self) -> PathBuf {
+        self.config
+            .db_backup
+            .dir
+            .clone()
+            .unwrap_or_else(|| self.config.data_dir.join("backups").join("db"))
+    }
+
+    /// Écrit une copie de la base maintenant, puis ne garde que les `keep` plus récentes.
+    pub async fn backup_now(&self, db_path: &std::path::Path) -> Result<PathBuf, String> {
+        let _ = db_path;
+        let dir = self.backup_dir();
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+        let dest = dir.join(format!("neo-{stamp}.db"));
+        self.store
+            .snapshot_to(&dest)
+            .await
+            .map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+        }
+        self.metrics.db_backups.fetch_add(1, Ordering::Relaxed);
+        let mut copies: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .map(|rd| {
+                rd.filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| {
+                        p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                            (n.starts_with("neo-") || n.starts_with("hermes-"))
+                                && n.ends_with(".db")
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        copies.sort();
+        let keep = self.config.db_backup.keep as usize;
+        if copies.len() > keep {
+            for old in &copies[..copies.len() - keep] {
+                let _ = std::fs::remove_file(old);
+            }
+        }
+        self.audit(
+            "system",
+            "db_backup.write",
+            &dest.display().to_string(),
+            "ok",
+            json!({}),
+        );
+        Ok(dest)
+    }
+
+    /// Ce que la WebUI doit savoir du mode (aucun secret).
+    pub fn describe(&self) -> Value {
+        let c = &self.config;
+        json!({
+            "mode": self.mode().as_str(),
+            "session_isolation": self.isolation(),
+            "audit": c.audit.active(self.mode()),
+            "metrics": self.metrics_enabled(),
+            "db_backup": c.db_backup.enabled,
+            "retention_days": c.retention.sessions_days,
+            "rate_limit_per_min": if self.enterprise() { c.enterprise.rate_limit_per_min } else { 0 },
+            "groups_header": self.enterprise() && c.enterprise.groups_header.is_some(),
+        })
+    }
+
+    /// Plafond du jour d'un login (mode `enterprise`) : `Some(raison)` quand il est atteint.
+    pub async fn user_daily_exhausted(&self, login: &str) -> Option<String> {
+        user_daily_exhausted(&self.store, &self.config, login).await
+    }
+}
+
+/// Plafond du jour d'un login (mode `enterprise`, `enterprise.user_daily_*`) : `Some(raison)` quand il est
+/// atteint.
+pub async fn user_daily_exhausted(store: &Store, config: &Config, login: &str) -> Option<String> {
+    if !config.deployment.mode.is_enterprise() {
+        return None;
+    }
+    let (tokens_max, usd_max) = config.enterprise.daily_limits(login);
+    if tokens_max == 0 && usd_max <= 0.0 {
+        return None;
+    }
+    let rows = store.user_ledger_today(login).await.ok()?;
+    let tokens: u64 = rows.iter().map(|(_, i, o, _)| i + o).sum();
+    if tokens_max > 0 && tokens >= tokens_max {
+        return Some(format!(
+            "Your daily token budget is used up: {tokens} tokens today. Nothing was run; try again tomorrow (UTC), or ask an administrator to raise `enterprise.user_daily_tokens`."
+        ));
+    }
+    if usd_max > 0.0 {
+        let usd: f64 = rows
+            .iter()
+            .filter_map(|(m, i, o, c)| neo_store::ledger_usd(config.model_price(m), *i, *o, *c))
+            .sum();
+        if usd >= usd_max {
+            return Some(format!(
+                "Your daily spending budget is used up: ${usd:.2} today. Nothing was run; try again tomorrow (UTC), or ask an administrator to raise `enterprise.user_daily_usd`."
+            ));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gov(yaml: &str) -> (Arc<Governance>, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("t.db")).unwrap();
+        let mut cfg: Config = serde_saphyr::from_str(yaml).unwrap();
+        cfg.data_dir = dir.path().to_path_buf();
+        cfg.validate().unwrap();
+        (Governance::new(store, Arc::new(cfg)), dir)
+    }
+
+    #[test]
+    fn groups_are_split_on_commas_and_spaces() {
+        assert_eq!(parse_groups(" a, b c,,"), vec!["a", "b", "c"]);
+    }
+
+    #[tokio::test]
+    async fn personal_mode_keeps_the_auth_lists() {
+        let (g, _d) = gov("auth: {allowed_logins: [a, b], operators: [b]}\n");
+        assert_eq!(g.role("a").await, Role::Admin);
+        assert_eq!(g.role("b").await, Role::Operator);
+        assert!(!g.isolation());
+        assert!(g.admit("a").await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn enterprise_roles_come_from_groups_and_admins_are_declared() {
+        let (g, _d) = gov(
+            "deployment: {mode: enterprise}\nauth: {allowed_logins: ['*@ex.com']}\nenterprise:\n  groups_header: x-forwarded-groups\n  admins: [boss@ex.com]\n  group_roles: {admins: [it], readers: [audit]}\n  rate_limit_per_min: 2\n",
+        );
+        assert_eq!(g.role("boss@ex.com").await, Role::Admin);
+        assert_eq!(g.role("eve@ex.com").await, Role::Operator);
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-groups", "staff,it".parse().unwrap());
+        g.note_login("eve@ex.com", &h, "web").await;
+        assert_eq!(g.role("eve@ex.com").await, Role::Admin);
+        h.insert("x-forwarded-groups", "it,audit".parse().unwrap());
+        g.note_login("eve@ex.com", &h, "web").await;
+        assert_eq!(g.role("eve@ex.com").await, Role::Reader);
+        assert!(g.isolation());
+
+        assert!(g.admit("bob@ex.com").await.is_ok());
+        assert!(g.admit("bob@ex.com").await.is_ok());
+        assert_eq!(g.admit("bob@ex.com").await, Err(Denied::RateLimited));
+
+        g.set_disabled("eve@ex.com", true).await.unwrap();
+        assert_eq!(g.admit("eve@ex.com").await, Err(Denied::Disabled));
+    }
+
+    #[tokio::test]
+    async fn backups_rotate() {
+        if neo_store::testing_on_postgres() {
+            return; // SQLite copies only.
+        }
+        let (g, d) = gov("db_backup: {enabled: true, keep: 2}\n");
+        let db = d.path().join("t.db");
+        for _ in 0..3 {
+            g.backup_now(&db).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+        }
+        let n = std::fs::read_dir(g.backup_dir()).unwrap().count();
+        assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn metrics_render_as_prometheus_text() {
+        let m = Metrics::default();
+        m.http_status(200);
+        m.http_status(503);
+        m.turn("ok", 3.0, Some((10, 5)), 2, 1);
+        let t = m.render(DeploymentMode::Personal, 1, 0);
+        assert!(t.contains("neo_http_requests_total{status=\"2xx\"} 1"));
+        assert!(t.contains("neo_http_requests_total{status=\"5xx\"} 1"));
+        assert!(t.contains("neo_turn_duration_seconds_bucket{le=\"5\"} 1"));
+        assert!(t.contains("neo_turn_duration_seconds_bucket{le=\"2.5\"} 0"));
+        assert!(t.contains("neo_tokens_total{direction=\"input\"} 10"));
+        assert!(t.contains("neo_ws_connections 1"));
+    }
+}

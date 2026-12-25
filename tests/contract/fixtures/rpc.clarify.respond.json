@@ -1,0 +1,27 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/HermesClientTests.swift:1460",
+  "kind": "static",
+  "frame": {
+    "request": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "clarify.respond",
+      "params": {
+        "request_id": "req-1",
+        "answer": "staging",
+        "question_id": "environment"
+      }
+    },
+    "response": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "status": "ok",
+        "remaining": [
+          "qid-2",
+          "qid-3"
+        ]
+      }
+    }
+  }
+}

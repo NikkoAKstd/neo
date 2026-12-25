@@ -1,0 +1,11 @@
+{
+  "source": "upstream/hermes-conduit/ConduitTests/NativeAuthClientTests.swift:924",
+  "kind": "static",
+  "frame": {
+    "status": "ok",
+    "auth_flows": [
+      "cookie",
+      "native_pkce"
+    ]
+  }
+}

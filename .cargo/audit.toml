@@ -1,0 +1,7 @@
+# cargo-audit : mêmes exceptions que `deny.toml` (section [advisories]).
+# Uniquement des crates non maintenues, sans correctif possible ; une vulnérabilité ne s'ignore jamais ici.
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0543", # chrono non maintenu : migration vers jiff ou time
+    "RUSTSEC-2026-0555", # chrono-tz non maintenu : idem
+]

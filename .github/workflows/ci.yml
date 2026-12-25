@@ -1,0 +1,174 @@
+name: CI
+
+# À chaque pull request et à chaque merge sur `main`. Les mêmes contrôles se lancent chez soi : scripts/ci-local.sh.
+# Sur un dépôt privé, les minutes sont facturées : tout est alors sauté, sauf lancement manuel.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Les binaires de test d'intégration de neo-server sont des dizaines : avec les informations de debug complètes et
+  # la compilation incrémentale, ils remplissent le disque du runner (« No space left on device », puis `ld` meurt d'un
+  # « Bus error »). Sans debug (les traces de panique gardent les noms de fonctions) ni incrémental, ils tiennent.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  fmt:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          components: rustfmt
+      - run: cargo fmt --check
+
+  clippy:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libérer de l'espace disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - uses: Swatinem/rust-cache@v2
+      # --no-fail-fast : sans lui, le premier binaire de test en échec arrête tout, et les échecs suivants restent cachés.
+      - run: cargo test --workspace --no-fail-fast
+
+  # Les mêmes tests de la base et du serveur, sur PostgreSQL (database.url_env, docs/high-availability.md) :
+  # chaque Store de test vit dans son propre schéma de la base `neo`.
+  postgres:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: neo
+          POSTGRES_PASSWORD: neo
+          POSTGRES_DB: neo
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U neo" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      NEO_TEST_POSTGRES_URL: postgres://neo:neo@127.0.0.1:5432/neo?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libérer de l'espace disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+      # Les tests ouvrent beaucoup de connexions en parallèle (un pool par Store) : 100 ne suffisent pas.
+      - name: Relever max_connections
+        run: |
+          c=$(docker ps -q --filter ancestor=postgres:16)
+          docker exec "$c" psql -U neo -c "ALTER SYSTEM SET max_connections = 1000"
+          docker restart "$c"
+          until docker exec "$c" pg_isready -U neo; do sleep 1; done
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p neo-store -p neo-server --no-fail-fast
+
+  # Interface web (web/ : Next.js, export statique servi par neo-server).
+  web:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # Captures d'écran de docs/assets/screenshots : manifeste, fichiers et liens Markdown cohérents (aucune dépendance).
+      - run: node ../scripts/screenshots/capture.mjs --check
+      # Documentation : liens et ancres internes, pages traduites, pas de repère interne.
+      - run: node ../scripts/check-doc-links.mjs
+
+  # Extension VS Code (editors/vscode) : types, protocole contre un faux agent, paquet .vsix.
+  vscode:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: mkdir -p ../../dist && npm run package
+
+  deny:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
+  audit:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
+
+  # Banc d'isolation : les tests #[ignore] qui exigent un cgroup v2 délégué (shell_exec, cli_run,
+  # démons d'outils et MCP). Ils prouvent le confinement que les tests ordinaires ne peuvent pas
+  # exercer, y compris sur les PR de l'agent (docs/fr/contributing/notes/self-improvement.md).
+  # `continue-on-error` tant que ce job n'a pas tourné au vert sur GitHub : le retirer alors, et
+  # l'ajouter aux contrôles exigés sur `main`.
+  privileged:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Libérer de l'espace disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+      - run: scripts/linux-test.sh --privileged

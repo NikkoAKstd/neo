@@ -1,0 +1,37 @@
+# Variante TAILSCALE : kubectl apply -k deploy/kubernetes/tailscale   (étapes : docs/installation/kubernetes-tailscale.md)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: neo
+resources:
+  - ../base
+  - storage.yaml
+# Outils pour l'agent (shell, fichiers, execute_code) : décommentez, avec le bloc `tools:` de config.seed.yaml.
+# Exige un espace de noms « privileged » et lit docs/installation/kubernetes-options.md (« Activer les outils ») avant.
+# components:
+#   - ../components/tools
+#   - ../components/mcp   # serveurs MCP stdio (avec `mcp:` de config.seed.yaml)
+#   - ../components/postgres-ha   # haute disponibilité (docs/high-availability.md)
+patches:
+  - path: deployment-patch.yaml
+configMapGenerator:
+  - name: neo-config
+    files:
+      - config.yaml=config.seed.yaml
+  - name: neo-tailscale-serve
+    files:
+      - serve.json=tailscale-serve.json
+# Les secrets viennent de fichiers locaux, jamais commités : llm.env et tailscale.env (modèles : *.env.example).
+secretGenerator:
+  - name: neo-llm
+    envs:
+      - llm.env
+  - name: neo-tailscale
+    envs:
+      - tailscale.env
+# L'image : à pointer vers VOTRE registre (scripts/docker-build.sh --push --tag registre/neo:X.Y.Z).
+images:
+  - name: neo
+    newName: neo
+    newTag: latest
+  - name: tailscale/tailscale
+    newTag: stable
