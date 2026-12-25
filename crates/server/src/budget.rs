@@ -9,7 +9,7 @@ use std::sync::Arc;
 use neo_core::budget::{BudgetPolicy, TurnBudget};
 use neo_store::budget_config::Limits;
 use neo_store::config::Config;
-use neo_store::{SessionId, Store};
+use neo_store::{SessionId, Spent, Store};
 
 pub struct ServerBudget {
     store: Store,
@@ -19,11 +19,6 @@ pub struct ServerBudget {
 impl ServerBudget {
     pub fn new(store: Store, config: Arc<Config>) -> ServerBudget {
         ServerBudget { store, config }
-    }
-
-    /// `(prix d'entrée, prix de sortie)` du modèle (dollars par million de tokens), si déclarés.
-    fn prices(&self, model: &str) -> Option<(f64, f64)> {
-        self.config.model_price(model)
     }
 
     async fn session(&self, session: &str) -> Option<(String, String)> {
@@ -52,22 +47,15 @@ impl ServerBudget {
             .collect()
     }
 
-    fn spent_usd(&self, rows: &[(String, u64, u64, u64)]) -> f64 {
+    fn spent_usd(&self, rows: &[(String, Spent)]) -> f64 {
         rows.iter()
-            .filter_map(|(model, i, o, cost)| {
-                neo_store::ledger_usd(self.prices(model), *i, *o, *cost)
-            })
+            .filter_map(|(model, s)| neo_store::ledger_usd(self.config.model_price(model), s))
             .sum()
     }
 
     /// `Some(raison)` quand `rows` dépasse un plafond du jour.
-    fn over_daily(
-        &self,
-        rows: &[(String, u64, u64, u64)],
-        l: &Limits,
-        scope: &str,
-    ) -> Option<String> {
-        let tokens: u64 = rows.iter().map(|(_, i, o, _)| i + o).sum();
+    fn over_daily(&self, rows: &[(String, Spent)], l: &Limits, scope: &str) -> Option<String> {
+        let tokens: u64 = rows.iter().map(|(_, s)| s.tokens()).sum();
         if l.daily_tokens.is_some_and(|max| tokens >= max) {
             return Some(format!(
                 "The daily token budget ({scope}) is used up: {tokens} tokens today. Nothing was run; try again tomorrow (UTC), or ask the administrator to raise `budget.daily_tokens`."
@@ -94,14 +82,13 @@ impl BudgetPolicy for ServerBudget {
         let (profile, _) = self.session(session).await?;
         let model = model.to_owned();
         let l = self.config.budget.for_profile(&profile);
-        let (pi, po) = self.prices(&model).unwrap_or((0.0, 0.0));
+        let price = self.config.model_price(&model);
         let b = TurnBudget {
             max_rounds: l.turn_rounds,
             max_tokens: l.turn_tokens,
             // Without a price a dollar ceiling counts nothing (startup warns about it).
-            max_cost_usd: l.turn_usd.filter(|_| self.prices(&model).is_some()),
-            price_input: pi,
-            price_output: po,
+            max_cost_usd: l.turn_usd.filter(|_| price.is_some()),
+            price: price.unwrap_or_default(),
         };
         (!b.is_empty()).then_some(b)
     }
@@ -163,10 +150,29 @@ mod tests {
             "models:\n  priced: {provider: default, model: x, price_input: 1.0, price_output: 2.0}\n  free: {provider: default, model: y}\n",
         );
         let rows = vec![
-            ("priced".to_owned(), 1_000_000, 500_000, 0),
-            ("free".to_owned(), 9_000_000, 9_000_000, 0),
+            ("priced".to_owned(), Spent::new(1_000_000, 500_000, 0)),
+            ("free".to_owned(), Spent::new(9_000_000, 9_000_000, 0)),
         ];
         assert!((p.spent_usd(&rows) - 2.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tokens_read_from_the_cache_count_at_their_price() {
+        let (p, _d) = policy(
+            "models:\n  said: {provider: default, model: x, price_input: 1.0, price_output: 2.0, price_cache_read: 0.1}\n  known: {provider: default, model: anthropic/claude-opus-5.5, price_input: 8, price_output: 40}\n  unknown: {provider: default, model: y, price_input: 1.0, price_output: 2.0}\n",
+        );
+        let of = |m: &str| {
+            let spent = Spent {
+                cached: 900_000,
+                ..Spent::new(1_000_000, 0, 0)
+            };
+            p.spent_usd(&[(m.to_owned(), spent)])
+        };
+        assert!((of("said") - 0.19).abs() < 1e-9);
+        // The published discount (a twentieth), on the price this account declares.
+        assert!((of("known") - 1.16).abs() < 1e-9);
+        // Unknown: the full price, never a guess that would let a ceiling be passed.
+        assert!((of("unknown") - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -175,7 +181,7 @@ mod tests {
             "models:\n  priced: {provider: default, model: x, price_input: 1.0, price_output: 2.0}\n",
         );
         // 3 M tokens d'entrée mis en cache : l'estimation donnerait 3 $, le fournisseur en a facturé 0,21.
-        let rows = vec![("priced".to_owned(), 3_000_000, 0, 210_000_000)];
+        let rows = vec![("priced".to_owned(), Spent::new(3_000_000, 0, 210_000_000))];
         assert!((p.spent_usd(&rows) - 0.21).abs() < 1e-9);
     }
 
@@ -221,18 +227,20 @@ mod tests {
             .id;
         let own = p.turn_budget(&id.0).await.unwrap();
         let routed = p.turn_budget_on(&id.0, "strong").await.unwrap();
-        assert!((own.price_input - 0.04).abs() < 1e-9);
-        assert!((routed.price_input - 10.0).abs() < 1e-9);
-        assert!((routed.price_output - 20.0).abs() < 1e-9);
+        assert!((own.price.input - 0.04).abs() < 1e-9);
+        assert!((routed.price.input - 10.0).abs() < 1e-9);
+        assert!((routed.price.output - 20.0).abs() < 1e-9);
     }
 
     #[test]
     fn a_daily_ceiling_is_crossed_by_tokens_or_dollars() {
         let (p, _d) = policy("budget: {daily_tokens: 100}\n");
         let l = p.config.budget.limits.clone();
-        assert!(p.over_daily(&[("m".into(), 60, 39, 0)], &l, "x").is_none());
         assert!(p
-            .over_daily(&[("m".into(), 60, 40, 0)], &l, "x")
+            .over_daily(&[("m".into(), Spent::new(60, 39, 0))], &l, "x")
+            .is_none());
+        assert!(p
+            .over_daily(&[("m".into(), Spent::new(60, 40, 0))], &l, "x")
             .unwrap()
             .contains("daily token budget"));
     }

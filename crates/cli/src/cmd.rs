@@ -84,6 +84,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             keep,
             only,
             models,
+            against,
         }) => {
             let (engine, _) = Engine::open(&home_dir()?, term.clone()).await?;
             let engine = Arc::new(engine);
@@ -95,6 +96,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
                     keep,
                     only,
                     models,
+                    against,
                 },
                 engine.clone(),
                 term,
@@ -544,8 +546,11 @@ pub async fn run_json_turn(
     if subtype == "error" && chat.retryable {
         v["retryable"] = serde_json::json!(true);
     }
-    if let (Some((p, c)), Some((pi, po))) = (got.usage, chat.prices(&chat.session.model)) {
-        v["cost_usd"] = serde_json::json!((f64::from(p) * pi + f64::from(c) * po) / 1_000_000.0);
+    if let Some((p, c)) = got.usage {
+        v["usage"]["cached_tokens"] = serde_json::json!(got.cached);
+        if let Some(price) = chat.price(&chat.session.model) {
+            v["cost_usd"] = serde_json::json!(price.usd(p.into(), c.into(), got.cached.into()));
+        }
     }
     crate::json_out::put_line(out, &v);
     Ok(match subtype {

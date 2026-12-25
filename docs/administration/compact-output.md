@@ -1,6 +1,6 @@
 # Shortened command output
 
-A test run or a build can print thousands of lines when the agent only needs the failures. neo hands the agent a shortened output: fewer tokens spent, and a failure in the middle of a long log is no longer lost.
+A test run or a build can print thousands of lines when the agent only needs the failures. neo hands the agent a shortened output, which spends fewer tokens.
 
 The work is done by [rtk](https://github.com/rtk-ai/rtk), which comes with neo (archive, container images). There is nothing to install.
 
@@ -14,7 +14,7 @@ The work is done by [rtk](https://github.com/rtk-ai/rtk), which comes with neo (
 
 The exit code is that of the original command. Whatever rtk does not know, or cannot follow (a redirect, `$(…)`), runs as it was written.
 
-As an example, the log of a failing `cargo test` goes from 494 KB to 21 KB, with the failures first.
+As an example, the log of a failing `cargo test` goes from 494 KB to 21 KB, with the failures first. For `make`, only the end of the log is kept: the agent reads the full output again when the error came earlier.
 
 These stay whole: background commands, the scripts of `execute_code`, hooks, scheduled tasks, and neo's own git.
 

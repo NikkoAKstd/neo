@@ -527,6 +527,8 @@ pub struct TextAnswer {
     /// Prompt and completion tokens; both 0 when the provider reported none.
     pub prompt: u32,
     pub completion: u32,
+    /// Part of `prompt` the provider read from its cache.
+    pub cached: u32,
     /// Dollars the provider reported billing, in nano-dollars (0: none reported).
     pub cost_nusd: u64,
 }
@@ -539,6 +541,7 @@ pub struct ToolProbe {
     pub elapsed: Duration,
     pub prompt: u32,
     pub completion: u32,
+    pub cached: u32,
     pub cost_nusd: u64,
 }
 
@@ -1425,8 +1428,9 @@ impl Agent {
                     prompt,
                     completion,
                     cost_nusd,
-                    ..
+                    cached,
                 } => {
+                    out.cached = cached;
                     out.prompt = prompt;
                     out.completion = completion;
                     out.cost_nusd = cost_nusd;
@@ -1501,8 +1505,9 @@ impl Agent {
                     prompt,
                     completion,
                     cost_nusd,
-                    ..
+                    cached,
                 } => {
+                    out.cached = cached;
                     out.prompt = prompt;
                     out.completion = completion;
                     out.cost_nusd = cost_nusd;

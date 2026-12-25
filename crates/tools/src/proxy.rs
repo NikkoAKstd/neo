@@ -679,13 +679,16 @@ pub(crate) fn schema_of(
         Kind::ReadFile => (
             "Read a text file with line numbers (`LINE|text`) and pagination. Use this instead of \
              cat/head/tail. Returns at most 2000 lines per call (and a bounded size); the result \
-             says which `offset` continues. A missing file suggests similar names. PDF, Word (.docx), Excel \
+             says which `offset` continues. In a code file you do not know, `outline` then `symbol` \
+             costs far less than reading it whole. A missing file suggests similar names. PDF, Word (.docx), Excel \
              (.xlsx), PowerPoint (.pptx) and EPUB files are read as their extracted text (layout and \
              images are not shown; scanned PDFs have no text). A directory is listed instead.",
             json!({
                 "path": {"type": "string", "description": "File path relative to the workspace, or a directory to list."},
                 "offset": {"type": "integer", "description": "Line number to start reading from (1-indexed, default 1); negative reads the last N lines."},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "Maximum number of lines to read (default and maximum 2000)."}
+                "limit": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "Maximum number of lines to read (default and maximum 2000)."},
+                "outline": {"type": "boolean", "description": "List what a code or Markdown file defines, with line ranges, instead of its text."},
+                "symbol": {"type": "string", "description": "Read only this function, type, method (`Type.name`) or Markdown section."}
             }),
             json!(["path"]),
         ),

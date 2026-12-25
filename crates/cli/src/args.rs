@@ -281,6 +281,9 @@ pub enum Command {
         /// The model to test; several, separated by commas, are compared: cases passed, time, cost.
         #[arg(short = 'm', long, value_delimiter = ',', value_name = "MODELS")]
         models: Vec<String>,
+        /// Compare with an earlier run, saved with --json: tokens, cache, cost, cases passed.
+        #[arg(long, value_name = "FILE")]
+        against: Option<String>,
     },
     /// Read-only checks: data folder, config.yaml, database and its index, default model key.
     Doctor {

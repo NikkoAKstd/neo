@@ -84,6 +84,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (93, include_str!("../migrations/0093_code_reviews.sql")),
     (94, include_str!("../migrations/0094_shares.sql")),
     (95, include_str!("../migrations/0095_usage_cached.sql")),
+    (96, include_str!("../migrations/0096_ledger_cached.sql")),
 ];
 
 /// The PostgreSQL schema: a baseline equal to SQLite migrations 1..=76, then one twin per later
@@ -159,6 +160,10 @@ const PG_MIGRATIONS: &[(u32, &str)] = &[
     (
         95,
         include_str!("../migrations/postgres/0095_usage_cached.sql"),
+    ),
+    (
+        96,
+        include_str!("../migrations/postgres/0096_ledger_cached.sql"),
     ),
 ];
 

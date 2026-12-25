@@ -398,5 +398,5 @@ pub async fn ledger_of(srv: &crate::support::Srv, alias: &str) -> Option<(u64, u
         .unwrap()
         .into_iter()
         .find(|r| r.0 == alias)
-        .map(|r| (r.1, r.2, r.3))
+        .map(|r| (r.1.input, r.1.output, r.1.cost_nusd))
 }

@@ -71,13 +71,18 @@ describe("catalog filter", () => {
 
 describe("sessionCost", () => {
   it("prices input and output tokens per million", () => {
-    expect(sessionCost(1_000_000, 100_000, 3, 15)).toBeCloseTo(4.5);
-    expect(sessionCost(0, 0, 3, 15)).toBe(0);
+    expect(sessionCost(1_000_000, 100_000, undefined, { price_input: 3, price_output: 15 })).toBeCloseTo(4.5);
+    expect(sessionCost(0, 0, 0, { price_input: 3, price_output: 15 })).toBe(0);
+  });
+  it("prices what the provider read from its cache, at full price when unknown", () => {
+    expect(sessionCost(1_000_000, 0, 900_000, { price_input: 4, price_output: 20, price_cache_read: 0.2 })).toBeCloseTo(0.58);
+    expect(sessionCost(1_000_000, 0, 900_000, { price_input: 4, price_output: 20, price_cache_read: null })).toBeCloseTo(4);
   });
   it("is unknown without tokens or prices", () => {
-    expect(sessionCost(undefined, 5, 1, 1)).toBeNull();
-    expect(sessionCost(5, 5, null, 1)).toBeNull();
-    expect(sessionCost(5, 5, 1, undefined)).toBeNull();
+    expect(sessionCost(undefined, 5, 0, { price_input: 1, price_output: 1 })).toBeNull();
+    expect(sessionCost(5, 5, 0, { price_input: null, price_output: 1 })).toBeNull();
+    expect(sessionCost(5, 5, 0, { price_input: 1 })).toBeNull();
+    expect(sessionCost(5, 5, 0, null)).toBeNull();
   });
 });
 

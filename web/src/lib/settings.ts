@@ -29,6 +29,8 @@ export type ModelDetail = {
   effort_auto?: string | null;
   fast: boolean;
   price_input?: number | null;
+  /** Un jeton d'entrée relu du cache du provider ; `null` : inconnu. */
+  price_cache_read?: number | null;
   price_output?: number | null;
   input_modalities?: string[] | null;
   /** Ce que le nom du modèle dit de sa sortie : `chat`, `image`, `speech`, `transcription`, `embedding`, `video`, `rerank`, `decisions`. */
@@ -50,6 +52,8 @@ export type CatalogModel = {
   context_source: "catalog" | "table" | "unknown";
   max_output_tokens?: number | null;
   price_input?: number | null;
+  /** Un jeton d'entrée relu du cache du provider ; `null` : inconnu. */
+  price_cache_read?: number | null;
   price_output?: number | null;
   input_modalities: string[];
   output_modalities: string[];
@@ -74,6 +78,8 @@ export type DeclareBody = {
   supports_reasoning?: boolean | null;
   reasoning_levels?: string[] | null;
   price_input?: number | null;
+  /** Un jeton d'entrée relu du cache du provider ; `null` : inconnu. */
+  price_cache_read?: number | null;
   price_output?: number | null;
   input_modalities?: string[] | null;
 };

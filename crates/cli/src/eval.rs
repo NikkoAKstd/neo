@@ -8,6 +8,7 @@
 //! cases:
 //!   - name: capitale
 //!     message: "Quelle est la capitale de la France ?"
+//!     then: ["Et celle de l'Italie ?"]   # facultatif : la suite de la conversation ; `expect` porte sur la fin
 //!     expect:
 //!       contains: [Paris]            # chacun doit apparaître dans la réponse
 //!       not_contains: [Lyon]
@@ -26,6 +27,7 @@
 use std::sync::Arc;
 
 use neo_core::AgentEvent;
+use neo_store::Spent;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -57,6 +59,10 @@ pub struct Expect {
 pub struct Case {
     pub name: String,
     pub message: String,
+    /// Les messages suivants de la même conversation : la réponse vérifiée est la dernière, les outils sont comptés sur
+    /// tous.
+    #[serde(default)]
+    pub then: Vec<String>,
     pub model: Option<String>,
     #[serde(default)]
     pub expect: Expect,
@@ -165,6 +171,8 @@ pub struct EvalOpts {
     pub only: Option<String>,
     /// Les modèles à essayer, à la place de ceux du fichier.
     pub models: Vec<String>,
+    /// Le résultat `--json` d'un lancement précédent, à comparer.
+    pub against: Option<String>,
 }
 
 /// Le nombre de modèles comparés en une fois.
@@ -175,8 +183,7 @@ struct Played {
     failures: Vec<String>,
     observed: Observed,
     ms: u64,
-    input: u64,
-    output: u64,
+    used: Spent,
     /// `None` : un modèle qui a servi n'a pas de prix connu.
     usd: Option<f64>,
     session: String,
@@ -189,8 +196,7 @@ struct Tally {
     passed: usize,
     cases: usize,
     ms: u64,
-    input: u64,
-    output: u64,
+    used: Spent,
     usd: Option<f64>,
 }
 
@@ -207,8 +213,9 @@ impl Tally {
         self.cases += 1;
         self.passed += usize::from(p.failures.is_empty());
         self.ms += p.ms;
-        self.input += p.input;
-        self.output += p.output;
+        self.used.input += p.used.input;
+        self.used.output += p.used.output;
+        self.used.cached += p.used.cached;
         self.usd = self.usd.zip(p.usd).map(|(a, b)| a + b);
     }
 
@@ -218,8 +225,9 @@ impl Tally {
             "passed": self.passed,
             "failed": self.cases - self.passed,
             "average_ms": self.ms / self.cases.max(1) as u64,
-            "input_tokens": self.input,
-            "output_tokens": self.output,
+            "input_tokens": self.used.input,
+            "cached_tokens": self.used.cached,
+            "output_tokens": self.used.output,
             "cost_usd": self.usd,
         })
     }
@@ -253,11 +261,9 @@ async fn play(
         Err(e) => problem = Some(e.to_string()),
         Ok(mut chat) => {
             session = chat.session.id.0.clone();
-            let r = chat
-                .run_events(
-                    &case.message,
-                    CancellationToken::new(),
-                    &mut |ev| match ev {
+            for message in std::iter::once(&case.message).chain(&case.then) {
+                let r = chat
+                    .run_events(message, CancellationToken::new(), &mut |ev| match ev {
                         AgentEvent::MessageComplete { text, .. } => observed.reply = text,
                         AgentEvent::ToolComplete { name, error, .. } => {
                             observed.tools.push(name);
@@ -266,14 +272,15 @@ async fn play(
                             }
                         }
                         _ => {}
-                    },
-                )
-                .await;
-            match r {
-                Ok(Ok(neo_core::TurnOutcome::Completed { .. })) => {}
-                Ok(Ok(_)) => problem = Some("the turn was interrupted".into()),
-                Ok(Err(e)) => problem = Some(format!("the turn failed: {e}")),
-                Err(e) => problem = Some(e.to_string()),
+                    })
+                    .await;
+                problem = match r {
+                    Ok(Ok(neo_core::TurnOutcome::Completed { .. })) => continue,
+                    Ok(Ok(_)) => Some("the turn was interrupted".into()),
+                    Ok(Err(e)) => Some(format!("the turn failed: {e}")),
+                    Err(e) => Some(e.to_string()),
+                };
+                break;
             }
         }
     }
@@ -302,10 +309,14 @@ async fn play(
         failures,
         observed,
         ms,
-        input: used.iter().map(|u| u.1).sum(),
-        output: used.iter().map(|u| u.2).sum(),
-        usd: used.iter().try_fold(0.0, |sum, (m, i, o, c)| {
-            neo_store::ledger_usd(engine.config.model_price(m), *i, *o, *c).map(|v| sum + v)
+        used: used.iter().fold(Spent::default(), |mut all, (_, s)| {
+            all.input += s.input;
+            all.output += s.output;
+            all.cached += s.cached;
+            all
+        }),
+        usd: used.iter().try_fold(0.0, |sum, (m, s)| {
+            neo_store::ledger_usd(engine.config.model_price(m), s).map(|v| sum + v)
         }),
         session,
     }
@@ -326,6 +337,160 @@ fn cost(usd: Option<f64>) -> String {
         Some(v) if v > 0.0 && v < 0.0001 => "< $0.0001".to_owned(),
         Some(v) if v < 1.0 => format!("${v:.4}"),
         Some(v) => format!("${v:.2}"),
+    }
+}
+
+/// `850`, `41.2k`, `1.30M`.
+fn tokens(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_949 => format!("{:.1}k", n as f64 / 1e3),
+        _ => format!("{:.2}M", n as f64 / 1e6),
+    }
+}
+
+/// La part de l'entrée relue du cache du fournisseur.
+fn share(used: &Spent) -> String {
+    format!("{}%", used.cached.min(used.input) * 100 / used.input.max(1))
+}
+
+/// Les cas d'un lancement précédent (`neo eval --json`).
+fn earlier(path: &str) -> Result<Vec<Value>> {
+    let text = std::fs::read_to_string(path).map_err(|e| CliError(format!("{path}: {e}")))?;
+    serde_json::from_str::<Value>(text.trim())
+        .ok()
+        .filter(|v| v["type"] == "eval")
+        .and_then(|mut v| match v["cases"].take() {
+            Value::Array(cases) => Some(cases),
+            _ => None,
+        })
+        .ok_or_else(|| CliError(format!("{path}: not the result of `neo eval --json`")))
+}
+
+/// Le total des cas joués les deux fois. Une mesure absente d'un côté (`None`) ne se compare pas.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Side {
+    passed: usize,
+    ms: Option<f64>,
+    input: Option<f64>,
+    cached: Option<f64>,
+    output: Option<f64>,
+    usd: Option<f64>,
+}
+
+impl Side {
+    fn of(cases: &[&Value]) -> Side {
+        let sum = |key: &str| {
+            cases
+                .iter()
+                .try_fold(0.0, |all, c| c[key].as_f64().map(|v| all + v))
+        };
+        Side {
+            passed: cases.iter().filter(|c| c["passed"] == true).count(),
+            ms: sum("duration_ms"),
+            input: sum("input_tokens"),
+            cached: sum("cached_tokens"),
+            output: sum("output_tokens"),
+            usd: sum("cost_usd"),
+        }
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "passed": self.passed,
+            "duration_ms": self.ms,
+            "input_tokens": self.input,
+            "cached_tokens": self.cached,
+            "output_tokens": self.output,
+            "cost_usd": self.usd,
+        })
+    }
+}
+
+/// Un lancement précédent et celui-ci, sur les cas qu'ils ont en commun (même nom, même modèle).
+struct Change {
+    cases: usize,
+    /// Cas d'un seul des deux côtés, laissés de côté.
+    alone: usize,
+    before: Side,
+    now: Side,
+    /// Réussis avant, plus maintenant.
+    broken: Vec<String>,
+}
+
+impl Change {
+    fn between(before: &[Value], now: &[Value]) -> Change {
+        let same = |a: &Value, b: &Value| a["name"] == b["name"] && a["model"] == b["model"];
+        let pairs: Vec<(&Value, &Value)> = now
+            .iter()
+            .filter_map(|n| before.iter().find(|b| same(b, n)).map(|b| (b, n)))
+            .collect();
+        let (old, new): (Vec<&Value>, Vec<&Value>) = pairs.iter().copied().unzip();
+        let name = |v: &Value| match v["model"].as_str() {
+            Some(m) => format!("{}, {m}", v["name"].as_str().unwrap_or("")),
+            None => v["name"].as_str().unwrap_or("").to_owned(),
+        };
+        Change {
+            cases: pairs.len(),
+            alone: before.len() + now.len() - 2 * pairs.len(),
+            before: Side::of(&old),
+            now: Side::of(&new),
+            broken: pairs
+                .iter()
+                .filter(|(b, n)| b["passed"] == true && n["passed"] != true)
+                .map(|(_, n)| name(n))
+                .collect(),
+        }
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "cases": self.cases,
+            "before": self.before.json(),
+            "now": self.now.json(),
+            "no_longer_passed": self.broken,
+        })
+    }
+
+    fn table(&self) -> String {
+        if self.cases == 0 {
+            return "\nNothing to compare: the earlier run has none of these cases.\n".to_owned();
+        }
+        let (b, n) = (&self.before, &self.now);
+        let whole = |v: f64| tokens(v as u64);
+        let line = |name: &str, b: Option<f64>, n: Option<f64>, show: &dyn Fn(f64) -> String| {
+            let text = |v: Option<f64>| v.map_or("-".to_owned(), show);
+            let change = match b.zip(n) {
+                Some((b, n)) if b > 0.0 => format!("{:+.0}%", (n - b) / b * 100.0),
+                _ => String::new(),
+            };
+            row(name, 10, &[text(b), text(n), change], &[9, 9, 6])
+        };
+        let part = |s: &Side| {
+            s.cached
+                .zip(s.input)
+                .map(|(c, i)| if i > 0.0 { c * 100.0 / i } else { 0.0 })
+        };
+        let heads = ["before", "now", "change"].map(String::from);
+        let mut out = format!("\n{}", row("", 10, &heads, &[9, 9, 6]));
+        let passed = [b.passed, n.passed].map(|p| format!("{p}/{}", self.cases));
+        out.push_str(&row("passed", 10, &passed, &[9, 9]));
+        out.push_str(&line("tokens in", b.input, n.input, &whole));
+        let cells = [part(b), part(n)].map(|p| p.map_or("-".to_owned(), |v| format!("{v:.0}%")));
+        out.push_str(&row("from cache", 10, &cells, &[9, 9]));
+        out.push_str(&line("tokens out", b.output, n.output, &whole));
+        out.push_str(&line("cost", b.usd, n.usd, &|v| cost(Some(v))));
+        out.push_str(&line("time", b.ms, n.ms, &|v| seconds(v as u64)));
+        for name in &self.broken {
+            out.push_str(&format!("no longer passes: {name}\n"));
+        }
+        if self.alone > 0 {
+            out.push_str(&format!(
+                "{} case(s) of only one of the two runs left out\n",
+                self.alone
+            ));
+        }
+        out
     }
 }
 
@@ -416,8 +581,10 @@ pub async fn run(
     if models.len() > MAX_MODELS {
         return Err(CliError(format!("at most {MAX_MODELS} models at a time")));
     }
+    // Lu avant le premier appel payant.
+    let before = opts.against.as_deref().map(earlier).transpose()?;
     if models.len() > 1 {
-        return compare(&file, &cases, &models, &opts, &engine, &term, &out).await;
+        return compare(&file, &cases, &models, &opts, before, &engine, &term, &out).await;
     }
     let mut records: Vec<Value> = Vec::new();
     let mut total = Tally::new("");
@@ -451,16 +618,33 @@ pub async fn run(
         }
         records.push(record(case, None, &p, &opts));
     }
+    let change = before.map(|b| Change::between(&b, &records));
     if opts.json {
-        crate::json_out::put_line(
-            &out,
-            &json!({"type": "eval", "passed": total.passed, "failed": total.cases - total.passed, "cost_usd": total.usd, "cases": records}),
-        );
+        let mut v = total.json();
+        let v = v.as_object_mut().map(std::mem::take).unwrap_or_default();
+        let mut all = serde_json::Map::from_iter([("type".to_owned(), json!("eval"))]);
+        all.extend(v.into_iter().filter(|(k, _)| k != "model"));
+        all.insert("cases".into(), json!(records));
+        if let Some(c) = change {
+            all.insert("against".into(), c.json());
+        }
+        crate::json_out::put_line(&out, &Value::Object(all));
     } else {
         put(
             &out,
-            &format!("\n{}/{} passed\n", total.passed, total.cases),
+            &format!(
+                "\n{}/{} passed   {} in ({} from the cache), {} out   {}\n",
+                total.passed,
+                total.cases,
+                tokens(total.used.input),
+                share(&total.used),
+                tokens(total.used.output),
+                cost(total.usd)
+            ),
         );
+        if let Some(c) = change {
+            put(&out, &c.table());
+        }
     }
     Ok(u8::from(total.passed != total.cases))
 }
@@ -473,6 +657,9 @@ fn record(case: &Case, model: Option<&str>, p: &Played, opts: &EvalOpts) -> Valu
         "reply": p.observed.reply,
         "tools": p.observed.tools,
         "duration_ms": p.ms,
+        "input_tokens": p.used.input,
+        "cached_tokens": p.used.cached,
+        "output_tokens": p.used.output,
         "cost_usd": p.usd,
         "session_id": if opts.keep { json!(p.session) } else { Value::Null },
     });
@@ -484,11 +671,13 @@ fn record(case: &Case, model: Option<&str>, p: &Played, opts: &EvalOpts) -> Valu
 
 /// Les mêmes cas sur chaque modèle : une ligne par cas, une par modèle, et celui à choisir. Code 0 dès qu'un modèle
 /// tient tous les cas.
+#[allow(clippy::too_many_arguments)]
 async fn compare(
     file: &EvalFile,
     cases: &[&Case],
     models: &[String],
     opts: &EvalOpts,
+    before: Option<Vec<Value>>,
     engine: &Arc<Engine>,
     term: &Arc<dyn Terminal>,
     out: &Sink,
@@ -545,24 +734,40 @@ async fn compare(
     }
     let picked = choice(&tallies);
     let wide = longest(&mut models.iter().map(String::as_str));
-    let widths = [6, 13, 9];
-    let head = ["passed", "time per case", "total cost"].map(String::from);
+    let widths = [6, 13, 9, 10, 10, 10];
+    let head = [
+        "passed",
+        "time per case",
+        "tokens in",
+        "from cache",
+        "tokens out",
+        "total cost",
+    ]
+    .map(String::from);
     say(&format!("\n{}", row("model", wide, &head, &widths)));
     for t in &tallies {
         let cells = [
             format!("{}/{}", t.passed, t.cases),
             seconds(t.ms / t.cases.max(1) as u64),
+            tokens(t.used.input),
+            share(&t.used),
+            tokens(t.used.output),
             cost(t.usd),
         ];
         say(&row(&t.model, wide, &cells, &widths));
     }
     say(&format!("\n{picked}\n"));
+    let change = before.map(|b| Change::between(&b, &records));
+    if let Some(c) = &change {
+        say(&c.table());
+    }
     if opts.json {
         let models: Vec<Value> = tallies.iter().map(Tally::json).collect();
-        crate::json_out::put_line(
-            out,
-            &json!({"type": "eval", "models": models, "cases": records}),
-        );
+        let mut v = json!({"type": "eval", "models": models, "cases": records});
+        if let Some(c) = change {
+            v["against"] = c.json();
+        }
+        crate::json_out::put_line(out, &v);
     }
     Ok(u8::from(!tallies.iter().any(|t| t.passed == t.cases)))
 }
@@ -647,7 +852,55 @@ mod tests {
     }
 
     #[test]
+    fn a_run_is_compared_with_an_earlier_one() {
+        let case = |name: &str, passed: bool, input: u64, cached: u64, usd: f64| {
+            json!({"name": name, "passed": passed, "duration_ms": 2000, "input_tokens": input,
+                   "cached_tokens": cached, "output_tokens": 100, "cost_usd": usd})
+        };
+        let before = [
+            case("a", true, 40_000, 0, 0.2),
+            case("b", true, 10_000, 0, 0.05),
+            case("gone", true, 9, 0, 9.0),
+        ];
+        let now = [
+            case("a", true, 20_000, 15_000, 0.1),
+            case("b", false, 5_000, 2_500, 0.025),
+        ];
+        let c = Change::between(&before, &now);
+        assert_eq!((c.cases, c.alone), (2, 1));
+        assert_eq!(
+            c.table(),
+            "\n            before     now        change\n\
+             passed      2/2        1/2\n\
+             tokens in   50.0k      25.0k      -50%\n\
+             from cache  0%         70%\n\
+             tokens out  200        200        +0%\n\
+             cost        $0.2500    $0.1250    -50%\n\
+             time        4.0 s      4.0 s      +0%\n\
+             no longer passes: b\n\
+             1 case(s) of only one of the two runs left out\n"
+        );
+        // What an earlier version did not measure is not invented.
+        let old = json!({"name": "a", "passed": true, "duration_ms": 1000, "cost_usd": null});
+        let t = Change::between(&[old], &now).table();
+        assert!(
+            t.contains("tokens in   -          20.0k\n") && t.contains("cost        -"),
+            "{t}"
+        );
+        assert!(Change::between(&[], &now)
+            .table()
+            .contains("Nothing to compare"));
+        assert_eq!(
+            [tokens(850), tokens(41_200), tokens(1_300_000)],
+            ["850", "41.2k", "1.30M"]
+        );
+    }
+
+    #[test]
     fn a_file_is_validated() {
+        let ready = parse(include_str!("../../../docs/examples/eval-tokens.yaml")).unwrap();
+        assert_eq!(ready.cases.len(), 4);
+        assert_eq!(ready.cases[0].then.len(), 2);
         assert!(parse("cases:\n  - {name: a, message: hi}\n").is_ok());
         assert!(parse("cases: []\n").is_err());
         assert!(parse("cases:\n  - {name: a, message: hi}\n  - {name: a, message: yo}\n").is_err());

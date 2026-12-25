@@ -50,7 +50,11 @@ fn keys(v: &Value) -> Vec<String> {
 async fn schemas_are_frozen() {
     // (name, properties, required)
     let table: [(&str, &[&str], &[&str]); 7] = [
-        ("read_file", &["limit", "offset", "path"], &["path"]),
+        (
+            "read_file",
+            &["limit", "offset", "outline", "path", "symbol"],
+            &["path"],
+        ),
         ("list_dir", &["depth", "path"], &[]),
         (
             "search_files",

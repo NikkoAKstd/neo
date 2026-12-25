@@ -153,10 +153,13 @@ export function usageCounts(models: CatalogModel[]): Array<[CatalogUsage, number
   return (Object.keys(USAGE_LABELS) as CatalogUsage[]).filter((u) => n.has(u)).map((u) => [u, n.get(u) ?? 0]);
 }
 
-/** Coût estimé d'une session au prix du modèle donné ; null si un prix manque. Ignore les jetons en cache : estimation haute. */
-export function sessionCost(inputTokens: number | undefined, outputTokens: number | undefined, priceIn: number | null | undefined, priceOut: number | null | undefined): number | null {
-  if (inputTokens == null || outputTokens == null || priceIn == null || priceOut == null) return null;
-  return (inputTokens * priceIn + outputTokens * priceOut) / 1_000_000;
+type Priced = { price_input?: number | null; price_output?: number | null; price_cache_read?: number | null };
+
+/** Coût estimé d'une session au prix du modèle donné ; null si un prix manque. Les jetons relus du cache comptent à leur prix, au plein tarif s'il est inconnu. */
+export function sessionCost(input: number | undefined, output: number | undefined, cached: number | undefined, price: Priced | null | undefined): number | null {
+  if (input == null || output == null || price?.price_input == null || price.price_output == null) return null;
+  const reread = Math.min(cached ?? 0, input);
+  return ((input - reread) * price.price_input + reread * (price.price_cache_read ?? price.price_input) + output * price.price_output) / 1_000_000;
 }
 
 /** Le nom d'un provider dans une liste. Le provider implicite (`llm:`) peut porter le même nom qu'un

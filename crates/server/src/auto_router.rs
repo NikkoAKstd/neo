@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use neo_core::{Routed, TurnRouter};
 use neo_store::config::{AutoRouting, Config, AUTO_ROUTER_EFFORTS, AUTO_TIERS};
-use neo_store::{SessionId, Store};
+use neo_store::{SessionId, Spent, Store};
 use serde_json::{json, Value};
 
 use crate::log::Logger;
@@ -139,16 +139,8 @@ pub fn effort_for(auto: &AutoRouting, tier: &str, from_router: Option<&str>) -> 
     }
 }
 
-/// Ce que la réponse du routeur dit avoir consommé et facturé (jetons ; nano-dollars, 0 : non rapporté).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct RouterUsage {
-    pub input: u64,
-    pub output: u64,
-    pub cost_nusd: u64,
-}
-
 /// Le bloc `usage` d'une réponse Decisions (`input_tokens`, `output_tokens`, `cost` en dollars).
-pub fn usage_of(answer: &Value) -> RouterUsage {
+pub fn usage_of(answer: &Value) -> Spent {
     let u = answer.get("usage");
     let n = |k: &str| {
         u.and_then(|u| u.get(k))
@@ -160,18 +152,14 @@ pub fn usage_of(answer: &Value) -> RouterUsage {
         .and_then(Value::as_f64)
         .filter(|c| c.is_finite() && *c > 0.0)
         .map_or(0, |c| (c * 1e9).round() as u64);
-    RouterUsage {
-        input: n("input_tokens"),
-        output: n("output_tokens"),
-        cost_nusd: cost,
-    }
+    Spent::new(n("input_tokens"), n("output_tokens"), cost)
 }
 
 /// Ce que le routeur a répondu : le palier et l'effort (`None` : pas de réponse sûre) et sa consommation.
 struct Verdict {
     tier: Option<&'static str>,
     effort: Option<&'static str>,
-    usage: RouterUsage,
+    usage: Spent,
 }
 
 pub struct AutoRouter {
@@ -271,16 +259,10 @@ impl TurnRouter for AutoRouter {
                 from_router = effort;
                 // The router is billed like any model: its call counts in the session's totals and the
                 // day's ledgers, under the router's own model (for a sub-agent, `session` is its parent).
-                if usage.input + usage.output + usage.cost_nusd > 0 {
+                if usage != Spent::default() {
                     let _ = self
                         .store
-                        .record_router_usage(
-                            &SessionId(session.to_owned()),
-                            &auto.router,
-                            usage.input,
-                            usage.output,
-                            usage.cost_nusd,
-                        )
+                        .record_router_usage(&SessionId(session.to_owned()), &auto.router, usage)
                         .await;
                 }
                 match t {
@@ -402,17 +384,10 @@ mod tests {
     #[test]
     fn the_router_usage_is_read_with_the_billed_cost_in_nano_dollars() {
         let v = json!({"usage": {"input_tokens": 420, "output_tokens": 0, "cost": 0.0000176}});
-        assert_eq!(
-            usage_of(&v),
-            RouterUsage {
-                input: 420,
-                output: 0,
-                cost_nusd: 17_600
-            }
-        );
-        assert_eq!(usage_of(&json!({})), RouterUsage::default());
+        assert_eq!(usage_of(&v), Spent::new(420, 0, 17_600));
+        assert_eq!(usage_of(&json!({})), Spent::default());
         let bad = json!({"usage": {"input_tokens": "x", "cost": -1.0}});
-        assert_eq!(usage_of(&bad), RouterUsage::default());
+        assert_eq!(usage_of(&bad), Spent::default());
     }
 
     #[test]
@@ -496,13 +471,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(tier_of(&v, 0.5), Some("complex"));
-        assert_eq!(
-            usage_of(&v),
-            RouterUsage {
-                input: 483,
-                output: 40,
-                cost_nusd: 20_286
-            }
-        );
+        assert_eq!(usage_of(&v), Spent::new(483, 40, 20_286));
     }
 }

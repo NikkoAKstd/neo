@@ -119,6 +119,15 @@ async fn a_file_is_not_overwritten_blindly() {
     let write = json!({"path": "src/main.rs", "content": "x"});
     let r = e.call("write_file", write.clone()).await;
     assert!(r.unwrap_err().contains("was not read"));
+    // An outline does not show what would be overwritten.
+    let outline = json!({"path": "src/main.rs", "outline": true});
+    assert!(e
+        .call("read_file", outline)
+        .await
+        .unwrap()
+        .contains("fn main()"));
+    let r = e.call("write_file", write.clone()).await;
+    assert!(r.unwrap_err().contains("was not read"));
     e.call("read_file", json!({"path": "src/main.rs"}))
         .await
         .unwrap();

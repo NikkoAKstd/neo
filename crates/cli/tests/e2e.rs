@@ -1393,6 +1393,7 @@ async fn eval_runs_each_case_in_a_fresh_session_and_reports_pass_and_fail() {
         keep: false,
         only: None,
         models: vec![],
+        against: None,
     };
     let code = neo_cli::eval::run(
         path.to_str().unwrap(),
@@ -1426,6 +1427,63 @@ async fn eval_runs_each_case_in_a_fresh_session_and_reports_pass_and_fail() {
     assert!(bad.is_err());
 }
 
+/// A case may go on over several messages, its result is saved with `--json`, and a later run is compared with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn eval_follows_a_conversation_and_compares_with_an_earlier_run() {
+    let replies = ["ok", "Rome", "ok", "Lyon"].map(text).to_vec();
+    let e = env(replies, false, false, &[]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cases.yaml");
+    let saved = dir.path().join("before.json");
+    std::fs::write(&path, "cases:\n  - {name: italy, message: Think of Italy., then: [Its capital?], expect: {contains: [Rome]}}\n").unwrap();
+    let run = |json, against: Option<&std::path::Path>| {
+        neo_cli::eval::run(
+            path.to_str().unwrap(),
+            neo_cli::eval::EvalOpts {
+                json,
+                yolo: false,
+                keep: false,
+                only: None,
+                models: vec![],
+                against: against.map(|p| p.display().to_string()),
+            },
+            e.engine.clone(),
+            e.term.clone(),
+            e.out.sink(),
+        )
+    };
+    // A file that is not a result is refused before the first call.
+    assert!(run(false, Some(&path)).await.is_err());
+    assert_eq!(e.fake.requests().len(), 0);
+
+    assert_eq!(run(true, None).await.unwrap(), 0, "{}", e.out.text());
+    let asked = e.fake.requests();
+    assert_eq!(asked.len(), 2);
+    assert!(format!("{:?}", asked[1]).contains("Think of Italy."));
+    let first = e.out.text();
+    let v: Value = serde_json::from_str(first.trim()).unwrap();
+    for key in ["input_tokens", "cached_tokens", "output_tokens"] {
+        assert!(
+            v[key].is_u64() && v[key] == v["cases"][0][key],
+            "{key}: {v}"
+        );
+    }
+    assert!(v["input_tokens"].as_u64() > Some(0), "{v}");
+    std::fs::write(&saved, &first).unwrap();
+
+    assert_eq!(run(false, Some(&saved)).await.unwrap(), 1);
+    let text = e.out.text();
+    let text = text.strip_prefix(&first).unwrap();
+    for part in [
+        "0/1 passed   ",
+        "% from the cache), ",
+        "passed      1/1        0/1\n",
+        "no longer passes: italy\n",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+}
+
 /// The same cases on several models: each is asked, the table names the cheapest that passes, and the sessions go.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn eval_compares_models_on_the_same_cases() {
@@ -1456,6 +1514,7 @@ async fn eval_compares_models_on_the_same_cases() {
                 keep: false,
                 only: json.then(|| "france".to_owned()),
                 models: models.iter().map(|m| (*m).to_owned()).collect(),
+                against: None,
             },
             e.engine.clone(),
             e.term.clone(),

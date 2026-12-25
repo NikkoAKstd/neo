@@ -7,7 +7,7 @@ use ring::digest::{digest, SHA256};
 use serde::Serialize;
 
 use crate::sessions::now_ms;
-use crate::{Result, SessionId, Store, StoreError};
+use crate::{Result, SessionId, Spent, Store, StoreError};
 
 /// Empreinte de la première ligne du journal.
 pub const AUDIT_GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -326,26 +326,20 @@ impl Store {
 
     // ------------------------------------------------------------------ per-user ledger
 
-    pub async fn user_ledger_add(
-        &self,
-        login: &str,
-        model: &str,
-        input: u64,
-        output: u64,
-        cost_nusd: u64,
-    ) -> Result<()> {
+    pub async fn user_ledger_add(&self, login: &str, model: &str, spent: Spent) -> Result<()> {
         let (login, model) = (login.to_owned(), model.to_owned());
         self.write(move |conn| {
             conn.execute(
-                "INSERT INTO user_ledger (day, login, model, input, output, cost_nusd) VALUES (date('now'), ?1, ?2, ?3, ?4, ?5) \
+                "INSERT INTO user_ledger (day, login, model, input, output, cost_nusd, cached) VALUES (date('now'), ?1, ?2, ?3, ?4, ?5, ?6) \
                  ON CONFLICT(day, login, model) DO UPDATE SET input = input + ?3, output = output + ?4, \
-                 cost_nusd = cost_nusd + ?5",
+                 cost_nusd = cost_nusd + ?5, cached = cached + ?6",
                 params![
                     login,
                     model,
-                    input.min(i64::MAX as u64) as i64,
-                    output.min(i64::MAX as u64) as i64,
-                    cost_nusd.min(i64::MAX as u64) as i64
+                    spent.input.min(i64::MAX as u64) as i64,
+                    spent.output.min(i64::MAX as u64) as i64,
+                    spent.cost_nusd.min(i64::MAX as u64) as i64,
+                    spent.cached.min(i64::MAX as u64) as i64
                 ],
             )?;
             Ok(())
@@ -353,23 +347,17 @@ impl Store {
         .await
     }
 
-    /// Les jetons d'aujourd'hui (jour UTC) de `login`, par modèle : `(modèle, entrée, sortie, nano-dollars
-    /// facturés rapportés par le fournisseur)`.
-    pub async fn user_ledger_today(&self, login: &str) -> Result<Vec<(String, u64, u64, u64)>> {
+    /// Les jetons d'aujourd'hui (jour UTC) de `login`, par modèle.
+    pub async fn user_ledger_today(&self, login: &str) -> Result<Vec<(String, Spent)>> {
         let login = login.to_owned();
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd) FROM user_ledger WHERE day = date('now') \
+                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached) FROM user_ledger WHERE day = date('now') \
                  AND login = ?1 COLLATE NOCASE GROUP BY model",
             )?;
             let rows = stmt
                 .query_map(params![login], |r| {
-                    Ok((
-                        r.get(0)?,
-                        r.get::<_, i64>(1)?.max(0) as u64,
-                        r.get::<_, i64>(2)?.max(0) as u64,
-                        r.get::<_, i64>(3)?.max(0) as u64,
-                    ))
+                    Ok((r.get(0)?, Spent::from_row(r, 1)?))
                 })?
                 .collect::<crate::sql::Result<Vec<_>>>()?;
             Ok(rows)

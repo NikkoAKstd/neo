@@ -330,9 +330,7 @@ impl Local {
 
     async fn read(&self, session: &str, args: &Value) -> Result<(String, bool), String> {
         let t = self.target(session, proxy::str_arg(args, "path"))?;
-        let offset = args["offset"].as_i64();
-        let limit = args["limit"].as_u64().map(|n| n as usize);
-        files::check_page(offset, limit)?;
+        let asked = files::ReadArgs::of(args.clone())?;
         if t.path.is_dir() {
             return self.list(session, args).await;
         }
@@ -346,15 +344,17 @@ impl Local {
             let path = t.path.clone();
             return tokio::task::spawn_blocking(move || {
                 let data = std::fs::read(path).map_err(|e| e.to_string())?;
-                files::page(data, offset, limit, max)
+                asked.show(data, max)
             })
             .await
             .map_err(|e| e.to_string())?;
         }
         match self.host.read_text(session, &t.path).await {
             Ok(text) => {
-                self.note_seen(session, &t.rel, &text);
-                files::page(text.into_bytes(), offset, limit, max)
+                if asked.shows_text() {
+                    self.note_seen(session, &t.rel, &text);
+                }
+                asked.show(text.into_bytes(), max)
             }
             Err(ReadError::NotFound) => {
                 let near = find::similar(&t.path);

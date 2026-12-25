@@ -5,7 +5,7 @@
 //! `config.yaml`. Sans fichier, rien ne change. Neo ne le télécharge jamais de lui-même : il faut une commande ou un
 //! clic. Le fichier vit dans le dossier de données ; un serveur en marche relit celui que la CLI vient d'écrire.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::llm::{undated, Levels};
+use crate::model_meta::Price;
 
 /// Le fichier du catalogue, dans le dossier de données.
 pub const CATALOG_FILE: &str = "model_catalog.json";
@@ -78,6 +79,8 @@ pub struct ModelCatalog {
     vision: BTreeMap<String, bool>,
     /// Dollars par million de tokens (entrée, sortie).
     prices: BTreeMap<String, (f64, f64)>,
+    /// Dollars par million de tokens relus du cache, quand ils sont publiés.
+    cache_reads: BTreeMap<String, f64>,
     contexts: BTreeMap<String, u64>,
 }
 
@@ -197,7 +200,13 @@ impl ModelCatalog {
                     let cost = |k: &str| m["cost"][k].as_f64().filter(|c| *c > 0.0 && *c < 1e5);
                     if let (Some(i), Some(o)) = (cost("input"), cost("output")) {
                         if !key.contains(':') {
-                            out.prices.entry(dashed(&key)).or_insert((i, o));
+                            // Les deux du même service : un rabais ne vaut que chez qui l'accorde.
+                            if let Entry::Vacant(e) = out.prices.entry(dashed(&key)) {
+                                e.insert((i, o));
+                                if let Some(c) = cost("cache_read").filter(|c| *c <= i) {
+                                    out.cache_reads.insert(dashed(&key), c);
+                                }
+                            }
                         }
                     }
                     let window = m.pointer("/limit/context").and_then(Value::as_u64);
@@ -285,8 +294,15 @@ impl ModelCatalog {
         look(model).or_else(|| look(undated(model)?))
     }
 
-    pub(crate) fn price(&self, model: &str) -> Option<(f64, f64)> {
-        let look = |id: &str| self.prices.get(&dashed(id)).copied();
+    pub(crate) fn price(&self, model: &str) -> Option<Price> {
+        let look = |id: &str| {
+            let id = dashed(id);
+            self.prices.get(&id).map(|(input, output)| Price {
+                input: *input,
+                output: *output,
+                cache_read: self.cache_reads.get(&id).copied(),
+            })
+        };
         look(bare(model)).or_else(|| look(undated(bare(model))?))
     }
 
@@ -416,7 +432,7 @@ mod tests {
         for i in 0..60 {
             many.insert(format!("filler-{i}"), json!({"tool_call": true}));
         }
-        json!({
+        let mut doc = json!({
             "openai": {"models": {
                 "gpt-9": model(&["low", "medium", "high", "max"], &["text", "image"], 900_000, (3.0, 12.0)),
                 "GPT-9-Mini": model(&["high", "low"], &["text"], 400_000, (0.5, 2.0)),
@@ -432,7 +448,11 @@ mod tests {
             }},
             "local": {"api": "http://127.0.0.1:1234/v1", "models": {"road-2.5": model(&["low", "high"], &["text"], 1, (0.0, 0.0))}},
             "bulk": {"models": Value::Object(many)},
-        })
+        });
+        // Only the maker's discount counts for its price, and a discount is never above the price.
+        doc["openai"]["models"]["gpt-9"]["cost"]["cache_read"] = json!(0.3);
+        doc["openrouter"]["models"]["acme/road-2.5"]["cost"]["cache_read"] = json!(0.2);
+        doc
     }
 
     fn known(l: &str) -> Option<Levels> {
@@ -460,8 +480,13 @@ mod tests {
         assert_eq!(c.sees("gpt-9-mini"), Some(false));
         assert_eq!(c.sees("road-2.5"), Some(false));
         assert_eq!(c.sees("nobody"), None);
-        assert_eq!(c.price("openai/gpt-9"), Some((3.0, 12.0)));
-        assert_eq!(c.price("acme/road-2-5"), Some((0.1, 0.4)));
+        let price = |input, output, cache_read| Price {
+            input,
+            output,
+            cache_read,
+        };
+        assert_eq!(c.price("openai/gpt-9"), Some(price(3.0, 12.0, Some(0.3))));
+        assert_eq!(c.price("acme/road-2-5"), Some(price(0.1, 0.4, None)));
         assert_eq!(c.context("gpt-9"), Some(900_000));
         assert_eq!(c.context("road-2.5"), Some(64_000));
     }

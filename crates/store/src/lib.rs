@@ -126,7 +126,7 @@ pub use skills_state::{
 };
 pub use subagent_tasks::{SubagentTaskRow, MAX_SUBAGENT_TASKS};
 pub use todos::TodoList;
-pub use usage::{ledger_usd, MonthUsage, SessionUsage, UsageCounts, UsageGroup};
+pub use usage::{ledger_usd, MonthUsage, SessionUsage, Spent, UsageCounts, UsageGroup};
 
 use crate::sql::Connection;
 use std::path::Path;
