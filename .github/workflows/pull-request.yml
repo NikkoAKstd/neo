@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Par l'environnement : un titre est écrit par n'importe qui, il n'entre jamais dans le texte du script.
       - env:
           TITLE: ${{ github.event.pull_request.title }}
