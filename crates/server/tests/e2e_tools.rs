@@ -702,13 +702,13 @@ async fn daemon_killed_during_a_call_is_a_tool_error_and_the_turn_ends() {
     assert_eq!(srv.fake.requests().len(), 2, "the model saw the tool error");
 }
 
-/// `read_file` through the whole chain with the REAL daemon: a 5 000-line file is read in two calls, the second at
-/// the line the first page's footer gives. The daemon numbers the lines (`{n:>6}|text`) and returns at most 2 000
-/// lines per call (about 70 000 bytes here); the stored tool rows give back the lines once, in order, and the first
-/// keeps the continuation footer (the core stores `read_file`'s page whole, not cut to the 64 KiB default).
+/// `read_file` through the whole chain with the REAL daemon: a 5 000-line file is read in three calls, each at
+/// the line the footer of the page before gives. The daemon numbers the lines (`{n:>6}|text`) and ends a page before
+/// 64 KiB (1 879 lines of 35 bytes here); the stored tool rows give back every line once, in order, and keep the
+/// continuation footer (the core stores `read_file`'s page whole, not cut to the 64 KiB default).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "real neo-toolrunner with a delegated cgroup: scripts/linux-test.sh --privileged"]
-async fn read_file_over_64_kib_in_two_calls_gives_back_every_line() {
+async fn read_file_over_64_kib_page_by_page_gives_back_every_line() {
     let daemon = Daemon::start("read");
     let srv = start_server(
         vec![
@@ -716,7 +716,12 @@ async fn read_file_over_64_kib_in_two_calls_gives_back_every_line() {
             tool_call(
                 "call_read2",
                 "read_file",
-                json!({"path": "big.txt", "offset": 2001}),
+                json!({"path": "big.txt", "offset": 1880}),
+            ),
+            tool_call(
+                "call_read3",
+                "read_file",
+                json!({"path": "big.txt", "offset": 3759}),
             ),
             hello(),
         ],
@@ -778,27 +783,25 @@ async fn read_file_over_64_kib_in_two_calls_gives_back_every_line() {
         .filter(|m| m["role"] == "tool")
         .map(|m| m["content"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
     let tail = |s: &str| s[s.len().saturating_sub(120)..].to_owned();
-    // The first page keeps the daemon's footer and is stored whole (over the 64 KiB default).
-    let footer = "[truncated: continue with offset=2001]";
-    assert!(
-        rows[0].ends_with(footer),
-        "the first page keeps the daemon's footer: …{}",
-        tail(&rows[0])
-    );
-    assert!(
-        rows[0].len() > 65_536,
-        "the first page was cut: {} bytes",
-        rows[0].len()
-    );
-    let first = rows[0].strip_suffix(footer).unwrap();
-    let second = rows[1]
-        .strip_suffix("[truncated: continue with offset=4001]")
-        .unwrap_or_else(|| panic!("the second page keeps its footer: …{}", tail(&rows[1])));
-    // The two pages are the lines 1..=4000 of the file, numbered, each once and in order.
-    let lines: Vec<&str> = first.lines().chain(second.lines()).collect();
-    assert_eq!(lines.len(), 4000);
+    // A page keeps the daemon's footer and is stored whole (over the 64 KiB default).
+    let page = |row: usize, next: usize| {
+        let footer = format!("[truncated: continue with offset={next}]");
+        assert!(
+            rows[row].len() > 65_536,
+            "page {row} was cut: {} bytes",
+            rows[row].len()
+        );
+        rows[row]
+            .strip_suffix(&footer)
+            .unwrap_or_else(|| panic!("page {row} keeps its footer: …{}", tail(&rows[row])))
+            .to_owned()
+    };
+    let text = [page(0, 1880), page(1, 3759), rows[2].clone()].concat();
+    // The pages are the lines of the file, numbered, each once and in order.
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 5000);
     for (k, l) in lines.iter().enumerate() {
         assert_eq!(*l, format!("{:>6}|line {k:06} of the big file", k + 1));
     }
