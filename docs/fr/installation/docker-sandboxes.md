@@ -89,6 +89,8 @@ faudrait un dépôt et des archives publics (la fiche est prête, voir [`docs/fr
 
 ## Mettre à jour
 
+Ni `neo update` ni l'interface web ne peuvent mettre à jour un sandbox : l'interface annonce la nouvelle version et le dit. Sur votre poste :
+
 ```bash
 git pull
 scripts/docker-sandbox.sh

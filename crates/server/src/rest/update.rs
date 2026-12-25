@@ -14,6 +14,7 @@ fn view(app: &AppState) -> serde_json::Value {
     let u = &app.models.config().update;
     json!({
         "status": app.updater.status(),
+        "manual": crate::updater::manual(),
         "check": u.check,
         "auto_install": u.auto_install,
         "interval_h": u.check_interval_h,

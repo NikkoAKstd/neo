@@ -5,9 +5,11 @@
 //! * L'installation lance le script embarqué de `neo update` (celui avec lequel cette version a été construite :
 //!   somme de contrôle de la release, puis `SHA256SUMS`), puis demande un redémarrage propre. Elle n'a lieu que si
 //!   aucun tour ne tourne, aucun client n'est connecté et que cela dure depuis `idle_min` minutes.
+//! * Là où ce serveur ne peut pas s'installer lui-même (image Docker, sandbox, service sans droits root), rien n'est
+//!   tenté : [`manual`] dit comment mettre à jour, et l'interface l'affiche au lieu du bouton.
 
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use neo_store::config::UpdateSettings;
@@ -21,6 +23,76 @@ use crate::app::AppState;
 const GET_SCRIPT: &str = include_str!("../../../deploy/get.sh");
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+
+/// Posé par les images Docker (Dockerfile, deploy/docker-sandbox) ; lu aussi par deploy/get.sh.
+const INSTALL_KIND_FILE: &str = "/usr/local/share/neo/install-kind";
+
+/// Pourquoi ce serveur ne peut pas installer une mise à jour lui-même.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Manual {
+    Docker,
+    DockerSandbox,
+    NoRoot,
+}
+
+impl Manual {
+    /// Comment mettre à jour à la place.
+    pub fn how(self) -> &'static str {
+        match self {
+            Self::Docker => {
+                "this server runs from a Docker image: update the image and recreate the container"
+            }
+            Self::DockerSandbox => {
+                "this server runs in a Docker sandbox: rebuild the kit on the host and recreate the sandbox \
+                 (docs/installation/docker-sandboxes.md)"
+            }
+            Self::NoRoot => {
+                "the server has no root access: run `neo update` from a terminal on its machine"
+            }
+        }
+    }
+}
+
+/// `kind` : le contenu du fichier repère ; `proc_status` : `/proc/self/status`, vide hors Linux ; `sudo` : `sudo` sans
+/// mot de passe répond-il ?
+fn manual_of(kind: Option<&str>, proc_status: &str, sudo: impl FnOnce() -> bool) -> Option<Manual> {
+    match kind.map(str::trim) {
+        Some("docker") => return Some(Manual::Docker),
+        Some("docker-sandbox") => return Some(Manual::DockerSandbox),
+        _ => {}
+    }
+    let field = |name: &str| {
+        proc_status
+            .lines()
+            .find_map(|l| l.strip_prefix(name))
+            .and_then(|v| v.split_whitespace().next())
+    };
+    // Sous Linux, l'installation passe par install.sh : root, ou `sudo` que `NoNewPrivileges` n'interdit pas.
+    match field("Uid:") {
+        None | Some("0") => None,
+        Some(_) if field("NoNewPrivs:") == Some("1") || !sudo() => Some(Manual::NoRoot),
+        Some(_) => None,
+    }
+}
+
+/// Ce qui empêche l'installation depuis ce serveur, décidé une fois par processus.
+pub fn manual() -> Option<Manual> {
+    static MANUAL: OnceLock<Option<Manual>> = OnceLock::new();
+    *MANUAL.get_or_init(|| {
+        let kind = std::fs::read_to_string(INSTALL_KIND_FILE).ok();
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        manual_of(kind.as_deref(), &status, || {
+            std::process::Command::new("sudo")
+                .args(["-n", "true"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+    })
+}
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct UpdateStatus {
@@ -118,6 +190,9 @@ impl Updater {
 
 /// Installe la dernière release avec le script embarqué ; `Ok` : à redémarrer.
 pub async fn install() -> Result<(), String> {
+    if let Some(m) = manual() {
+        return Err(m.how().into());
+    }
     let dir = std::env::temp_dir().join(format!("neo-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     {
@@ -172,6 +247,21 @@ pub fn idle(app: &AppState) -> bool {
     app.sessions.registry.running_count() == 0 && app.connections.count() == 0
 }
 
+/// `update.failed` dans le journal et les webhooks.
+async fn report_failure(app: &AppState, message: &str) {
+    let data = serde_json::json!({"status": "failed", "message": message});
+    let _ = app
+        .store
+        .feed_add(
+            "update.failed",
+            "failed",
+            "Mise à jour automatique en échec",
+            &data,
+        )
+        .await;
+    app.sessions.notify_webhook("update.failed", data, None);
+}
+
 /// La boucle : vérifie toutes les `check_interval_h` heures, annonce une nouvelle version, installe si inactif.
 pub fn spawn(app: AppState) {
     let cfg = app.config.update.clone();
@@ -200,8 +290,12 @@ pub fn spawn(app: AppState) {
                     )
                     .await;
                 app.sessions.notify_webhook("update.available", data, None);
+                // Installation automatique demandée mais impossible ici : dit une fois par version.
+                if let Some(m) = manual().filter(|_| cfg.auto_install) {
+                    report_failure(&app, m.how()).await;
+                }
             }
-            if cfg.auto_install && app.updater.status().available {
+            if cfg.auto_install && manual().is_none() && app.updater.status().available {
                 // Wait for a quiet moment: poll every minute until idle for `idle_min`.
                 loop {
                     tokio::select! {
@@ -232,17 +326,7 @@ pub fn spawn(app: AppState) {
                         return;
                     }
                     Err(m) => {
-                        let data = serde_json::json!({"status": "failed", "message": m});
-                        let _ = app
-                            .store
-                            .feed_add(
-                                "update.failed",
-                                "failed",
-                                "Mise à jour automatique en échec",
-                                &data,
-                            )
-                            .await;
-                        app.sessions.notify_webhook("update.failed", data, None);
+                        report_failure(&app, &m).await;
                         idle_since = None;
                     }
                 }
@@ -272,6 +356,27 @@ mod tests {
         assert!(!is_newer("v1.13.0", "1.14.0-rc.1"));
         assert!(!is_newer("v1.14.0-rc.1", "1.14.0"));
         assert!(!is_newer("v1.14.0-rc.1", "1.14.0-rc.1"));
+    }
+
+    #[test]
+    fn a_server_that_cannot_install_says_why() {
+        let user = "Uid:\t999\t999\t999\t999\nNoNewPrivs:\t0\n";
+        let jailed = "Uid:\t999\t999\t999\t999\nNoNewPrivs:\t1\n";
+        let root = "Uid:\t0\t0\t0\t0\nNoNewPrivs:\t1\n";
+        assert_eq!(
+            manual_of(Some("docker\n"), root, || true),
+            Some(Manual::Docker)
+        );
+        assert_eq!(
+            manual_of(Some("docker-sandbox\n"), jailed, || true),
+            Some(Manual::DockerSandbox)
+        );
+        assert_eq!(manual_of(None, root, || false), None);
+        assert_eq!(manual_of(None, user, || true), None);
+        assert_eq!(manual_of(None, user, || false), Some(Manual::NoRoot));
+        assert_eq!(manual_of(None, jailed, || true), Some(Manual::NoRoot));
+        // macOS : pas de /proc, l'installation va dans ~/.local.
+        assert_eq!(manual_of(None, "", || false), None);
     }
 
     #[test]

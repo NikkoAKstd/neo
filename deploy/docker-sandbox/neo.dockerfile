@@ -32,6 +32,8 @@ COPY --chmod=0755 rootfs/libexec/ /usr/local/libexec/neo/
 COPY rootfs/share/ /usr/local/share/neo-sandbox/
 COPY --chmod=0440 rootfs/sudoers /etc/sudoers.d/neo
 RUN visudo -cq
+# `neo update` et le serveur disent alors de reconstruire le kit (deploy/get.sh, updater.rs).
+RUN echo docker-sandbox > /usr/local/share/neo/install-kind
 ENV HOME=/home/agent BASH_ENV=/etc/sandbox-persistent.sh SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 USER agent
 WORKDIR /home/agent/workspace

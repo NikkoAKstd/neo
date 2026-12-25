@@ -77,6 +77,8 @@ COPY LICENSE NOTICE /usr/share/licenses/neo/
 COPY deploy/docker/tools-entrypoint.sh /usr/local/bin/neo-tools-entrypoint
 COPY deploy/docker/net-guard.sh /usr/local/bin/neo-net-guard
 COPY --from=web /src/web/out /usr/local/share/neo/web
+# `neo update` et le serveur disent alors de mettre l'image à jour (deploy/get.sh, updater.rs).
+RUN echo docker > /usr/local/share/neo/install-kind
 ENV NEO_HOME=/data \
     NEO_WEB_DIR=/usr/local/share/neo/web
 USER 10001:10001

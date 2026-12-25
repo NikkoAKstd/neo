@@ -75,6 +75,8 @@ neo update --check      # is there a newer version?
 neo update              # downloads, verifies, installs
 ```
 
+Run it from a terminal: the service itself has no root access, so the web interface only announces new versions and says to run this command.
+
 Configuration, keys, conversations, skills and memory are kept. If the services do not restart, the installer puts the previous programs back by itself. Then run `verify-isolation.sh` again.
 
 Remember to make a backup first: see [Migration, backup and restore](../migration.md).

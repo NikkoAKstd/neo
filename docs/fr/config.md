@@ -151,9 +151,11 @@ redémarrage applique la configuration restaurée. Pour migrer vers un nouveau s
 Une vérification périodique de la dernière release GitHub : une nouvelle version est notée dans le **journal** (événement
 `update.available`, une fois par version, utilisable par `automations` et `webhooks`). Avec `auto_install`, la version est installée
 quand le serveur est **inactif** (aucun tour, aucun client connecté depuis `idle_min` minutes) : c'est le script de `neo update`
-(celui embarqué dans ce binaire ; sommes de contrôle de la release vérifiées), suivi d'un redémarrage propre. Il faut que
-l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe) ; sinon l'échec est noté (`update.failed`) et rien ne
-change. Sans `check`, aucune requête ne sort. Réglages › Système › Mises à jour : vérifier maintenant, installer.
+(celui embarqué dans ce binaire ; sommes de contrôle de la release vérifiées), suivi d'un redémarrage propre. Sous Linux, il faut que
+l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe, ce que le `NoNewPrivileges` du service livré
+interdit). Là où le serveur ne peut pas installer (ce cas, une image Docker, un sandbox Docker), rien n'est tenté : avec
+`auto_install`, chaque nouvelle version est notée en `update.failed` avec la marche à suivre, et les réglages l'affichent au
+lieu du bouton d'installation. `neo update` refuse aussi dans une image ou un sandbox Docker. Sans `check`, aucune requête ne sort. Réglages › Système › Mises à jour : vérifier maintenant, installer.
 
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|

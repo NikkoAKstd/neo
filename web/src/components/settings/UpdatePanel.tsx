@@ -31,6 +31,7 @@ export function UpdatePanel() {
     }
   };
   const s = info.data?.status;
+  const manual = info.data?.manual;
   return (
     <section className="panel form">
       <div className="card-title">{tr("Mises à jour")}</div>
@@ -52,7 +53,7 @@ export function UpdatePanel() {
         <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await updateCheck(); info.reload(); })}>
           <Icon name="refresh" size={15} />{" "}{tr("Vérifier maintenant")}
         </button>
-        {s?.available &&
+        {s?.available && !manual &&
           (!ask ? (
             <button type="button" className="btn primary" disabled={busy} onClick={() => setAsk(true)}>
               {tr("Installer")}{" "}{s.latest}
@@ -69,6 +70,15 @@ export function UpdatePanel() {
             </>
           ))}
       </div>
+      {s?.available && manual && (
+        <div className="muted small">
+          {manual === "docker"
+            ? tr("Ce serveur tourne depuis une image Docker : mettez l'image à jour et recréez le conteneur.")
+            : manual === "docker-sandbox"
+              ? tr("Ce serveur tourne dans un sandbox Docker : reconstruisez le kit sur votre poste et recréez le sandbox.")
+              : tr("Le serveur n'a pas les droits root : lancez `neo update` dans un terminal sur sa machine.")}
+        </div>
+      )}
       {msg && <div className="banner ok">{msg}</div>}
     </section>
   );

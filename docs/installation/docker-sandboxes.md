@@ -85,6 +85,8 @@ This is not a Zed extension, on purpose: Zed [dropped agent extensions](https://
 
 ## Updating
 
+Neither `neo update` nor the web interface can update a sandbox: the web interface announces a new version and says so. On your machine:
+
 ```bash
 git pull
 scripts/docker-sandbox.sh
