@@ -68,7 +68,7 @@ L'animation de la barre se choisit dans Réglages › Apparence › *Animation d
 
 ![Chat : le mode Matrix, sous l'effort](../assets/screenshots/web/chat-matrix.png)
 
-Pendant le travail, un panneau au-dessus du message montre une ligne par phase et **un signe par agent** : il change tant que l'agent travaille, se fige une fois l'agent terminé, devient une croix s'il a échoué. *Suspendre* laisse finir les agents au travail sans en lancer d'autres, *Arrêter* s'arrête là et rapporte ce qui est fait, *Voir les agents* donne le détail et permet d'en arrêter un seul. Vous pouvez continuer la conversation pendant ce temps ; le rapport arrive de lui-même. Une dispersion en cours s'arrête avec le serveur, elle ne reprend pas après un redémarrage.
+Pendant le travail, un panneau au-dessus du message montre une ligne par phase et **un signe par agent** : il change tant que l'agent travaille, se fige une fois l'agent terminé, devient une croix s'il a échoué. *Suspendre* laisse finir les agents au travail sans en lancer d'autres, *Arrêter* s'arrête là et rapporte ce qui est fait, *Voir les agents* donne le détail et permet d'en arrêter un seul : sous un agent qui n'a pas abouti, la raison (l'erreur du fournisseur de modèle, par exemple), et pour chacun un bouton *Journal* avec ses appels d'outils et ses erreurs. Les journaux sont gardés en mémoire, pour les derniers agents seulement. Vous pouvez continuer la conversation pendant ce temps ; le rapport arrive de lui-même. Une dispersion en cours s'arrête avec le serveur, elle ne reprend pas après un redémarrage.
 
 ![Chat : une dispersion en cours](../assets/screenshots/web/chat-matrix-run.png)
 

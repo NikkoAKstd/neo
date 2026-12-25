@@ -1488,9 +1488,14 @@ impl SubagentRegistry {
                 c.timeout.as_secs()
             ),
             SubagentStatus::Interrupted => "the subagent was interrupted".to_owned(),
-            SubagentStatus::Failed => {
-                "the subagent failed (model or storage error) before finishing".to_owned()
-            }
+            SubagentStatus::Failed => match &acc.error {
+                Some(e) => prefix(
+                    &format!("the subagent failed before finishing: {e}"),
+                    MAX_SUMMARY_BYTES,
+                )
+                .to_owned(),
+                None => "the subagent failed (model or storage error) before finishing".to_owned(),
+            },
             SubagentStatus::Error | SubagentStatus::Running => {
                 "the subagent stopped on an internal error".to_owned()
             }
@@ -1646,7 +1651,10 @@ impl SubagentRegistry {
                     log(format!("reply: {}", prefix(&text, 200)));
                     acc.reply = text;
                 }
-                AgentEvent::Error(e) => log(format!("error: {e}")),
+                AgentEvent::Error(e) => {
+                    log(format!("error: {e}"));
+                    acc.error = Some(e);
+                }
                 _ => {}
             }
         }
@@ -1690,6 +1698,8 @@ struct ChildRun {
 struct Collected {
     reply: String,
     output_tail: VecDeque<ToolTail>,
+    /// What the child's turn said went wrong.
+    error: Option<String>,
 }
 
 /// A child's interaction port: approvals become cards on the parent

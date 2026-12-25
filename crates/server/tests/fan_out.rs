@@ -216,6 +216,10 @@ async fn a_failed_agent_is_told_missing_and_a_limit_is_told_too() {
     assert_eq!(run["phases"][1]["agents"].as_array().unwrap().len(), 2);
     let report = delivered(&srv, 3).await;
     assert!(report.contains("- broken (failed)"), "{report}");
+    // Why, not only that it failed: what the provider answered.
+    let why = run["phases"][0]["agents"][1]["why"].as_str().unwrap();
+    assert!(why.contains("server error"), "{why}");
+    assert!(report.contains("server error"), "{report}");
     assert!(
         report.contains("2 of its 4 items were left out"),
         "{report}"
