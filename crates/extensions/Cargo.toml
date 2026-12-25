@@ -10,7 +10,7 @@ async-trait = "0.1.92"
 bytes = "1"
 neo-core = { version = "1.13.0", path = "../core", package = "neo-core" }
 serde = { version = "1.0.229", features = ["derive"] }
-serde-saphyr = "2.1.1"
+serde-saphyr = "3.1.0"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots"] }
 sha2 = "0.10"

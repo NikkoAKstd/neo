@@ -28,7 +28,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-serde-saphyr = "2.1.1"
+serde-saphyr = "3.1.0"
 sha2 = "0.10"
 subtle = "2.6"
 thiserror = "2"
