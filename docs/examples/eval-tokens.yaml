@@ -1,0 +1,41 @@
+# What neo spends on ordinary work: tokens, share read from the provider's cache, cost, and whether the answers stay right.
+#
+#   neo eval eval-tokens.yaml --yolo --json > before.json      # then change a setting, a model or the version of neo
+#   neo eval eval-tokens.yaml --yolo --against before.json
+#
+# --yolo: the cases create files in a `token-check` folder of the profile's workspace, and nothing else.
+cases:
+  - name: long-code-file
+    message: |
+      Run exactly this command, then answer "ready":
+      mkdir -p token-check && { seq 1 160 | sed 's/.*/def step_&(x):\n    # Step & of the pipeline: adds its number, then keeps the value in range.\n    value = x + &\n    if value > 100000:\n        value = value - 100000\n    elif value < 0:\n        value = 0\n    log("step &", value)\n    return value\n\n/'; printf 'class Basket:\n    def discount(self, total):\n        rate = 7\n        return total - total * rate // 100\n'; } > token-check/shop.py
+    then:
+      - "Read the code of token-check/shop.py without running it: what does the discount method of Basket return for a total of 1200? Give the number."
+      - "And for a total of 5000?"
+    expect:
+      contains: ["4650"]
+      tools_called: [read_file]
+
+  - name: long-command-output
+    message: |
+      Run exactly this command, then answer "ready":
+      mkdir -p token-check && printf 'check:\n\t@seq 1 1700 | sed "s/.*/compiling module_&.c with the usual options ... ok/"\n\t@echo "module_1701.c:42:7: error: unknown type name wdiget"\n\t@seq 1702 1712 | sed "s/.*/compiling module_&.c with the usual options ... ok/"\n\t@exit 2\n' > token-check/Makefile
+    then:
+      - "Run `make -C token-check check` and tell me which file does not compile, at which line, and why."
+    expect:
+      contains: ["module_1701.c", "42"]
+
+  - name: conversation
+    message: "I am preparing a trip for 5 people, 3 nights, 80 euros per night for the whole group. Just say ok."
+    then:
+      - "Add a train ticket of 45 euros for each person. Just say ok."
+      - "One person cancels. Just say ok."
+      - "What does the trip cost in total? Give the number of euros."
+    expect:
+      contains: ["420"]
+
+  - name: tool-looked-up-on-demand
+    message: "Search my past conversations for the word aubergine and tell me how many mention it."
+    expect:
+      tools_called: [session_search]
+      no_tool_errors: true

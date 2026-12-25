@@ -1,6 +1,6 @@
 # Sorties de commandes raccourcies
 
-Une série de tests ou une compilation peut écrire des milliers de lignes, alors que l'agent n'a besoin que des échecs. neo lui remet une sortie raccourcie : moins de tokens dépensés, et un échec au milieu d'un long journal ne se perd plus.
+Une série de tests ou une compilation peut écrire des milliers de lignes, alors que l'agent n'a besoin que des échecs. neo lui remet une sortie raccourcie, qui dépense moins de tokens.
 
 Le travail est fait par [rtk](https://github.com/rtk-ai/rtk), livré avec neo (archive, images de conteneur). Il n'y a rien à installer.
 
@@ -14,7 +14,7 @@ Le travail est fait par [rtk](https://github.com/rtk-ai/rtk), livré avec neo (a
 
 Le code de sortie est celui de la commande d'origine. Ce que rtk ne connaît pas, ou ne sait pas suivre (une redirection, `$(…)`), s'exécute comme c'est écrit.
 
-À titre d'exemple, le journal d'un `cargo test` en échec passe de 494 Ko à 21 Ko, les échecs en tête.
+À titre d'exemple, le journal d'un `cargo test` en échec passe de 494 Ko à 21 Ko, les échecs en tête. Pour `make`, seule la fin du journal est gardée : l'agent relit la sortie complète quand l'erreur est venue plus tôt.
 
 Restent entiers : les commandes en arrière-plan, les scripts de `execute_code`, les hooks, les tâches planifiées et le git de neo lui-même.
 

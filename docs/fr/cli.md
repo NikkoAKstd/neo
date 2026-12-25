@@ -316,6 +316,7 @@ model: rapide                 # facultatif (sinon le modèle du profil) ; `profi
 cases:
   - name: capitale
     message: "Quelle est la capitale de la France ?"   # `/nom-de-skill …` teste un skill
+    then: ["En un mot ?"]     # facultatif : la suite de la conversation ; `expect` porte sur la dernière réponse
     expect:
       contains: [Paris]       # chacun doit apparaître dans la réponse
       not_contains: [Lyon]
@@ -327,7 +328,7 @@ cases:
       no_tool_errors: true
 ```
 
-Chaque cas tourne dans une session neuve, supprimée ensuite (`--keep` la garde ; `model:` peut aussi se poser par cas). Sans `--yolo`, une action qui demande une approbation est refusée : rien n'est modifié sans l'avoir voulu. Le rapport est une ligne `PASS`/`FAIL` par cas (avec les attentes non tenues) et un total ; `--json` écrit un seul objet `{type:"eval", passed, failed, cases:[…]}`. Au plus 200 cas, 512 Ko.
+Chaque cas tourne dans une session neuve, supprimée ensuite (`--keep` la garde ; `model:` peut aussi se poser par cas). Sans `--yolo`, une action qui demande une approbation est refusée : rien n'est modifié sans l'avoir voulu. Le rapport est une ligne `PASS`/`FAIL` par cas (avec les attentes non tenues), puis un total : tokens, part relue du cache, coût ; `--json` écrit un seul objet `{type:"eval", passed, failed, cases:[…]}`. Au plus 200 cas, 512 Ko.
 
 ### Comparer des modèles sur vos cas
 
@@ -335,12 +336,26 @@ Pour choisir un modèle, donnez-en plusieurs : `neo eval cas.yaml -m rapide,appr
 
 ![CLI : neo eval sur trois modèles](../assets/screenshots/cli/eval.png)
 
-Le premier tableau donne le résultat et la durée de chaque cas, le second le total de chaque modèle : cas réussis, durée moyenne, coût. La dernière ligne nomme le moins cher de ceux qui réussissent tout ; si un prix manque, le plus rapide.
+Le premier tableau donne le résultat et la durée de chaque cas, le second le total de chaque modèle : cas réussis, durée moyenne, tokens, part relue du cache, coût. La dernière ligne nomme le moins cher de ceux qui réussissent tout ; si un prix manque, le plus rapide.
 
 - `-m` remplace tous les modèles du fichier, y compris le `model:` d'un cas. Un nom inconnu est refusé avant le premier appel.
 - Une réponse donnée par un modèle de secours compte comme un échec : elle ne dit rien du modèle essayé.
 - Le coût vient du montant facturé quand le fournisseur le rapporte, sinon des prix de `config.yaml`. Un cas joué une fois ne prouve pas tout : relancez avant de décider.
 - Code de sortie 0 dès qu'un modèle réussit tous les cas. Avec `--json` : `{type:"eval", models:[…], cases:[…]}`.
+
+### Mesurer un changement : `--against`
+
+Un réglage, un modèle ou une nouvelle version de neo dépense-t-il moins, avec d'aussi bonnes réponses ? Gardez un essai, changez une chose, comparez :
+
+```bash
+neo eval cas.yaml --yolo --json > avant.json
+neo config set tools.shell.compact_output false
+neo eval cas.yaml --yolo --against avant.json
+```
+
+Le tableau donne, pour les cas joués les deux fois : cas réussis, tokens, part relue du cache, coût, durée, et l'écart de chacun. Un cas qui ne réussit plus est nommé.
+
+[`eval-tokens.yaml`](../examples/eval-tokens.yaml) est un jeu tout prêt : un long fichier de code, une longue sortie de commande, une conversation, un outil cherché à la demande. Il n'écrit que dans le dossier `token-check` de l'espace de travail, d'où `--yolo`. Les modèles sont vraiment appelés, et facturés. Les réponses varient d'un essai à l'autre : un écart de quelques pour cent ne veut rien dire.
 
 ## Essayer ses comptes : `neo doctor --live`
 
