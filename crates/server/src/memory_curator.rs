@@ -382,8 +382,13 @@ impl MemoryCurator {
                 let Some(p) = self.load(&profile, target) else {
                     continue;
                 };
-                let stale = self
-                    .memory_of(&profile)
+                let mem = self.memory_of(&profile);
+                // A file that is off here (a person's, in `enterprise` mode): what an old proposal holds of it
+                // is not shown either.
+                if mem.as_ref().is_some_and(|m| !m.limits().enabled(target)) {
+                    continue;
+                }
+                let stale = mem
                     .and_then(|m| m.read_text(target).ok())
                     .is_none_or(|now| now != p.before);
                 out.push((p, stale));

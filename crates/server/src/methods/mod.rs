@@ -638,6 +638,17 @@ impl SessionLayer {
     /// memory block, from one read of the activation state taken AFTER the wait, so index and
     /// tools agree (`cron`: a scheduled run reads the memory but gets no `memory` tool).
     pub async fn frozen_for_new_session(&self, cron: bool, profile: &str) -> (String, Vec<String>) {
+        self.frozen_for(cron, profile, None).await
+    }
+
+    /// [`Self::frozen_for_new_session`] for a session of `login`: in `enterprise` mode, what the agent remembers
+    /// about that person is only in the prompt of their own sessions.
+    pub async fn frozen_for(
+        &self,
+        cron: bool,
+        profile: &str,
+        login: Option<&str>,
+    ) -> (String, Vec<String>) {
         if let Some(client) = &self.tools {
             client.wait_ready_if_connecting(COLD_START_WAIT).await;
         }
@@ -682,7 +693,7 @@ impl SessionLayer {
         // The base comes last: what it says of the tools depends on the final list.
         let (prompt, mut names) = match &self.extensions {
             Some(ext) => {
-                let (prompt, ext_names) = ext.for_new_session("", cron, profile).await;
+                let (prompt, ext_names) = ext.for_new_session("", cron, profile, login).await;
                 names.extend(ext_names);
                 (prompt, names)
             }

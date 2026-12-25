@@ -85,6 +85,21 @@ Each session created remembers its **owner** (the login that opened it), in both
 
 To reassign the sessions of a colleague who leaves: Settings › Organization, or `POST /api/users/{login}/transfer?to={other login}`.
 
+### Memory: the team's, and each person's
+
+In enterprise mode the agents keep two kinds of memory:
+
+- **`MEMORY.md` is the team's**: projects, tools, conventions. Everyone's conversations use it.
+- **`USER.md` is one per person**: what an agent learns about someone is only used in that person's own conversations, whichever agent they talk to. The Memory page and the search only show you your own; administrators have theirs too, not a view of the others'.
+
+A conversation without an owner (scheduled task, Kanban board, Oracle) only uses the team's memory. So does the `neo` command run on the server itself, which has no login.
+
+The files are in `<data>/people/<fingerprint of the login>/USER.md`, readable by the server's account only. They are in the archives of `neo backup`, not in the copy sent to a Git repository. The periodic review (`memory.consolidation`) only rereads the team's memory.
+
+**When you switch to enterprise mode**, or update a server already in it, the old `memories/USER.md`, which everyone shared, is no longer given to the agents. Nothing deletes it: check what it holds, move what concerns the team to `MEMORY.md`, then delete it. A conversation opened before keeps the memory it started with; new ones follow the rule above.
+
+An external memory service (`memory.provider: http`) receives the conversation's identifier, not the person's: neo cannot separate what it returns. With `sync_turns`, only connect one that keeps conversations apart.
+
 ### Agent tools reserved for administrators
 
 What the REST API refuses to an operator, their agent cannot do either: the `config`, `profile_create`, `profile_update`, `project_share` and `plugin_install` tools only succeed if the **owner of the session** is an administrator (the agent is told of the refusal, and it is counted in `neo_access_denied_total`). The same goes for models served by an external harness (`engine-*`), which runs under the server's uid: only `engines.sandbox: true` (the `neo-toolrunner --engine` daemon, dedicated uid `neo-engine`) allows them, with `engines.allow_operators: true`, to be opened to **operators** (never to readers); see the [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French). A session without an owner (created by the server) is not concerned.
@@ -157,8 +172,8 @@ Do not confuse this with `backup` (private Git repository), which backs up the c
 
 ## Personal data (GDPR)
 
-- **Access / portability**: `GET /api/users/{login}/export` (the login itself, or an administrator) returns a JSON document with the login's profile, its sessions and their messages, and its consumption.
-- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its consumption and its record. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
+- **Access / portability**: `GET /api/users/{login}/export` (the login itself, or an administrator) returns a JSON document with the login's profile, its sessions and their messages, its consumption, and what the agents remember about the person (`memory`).
+- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its consumption, its record and its `USER.md`. The team's `MEMORY.md` is not searched: check there that nothing names the person. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
 - **Minimization**: the retention of conversations (`retention.sessions_days`) and of the audit log can be set.
 
 Settings › Organization offers the same actions (exporting, erasing).

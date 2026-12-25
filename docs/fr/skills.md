@@ -140,6 +140,8 @@ L'agent tient deux fichiers, `MEMORY.md` et `USER.md`, dans `memories/` du dossi
 | `MEMORY.md` | faits et conventions utiles à son travail | 8 000 caractères |
 | `USER.md` | ce qu'il sait de vous et de vos préférences | 4 000 caractères |
 
+Sur un serveur en [mode entreprise](enterprise.md#mémoire--celle-de-léquipe-et-celle-de-chacun), `MEMORY.md` est commun à l'équipe et chacun a son propre `USER.md`.
+
 **Pour l'utiliser**, dites « retiens que… » ou « oublie que… ». L'agent note aussi de lui-même ce qui paraît durable, tous les six tours environ ; une ligne « Remembered » l'indique dans la conversation.
 
 **Pour la relire et la corriger** : page *Mémoire* de l'interface, ou `/memory` dans le terminal.

@@ -595,7 +595,7 @@ Skills are in `skills/` of the data folder (cannot be changed). Creation by the 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
 | `memory_enabled` | `bool` | `true` | Turns `MEMORY.md` on (the agent's notes) |
-| `user_profile_enabled` | `bool` | `true` | Turns `USER.md` on (the user's profile) |
+| `user_profile_enabled` | `bool` | `true` | Turns `USER.md` on (the user's profile; one per person in [enterprise mode](enterprise.md#memory-the-teams-and-each-persons)) |
 | `memory_char_limit` | `u32` | `8000` | Character budget of the agent's memory (200..32000); ≈ 40 entries of 200 characters |
 | `user_char_limit` | `u32` | `4000` | Character budget of the user's profile (100..16000) |
 | `write_approval` | `bool` | `false` | `true` = asks for a card for `memory.add/patch/remove` |

@@ -610,7 +610,7 @@ Les skills sont dans `skills/` du dossier de données (non réglable). Création
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
 | `memory_enabled` | `bool` | `true` | Activer `MEMORY.md` (notes agent) |
-| `user_profile_enabled` | `bool` | `true` | Activer `USER.md` (profil utilisateur) |
+| `user_profile_enabled` | `bool` | `true` | Activer `USER.md` (profil utilisateur ; un par personne en [mode entreprise](enterprise.md#mémoire--celle-de-léquipe-et-celle-de-chacun)) |
 | `memory_char_limit` | `u32` | `8000` | Budget caractères mémoire agent (200..32000) ; ≈ 40 entrées de 200 caractères |
 | `user_char_limit` | `u32` | `4000` | Budget caractères profil user (100..16000) |
 | `write_approval` | `bool` | `false` | `true` = demander carte pour `memory.add/patch/remove` |
