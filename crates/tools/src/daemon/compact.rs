@@ -21,6 +21,7 @@ const BESIDE_THE_DAEMON: &str = "../libexec/neo/rtk";
 /// `$1`: the command, `$2`: our `config.toml`, put where rtk reads it (another place would take
 /// `XDG_CONFIG_HOME`, which git and others read too). 0 and 3 both mean "rewritten" (3: rtk leaves
 /// the approval to its host, which has already happened).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(super) const SCRIPT: &str = r#"c=$HOME/.config/rtk/config.toml
 cmp -s "$2" "$c" || { mkdir -p "${c%/*}" && cp "$2" "$c.$$" && mv -f "$c.$$" "$c"; } 2>/dev/null
 r=$(rtk rewrite -- "$1" 2>/dev/null)
@@ -78,6 +79,7 @@ impl Compactor {
         Compactor::at(&exe.parent()?.join(BESIDE_THE_DAEMON))
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn config(&self) -> PathBuf {
         self.dir.join("config.toml")
     }
@@ -88,6 +90,7 @@ impl Compactor {
 
     /// Variables of the call, given the `PATH` it would have had. Ours comes first: the version neo
     /// was tested with, whatever else is installed.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) fn env(&self, path: &str) -> [(&'static str, String); 2] {
         [
             ("PATH", format!("{}:{path}", self.dir.display())),
