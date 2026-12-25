@@ -28,6 +28,9 @@ c "fix(web): bouton"
 expect "fix : correctif, rc.1" rc "release=true tag=v1.13.1-rc.1 version=1.13.1-rc.1 previous=v1.13.0"
 publish v1.13.1-rc.1 develop
 expect "déjà publié : rien" rc "release=false tag=v1.13.1-rc.1"
+c "ci: machines"; c "docs: page"; c "test: cas"
+expect "ci, docs et test après une rc : rien, même si la stable est plus vieille" rc "release=false tag=v1.13.1-rc.1 version=1.13.1-rc.1 previous=v1.13.0"
+expect "la même branche, en stable : publiée" stable "release=true tag=v1.13.1 version=1.13.1 previous=v1.13.0"
 c "fix: autre"
 expect "deuxième correctif : rc.2" rc "release=true tag=v1.13.1-rc.2 version=1.13.1-rc.2 previous=v1.13.1-rc.1"
 for i in 2 3 4 5 6 7 8 9; do git tag "v1.13.1-rc.$i" v1.13.1-rc.1; done

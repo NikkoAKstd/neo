@@ -3,7 +3,8 @@
 # seule source : personne n'écrit de numéro de version à la main. Utilisé par .github/workflows/release.yml.
 #
 # Usage : scripts/next-version.sh rc|stable
-#   rc       (branche develop) : vX.Y.Z-rc.N, N = 1, 2, 3… pour un même X.Y.Z
+#   rc       (branche develop) : vX.Y.Z-rc.N, N = 1, 2, 3… pour un même X.Y.Z ; rien si, depuis la préversion précédente,
+#                                aucun commit n'appelle de version
 #   stable   (branche main)    : vX.Y.Z
 #
 # Titres (Conventional Commits) :
@@ -41,7 +42,7 @@ for t in $(tags "$SHAPE") "$LAST"; do
 done
 
 # 0 rien, 1 correctif, 2 mineure, 3 majeure : le plus fort des commits l'emporte. Champs séparés par \x1f, commits par \x1e.
-LEVEL=$(git log --no-merges --format='%s%x1f%b%x1e' "$LAST..HEAD" | LC_ALL=C awk '
+level() { git log --no-merges --format='%s%x1f%b%x1e' "$1..HEAD" | LC_ALL=C awk '
     BEGIN { RS = "\036"; FS = "\037"; max = 0 }
     {
         s = $1; sub(/^\n+/, "", s)
@@ -59,8 +60,9 @@ LEVEL=$(git log --no-merges --format='%s%x1f%b%x1e' "$LAST..HEAD" | LC_ALL=C awk
         if (bang || (type !~ /^(build|chore|ci)$/ && ("\n" $2) ~ /\nBREAKING[ -]CHANGE: /)) l = 3
         if (l > max) max = l
     }
-    END { print max }')
+    END { print max }'; }
 
+LEVEL=$(level "$LAST")
 if [ "$LEVEL" = 0 ]; then
     out release=false "tag=$LAST" "version=${LAST#v}" "previous=$LAST"
     exit 0
@@ -75,7 +77,14 @@ PREVIOUS=$LAST
 if [ "$CHANNEL" = rc ]; then
     RC=$(tags "^v${NEXT//./\\.}-rc\.[0-9]+\$" | tail -n1)
     N=0
-    if [ -n "$RC" ]; then N=${RC##*-rc.}; PREVIOUS=$RC; fi
+    if [ -n "$RC" ]; then
+        # Les nouveautés d'avant sont déjà dans cette préversion : seul ce qui l'a suivie compte.
+        if [ "$(level "$RC")" = 0 ]; then
+            out release=false "tag=$RC" "version=${RC#v}" "previous=$LAST"
+            exit 0
+        fi
+        N=${RC##*-rc.}; PREVIOUS=$RC
+    fi
     NEXT=$NEXT-rc.$((N + 1))
 fi
 out release=true "tag=v$NEXT" "version=$NEXT" "previous=$PREVIOUS"
