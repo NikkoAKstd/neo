@@ -128,6 +128,7 @@ impl SessionRepo for Store {
             usage.prompt,
             usage.completion,
             usage.cost_nusd,
+            usage.cached,
             usage.anchor_rows as u64,
         )
         .await

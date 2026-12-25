@@ -28,11 +28,11 @@ use crate::daemon::files::FilePolicy;
 use crate::daemon::process::{ProcPolicy, STDIN_MAX};
 use crate::wire::Limits;
 
-/// `read_file` output: a 256 KiB page plus room for the daemon's
+/// `read_file` output: a 64 KiB page plus room for the daemon's
 /// continuation footer (`daemon/files.rs` keeps 256 bytes of the budget for
 /// it), so the footer giving the next offset reaches the model. The core
 /// stores this much for `read_file` (see [`Tool::max_output_bytes`]).
-pub(crate) const READ_MAX_OUTPUT: usize = 256 * 1024 + 512;
+pub(crate) const READ_MAX_OUTPUT: usize = 64 * 1024 + 512;
 pub(crate) const OTHER_MAX_OUTPUT: usize = neo_core::MAX_TOOL_OUTPUT_BYTES;
 const SHELL_DEFAULT_TIMEOUT_S: u64 = 60;
 pub(crate) const SHELL_MAX_TIMEOUT_S: u64 = 300;

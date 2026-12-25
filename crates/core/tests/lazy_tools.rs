@@ -370,7 +370,8 @@ async fn the_new_agent_tools_are_refused_to_children_and_to_scripts() {
     ] {
         assert!(forbidden_for_child(name), "{name}");
     }
-    // A running tool that asks the agent for them (an `execute_code` script) is refused by name.
+    // A running tool that asks the agent for them (an `execute_code` script) is refused by name; a
+    // `tool_call` is one of these unless the tool is lazy (next test).
     for name in ["cronjob_manage", "session_search", "tool_call"] {
         let r = rig(
             vec![
@@ -392,5 +393,95 @@ async fn the_new_agent_tools_are_refused_to_children_and_to_scripts() {
             "{name}: {out}"
         );
         assert_eq!(r.calls.load(Ordering::SeqCst), 0, "{name}");
+    }
+}
+
+/// What the calls stored with the conversation name.
+fn stored_calls(r: &Rig) -> String {
+    r.repo.sessions.lock().unwrap()["s"]
+        .1
+        .iter()
+        .filter_map(|m| m.tool_calls_json.clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_lazy_tool_called_through_the_bridge_is_that_tool_everywhere() {
+    // `cronjob_manage` is refused to scripts, not to the model: the bridge is the model's own call.
+    let r = rig(
+        vec![
+            call(
+                "c1",
+                "tool_call",
+                json!({"name": "cronjob_manage", "arguments": {"x": "1"}}),
+            ),
+            call(
+                "c2",
+                "tool_call",
+                json!({"name": "cronjob_manage", "arguments": "{\"x\": \"2\"}"}),
+            ),
+            Scripted::Text(vec!["done".into()]),
+        ],
+        Some(FULL.iter().copied().chain(["cronjob_manage"]).collect()),
+        vec!["cronjob_manage"],
+    );
+    let (res, events) = run(&r.agent).await;
+    res.unwrap();
+    assert_eq!(
+        r.repo.tool_result("s", "c1"),
+        "ran cronjob_manage {\"x\":\"1\"}"
+    );
+    assert_eq!(
+        r.repo.tool_result("s", "c2"),
+        "ran cronjob_manage {\"x\":\"2\"}"
+    );
+    let started: Vec<String> = events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::ToolStart { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started, ["cronjob_manage", "cronjob_manage"]);
+    let stored = stored_calls(&r);
+    assert!(
+        stored.contains("cronjob_manage") && !stored.contains("tool_call"),
+        "{stored}"
+    );
+}
+
+#[tokio::test]
+async fn the_bridge_does_not_widen_the_session_nor_the_plan_mode() {
+    let through = |name: &str| {
+        vec![
+            call("c1", "tool_call", json!({"name": name, "arguments": {}})),
+            Scripted::Text(vec!["done".into()]),
+        ]
+    };
+    // Lazy, but not offered to this session.
+    let r = rig(
+        through("cronjob_manage"),
+        Some(FULL.to_vec()),
+        vec!["cronjob_manage"],
+    );
+    run(&r.agent).await.0.unwrap();
+    assert_eq!(r.calls.load(Ordering::SeqCst), 0);
+    // Plan mode judges the tool itself: a reading one passes, any other is refused by its name.
+    for (name, runs) in [("session_search", 1), ("cronjob_manage", 0)] {
+        let mut r = rig(
+            through(name),
+            Some(FULL.iter().copied().chain([name]).collect()),
+            vec![name],
+        );
+        let plan = neo_core::plan_mode::PlanModes::default();
+        plan.set("s", true);
+        r.agent = r.agent.with_plan_modes(plan);
+        run(&r.agent).await.0.unwrap();
+        assert_eq!(r.calls.load(Ordering::SeqCst), runs, "{name}");
+        let out = r.repo.tool_result("s", "c1");
+        assert!(
+            runs == 1 || out.contains("`cronjob_manage` is unavailable"),
+            "{out}"
+        );
     }
 }

@@ -59,6 +59,7 @@ pub fn usage_json(model: &str, u: &SessionUsage, window: u64) -> Value {
         "model": model,
         "input": u.input, "output": u.output, "reasoning": 0,
         "prompt": u.input, "completion": u.output, "total": u.input + u.output,
+        "cache_read": u.cached,
         "calls": u.calls, "compressions": u.compressions, "active_subagents": 0,
     });
     if u.calls > 0 {

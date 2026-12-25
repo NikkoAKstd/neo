@@ -34,7 +34,7 @@ Les sorties complètes restent sur le serveur, dans `~/.local/share/rtk` du doss
 
 ## Désactiver
 
-Dans **Réglages → Outils**, coupez **Sorties de commandes raccourcies**, ou dans `config.yaml` :
+Dans **Réglages → Configuration → Outils et exécution → Avancé**, coupez **Sorties de commandes raccourcies**, ou dans `config.yaml` :
 
 ```yaml
 tools:

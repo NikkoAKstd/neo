@@ -406,14 +406,14 @@ tools:
     max_per_session: 20                 # instantanés gardés par session, 1..=100
     max_bytes: 16777216                 # octets gardés par session, 1048576..=268435456
 
-  # Chargement PARESSEUX des outils. Liste VIDE par défaut : tous les outils sont envoyés
-  # au modèle à chaque appel (comportement d'avant). Les noms listés (outils enregistrés, en
+  # Chargement PARESSEUX des outils. Par défaut, cinq outils peu fréquents (ci-dessous) ne sont pas
+  # décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens ; liste VIDE : tous le
+  # sont. Les noms listés (outils enregistrés, en
   # minuscules : 64 au plus, ni `tool_search`, `tool_call`, `clarify`) sont RETIRÉS de la
   # liste envoyée : le modèle les découvre avec `tool_search` puis les appelle avec `tool_call`
   # (même approbation, mêmes refus que l'appel direct). La liste d'outils d'un tour ne change jamais
   # en cours de conversation (cache de prompt). Redémarrage nécessaire.
-  # exemple : lazy: [web_fetch, search_files]
-  lazy: []
+  lazy: [cronjob_manage, session_search, send_message, skill_create, skill_manage]
   max_turn_s: 1800                      # 60..=14400 : durée maximale d'un tour, en secondes
   envs: true                            # Python (venv) et Node (npm prefix) PAR PROFIL ET PROJET, jamais par session ; l'installation reste tools.packages
   code_state: true                      # execute_code garde variables, imports, fonctions et classes d'un appel au suivant (reset les oublie)

@@ -37,6 +37,18 @@ const MAX_LIMIT: usize = 25;
 const MAX_OUTPUT_CHARS: usize = 40_000;
 const MAX_LISTING: usize = 200;
 
+/// À quoi sert un outil caché par défaut : assez pour que le modèle pense à le chercher.
+fn purpose(name: &str) -> &'static str {
+    match name {
+        "cronjob_manage" => "scheduled tasks and reminders",
+        "session_search" => "past conversations",
+        "send_message" => "a notification to the user",
+        "skill_create" => "save a new skill",
+        "skill_manage" => "edit or delete a skill",
+        _ => "",
+    }
+}
+
 /// Une entrée du catalogue d'une session.
 #[derive(Debug, Clone)]
 pub struct CatalogEntry {
@@ -315,7 +327,14 @@ impl Tool for ToolSearchTool {
         } else {
             format!(
                 " Tools hidden from your list (call them with `tool_call`): {}.",
-                self.lazy.join(", ")
+                self.lazy
+                    .iter()
+                    .map(|n| match purpose(n) {
+                        "" => n.clone(),
+                        p => format!("{n} ({p})"),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         };
         json!({

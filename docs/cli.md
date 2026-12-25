@@ -169,7 +169,7 @@ Not carried over from hermes-agent: `gateway`, `auth`, `model`, `kanban`, `profi
 | `/fast [on\|off]` | the provider's priority tier, if the model declares a `fast_tier` |
 | `/context` | what fills the context window |
 | `/compact [subject]` | summarizes the older part to make room; the summarized messages are replaced |
-| `/usage` | the conversation's tokens and cost |
+| `/usage` | the conversation's tokens and cost, and the share read from the provider's cache |
 
 | neo | |
 |---|---|

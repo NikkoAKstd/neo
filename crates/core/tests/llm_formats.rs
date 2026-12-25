@@ -156,7 +156,8 @@ async fn anthropic_messages_round_trip() {
             LlmChunk::Usage {
                 prompt: 3,
                 completion: 2,
-                cost_nusd: 0
+                cost_nusd: 0,
+                cached: 0
             },
             LlmChunk::Finish("stop".into()),
         ]
@@ -175,7 +176,7 @@ async fn anthropic_messages_round_trip() {
 async fn responses_round_trip() {
     let body = sse(&[
         json!({"type": "response.output_text.delta", "delta": "ok"}),
-        json!({"type": "response.completed", "response": {"usage": {"input_tokens": 3, "output_tokens": 2}}}),
+        json!({"type": "response.completed", "response": {"usage": {"input_tokens": 3, "input_tokens_details": {"cached_tokens": 2}, "output_tokens": 2}}}),
     ]);
     let (base, seen) = serve(200, body).await;
     let got = collect(&client(&base, ApiFormat::OpenAiResponses))
@@ -188,7 +189,8 @@ async fn responses_round_trip() {
             LlmChunk::Usage {
                 prompt: 3,
                 completion: 2,
-                cost_nusd: 0
+                cost_nusd: 0,
+                cached: 2
             },
             LlmChunk::Finish("stop".into()),
         ]
@@ -257,7 +259,8 @@ async fn chat_completions_reports_the_cost_billed_by_the_provider() {
     let body = sse(&[
         json!({"choices": [{"index": 0, "delta": {"content": "ok"}}]}),
         json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-               "usage": {"prompt_tokens": 1000, "completion_tokens": 5, "cost": 0.00005415}}),
+               "usage": {"prompt_tokens": 1000, "completion_tokens": 5, "cost": 0.00005415,
+                         "prompt_tokens_details": {"cached_tokens": 900}}}),
     ]);
     let (base, _) = serve(200, body).await;
     let got = collect(&client(&base, ApiFormat::ChatCompletions))
@@ -267,6 +270,7 @@ async fn chat_completions_reports_the_cost_billed_by_the_provider() {
         prompt: 1000,
         completion: 5,
         cost_nusd: 54_150,
+        cached: 900,
     }));
 }
 
@@ -309,7 +313,9 @@ fn claude_requests_with_tools_carry_cache_markers() {
     assert_eq!(b["messages"][0]["content"][0]["cache_control"], mark);
     assert_eq!(b["messages"][3]["content"][0]["text"], "out");
     assert_eq!(b["messages"][3]["content"][0]["cache_control"], mark);
-    assert_eq!(b["messages"][1]["content"], "go");
+    // Where the request before this one ended: found again however many blocks came since.
+    assert_eq!(b["messages"][1]["content"][0]["cache_control"], mark);
+    assert!(b["messages"][2]["cache_control"].is_null() && b["messages"][2]["content"] == "");
     assert_eq!(
         chat("deepseek/deepseek-v4-pro", true)["messages"][0]["content"],
         "sys"

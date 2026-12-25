@@ -139,7 +139,8 @@ async fn turn_streams_events_and_persists_user_and_assistant_messages() {
                 completion: 2,
                 calls: 1,
                 last_prompt: 10,
-                cost_nusd: 0
+                cost_nusd: 0,
+                cached: 0,
             }),
         }
     );

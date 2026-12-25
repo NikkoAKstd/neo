@@ -735,11 +735,11 @@ mod privileged {
         std::fs::set_permissions(&rtk, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(dir.path().join("config.toml"), "").unwrap();
         let mut e = env();
-        let bare = e.runner.clone();
+        let bare = env();
         e.runner = e
             .runner
             .with_compactor(neo_tools::daemon::compact::Compactor::at(dir.path()));
-        let exec = |runner: ShellRunner, args: serde_json::Value| async move {
+        async fn exec(runner: &ShellRunner, args: serde_json::Value) -> String {
             let (tx, _rx) = mpsc::channel(64);
             let call = ExecCall {
                 env_secrets: Default::default(),
@@ -757,26 +757,26 @@ mod privileged {
                 callbacks: neo_tools::daemon::server::CallbackPort::detached(),
             };
             runner.exec(call, ctx).await.unwrap().content
-        };
+        }
         let on = |c: &str| serde_json::json!({"command": c, "compact": true});
-        let out = exec(e.runner.clone(), on("make all")).await;
+        let out = exec(&e.runner, on("make all")).await;
         assert!(out.contains("short(1): make all"), "{out}");
         assert!(out.contains("[exit code 7]"), "{out}");
-        let out = exec(e.runner.clone(), on("echo \"a  b\"; exit 3")).await;
+        let out = exec(&e.runner, on("echo \"a  b\"; exit 3")).await;
         assert!(
             out.contains("a  b") && out.contains("[exit code 3]"),
             "{out}"
         );
-        let out = exec(e.runner.clone(), on("rtk recall 70225f44 --full")).await;
+        let out = exec(&e.runner, on("rtk recall 70225f44 --full")).await;
         assert!(out.contains("short(1): recall 70225f44 --full"), "{out}");
         // Without the flag, rtk is not even in the `PATH`.
         let plain = serde_json::json!({"command": "command -v rtk || echo absent"});
-        let out = exec(e.runner.clone(), plain).await;
+        let out = exec(&e.runner, plain).await;
         assert!(out.contains("absent"), "{out}");
         // A daemon without rtk: ordinary commands run, a recall does not.
-        let out = exec(bare.clone(), on("echo whole")).await;
+        let out = exec(&bare.runner, on("echo whole")).await;
         assert!(out.contains("whole"), "{out}");
-        let out = exec(bare, on("rtk recall 70225f44")).await;
+        let out = exec(&bare.runner, on("rtk recall 70225f44")).await;
         assert!(out.contains("not installed"), "{out}");
     }
 }

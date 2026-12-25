@@ -5,8 +5,8 @@
 # Usage : deploy/rtk/fetch.sh linux-x86_64|linux-aarch64 DOSSIER
 #   DOSSIER (créé) reçoit rtk, sa LICENSE et config.toml ; il s'installe dans /usr/local/libexec/neo/rtk.
 #
-# Changer de version : VERSION, puis les deux sommes (checksums.txt de la version), puis les essais de
-# docs/contributing/testing.md. L'édition « rtk » sans suffixe contient du code sous licence BUSL : ne pas la prendre.
+# Changer de version : VERSION, puis les deux sommes (checksums.txt de la version), puis une commande
+# courante essayée avec ce rtk et son config.toml (il refuse un fichier où il manque une clé). L'édition « rtk » sans suffixe contient du code sous licence BUSL : ne pas la prendre.
 set -euo pipefail
 
 VERSION=1.4.0

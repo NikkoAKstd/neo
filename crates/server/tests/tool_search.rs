@@ -590,7 +590,7 @@ async fn tool_call_only_reaches_lazy_tools_and_never_itself() {
 }
 
 #[tokio::test]
-async fn a_lazy_tool_keeps_its_approval_card_marked_via_tool_call() {
+async fn a_lazy_tool_called_through_the_bridge_asks_its_own_card() {
     let dir = tempfile::tempdir().unwrap();
     let store = neo_store::Store::open(&dir.path().join("neo.db")).unwrap();
     let s = store
@@ -656,9 +656,9 @@ async fn a_lazy_tool_keeps_its_approval_card_marked_via_tool_call() {
             break;
         }
     }
-    let card = card.expect("the nested shell_exec asked a card");
+    let card = card.expect("shell_exec asked a card");
     assert!(
-        card["params"]["description"]
+        !card["params"]["description"]
             .as_str()
             .unwrap()
             .starts_with("via tool_call: "),
@@ -672,9 +672,11 @@ async fn a_lazy_tool_keeps_its_approval_card_marked_via_tool_call() {
 }
 
 #[tokio::test]
-async fn lazy_is_off_by_default_and_tool_call_is_only_registered_with_lazy_tools() {
-    let (srv, _, reqs, _) =
-        run_calls(all_tools(), "[]", vec![("tool_search", json!({}))], |_| {}).await;
+async fn without_lazy_tools_everything_is_sent_and_tool_call_is_not_registered() {
+    let (srv, _, reqs, _) = run_calls(all_tools(), "[]", vec![("tool_search", json!({}))], |c| {
+        c.tools.lazy.clear()
+    })
+    .await;
     assert!(
         !srv.state.sessions.tool_registered("tool_call"),
         "no lazy tool: no bridge"
@@ -686,7 +688,7 @@ async fn lazy_is_off_by_default_and_tool_call_is_only_registered_with_lazy_tools
         "everything is sent: {first:?}"
     );
     let (_, names) = {
-        let (s, ..) = run_calls(all_tools(), "[]", vec![], |_| {}).await;
+        let (s, ..) = run_calls(all_tools(), "[]", vec![], |c| c.tools.lazy.clear()).await;
         s.state
             .sessions
             .frozen_for_new_session(false, "default")
@@ -710,9 +712,9 @@ async fn lazy_is_off_by_default_and_tool_call_is_only_registered_with_lazy_tools
 }
 
 #[tokio::test]
-async fn execute_code_cannot_be_lazy_through_the_bridge() {
-    // `execute_code` and the other tools of `forbidden_nested` are refused by the nested path: a lazy
-    // `execute_code` stays reachable by its own name only.
+async fn a_lazy_execute_code_runs_as_the_call_of_the_model_it_is() {
+    // Refused to scripts (`forbidden_nested`), not to the model: through the bridge it is the same call
+    // as by its own name, with the same card.
     let (_srv, texts, _, _) = run_calls(
         all_tools(),
         "[]",
@@ -724,7 +726,7 @@ async fn execute_code_cannot_be_lazy_through_the_bridge() {
     )
     .await;
     assert!(
-        texts[0].contains("cannot be called from a tool"),
+        !texts[0].contains("cannot be called from a tool"),
         "{texts:?}"
     );
 }

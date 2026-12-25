@@ -1822,8 +1822,9 @@ pub struct ToolsSettings {
     /// carte à chaque fois). L'installation hors de l'espace est toujours refusée.
     pub packages: neo_core::PackagesMode,
     /// Outils CACHÉS de la liste envoyée au modèle (chargement paresseux) : le modèle les
-    /// découvre avec `tool_search` et les appelle par `tool_call`. Vide (défaut) : tous les outils
-    /// sont envoyés, comme avant. Noms d'outils enregistrés ; un nom inconnu est sans effet.
+    /// découvre avec `tool_search` et les appelle par `tool_call`. Défaut : [`DEFAULT_LAZY_TOOLS`] ;
+    /// liste vide : tous les outils sont envoyés. Noms d'outils enregistrés ; un nom inconnu est
+    /// sans effet.
     pub lazy: Vec<String>,
     /// `execute_code` keeps state between the calls of a session (variables that can be saved,
     /// imports, top-level functions and classes; `reset` forgets them). A snapshot sealed with a
@@ -1873,7 +1874,7 @@ impl Default for ToolsSettings {
             roots: Vec::new(),
             network: neo_core::netpolicy::NetSettings::default(),
             packages: neo_core::PackagesMode::default(),
-            lazy: Vec::new(),
+            lazy: DEFAULT_LAZY_TOOLS.map(str::to_owned).to_vec(),
             code_state: true,
             mcp_code_mode: false,
             envs: true,
@@ -1889,6 +1890,15 @@ impl Default for ToolsSettings {
 pub const MAX_LAZY_TOOLS: usize = 64;
 /// Maximum number of secrets that can be passed through to the tool daemon.
 pub const MAX_SECRETS_PASSTHROUGH: usize = 32;
+/// Outils cachés par défaut : leur description pèse environ 3 000 tokens à chaque appel, pour des outils
+/// dont la plupart des tours ne se servent pas. Pas `artifact` ni les outils de fichiers, trop courants.
+pub const DEFAULT_LAZY_TOOLS: [&str; 5] = [
+    "cronjob_manage",
+    "session_search",
+    "send_message",
+    "skill_create",
+    "skill_manage",
+];
 /// Outils qui ne peuvent jamais être cachés : le pont lui-même et la question à l'utilisateur.
 pub const NEVER_LAZY_TOOLS: [&str; 3] = ["tool_search", "tool_call", "clarify"];
 

@@ -34,7 +34,7 @@ Full outputs stay on the server, in `~/.local/share/rtk` of the folder where the
 
 ## Turning it off
 
-In **Settings → Tools**, switch off **Shortened command output**, or in `config.yaml`:
+In **Settings → Configuration → Tools and execution → Advanced**, switch off **Shortened command output**, or in `config.yaml`:
 
 ```yaml
 tools:
