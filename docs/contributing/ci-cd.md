@@ -75,11 +75,11 @@ The number is written in a commit that only the tag carries: on the branches, `C
 1. Open a pull request from `develop` to `main`, titled `Release X.Y.Z`.
 2. Merge it with a **merge commit**, not a squash: the titles of the commits are what the version is computed from.
 
-`release.yml` publishes the Linux x86_64 archive, the macOS archives (Apple Silicon and Intel), the VS Code extension, `get.sh` and the checksums. The notes are the titles of the commits, sorted by type.
+`release.yml` publishes the Linux archives (x86_64 and arm64), the macOS archives (Apple Silicon and Intel), the VS Code extension, `get.sh` and the checksums. The notes are the titles of the commits, sorted by type.
 
 This is also the time to refresh what neo knows about the models, with `scripts/model-table/gen_efforts.py` (effort levels), `gen_vision.py` (models without vision) and `gen_prices.py` (prices): the server never fetches them by itself.
 
-The Docker image is **not** built by a release: run `docker.yml` by hand and pick the tag.
+It also calls `docker.yml`, which pushes the Docker image to `ghcr.io/<owner>/neo` for amd64 and arm64; `latest` only follows stable versions. The package has to be made public once, by the owner, in its GitHub settings. `docker.yml` can still be run by hand.
 
 ### An urgent fix
 
@@ -98,7 +98,7 @@ Dependabot opens its pull requests on `develop` on Mondays: one per ecosystem fo
 ## Building an archive yourself
 
 ```bash
-scripts/package-release.sh              # Linux x86_64
+scripts/package-release.sh              # Linux x86_64 (--target aarch64-unknown-linux-gnu : arm64)
 scripts/package-release-macos.sh        # macOS
 ```
 

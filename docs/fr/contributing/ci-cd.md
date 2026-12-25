@@ -75,11 +75,11 @@ Le numéro est écrit dans un commit que seul le tag porte : sur les branches, `
 1. Ouvrez une pull request de `develop` vers `main`, intitulée `Release X.Y.Z`.
 2. Fusionnez avec un **commit de merge**, pas un squash : la version se calcule sur les titres des commits.
 
-`release.yml` publie l'archive Linux x86_64, les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Les notes sont les titres des commits, rangés par type.
+`release.yml` publie les archives Linux (x86_64 et arm64), les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Les notes sont les titres des commits, rangés par type.
 
 C'est aussi le moment de rafraîchir ce que Neo sait des modèles, avec `scripts/model-table/gen_efforts.py` (niveaux d’effort), `gen_vision.py` (modèles sans vision) et `gen_prices.py` (prix) : le serveur ne va jamais les chercher lui-même.
 
-L'image Docker n'est **pas** construite par une publication : lancez `docker.yml` à la main et choisissez le tag.
+Elle appelle aussi `docker.yml`, qui pousse l'image Docker sur `ghcr.io/<propriétaire>/neo` pour amd64 et arm64 ; `latest` ne suit que les versions stables. Le propriétaire doit rendre le paquet public une fois, dans ses réglages GitHub. `docker.yml` se lance toujours à la main.
 
 ### Un correctif urgent
 
@@ -98,7 +98,7 @@ Dependabot ouvre ses pull requests sur `develop` le lundi : une par écosystème
 ## Construire une archive soi-même
 
 ```bash
-scripts/package-release.sh              # Linux x86_64
+scripts/package-release.sh              # Linux x86_64 (--target aarch64-unknown-linux-gnu : arm64)
 scripts/package-release-macos.sh        # macOS
 ```
 

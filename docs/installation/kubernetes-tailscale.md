@@ -17,7 +17,7 @@ This deployment installs the server **alone**: conversations, memory, Kanban, ro
 
 ## Installing
 
-1. **Build and publish the image** from the repository (a good ten minutes the first time):
+1. **Choose the image.** Each release publishes `ghcr.io/nikkoakstd/neo:X.Y.Z` (amd64 and arm64): use it as is. To run your own changes, build and publish it from the repository instead:
 
    ```bash
    scripts/docker-build.sh --push --tag registry.example.com/neo:X.Y.Z
@@ -35,7 +35,7 @@ This deployment installs the server **alone**: conversations, memory, Kanban, ro
 
 3. **Edit `config.seed.yaml`**: put the authorized Tailscale logins in `auth.allowed_logins`. An empty list refuses everyone. Adjust `llm:` too (model and address).
 
-4. **Set your image** in `kustomization.yaml`, section `images:` (`newName` and `newTag`).
+4. **Set your image** in `kustomization.yaml`, section `images:` (`newName: ghcr.io/nikkoakstd/neo`, or yours, and `newTag`).
 
 5. **Storage**: if the cluster has no default class, add `storageClassName` in `deploy/kubernetes/base/storage.yaml` and `tailscale/storage.yaml`.
 
@@ -64,7 +64,7 @@ The `neo` device appears in your tailnet. Open `https://neo.<tailnet>.ts.net` an
 ## Updating
 
 1. Back up the `neo-data` volume (see [Backing up](kubernetes-options.md#backing-up)).
-2. Build and publish the new image.
+2. Choose the new version (or build and publish your own image).
 3. Change `newTag` in `kustomization.yaml`, then `kubectl apply -k deploy/kubernetes/tailscale`.
 
 The database is converted at startup if needed.

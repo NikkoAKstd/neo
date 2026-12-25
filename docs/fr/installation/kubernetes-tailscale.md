@@ -17,7 +17,7 @@ Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, 
 
 ## Installer
 
-1. **Construisez et publiez l'image** depuis le dépôt (une bonne dizaine de minutes la première fois) :
+1. **Choisissez l'image.** Chaque release publie `ghcr.io/nikkoakstd/neo:X.Y.Z` (amd64 et arm64) : prenez-la telle quelle. Pour faire tourner vos propres changements, construisez-la et publiez-la depuis le dépôt :
 
    ```bash
    scripts/docker-build.sh --push --tag registre.example.com/neo:X.Y.Z
@@ -35,7 +35,7 @@ Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, 
 
 3. **Réglez `config.seed.yaml`** : dans `auth.allowed_logins`, mettez les logins Tailscale autorisés. Une liste vide refuse tout le monde. Ajustez aussi `llm:` (modèle et adresse).
 
-4. **Indiquez votre image** dans `kustomization.yaml`, section `images:` (`newName` et `newTag`).
+4. **Indiquez votre image** dans `kustomization.yaml`, section `images:` (`newName: ghcr.io/nikkoakstd/neo`, ou le vôtre, et `newTag`).
 
 5. **Stockage** : si le cluster n'a pas de classe par défaut, ajoutez `storageClassName` dans `deploy/kubernetes/base/storage.yaml` et `tailscale/storage.yaml`.
 
@@ -64,7 +64,7 @@ L'appareil `neo` apparaît dans votre tailnet. Ouvrez `https://neo.<tailnet>.ts.
 ## Mettre à jour
 
 1. Sauvegardez le volume `neo-data` (voir [Sauvegarder](kubernetes-options.md#sauvegarder)).
-2. Construisez et publiez la nouvelle image.
+2. Choisissez la nouvelle version (ou construisez et publiez votre image).
 3. Changez `newTag` dans `kustomization.yaml`, puis `kubectl apply -k deploy/kubernetes/tailscale`.
 
 La base est convertie au démarrage si besoin.

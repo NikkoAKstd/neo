@@ -8,7 +8,8 @@ name: Release
 # Le numéro est écrit dans un commit « release: » qui n'existe que sous le tag : les branches sont protégées, et ce commit ne
 # change que la version. Actions > Release > Run workflow : construit les archives en artefacts, ne publie rien.
 #
-# Une version = archive Linux x86_64 + archives macOS (arm64 et x86_64) + extension VS Code + get.sh + sommes de contrôle.
+# Une version = archives Linux et macOS (x86_64 et arm64) + extension VS Code + get.sh + sommes de contrôle, et l'image
+# Docker (amd64 et arm64) sur ghcr.io.
 # Installation : `curl -fsSL …/releases/latest/download/get.sh | sudo bash`, puis `neo update` (deploy/get.sh).
 
 on:
@@ -146,6 +147,66 @@ jobs:
           # shellcheck disable=SC2086
           gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/get.sh \
             --title "$TAG" --notes-file notes.md --verify-tag $kind
+
+  # Linux arm64 : compilé sur un runner arm64, qui lance les binaires avant de les publier. Comme macOS, jamais bloquant :
+  # s'il échoue, on relance ce job seul.
+  linux-arm64:
+    needs: [plan, linux]
+    if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }} # vide à la main : la branche choisie
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: cargo-zigbuild et zig
+        run: |
+          pip install --user --break-system-packages cargo-zigbuild ziglang
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Archive Linux arm64
+        run: scripts/package-release.sh --target aarch64-unknown-linux-gnu
+      - name: Les binaires démarrent
+        run: |
+          target/aarch64-unknown-linux-gnu/release/neo --version
+          target/aarch64-unknown-linux-gnu/release/neo-server --version
+          cd dist && for f in neo-*-aarch64-linux.tar.gz; do sha256sum "$f" | tee "$f.sha256"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: neo-linux-arm64
+          path: dist/*
+          retention-days: 14
+      - name: Joindre à la release
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: gh release upload "$TAG" dist/*-aarch64-linux.tar.gz dist/*-aarch64-linux.tar.gz.sha256 --clobber
+
+  # Image Docker (ghcr.io/<propriétaire>/neo), pour le déploiement Kubernetes. `latest` : versions stables seulement.
+  image:
+    needs: [plan, linux]
+    if: needs.plan.outputs.publish == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
 
   # Extension VS Code : un .vsix joint à la release déjà publiée ; comme macOS, jamais bloquant.
   vscode:

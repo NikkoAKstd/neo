@@ -49,7 +49,7 @@ Le serveur n'écoute que sur l'adresse locale du pod (`127.0.0.1:9119`). Il ne c
   puis `debian:bookworm-slim` avec `ca-certificates`, `curl` et `git`. L'utilisateur est `10001` (non root), les données
   sont dans `/data` (`NEO_HOME`), l'interface dans `/usr/local/share/neo/web`.
 - Une autre architecture : `scripts/docker-build.sh -- --platform linux/arm64` (lent hors machine native).
-- Le workflow GitHub `Docker image` (lancement manuel) construit et pousse l'image dans GHCR (voir
+- Chaque release publie `ghcr.io/nikkoakstd/neo:X.Y.Z` pour amd64 et arm64 ; `latest` désigne la dernière version stable (voir
   `.github/workflows/docker.yml`).
 
 ## Au quotidien

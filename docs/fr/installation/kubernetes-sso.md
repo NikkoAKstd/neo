@@ -19,7 +19,7 @@ Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, 
 
 1. **Déclarez l'application** chez le fournisseur d'identité : type « application web », flux « authorization code », client *confidentiel*. L'adresse de redirection est `https://<hôte>/oauth2/callback`, où `<hôte>` est le nom de l'Ingress. Notez l'identifiant et le secret du client, et l'adresse de l'émetteur (*issuer*).
 
-2. **Construisez et publiez l'image** depuis le dépôt :
+2. **Choisissez l'image.** Chaque release publie `ghcr.io/nikkoakstd/neo:X.Y.Z` (amd64 et arm64) : prenez-la telle quelle. Pour faire tourner vos propres changements, construisez-la et publiez-la depuis le dépôt :
 
    ```bash
    scripts/docker-build.sh --push --tag registre.example.com/neo:X.Y.Z
@@ -158,7 +158,7 @@ Son navigateur s'ouvre sur la page de connexion de l'entreprise, puis lui dit de
 ## Mettre à jour
 
 1. Sauvegardez le volume `neo-data` (voir [Sauvegarder](kubernetes-options.md#sauvegarder)).
-2. Construisez et publiez la nouvelle image.
+2. Choisissez la nouvelle version (ou construisez et publiez votre image).
 3. Changez `newTag` dans `kustomization.yaml`, puis `kubectl apply -k deploy/kubernetes/ingress`.
 
 La base est convertie au démarrage si besoin.

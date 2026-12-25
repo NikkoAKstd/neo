@@ -102,7 +102,7 @@ The `neo` **CLI** opens the same data folder as the server: a conversation start
 | everything on my Mac or PC, isolated tools included | [Docker Sandboxes](docs/installation/docker-sandboxes.md) |
 | to deploy it on a cluster | Kubernetes, with [Tailscale](docs/installation/kubernetes-tailscale.md) or a [company SSO](docs/installation/kubernetes-sso.md) |
 
-The most common way, on a Debian or Ubuntu x86_64 server already connected to [Tailscale](https://tailscale.com) (a private network between your devices):
+The most common way, on a Debian or Ubuntu server (x86_64 or arm64) already connected to [Tailscale](https://tailscale.com) (a private network between your devices):
 
 ```bash
 curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login you@example.com

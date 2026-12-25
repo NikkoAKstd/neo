@@ -13,7 +13,7 @@ Pour des outils isolés sur votre poste : [Docker Sandboxes](docker-sandboxes.md
 
 ## Ce qu'il vous faut
 
-- Un Mac (Apple Silicon ou Intel), ou un Linux `x86_64`.
+- Un Mac (Apple Silicon ou Intel), ou un Linux `x86_64` ou `arm64`.
 - Une clé d'API pour un modèle, ou un modèle local comme Ollama.
 
 Il n'y a pas de version Windows : utilisez [Docker Sandboxes](docker-sandboxes.md).

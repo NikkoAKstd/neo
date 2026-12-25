@@ -6,7 +6,7 @@ neo s'installe comme un service. L'accès passe par **Tailscale**, un réseau pr
 
 ## Ce qu'il vous faut
 
-- **Un serveur** Debian ou Ubuntu récent, `x86_64`, avec systemd, cgroup v2 et un noyau 5.14 ou plus. Les serveurs arm64 ne sont pas pris en charge par l'installateur.
+- **Un serveur** Debian ou Ubuntu récent, `x86_64` ou `arm64`, avec systemd, cgroup v2 et un noyau 5.14 ou plus. L'installation arm64 est nouvelle et n'a pas encore été essayée sur un vrai serveur.
 - **Un accès root** (ou `sudo`).
 - **Tailscale** installé et connecté sur le serveur et sur vos appareils, avec le HTTPS activé dans votre tailnet (votre réseau Tailscale).
 - **Une clé d'API** pour le modèle. L'installateur la demande sans l'afficher.
@@ -105,15 +105,15 @@ sudo tailscale serve reset             # retire la publication dans le tailnet
 
 ### Compiler sur votre poste
 
-Il faut Rust (version de `rust-toolchain.toml`) avec la cible `x86_64-unknown-linux-gnu`, `zig`, `cargo-zigbuild`, et Node 20 ou plus pour l'interface web. Le script dit ce qui manque.
+Il faut Rust (version de `rust-toolchain.toml`) avec la cible `x86_64-unknown-linux-gnu` (ou `aarch64-unknown-linux-gnu`, avec `--target`), `zig`, `cargo-zigbuild`, et Node 20 ou plus pour l'interface web. Le script dit ce qui manque.
 
 ```bash
 # sur votre poste, dans le dépôt
 scripts/package-release.sh
-scp dist/neo-*-x86_64-linux.tar.gz utilisateur@serveur:
+scp dist/neo-*-linux.tar.gz utilisateur@serveur:
 
 # sur le serveur
-mkdir -p neo && tar xzf neo-*-x86_64-linux.tar.gz -C neo && cd neo
+mkdir -p neo && tar xzf neo-*-linux.tar.gz -C neo && cd neo
 sha256sum -c SHA256SUMS
 sudo ./install.sh --tailscale-login EMAIL      # la première fois
 sudo ./install.sh update                       # les fois suivantes

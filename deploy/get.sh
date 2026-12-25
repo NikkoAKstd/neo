@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installe ou met à jour neo depuis la dernière release GitHub.
 #
-#   Première installation (VPS Linux x86_64), une seule commande :
+#   Première installation (VPS Linux x86_64 ou arm64), une seule commande :
 #     curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login EMAIL
 #   Mise à jour, depuis la CLI :
 #     neo update            (--check pour voir seulement, --tag vX.Y.Z ou vX.Y.Z-rc.N pour une version précise)
@@ -72,10 +72,11 @@ if [ -n "$HOW" ] && [ "$CHECK" != 1 ] && [ "$DOWNLOAD_ONLY" != 1 ]; then die "pa
 SUFFIX=
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64) SUFFIX=x86_64-linux ;;
+    Linux-aarch64 | Linux-arm64) SUFFIX=aarch64-linux ;;
     Darwin-arm64) SUFFIX=aarch64-macos ;;
     Darwin-x86_64) SUFFIX=x86_64-macos ;;
     # --check ne télécharge rien : il répond sur toute plateforme.
-    *) [ "$CHECK" = 1 ] || die "plateforme non prise en charge : $(uname -s) $(uname -m) (Linux x86_64, macOS arm64 et x86_64)" ;;
+    *) [ "$CHECK" = 1 ] || die "plateforme non prise en charge : $(uname -s) $(uname -m) (Linux et macOS, x86_64 et arm64)" ;;
 esac
 OS=$(uname -s)
 

@@ -43,7 +43,7 @@ The server only listens on the pod's local address (`127.0.0.1:9119`). It only t
 - BuildKit is required (`cargo` and `npm` caches). The first build compiles the whole project: allow a good ten minutes, much less afterwards thanks to the cache.
 - Three stages: the interface (`node:20`), the binaries (`rust:1.94.1`, the version in `rust-toolchain.toml`, `--locked`), then `debian:bookworm-slim` with `ca-certificates`, `curl` and `git`. The user is `10001` (not root), the data is in `/data` (`NEO_HOME`), the interface in `/usr/local/share/neo/web`.
 - Another architecture: `scripts/docker-build.sh -- --platform linux/arm64` (slow outside a native machine).
-- The GitHub workflow `Docker image` (started by hand) builds the image and pushes it to GHCR (see `.github/workflows/docker.yml`).
+- Each release publishes `ghcr.io/nikkoakstd/neo:X.Y.Z` for amd64 and arm64; `latest` is the last stable version (see `.github/workflows/docker.yml`).
 
 ## Day to day
 

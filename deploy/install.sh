@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installation complète, idempotente et relançable de neo sur un VPS
-# (Debian/Ubuntu récent, systemd, cgroup v2, noyau >= 5.14, x86_64).
+# (Debian/Ubuntu récent, systemd, cgroup v2, noyau >= 5.14, x86_64 ou aarch64).
 #
 # Usage (root) :
 #   sudo ./install.sh [install]          première installation complète
@@ -772,7 +772,7 @@ locate_kit() {
     SCRIPTS_DIR=$(find_dir scripts)
     if [ -z "$BIN_DIR" ]; then
         local c
-        for c in "$SELF_DIR/bin" "$PWD/bin" "$SELF_DIR/../target/x86_64-unknown-linux-gnu/release"; do
+        for c in "$SELF_DIR/bin" "$PWD/bin" "$SELF_DIR/../target/$(uname -m)-unknown-linux-gnu/release"; do
             if [ -d "$c" ]; then
                 BIN_DIR=$c
                 break
@@ -811,8 +811,11 @@ preflight() {
         return 0
     fi
     [ "$(uname -s)" = Linux ] || die "système $(uname -s) : ce script installe sur Linux (VPS Debian/Ubuntu). Pour voir le plan : --dry-run avec NEO_INSTALL_SKIP_PREFLIGHT=1"
-    [ "$(uname -m)" = x86_64 ] || die "architecture $(uname -m) : x86_64 requis (binaires x86_64-unknown-linux-gnu)"
-    ok "Linux x86_64"
+    case $(uname -m) in
+        x86_64 | aarch64) ;;
+        *) die "architecture $(uname -m) : x86_64 ou aarch64 requis" ;;
+    esac
+    ok "Linux $(uname -m)"
     [ "$(id -u)" = 0 ] || die "root requis"
     ok "root"
     if [ -d /run/systemd/system ] && have systemctl; then
@@ -912,13 +915,14 @@ step_users() {
 }
 
 # ----------------------------------------------------------------- binaires
-elf_x86_64() { # FICHIER : ELF 64 bits x86-64 (octets lus avec od, sans `file`)
-    local b
+elf_native() { # FICHIER : ELF 64 bits de l'architecture de cette machine (octets lus avec od, sans `file`)
+    local b machine=3e # EM_X86_64
+    [ "$(uname -m)" != aarch64 ] || machine=b7 # EM_AARCH64
     b=$(od -An -v -tx1 -N20 "$1" 2>/dev/null | tr -d '\n') || return 1
     # shellcheck disable=SC2086
     set -- $b
     [ "${1:-}" = 7f ] && [ "${2:-}" = 45 ] && [ "${3:-}" = 4c ] && [ "${4:-}" = 46 ] &&
-        [ "${5:-}" = 02 ] && [ "${19:-}" = 3e ] && [ "${20:-}" = 00 ]
+        [ "${5:-}" = 02 ] && [ "${19:-}" = "$machine" ] && [ "${20:-}" = 00 ]
 }
 
 BINS_CHANGED=0
@@ -1000,7 +1004,7 @@ step_binaries() {
             die "binaire introuvable : $src (--bin-dir ; archive de scripts/package-release.sh)"
         fi
         if [ "$DRY" != 1 ]; then
-            elf_x86_64 "$src" || die "$src n'est pas un ELF x86_64 64 bits (compiler pour x86_64-unknown-linux-gnu)"
+            elf_native "$src" || die "$src n'est pas un ELF $(uname -m) 64 bits (compiler pour $(uname -m)-unknown-linux-gnu)"
         fi
     done
     for b in $BINARIES; do
@@ -1074,7 +1078,7 @@ step_cli() {
         plan "contrôle : $real version"
         return 0
     fi
-    elf_x86_64 "$src" || die "$src n'est pas un ELF x86_64 64 bits (compiler pour x86_64-unknown-linux-gnu)"
+    elf_native "$src" || die "$src n'est pas un ELF $(uname -m) 64 bits (compiler pour $(uname -m)-unknown-linux-gnu)"
     if [ -f "$real" ] && cmp -s "$src" "$real" && [ "$(stat -c '%U:%G %a' "$real" 2>/dev/null)" = "root:root 755" ]; then
         skip "$real déjà à jour"
     else
@@ -1496,7 +1500,7 @@ step_provisioner_service() {
     done
     if [ -f "$bsrc" ]; then
         if [ "$DRY" != 1 ]; then
-            elf_x86_64 "$bsrc" || die "$bsrc n'est pas un ELF x86_64 64 bits"
+            elf_native "$bsrc" || die "$bsrc n'est pas un ELF $(uname -m) 64 bits"
         fi
         if [ -f "$INST_BIN/$PROVISIONER_BIN" ] && cmp -s "$bsrc" "$INST_BIN/$PROVISIONER_BIN"; then
             skip "$INST_BIN/$PROVISIONER_BIN déjà à jour"
