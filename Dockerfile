@@ -3,12 +3,12 @@
 # Image de neo : le serveur (avec l'interface web), la CLI `neo` et le démon d'outils.
 #
 #   docker build -t neo:dev .            # scripts/docker-build.sh fait pareil, avec la version en étiquette
-#   kubectl apply -k deploy/kubernetes/ingress   # ou /tailscale ; voir docs/installation/README.md
+#   helm install neo deploy/helm/neo -f values.yaml   # voir docs/installation/README.md
 #
 # Trois étages : l'interface (Node), les binaires (Rust, même version que rust-toolchain.toml), puis une image
 # Debian mince qui ne garde que le résultat. Le serveur écoute en LOOPBACK (`server.listen`) et lit l'identité de la
 # personne dans l'en-tête que `tailscale serve` pose : dans Kubernetes, `tailscale` tourne donc dans le MÊME pod
-# (deploy/kubernetes) ; il n'y a aucun port à publier.
+# (deploy/helm/neo) ; il n'y a aucun port à publier.
 
 ARG RUST_VERSION=1.94.1
 ARG NODE_VERSION=20

@@ -878,5 +878,5 @@ engines:
 - Le dossier de travail est une racine déclarée **`rw`** du démon (`/etc/neo/engine-roots`, ou `--root`) correspondant au `cwd` de la session, sinon un
   espace privé par session. Une racine `ro` est refusée au harnais.
 - `limits.timeout_secs` est plafonné à 7200 s dans ce mode (0 vaut 7200 s) ; `limits.memory_mb` fixe `NODE_OPTIONS` et le sous-cgroup en prend le quadruple (au moins 1 Gio).
-- Installation : `sudo deploy/install.sh --engine` (VPS), composant `deploy/kubernetes/components/engine` (Kubernetes). Modèle de menace, limites et ce qui n'a pas été
+- Installation : `sudo deploy/install.sh --engine` (VPS), `engine.enabled: true` du chart Helm (Kubernetes). Modèle de menace, limites et ce qui n'a pas été
   vérifié : `docs/fr/contributing/security/threat-model-engine.md`.

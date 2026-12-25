@@ -77,13 +77,13 @@ The command refuses a destination that already contains data (it names it). The 
 
 ## On Kubernetes
 
-The `deploy/kubernetes/components/postgres-ha` component does the rest:
+With the [Helm chart](installation/kubernetes-options.md#high-availability-postgresql):
 
-1. create the `neo-postgres` Secret (key `url`, template in `secret.example.yaml`);
-2. add `database: {url_env: NEO_DATABASE_URL}` to `config.seed.yaml` (or to the volume's `config.yaml`);
-3. in the variant you chose, `components: [../components/postgres-ha]`, then `kubectl apply -k`.
+1. create the `neo-postgres` Secret (key `url`);
+2. set `postgresHa: {enabled: true}` in `values.yaml`, then `helm upgrade`;
+3. on an already initialized volume, add `database: {url_env: NEO_DATABASE_URL}` to `config.yaml`.
 
-The component moves to **2 replicas** (rolling update, `maxUnavailable: 0`), spread over two nodes if possible, with a `PodDisruptionBudget` (`minAvailable: 1`). The probes follow the role: startup and liveness on `/api/health` (200 on standby), readiness on `/api/status` (503 on standby, so only the active one receives traffic). The data volume becomes **ReadWriteMany**: you need a StorageClass that allows it (NFS, EFS, Azure Files, Filestore…).
+The chart moves to **2 replicas** (rolling update, `maxUnavailable: 0`), spread over two nodes if possible, with a `PodDisruptionBudget` (`minAvailable: 1`). The probes follow the role: startup and liveness on `/api/health` (200 on standby), readiness on `/api/status` (503 on standby, so only the active one receives traffic). The data volume becomes **ReadWriteMany**: you need a StorageClass that allows it (NFS, EFS, Azure Files, Filestore…).
 
 With the **Tailscale** variant, each pod carries its own Tailscale node: prefer the **Ingress** variant, whose Service follows the readiness probe.
 

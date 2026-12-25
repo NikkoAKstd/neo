@@ -102,13 +102,13 @@ depuis dans PostgreSQL).
 
 ## Sur Kubernetes
 
-Le composant `deploy/kubernetes/components/postgres-ha` fait le reste :
+Avec le [chart Helm](installation/kubernetes-options.md#haute-disponibilité-postgresql) :
 
-1. créez le Secret `neo-postgres` (clé `url`, modèle dans `secret.example.yaml`) ;
-2. ajoutez `database: {url_env: NEO_DATABASE_URL}` à `config.seed.yaml` (ou au `config.yaml` du volume) ;
-3. dans la variante choisie, `components: [../components/postgres-ha]`, puis `kubectl apply -k`.
+1. créez le Secret `neo-postgres` (clé `url`) ;
+2. mettez `postgresHa: {enabled: true}` dans `values.yaml`, puis `helm upgrade` ;
+3. sur un volume déjà initialisé, ajoutez `database: {url_env: NEO_DATABASE_URL}` à `config.yaml`.
 
-Le composant passe à **2 réplicas** (mise à jour progressive, `maxUnavailable: 0`), répartis sur deux nœuds si possible,
+Le chart passe à **2 réplicas** (mise à jour progressive, `maxUnavailable: 0`), répartis sur deux nœuds si possible,
 avec un `PodDisruptionBudget` (`minAvailable: 1`). Les sondes suivent le rôle : démarrage et vie sur `/api/health`
 (200 en standby), disponibilité sur `/api/status` (503 en standby, donc seul l'actif reçoit le trafic). Le volume de
 données passe en **ReadWriteMany** : il faut une StorageClass qui le permet (NFS, EFS, Azure Files, Filestore...).

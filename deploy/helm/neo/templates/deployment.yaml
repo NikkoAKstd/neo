@@ -1,0 +1,409 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: neo
+  labels: {{- include "neo.labels" . | nindent 4 }}
+spec:
+  {{- if .Values.postgresHa.enabled }}
+  # L'actif sert, l'autre attend en standby et prend le verrou PostgreSQL s'il tombe.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  {{- else }}
+  # Un seul pod : SQLite n'est pas fait pour un accès partagé.
+  replicas: 1
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: neo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: neo
+      annotations:
+        # Un secret ou un réglage du proxy changé relance le pod.
+        checksum/settings: {{ printf "%s%s" (include (print $.Template.BasePath "/secrets.yaml") .) (include (print $.Template.BasePath "/configmaps.yaml") .) | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      {{- with .Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.postgresHa.enabled }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: neo
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Premier démarrage : pose le config.yaml de départ, sans jamais écraser celui du volume.
+        - name: seed-config
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - 'if [ ! -f /data/config.yaml ]; then cp /seed/config.yaml /data/config.yaml && echo "config.yaml posé"; else echo "config.yaml déjà présent"; fi'
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: seed, mountPath: /seed, readOnly: true }
+        {{- if .Values.mcp.enabled }}
+        # Pose, dans le réseau du pod, les règles qui interdisent à l'uid 10003 (les serveurs MCP) le loopback, les réseaux
+        # privés et les métadonnées du fournisseur ; Internet et le DNS restent ouverts. S'il échoue, le pod reste en Init.
+        - name: net-guard
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/neo-net-guard]
+          env:
+            - { name: GUARD_UID, value: "10003" }
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_ADMIN]
+          volumeMounts:
+            - { name: guard-run, mountPath: /run }
+        {{- end }}
+        {{- if .Values.engine.enabled }}
+        # Pose, dans le réseau du pod, les règles qui interdisent à l'uid 10004 (les harnais) le loopback, les réseaux privés et les
+        # métadonnées du fournisseur ; Internet et le DNS restent ouverts. S'il échoue, le pod reste en Init. La chaîne est celle du
+        # composant `mcp` (NEO-MCP-GUARD) : avec les deux composants, elle porte les deux uid.
+        - name: net-guard-engine
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/neo-net-guard]
+          env:
+            - { name: GUARD_UID, value: "10004" }
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+              add: [NET_ADMIN]
+          volumeMounts:
+            - { name: engine-guard-run, mountPath: /run }
+        # Installe la CLI du harnais POUR l'uid 10004, là où le démon la cherche ($WORK/npm/bin). ÉPINGLEZ la version
+        # (`@anthropic-ai/claude-code@X.Y.Z`) : sans numéro, chaque démarrage du pod prend la dernière publiée.
+        - name: engine-cli
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/bin/sh, -c]
+          args:
+            - 'npm install -g --prefix /var/lib/neo-engine/npm --no-audit --no-fund $ENGINE_NPM_PACKAGES'
+          env:
+            - { name: ENGINE_NPM_PACKAGES, value: {{ .Values.engine.npmPackages | quote }} }
+            - { name: HOME, value: /var/lib/neo-engine }
+            - { name: npm_config_cache, value: /tmp/npm-cache }
+          securityContext:
+            runAsUser: 10004
+            runAsGroup: 10001
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: engine-state, mountPath: /var/lib/neo-engine }
+            - { name: engine-tmp, mountPath: /tmp }
+        {{- end }}
+      containers:
+        - name: neo
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          {{- if .Values.postgresHa.enabled }}
+          env:
+            - name: NEO_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgresHa.existingSecret }}
+                  key: url
+          {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ include "neo.llmSecret" . }}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            {{- if .Values.tools.enabled }}
+            - { name: tools-run, mountPath: /run/neo }
+            {{- end }}
+            {{- if .Values.mcp.enabled }}
+            - { name: mcp-run, mountPath: /run/neo-mcp }
+            {{- end }}
+            {{- if .Values.engine.enabled }}
+            - { name: engine-run, mountPath: /run/neo-engine }
+            {{- end }}
+          # Le serveur n'écoute qu'en loopback : le kubelet ne l'atteint pas par le réseau, d'où `exec`.
+          startupProbe:
+            exec:
+              command: [curl, -fsS, --max-time, "3", -o, /dev/null, "http://127.0.0.1:9119/api/{{ if .Values.postgresHa.enabled }}health{{ else }}status{{ end }}"]
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            exec:
+              command: [curl, -fsS, --max-time, "3", -o, /dev/null, "http://127.0.0.1:9119/api/{{ if .Values.postgresHa.enabled }}health{{ else }}status{{ end }}"]
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command: [curl, -fsS, --max-time, "3", -o, /dev/null, "http://127.0.0.1:9119/api/status"]
+            periodSeconds: {{ if .Values.postgresHa.enabled }}5{{ else }}10{{ end }}
+        {{- if eq .Values.variant "tailscale" }}
+        - name: tailscale
+          image: {{ .Values.tailscale.image }}
+          env:
+            - { name: TS_USERSPACE, value: "true" }
+            - { name: TS_STATE_DIR, value: /var/lib/tailscale }
+            - { name: TS_HOSTNAME, value: {{ .Values.tailscale.hostname | quote }} }
+            - { name: TS_SERVE_CONFIG, value: /etc/tailscale-serve/serve.json }
+            - name: TS_AUTHKEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.tailscale.existingSecret | default "neo-tailscale" }}
+                  key: TS_AUTHKEY
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: tailscale-state, mountPath: /var/lib/tailscale }
+            - { name: tailscale-serve, mountPath: /etc/tailscale-serve, readOnly: true }
+        {{- end }}
+        {{- if eq .Values.variant "ingress" }}
+        - name: oauth2-proxy
+          image: {{ .Values.sso.image }}
+          ports:
+            - { name: http, containerPort: 4180 }
+          env:
+            - { name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4180" }
+            - { name: OAUTH2_PROXY_UPSTREAMS, value: "http://127.0.0.1:9119" }
+            # Fait confiance aux X-Forwarded-Proto/Host de l'Ingress (URL de redirection, cookie « secure »).
+            - { name: OAUTH2_PROXY_REVERSE_PROXY, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_SECURE, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_HTTPONLY, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_SAMESITE, value: lax }
+            # Va droit à l'IdP au lieu d'afficher une page « Se connecter avec… ».
+            - { name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON, value: "true" }
+            # Pose X-Forwarded-User / -Email (remplacés, jamais repris du client) vers le serveur.
+            - { name: OAUTH2_PROXY_PASS_USER_HEADERS, value: "true" }
+            # INDISPENSABLE : retire des requêtes reçues les X-Forwarded-User/-Email envoyés par le client, avant de
+            # poser les siens (c'est la valeur par défaut ; la mettre à false laisserait n'importe qui se dire quelqu'un).
+            - { name: OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS, value: "true" }
+            - { name: OAUTH2_PROXY_SILENCE_PING_LOGGING, value: "true" }
+          envFrom:
+            - configMapRef:
+                name: neo-sso
+            - secretRef:
+                name: {{ .Values.secrets.sso.existingSecret | default "neo-sso" }}
+          securityContext:
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          readinessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /ping, port: http }
+            periodSeconds: 20
+        {{- end }}
+        {{- if .Values.tools.enabled }}
+        # Le démon d'outils : ses commandes tournent ICI, dans un conteneur à part (son système de fichiers, sans /data, sans
+        # les secrets du serveur), sous un autre uid (10002) et sans aucune capacité une fois lancé. Pour la raison de chaque
+        # droit : deploy/docker/tools-entrypoint.sh.
+        - name: tools
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/neo-tools-entrypoint]
+          # deny (défaut) : aucun réseau pour les commandes. allowlist : ajoutez des `args: [--network-allow, host:443, ...]`.
+          env:
+            - { name: TOOLS_NETWORK_MODE, value: {{ .Values.tools.network.mode | quote }} }
+          {{- if eq .Values.tools.network.mode "allowlist" }}
+          args:
+            {{- range .Values.tools.network.allow }}
+            - --network-allow
+            - {{ . | quote }}
+            {{- end }}
+          {{- end }}
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: true # exigé par Kubernetes avec CAP_SYS_ADMIN ; no_new_privs est posé par l'entrypoint
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: Unconfined
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              drop: [ALL]
+              add: [SYS_ADMIN, CHOWN, SETUID, SETGID, SETPCAP]
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 1Gi }
+          readinessProbe:
+            exec:
+              command: [test, -S, /run/neo/tools.sock]
+            periodSeconds: 10
+          volumeMounts:
+            - { name: tools-run, mountPath: /run/neo }
+            - { name: tools-work, mountPath: /var/lib/neo-tools }
+            - { name: tools-tmp, mountPath: /tmp }
+        {{- end }}
+        {{- if .Values.mcp.enabled }}
+        # Le démon MCP : son propre conteneur et son propre uid (10003), distincts du serveur ET du démon d'outils, car sa
+        # mémoire contient les secrets (`env`) de chaque serveur démarré. Il lance chaque serveur dans son sous-cgroup.
+        - name: mcp
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/neo-tools-entrypoint]
+          # `npx` et `uvx` sont dans l'image et acceptés (--allow-launchers) : un serveur MCP stdio se lance d'ordinaire par eux.
+          {{- if .Values.mcp.allowLaunchers }}
+          args: [--allow-launchers]
+          {{- end }}
+          env:
+            - { name: NEO_DAEMON, value: mcp }
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: true # exigé par Kubernetes avec CAP_SYS_ADMIN ; no_new_privs est posé par l'entrypoint
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: Unconfined
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              drop: [ALL]
+              add: [SYS_ADMIN, CHOWN, SETUID, SETGID, SETPCAP]
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 640Mi }
+          readinessProbe:
+            exec:
+              command: [test, -S, /run/neo-mcp/mcp.sock]
+            periodSeconds: 10
+          volumeMounts:
+            - { name: mcp-run, mountPath: /run/neo-mcp }
+            - { name: mcp-state, mountPath: /var/lib/neo-mcp }
+            - { name: mcp-tmp, mountPath: /tmp }
+        {{- end }}
+        {{- if .Values.engine.enabled }}
+        # Le démon des harnais : son propre conteneur et son propre uid (10004), distincts du serveur, du démon d'outils ET du démon
+        # MCP. Un harnais a sa propre boucle d'outils : il ne doit lire ni le coffre, ni la base, ni les autres sessions du serveur
+        # (volumes distincts, uid distinct). Chaque tour a son sous-cgroup. Pour lui ouvrir un dossier, ajoutez `--root nom:rw:/chemin`
+        # aux args et montez-le (écriture pour l'uid 10004).
+        - name: engine
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/neo-tools-entrypoint]
+          args: []
+          env:
+            - { name: NEO_DAEMON, value: engine }
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+            allowPrivilegeEscalation: true # exigé par Kubernetes avec CAP_SYS_ADMIN ; no_new_privs est posé par l'entrypoint
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: Unconfined
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              drop: [ALL]
+              add: [SYS_ADMIN, CHOWN, SETUID, SETGID, SETPCAP]
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1536Mi }
+          readinessProbe:
+            exec:
+              command: [test, -S, /run/neo-engine/engine.sock]
+            periodSeconds: 10
+          volumeMounts:
+            - { name: engine-run, mountPath: /run/neo-engine }
+            - { name: engine-state, mountPath: /var/lib/neo-engine }
+            - { name: engine-tmp, mountPath: /tmp }
+        {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: neo-data
+        - name: seed
+          configMap:
+            name: neo-config
+        {{- if eq .Values.variant "tailscale" }}
+        - name: tailscale-state
+          persistentVolumeClaim:
+            claimName: neo-tailscale-state
+        - name: tailscale-serve
+          configMap:
+            name: neo-tailscale-serve
+        {{- end }}
+        {{- if .Values.tools.enabled }}
+        - name: tools-run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        # Les espaces de travail des outils : perdus à la suppression du pod (le dépôt de l'agent, lui, est sur /data).
+        - name: tools-work
+          emptyDir: { sizeLimit: 2Gi }
+        - name: tools-tmp
+          emptyDir: { sizeLimit: 512Mi }
+        {{- end }}
+        {{- if .Values.mcp.enabled }}
+        - name: mcp-run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: mcp-state
+          emptyDir: { sizeLimit: 512Mi }
+        - name: mcp-tmp
+          emptyDir: { sizeLimit: 256Mi }
+        - name: guard-run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        {{- end }}
+        {{- if .Values.engine.enabled }}
+        - name: engine-run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: engine-state
+          emptyDir: { sizeLimit: 2Gi }
+        - name: engine-tmp
+          emptyDir: { sizeLimit: 256Mi }
+        - name: engine-guard-run
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        {{- end }}

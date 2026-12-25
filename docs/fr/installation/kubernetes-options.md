@@ -11,9 +11,8 @@ Cette page complète les deux modes d'installation sur Kubernetes : [accès par 
 | lancer des serveurs MCP locaux | [Serveurs MCP stdio](#serveurs-mcp-stdio) |
 | utiliser Claude Code ou Codex comme moteur | [Harnais externes](#harnais-externes-claude-code-codex) |
 | ne pas dépendre d'un seul pod | [Haute disponibilité](#haute-disponibilité-postgresql) |
-| reprendre une installation Hermes-rust | [Venir de Hermes-rust](#venir-de-hermes-rust) |
 
-Le déploiement utilise [kustomize](https://kustomize.io), intégré à `kubectl`. `deploy/kubernetes/base` est la partie commune et ne s'applique pas seule ; les options sont des *composants* dans `deploy/kubernetes/components`.
+Le déploiement est un chart [Helm](https://helm.sh), `deploy/helm/neo`, publié avec chaque version stable sous `oci://ghcr.io/nikkoakstd/charts/neo`. Ses réglages sont listés dans [`values.yaml`](../../../deploy/helm/neo/values.yaml) ; une installation par espace de noms.
 
 > Aucune de ces options n'a tourné sur un vrai cluster. Chaque section dit ce qui a été vérifié.
 
@@ -34,7 +33,7 @@ Le serveur n'écoute que sur l'adresse locale du pod (`127.0.0.1:9119`). Il ne c
 - **Tailscale** : `tailscale serve` pose `Tailscale-User-Login`. Ne jamais activer Tailscale Funnel.
 - **Ingress + SSO** : `oauth2-proxy` fait la connexion à l'IdP (OIDC, cookie chiffré), puis transmet les requêtes au
   serveur avec l'e-mail dans `X-Forwarded-Email` — après avoir **retiré** celui que le client aurait envoyé
-  (`OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS=true`, posé dans le manifeste ; ne le désactivez pas). Le serveur le lit parce que
+  (`OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS=true`, posé par le chart). Le serveur le lit parce que
   `auth.identity_header: x-forwarded-email` est réglé dans sa config.
 - Les données (`config.yaml`, base SQLite, mémoires, coffre chiffré) sont dans **un seul volume**, monté sur `/data`. Un seul pod tourne à la fois : SQLite n'admet qu'un écrivain.
 - Les sondes de santé lancent `curl` dans le conteneur, car le cluster ne peut pas joindre l'adresse locale du pod.
@@ -85,26 +84,22 @@ Faites un instantané du volume `neo-data` avec votre fournisseur de stockage, o
 
 ## Modèles derrière un proxy LiteLLM
 
-Si les modèles passent par le proxy LiteLLM de votre entreprise, déclarez-le dans `config.seed.yaml` (bloc `providers:`
-commenté, prêt à l'emploi) avec une **clé virtuelle** (`api_key_env`) ou, derrière un SSO, un **jeton de votre IdP** obtenu
+Si les modèles passent par le proxy LiteLLM de votre entreprise, déclarez-le dans `config.yaml` (le bloc `providers:` ; pour le poser dès l'installation, passez votre fichier entier avec `--set-file config=config.yaml`) avec une **clé virtuelle** (`api_key_env`) ou, derrière un SSO, un **jeton de votre IdP** obtenu
 par le flux OAuth « client credentials » (`oauth:`) : le serveur le demande, le renouvelle seul et ne le montre jamais.
-Dans les deux cas le secret va dans `llm.env` (`LITELLM_API_KEY` ou `LITELLM_CLIENT_SECRET`). Le pod doit pouvoir joindre
+Dans les deux cas le secret va dans le Secret des modèles (`neo-llm`) (`LITELLM_API_KEY` ou `LITELLM_CLIENT_SECRET`). Le pod doit pouvoir joindre
 le proxy et le point d'accès de jetons de l'IdP (une `NetworkPolicy` d'egress doit les laisser passer). Détails et recettes
 Okta, Entra ID, Keycloak : [config.md](../config.md), section `providers`.
 
 ## Activer les outils
 
-Sans outils, l'agent ne fait que discuter. Pour lui donner le shell, les fichiers, `execute_code` et `web_fetch`, ajoutez
-le **composant** `deploy/kubernetes/components/tools` à la variante choisie :
+Sans outils, l'agent ne fait que parler. Pour lui donner le shell, les fichiers, `execute_code` et `web_fetch`, mettez dans `values.yaml` :
 
-1. dans `tailscale/kustomization.yaml` ou `ingress/kustomization.yaml`, décommentez
-   `components: [../components/tools]` ;
-2. dans `config.seed.yaml`, décommentez le bloc `tools:` (`enabled: true`, `socket: /run/neo/tools.sock`). Sur un
-   volume **déjà initialisé**, le ConfigMap n'est plus relu : ajoutez ce bloc au `config.yaml` du volume
-   (`kubectl -n neo exec -it deploy/neo -c neo -- sh -c 'cat >> /data/config.yaml'`) ou depuis la WebUI,
-   puis redémarrez ;
-3. `kubectl apply -k deploy/kubernetes/<variante>`. L'image doit être celle de cette version : elle embarque
-   `neo-toolrunner`, `python3` et le script `neo-tools-entrypoint`.
+```yaml
+tools:
+  enabled: true
+```
+
+puis autorisez les pods privilégiés dans l'espace de noms (`kubectl label namespace neo pod-security.kubernetes.io/enforce=privileged --overwrite`) et appliquez : `helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml`. Sur un volume **déjà initialisé**, `config.yaml` n'est plus posé : ajoutez-y `tools: {enabled: true, socket: /run/neo/tools.sock}`, depuis l'interface web ou avec `kubectl exec`, puis redémarrez.
 
 Le pod reçoit alors un second conteneur, `tools`. Les commandes de l'agent tournent **là**, jamais dans le conteneur du
 serveur :
@@ -123,12 +118,12 @@ une, mais le conteneur `tools` paie un prix que le mode par défaut n'a pas :
 |---|---|
 | La socket n'est ouverte qu'au serveur (unité `.socket`) | Le démon vérifie l'uid de chaque pair (`SO_PEERCRED`, option `--peer-uid 10001`) : les commandes (uid 10002) et tout autre conteneur du pod sont refusés, même si les droits du fichier les laissaient passer. Sans cela, une commande pourrait appeler les outils **sans passer par les validations du serveur** |
 | Un cgroup v2 par commande (mémoire, processus, CPU), délégué par `Delegate=yes` | Le runtime monte `/sys/fs/cgroup` en lecture seule : l'entrypoint le remonte en écriture, le confie à l'uid 10002, puis abandonne toutes ses capacités (`setpriv`, jeu borné vidé, `no_new_privs`) |
-| Un espace de noms réseau vide par appel | Idem, et **obligatoire** : les commandes partagent le loopback du pod, donc le serveur (qui croit l'identité que le proxy lui transmet). Le réseau des commandes est donc `deny` (aucun accès) ou `allowlist` (`args: [--network-allow, api.example.com:443]` sur le conteneur), jamais `open`. Si le nœud refuse l'espace de noms, l'appel est refusé, pas lancé sans isolement |
+| Un espace de noms réseau vide par appel | Idem, et **obligatoire** : les commandes partagent le loopback du pod, donc le serveur (qui croit l'identité que le proxy lui transmet). Le réseau des commandes est donc `deny` (aucun accès) ou `allowlist` (`tools.network: {mode: allowlist, allow: [api.example.com:443]}`), jamais `open`. Si le nœud refuse l'espace de noms, l'appel est refusé, pas lancé sans isolement |
 | Pas de secret ni de `/data` visible des commandes | Conteneur à part : ni `/data`, ni le Secret `neo-llm`, ni le jeton du compte de service (désactivé) |
 
 Le conteneur `tools` demande donc :
 
-- l'espace de noms en **`pod-security.kubernetes.io/enforce: privileged`** (le composant le pose) : `CAP_SYS_ADMIN`
+- l'espace de noms en **`pod-security.kubernetes.io/enforce: privileged`** (à poser par vous, voir plus haut) : `CAP_SYS_ADMIN`
   pendant les premières millisecondes, `seccompProfile`/`appArmorProfile` à `Unconfined`, `allowPrivilegeEscalation: true`.
   À réserver à un espace de noms dédié ;
 - des nœuds en **cgroup v2** (le cas par défaut depuis Kubernetes 1.25 sur les distributions récentes) et dont le noyau
@@ -151,16 +146,11 @@ de noms et l'admission Pod Security sont à vérifier sur votre cluster avant de
 
 ## Serveurs MCP stdio
 
-Les serveurs MCP **HTTP** (`url:` dans `mcp_servers`) fonctionnent sans rien de plus : le serveur les appelle lui-même. Un
-serveur **stdio** est un programme local que le démon MCP (`neo-toolrunner --mcp`) lance et surveille. Le composant
-`deploy/kubernetes/components/mcp` ajoute ce démon au pod, **avec ou sans** le composant `tools` :
+Les serveurs MCP **HTTP** (`url:` dans `mcp_servers`) marchent sans rien de plus : le serveur les appelle lui-même. Un serveur **stdio** est un programme local que le démon MCP (`neo-toolrunner --mcp`) lance et surveille. `mcp.enabled: true` ajoute ce démon au pod, **avec ou sans** les outils :
 
-1. dans la variante choisie, décommentez `components: [../components/mcp]` ;
-2. dans `config.seed.yaml` (ou le `config.yaml` du volume, si le premier démarrage est passé), décommentez `mcp:`
-   (`enabled: true`, `socket: /run/neo-mcp/mcp.sock`) et déclarez vos serveurs dans `mcp_servers:` ;
-3. les secrets d'un serveur se référencent par `${NOM}` et se fournissent comme les clés des modèles : une ligne
-   `NOM=valeur` dans `llm.env` (le Secret `neo-llm`) ;
-4. `kubectl apply -k deploy/kubernetes/<variante>`.
+1. mettez `mcp: {enabled: true}` dans `values.yaml`, autorisez les pods privilégiés dans l'espace de noms, et appliquez (`helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml`) ;
+2. déclarez vos serveurs dans `mcp_servers:` de `config.yaml` (et, si le premier démarrage est passé, le bloc `mcp: {enabled: true, socket: /run/neo-mcp/mcp.sock, allow_launchers: true}`) ;
+3. les secrets d'un serveur s'écrivent `${NOM}` et se fournissent comme les clés des modèles : une clé `NOM` dans le Secret `neo-llm`.
 
 ```
  conteneur neo (uid 10001)                       conteneur mcp (uid 10003, sans aucune capacité)
@@ -183,14 +173,14 @@ jamais de serveur MCP sans garde. Ce n'est pas un filtrage de sortie par destina
 ajoutez une `NetworkPolicy` d'egress.
 
 **Les commandes des serveurs.** L'image embarque `node`, `npm`, `npx`, `uv`, `uvx` et `python3` (versions : arguments de
-construction `NODE_VERSION` et `UV_VERSION`), et le composant lance le démon avec `--allow-launchers` : un serveur se déclare
+construction `NODE_VERSION` et `UV_VERSION`), et le chart lance le démon avec `--allow-launchers` : un serveur se déclare
 tel quel, par exemple `command: npx` + `args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]`, ou `command: uvx` +
 `args: ["mcp-server-fetch"]`. Ajoutez `allow_launchers: true` au bloc `mcp:` de `config.yaml` (le serveur applique aussi la
 règle). Ces lanceurs téléchargent le paquet à chaque démarrage du pod (caches dans un `emptyDir` de 512 Mi) : le démon n'a
 donc besoin que d'un accès sortant au registre, et un serveur dont vous voulez figer la version s'écrit `paquet@1.2.3`.
 Un serveur qui a besoin d'autre chose (Go, Java...) demande une image dérivée (`FROM` la vôtre).
 
-**Mêmes exigences que les outils** : espace de noms `privileged` (posé par le composant), nœuds en cgroup v2 ; en plus, un
+**Mêmes exigences que les outils** : espace de noms `privileged` (posé par vous), nœuds en cgroup v2 ; en plus, un
 noyau qui fournit `iptables` (nf_tables ou legacy) et le droit `NET_ADMIN` pour l'initContainer. **Contrôler** :
 `kubectl -n neo logs deploy/neo -c mcp` ne doit pas dire « no MCP server can start (mcp_cgroup_failed) » ;
 `-c net-guard` (initContainer, `--previous` n'est pas nécessaire) affiche les deux lignes « net-guard: … ». Même réserve que
@@ -199,64 +189,25 @@ jetable, connexions refusées pour l'uid 10003 et acceptées pour 10001), pas le
 
 ## Harnais externes (Claude Code, Codex...)
 
-Sans rien de plus, un harnais externe est lancé par le serveur, sous son uid, et seul un administrateur peut s'en servir. Le composant
-`deploy/kubernetes/components/engine` ajoute au pod le démon `neo-toolrunner --engine` dans **son propre conteneur et son propre uid (10004)**,
-distincts du serveur (10001), du démon d'outils (10002) et du démon MCP (10003), avec leurs volumes, leur sous-cgroup par tour et un garde réseau
-(`net-guard-engine`, initContainer : ni le loopback du pod, ni les réseaux privés, ni les métadonnées du fournisseur ; Internet reste ouvert) :
+Sans rien de plus, un harnais externe est lancé par le serveur, sous son uid, et seul un administrateur peut s'en servir. `engine.enabled: true` ajoute au pod le démon `neo-toolrunner --engine` dans **son propre conteneur avec son propre uid (10004)**, distinct du serveur (10001), du démon d'outils (10002) et du démon MCP (10003), avec leurs volumes, leur sous-cgroup par tour et un garde réseau (`net-guard-engine`, initContainer : ni loopback du pod, ni réseaux privés, ni métadonnées du fournisseur ; Internet reste ouvert) :
 
-1. dans la variante choisie, décommentez `components: [../components/engine]` ;
-2. dans `config.yaml`, ajoutez `engines: {sandbox: true, socket: /run/neo-engine/engine.sock}` (et `allow_operators: true` pour les opérateurs) ;
-3. **épinglez la version de la CLI** : l'initContainer `engine-cli` fait `npm install -g` de `ENGINE_NPM_PACKAGES` (défaut `@anthropic-ai/claude-code`,
-   sans numéro : chaque démarrage du pod prend la dernière publiée) ; remplacez-le par `@anthropic-ai/claude-code@X.Y.Z` ;
-4. pour donner un dossier à un harnais, ajoutez `--root nom:rw:/chemin` aux `args` du conteneur `engine` et montez-le en écriture pour l'uid 10004 ;
-   sans racine, un harnais n'a qu'un espace privé par session.
+1. mettez `engine: {enabled: true}` dans `values.yaml`, autorisez les pods privilégiés dans l'espace de noms, et appliquez (`helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml`) ;
+2. sur un volume initialisé, ajoutez `engines: {sandbox: true, socket: /run/neo-engine/engine.sock}` à `config.yaml` (et `allow_operators: true` pour les opérateurs) ;
+3. **épinglez la version de la CLI** : `engine.npmPackages: "@anthropic-ai/claude-code@X.Y.Z"` (sans numéro, chaque démarrage du pod prend la dernière publiée).
 
-Comme `tools` et `mcp`, le conteneur démarre en root avec `CAP_SYS_ADMIN` pour déléguer le cgroup, puis abandonne tout : le namespace passe en
-`privileged`. **Non vérifié sur un cluster** (voir `docs/fr/contributing/security/threat-model-engine.md`, « Vérifications faites et non faites »).
+Le chart ne propose pas de dossiers supplémentaires aux harnais : chaque session n'a que son espace privé. Comme `tools` et `mcp`, le conteneur démarre en root avec `CAP_SYS_ADMIN` pour déléguer le cgroup, puis abandonne tout. **Pas vérifié sur un cluster** (voir [le modèle de menaces des harnais](../contributing/security/threat-model-engine.md)).
 
 ## Haute disponibilité (PostgreSQL)
 
 Par défaut le déploiement tourne avec **un seul pod** (`replicas: 1`, stratégie `Recreate`) : SQLite n'a qu'un écrivain.
-Le composant `deploy/kubernetes/components/postgres-ha` passe la base sur PostgreSQL et fait tourner **deux pods**, un
+`postgresHa.enabled: true` passe la base sur PostgreSQL et fait tourner **deux pods**, un
 actif et un standby qui prend le relais en quelques secondes :
 
-1. créez le Secret `neo-postgres` (clé `url` : `postgres://…?sslmode=require`, modèle dans `secret.example.yaml`) ;
-2. ajoutez `database: {url_env: NEO_DATABASE_URL}` à `config.seed.yaml` (ou au `config.yaml` du volume) ;
-3. dans la variante choisie, ajoutez `../components/postgres-ha` à `components:`, puis `kubectl apply -k`.
+1. créez le Secret `neo-postgres` : `kubectl -n neo create secret generic neo-postgres --from-literal=url='postgres://…?sslmode=require'` ;
+2. mettez `postgresHa: {enabled: true}` dans `values.yaml`, puis `helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml` ;
+3. sur un volume initialisé, ajoutez `database: {url_env: NEO_DATABASE_URL}` à `config.yaml`.
 
 Le volume de données passe en **ReadWriteMany** (StorageClass NFS, EFS, Azure Files...), les sondes suivent le rôle du
 pod (seul l'actif est prêt) et un `PodDisruptionBudget` garde un pod pendant les maintenances. Préférez la variante
 Ingress. Une installation existante se copie avec `neo db copy-to-postgres`. Détails, délais de bascule et limites :
 [`high-availability.md`](../high-availability.md).
-
-## Venir de Hermes-rust
-
-Avant la version 1.0, les manifestes créaient l'espace de noms `hermes-rust` et les volumes `hermes-data` et
-`hermes-tailscale-state`. Un volume ne change pas d'espace de noms : le composant `from-hermes` garde l'ancien espace et ses
-volumes, et ne renomme que le reste.
-
-1. **Sauvegarder** le volume `hermes-data` (instantané, ou `kubectl cp` de `/data`).
-2. Dans le `kustomization.yaml` de votre variante :
-
-   ```yaml
-   namespace: hermes-rust
-   components:
-     - ../components/from-hermes
-   ```
-
-   Reprenez-y votre image et vos autres composants. `llm.env`, `tailscale.env` et `sso.env` ne changent pas : les noms
-   `HERMES_*` sont toujours lus.
-3. **Supprimer l'ancien déploiement**, sans les volumes, puis appliquer :
-
-   ```bash
-   kubectl -n hermes-rust delete deployment hermes-rust
-   kubectl -n hermes-rust delete ingress,service hermes-rust --ignore-not-found   # mode Ingress
-   kubectl apply -k deploy/kubernetes/tailscale     # ou ingress
-   kubectl -n hermes-rust logs deploy/neo -c neo    # « renamed from hermes: … hermes.db is now … neo.db »
-   ```
-
-Ne supprimez jamais l'espace de noms `hermes-rust` : ses volumes partiraient avec lui. En mode Tailscale, l'appareil prend le
-nom `neo`, donc une nouvelle adresse `https://neo.…ts.net` ; pour garder l'ancienne, laissez `TS_HOSTNAME: hermes-rust` dans
-`tailscale/deployment-patch.yaml`.
-
-Les manifestes produits ont été vérifiés avec `kustomize build` ; la reprise n'a pas été jouée sur un vrai cluster.

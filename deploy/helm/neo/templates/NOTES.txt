@@ -1,0 +1,18 @@
+neo {{ .Values.image.tag | default .Chart.AppVersion }} is being installed in "{{ .Release.Namespace }}".
+
+{{ if or .Values.tools.enabled .Values.mcp.enabled .Values.engine.enabled -}}
+The namespace must allow privileged pods:
+  kubectl label namespace {{ .Release.Namespace }} pod-security.kubernetes.io/enforce=privileged --overwrite
+{{- else -}}
+Recommended:
+  kubectl label namespace {{ .Release.Namespace }} pod-security.kubernetes.io/enforce=restricted --overwrite
+{{- end }}
+
+  kubectl -n {{ .Release.Namespace }} rollout status deploy/neo
+{{ if eq .Values.variant "tailscale" -}}
+Then open https://{{ .Values.tailscale.hostname }}.<your-tailnet>.ts.net
+{{- else -}}
+Then open https://{{ .Values.ingress.host }}
+{{- end }}
+
+config.yaml was only seeded on the first start: later changes are made in the web interface, or in /data/config.yaml.

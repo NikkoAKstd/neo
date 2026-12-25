@@ -130,7 +130,7 @@ Another program is also called `neo` (a rain of code for the terminal). If it is
 
 ### On Kubernetes, in Docker Sandboxes
 
-A volume does not change its name by itself: see [Coming from Hermes-rust (Kubernetes)](installation/kubernetes-options.md#coming-from-hermes-rust) and [Coming from Hermes-rust (Docker Sandboxes)](installation/docker-sandboxes.md#coming-from-hermes-rust).
+A volume does not change its name by itself: see [Coming from Hermes-rust (Docker Sandboxes)](installation/docker-sandboxes.md#coming-from-hermes-rust).
 
 ### What still works under the old name
 

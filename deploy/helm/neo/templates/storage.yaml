@@ -1,0 +1,36 @@
+# Les données de neo (config.yaml, base, mémoires, coffre chiffré). `helm uninstall` les GARDE (resource-policy) : les
+# supprimer est un geste à part (`kubectl delete pvc`).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: neo-data
+  labels: {{- include "neo.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [{{ if .Values.postgresHa.enabled }}ReadWriteMany{{ else }}ReadWriteOnce{{ end }}]
+  {{- with .Values.storage.className }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.size }}
+{{- if eq .Values.variant "tailscale" }}
+---
+# L'état de Tailscale (la clé du nœud) : un volume à part, que seul le conteneur tailscale monte.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: neo-tailscale-state
+  labels: {{- include "neo.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.storage.className }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: 100Mi
+{{- end }}

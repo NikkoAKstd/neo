@@ -753,7 +753,7 @@ engines:
 - With `sandbox: true`, the provider's `command:` is a **bare name** (`claude`) that the daemon looks for in its own folders; the CLI installed from the application (under the server's data) is not used. Install it for the uid `neo-engine` (see `deploy/neo-engine.service`).
 - The working folder is a root declared **`rw`** to the daemon (`/etc/neo/engine-roots`, or `--root`) that matches the session's `cwd`, otherwise a private space per session. A `ro` root is refused to the harness.
 - `limits.timeout_secs` is capped at 7200 s in this mode (0 means 7200 s); `limits.memory_mb` sets `NODE_OPTIONS` and the sub-cgroup takes four times that (at least 1 GiB).
-- Installation: `sudo deploy/install.sh --engine` (VPS), component `deploy/kubernetes/components/engine` (Kubernetes). Threat model, limits and what has not been verified: [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French).
+- Installation: `sudo deploy/install.sh --engine` (VPS), `engine.enabled: true` of the Helm chart (Kubernetes). Threat model, limits and what has not been verified: [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French).
 
 ---
 

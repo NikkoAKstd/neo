@@ -208,6 +208,27 @@ jobs:
     with:
       tag: ${{ needs.plan.outputs.tag }}
 
+  # Chart Helm (oci://ghcr.io/<propriétaire>/charts/neo), versions stables seulement, après l'image qu'il désigne.
+  chart:
+    needs: [plan, image]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm package deploy/helm/neo --version "$VERSION" --app-version "$VERSION" -d dist
+          helm push "dist/neo-$VERSION.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+
   # Extension VS Code : un .vsix joint à la release déjà publiée ; comme macOS, jamais bloquant.
   vscode:
     needs: [plan, linux]
