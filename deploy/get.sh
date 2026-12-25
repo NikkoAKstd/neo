@@ -85,10 +85,25 @@ gh_curl() {
 
 if [ -n "$TAG" ]; then WHICH=tags/$TAG; else WHICH=latest; fi
 release_json() { gh_curl -H "Accept: application/vnd.github+json" "$API/repos/$1/releases/$WHICH"; }
-if ! JSON=$(release_json "$REPO" 2>/dev/null); then
+# GitHub refuse un jeton expiré (401) même pour un dépôt public : second essai sans jeton.
+find_release() { # DÉPÔT
+    JSON=$(release_json "$1" 2>/dev/null) && return 0
+    [ -n "$TOKEN" ] || return 1
+    local kept=$TOKEN
+    TOKEN=
+    if JSON=$(release_json "$1" 2>/dev/null); then
+        info "Jeton GitHub refusé (expiré ?) : ignoré, le dépôt est public"
+        return 0
+    fi
+    TOKEN=$kept
+    return 1
+}
+if ! find_release "$REPO"; then
+    ASKED=$REPO
     [ "$REPO" != NikkoAKstd/neo ] || REPO=$OLD_REPO
-    JSON=$(release_json "$REPO") ||
-        die "release introuvable ($REPO, ${TAG:-dernière}) : dépôt privé sans jeton (GH_TOKEN, gh auth login), ou pas de release"
+    if [ "$REPO" = "$ASKED" ] || ! find_release "$REPO"; then
+        die "release introuvable ($ASKED, ${TAG:-dernière}) : pas de réseau, pas de release, ou dépôt privé sans jeton valable (GH_TOKEN, gh auth login)"
+    fi
 fi
 LATEST=$(printf '%s\n' "$JSON" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
 [ -n "$LATEST" ] || die "réponse GitHub inattendue"
