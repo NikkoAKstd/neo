@@ -1800,7 +1800,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "neo-cli"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "async-trait",
  "axum",
@@ -1838,7 +1838,7 @@ dependencies = [
 
 [[package]]
 name = "neo-core"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1862,7 +1862,7 @@ dependencies = [
 
 [[package]]
 name = "neo-desktop"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "core-foundation",
  "core-graphics",
@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "neo-extensions"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "async-trait",
  "axum",
@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "neo-plugins"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "libc",
  "neo-store",
@@ -1911,7 +1911,7 @@ dependencies = [
 
 [[package]]
 name = "neo-protocol"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "neo-testkit",
  "serde",
@@ -1920,7 +1920,7 @@ dependencies = [
 
 [[package]]
 name = "neo-server"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "neo-store"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -1996,7 +1996,7 @@ dependencies = [
 
 [[package]]
 name = "neo-testkit"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "axum",
  "bytes",
@@ -2009,7 +2009,7 @@ dependencies = [
 
 [[package]]
 name = "neo-tools"
-version = "1.13.0"
+version = "1.14.0-rc.3"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
