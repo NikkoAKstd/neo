@@ -45,7 +45,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       previous: ${{ steps.plan.outputs.previous }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # les tags et les titres des commits
       - id: plan
@@ -60,7 +60,7 @@ jobs:
     permissions:
       contents: write # créer la release et y joindre les archives
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # `git describe` nomme l'archive d'après le tag
 
@@ -82,7 +82,7 @@ jobs:
           targets: x86_64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@v2
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
@@ -122,7 +122,7 @@ jobs:
           tar tzf "$a" | grep -E '(^|/)(install.sh|VERSION|SHA256SUMS|bin/neo-server|bin/neo|web/index.html)$'
           tar xzOf "$a" VERSION
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: neo-linux
           path: dist/*
@@ -159,10 +159,10 @@ jobs:
       run:
         working-directory: editors/vscode
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.tag }} # le commit « release: », avec le bon numéro
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -185,7 +185,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.tag }} # vide à la main : la branche choisie
           fetch-depth: 0
@@ -193,7 +193,7 @@ jobs:
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
@@ -202,7 +202,7 @@ jobs:
         run: scripts/package-release-macos.sh --target aarch64-apple-darwin
       - name: Archive x86_64 (interface déjà construite)
         run: scripts/package-release-macos.sh --target x86_64-apple-darwin
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: neo-macos
           path: dist/*
