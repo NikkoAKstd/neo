@@ -141,7 +141,7 @@ async fn the_list_has_the_eight_static_groups_in_the_recorded_shape() {
     assert_eq!(by("memory")["tools"], json!(["memory"]));
     assert_eq!(
         by("delegation")["tools"],
-        json!(["delegate_task", "fan_out"])
+        json!(["delegate_task", "explore", "fan_out"])
     );
     assert_eq!(by("clarify")["tools"], json!(["clarify"]));
     assert_eq!(by("code_execution")["tools"], json!(["execute_code"]));

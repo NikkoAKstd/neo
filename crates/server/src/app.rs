@@ -873,6 +873,9 @@ impl AppState {
                 )));
             }
             registry.register(Box::new(DelegateTaskTool::new(sub.clone())));
+            registry.register(Box::new(crate::subagents::explore::ExploreTool::new(
+                sub.clone(),
+            )));
             if config.delegation.fan_out.enabled {
                 let service = Arc::new(crate::fan_out::FanOutService::new(
                     sub.clone(),

@@ -899,7 +899,7 @@ mod tests {
     #[test]
     fn a_file_is_validated() {
         let ready = parse(include_str!("../../../docs/examples/eval-tokens.yaml")).unwrap();
-        assert_eq!(ready.cases.len(), 4);
+        assert_eq!(ready.cases.len(), 5);
         assert_eq!(ready.cases[0].then.len(), 2);
         assert!(parse("cases:\n  - {name: a, message: hi}\n").is_ok());
         assert!(parse("cases: []\n").is_err());

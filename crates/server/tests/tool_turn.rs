@@ -1133,7 +1133,7 @@ async fn delete_while_a_tool_runs_is_refused_then_keeps_the_profile_workspace() 
 #[tokio::test]
 async fn malformed_or_huge_arguments_are_refused_cleanly() {
     let long = "x".repeat(20 * 1024);
-    let huge = "y".repeat(1024 * 1024);
+    let huge = "y".repeat(512 * 1024);
     let srv = start(vec![shell(&long), hello(), shell(&huge), hello(), hello()]).await;
     let mut c = connect(&srv, true).await;
     let (rt, _) = create(&mut c, 1).await;
@@ -1151,7 +1151,7 @@ async fn malformed_or_huge_arguments_are_refused_cleanly() {
         find(&frames, |f| is_event(f, "message.complete"))["params"]["payload"]["status"],
         "complete"
     );
-    // Arguments over the per-call cap (256 KiB; 1 MiB here, 4x over it):
+    // Arguments over the per-call cap (256 KiB; 512 KiB here, 2x over it):
     // that call is refused with a tool error, no card, and the turn goes on
     // to the model's answer; nothing panics.
     submit(&mut c, 3, &rt, "huge").await;

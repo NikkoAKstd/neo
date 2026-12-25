@@ -64,7 +64,7 @@ impl SessionRepo for Store {
             .into_iter()
             .map(|m| HistoryMessage {
                 role: m.role.as_str().to_string(),
-                content: m.content,
+                content: m.model_content().into_owned(),
                 interrupted: m.interrupted,
                 display_kind: m.display_kind,
                 tool_calls_json: m.tool_calls_json,
@@ -101,6 +101,12 @@ impl SessionRepo for Store {
         Store::compact_before(self, &SessionId(id.to_string()), keep_from, summary)
             .await
             .map(|n| usize::try_from(n).unwrap_or(0))
+            .map_err(map_err)
+    }
+
+    async fn prune_results(&self, id: &str, rows: &[usize]) -> Result<usize, RepoError> {
+        Store::prune_tool_results(self, &SessionId(id.to_string()), rows)
+            .await
             .map_err(map_err)
     }
 

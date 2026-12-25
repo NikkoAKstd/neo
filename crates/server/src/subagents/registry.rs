@@ -213,13 +213,14 @@ pub struct TaskSpec {
     pub context: Option<String>,
     /// Schéma JSON simple de la réponse, validé par `structured::check_schema`.
     pub schema: Option<Value>,
-    /// Toolsets the child is restricted to (`file`, `terminal`, `web`, `search`); `None`: every
+    /// Toolsets the child is restricted to (`read`, `file`, `terminal`, `web`, `search`); `None`: every
     /// tool a child may have. Only narrows: never a tool the child could not have had.
     pub toolsets: Option<Vec<String>>,
 }
 
 /// The tools of a child toolset (the names upstream's `delegate_task` uses).
-pub const CHILD_TOOLSETS: [(&str, &[&str]); 4] = [
+pub const CHILD_TOOLSETS: [(&str, &[&str]); 5] = [
+    ("read", &["read_file", "list_dir", "search_files"]),
     (
         "file",
         &[
@@ -926,6 +927,7 @@ impl SubagentRegistry {
                             .iter()
                             .find(|a| &a.name == name)
                             .cloned()
+                            .or_else(|| super::explore::built_in(name))
                             .ok_or_else(|| {
                                 let known: Vec<&str> =
                                     loaded.agents.iter().map(|a| a.name.as_str()).collect();
@@ -1517,6 +1519,7 @@ impl SubagentRegistry {
         let total = spent.iter().fold(usage, |mut t, (_, u)| {
             t.prompt += u.prompt;
             t.completion += u.completion;
+            t.cached += u.cached;
             t.cost_nusd += u.cost_nusd;
             t.calls += u.calls;
             t
@@ -1546,30 +1549,31 @@ impl SubagentRegistry {
         };
         log(format!("end: {}", status.as_str()));
         if let Some(store) = self.store.get() {
-            // The children's tokens count in the daily budget of the parent's profile, each attempt at its own
-            // model's price.
-            let profile = self
-                .profile_of(&c.info.parent)
-                .await
-                .unwrap_or_else(|| "default".into());
+            // The children's tokens are the parent session's: they count in its usage, in the daily budgets
+            // and in the reports, each attempt at its own model's price.
+            // A parent deleted meanwhile no longer has a usage, but the day's budget still counts them.
+            let parent = neo_store::SessionId(c.info.parent.clone());
+            let known = self.profile_of(&c.info.parent).await.is_some();
             for (m, u) in spent
                 .iter()
                 .chain(std::iter::once(&(model_used.clone(), usage)))
             {
-                if u.prompt + u.completion > 0 {
-                    let _ = store
-                        .ledger_add(
-                            &profile,
-                            m,
-                            Spent {
-                                input: u.prompt.into(),
-                                output: u.completion.into(),
-                                cached: u.cached.into(),
-                                cost_nusd: u.cost_nusd,
-                            },
-                        )
-                        .await;
+                if u.prompt + u.completion == 0 {
+                    continue;
                 }
+                let s = Spent {
+                    input: u.prompt.into(),
+                    output: u.completion.into(),
+                    cached: u.cached.into(),
+                    cost_nusd: u.cost_nusd,
+                };
+                let _ = if known {
+                    store
+                        .record_subagent_usage(&parent, m, u.calls.into(), s)
+                        .await
+                } else {
+                    store.ledger_add("default", m, s).await
+                };
             }
             let tools = self.update(&id, |_| {}).map_or(0, |i| i.tool_count as i64);
             let _ = store

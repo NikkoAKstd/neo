@@ -39,3 +39,13 @@ cases:
     expect:
       tools_called: [session_search]
       no_tool_errors: true
+
+  - name: question-over-many-files
+    message: |
+      Run exactly this command, then answer "ready":
+      mkdir -p token-check/app && for i in $(seq 1 40); do { seq 1 60 | sed "s/.*/def helper_${i}_&(x):\n    return x + &  # shared helper, nothing to see here\n/"; } > token-check/app/part_$i.py; done && printf 'from settings import GRACE\n\ndef may_retry(age):\n    return age < GRACE * 3\n' >> token-check/app/part_17.py && printf 'GRACE = 14\n' > token-check/app/settings.py
+    then:
+      - "In token-check/app, how is it decided that a retry is allowed? Do not run the code."
+      - "In one line: the file, the function, and the age, as a number, from which a retry is refused."
+    expect:
+      contains: ["part_17", "may_retry", "42"]

@@ -522,7 +522,7 @@ media:
     #  - { id: detourer, label: "Détourer le fond", url: "http://127.0.0.1:7000/api/remove", protocol: multipart, field: file, timeout_s: 120 }   # rembg : `rembg s`
     #  - { id: agrandir, label: "Agrandir ×4", url: "http://127.0.0.1:8001/upscale", protocol: raw, timeout_s: 300 }                              # protocol raw : l'image en corps de requête
 
-# --- Sous-agents (delegate_task). ---
+# --- Sous-agents (delegate_task, explore). ---
 delegation:
   max_children: 3                       # simultanés par session, 1..=5
   max_rounds: 50                        # tours d'outils par sous-agent, 1..=200
@@ -746,6 +746,7 @@ compression:
   threshold: 0.5                        # part de la fenêtre qui déclenche, 0.10..=0.95
   protect_last_turns: 2                 # derniers tours gardés tels quels, 1..=20
   min_messages_between: 8               # messages avant la compression suivante, 2..=200
+  prune_tool_results: true              # grands modèles (seuil ≥ 200 000 tokens) : les vieux résultats d'outils ne sont plus renvoyés au modèle, par gros paquets
   resume_idle_minutes: 0                # reprise économe : minutes d'inactivité après lesquelles un long historique est résumé avant le tour (0 = jamais, 0..=1440)
 
 # --- Harnais externes (providers engine-*) sous un uid dédié. Réservé à un humain (plancher de l'outil `config`). ---

@@ -909,6 +909,7 @@ impl SessionLayer {
             "text_to_speech",
             crate::agent_tools::PLUGIN_INSTALL,
             "delegate_task",
+            crate::subagents::explore::TOOL_NAME,
             neo_core::fan_out::TOOL,
             "cli_run",
             "process",

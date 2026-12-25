@@ -76,8 +76,8 @@ const GROUPS: [Group; 8] = [
     Group {
         name: "delegation",
         label: "Task Delegation",
-        description: "delegate_task, fan_out",
-        tools: &["delegate_task", "fan_out"],
+        description: "delegate_task, explore, fan_out",
+        tools: &["delegate_task", "explore", "fan_out"],
     },
 ];
 

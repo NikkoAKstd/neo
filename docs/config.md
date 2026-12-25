@@ -496,6 +496,15 @@ The table (`crates/core/src/effort_table.rs`) comes from [models.dev](https://mo
 
 During a turn's tool loop, the reasoning is sent back to OpenRouter, DeepSeek and Moonshot; it is not recorded.
 
+### `compression.prune_tool_results` — Lighter long conversations
+
+`true` by default. In a long conversation, most of what is sent again to the model at every call is old tool output: files read, command output, web pages. Once the conversation is large, neo replaces the old ones by one line in what the **model** reads; the latest stay whole, and you still see everything. The agent runs the tool again if it needs the content.
+
+- **In big batches, never one by one**: each removal makes the provider read the conversation again at full price once, so neo waits until a batch frees at least 32,000 tokens and 40% of the conversation.
+- **Large models only**: it acts when the summary threshold (`compression.threshold` × the model's window) is 200,000 tokens or more, for example a 1M window. Below, the summary is enough.
+- Never removed: what you wrote, the answers, edits, skills, sub-agent reports, MCP results.
+- With `compression.enabled: false`, nothing is removed.
+
 ### `compression.resume_idle_minutes` — Cheaper resumption
 
 0 by default (off), 0..=1440. When a conversation resumes after at least this number of minutes of inactivity (the provider's prompt cache has then expired) and its history exceeds about 8,000 tokens, it is summarized BEFORE the turn through the same path as `session.compress` (model `routing.compression`, latest turns kept), instead of being sent again in full at the full price.
@@ -554,6 +563,8 @@ Never for a scheduled task or a hidden turn, nor for a conversation served by an
 The tool is only offered to the agent if **you** wanted it: the session's switch (web interface: the model's button, under the effort; CLI: `/matrix` or `/effort`), or the words "Matrix mode" in your message, for that message only. Each agent is one more model call: `routing.delegation`'s cheap model and the daily budget apply. A single dispatch at a time per session; `max_children` does not limit it. These four keys are on the configuration floor (the agent cannot change them) and require a restart.
 
 **Resuming.** A sub-agent that was **interrupted** (including by a server restart), **failed** or **timed out** keeps its history: `delegate_task` action `continue` starts it again where it stopped, with its tools; a call left without an answer is reported to it as such. Nothing is started again by itself. Only the 50 most recent tasks keep a history; it disappears when the task succeeds or with the session.
+
+**Exploring.** To answer "where is this done?" or "how does this work?", the agent can hand the question to a read-only sub-agent (`explore` tool) that searches the files and returns only its answer with `file:line` references. What it opened does not fill the conversation. It runs on `routing.delegation`'s model and counts in `max_children`; its tokens count in the conversation's usage. A file `<data folder>/agents/explore.md` replaces it: see [custom agents](cli.md#custom-agents).
 
 ### `cron` — Scheduled tasks
 

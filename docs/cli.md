@@ -281,7 +281,7 @@ A file `<data folder>/agents/<name>.md` defines a **preset sub-agent** that `del
 ```markdown
 ---
 description: Reviews a diff without changing anything
-tools: [file, web]        # file, terminal, web, search; default: all
+tools: [file, web]        # read (files, no writing), file, terminal, web, search; default: all
 max_rounds: 12            # tool rounds at most (1 to tools.max_rounds); default: the global setting
 model: fast               # a model declared in config.yaml (or `auto`: routing by difficulty, see config.md); default: the sub-agents' one
 ---
@@ -291,6 +291,8 @@ You are a demanding reviewer. Look for bugs, not style. …
 The body is the role, added to the sub-agent's prompt. An agent can only **remove** tools (never add any; the task's `toolsets` narrow them further); approvals, the hard floor and the profile's policy apply as to any sub-agent. The name (`[a-z0-9_-]`, 40 characters at most) is the file's unless there is a `name` key. Limits: 32 agents, 16 KB per file.
 
 `neo agents` lists what is read and why a file is ignored; `neo agents new <name>` writes a template to fill in. An agent can also belong **to a profile**: `<data folder>/profiles/<profile>/agents/<name>.md` replaces the global agent of the same name for that profile. The model discovers them with `delegate_task {"action":"agents"}`.
+
+The name `explore` is that of the built-in agent that [answers questions about the files](config.md#delegation--sub-agents) (tools `read`, 25 rounds): a file `explore.md` replaces it, for example to give it a cheaper `model:`.
 
 ## Commit message: `neo commit`
 
@@ -369,7 +371,7 @@ neo eval cases.yaml --yolo --against before.json
 
 The table shows, for the cases played both times: cases passed, tokens, share read from the cache, cost, time, and the change of each. A case that no longer passes is named.
 
-[`eval-tokens.yaml`](examples/eval-tokens.yaml) is a ready-made set: a long code file, a long command output, a conversation, a tool looked up on demand. It writes only in the `token-check` folder of the workspace, hence `--yolo`. The models are really called, and billed. Answers vary from one run to the next: a change of a few percent means nothing.
+[`eval-tokens.yaml`](examples/eval-tokens.yaml) is a ready-made set: a long code file, a long command output, a conversation, a tool looked up on demand, a question spread over many files. It writes only in the `token-check` folder of the workspace, hence `--yolo`. The models are really called, and billed. Answers vary from one run to the next: a change of a few percent means nothing.
 
 ## Trying your accounts: `neo doctor --live`
 

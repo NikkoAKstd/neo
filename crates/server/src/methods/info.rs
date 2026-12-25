@@ -31,7 +31,7 @@ fn tools_info(tools_json: &str) -> Value {
             "text_to_speech" => "tts",
             "execute_code" => "code_execution",
             "clarify" => "clarify",
-            "delegate_task" | "fan_out" => "delegation",
+            "delegate_task" | "explore" | "fan_out" => "delegation",
             _ => "other",
         };
         map.entry(category)
