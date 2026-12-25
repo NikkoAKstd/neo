@@ -11,10 +11,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Agent, AgentEvent, HistoryMessage, RepoError, SessionSnapshot};
 use crate::context::{
-    estimate_row, plan_cut, summary_messages, summary_text, tail_has_real_user,
-    CompressionSettings, CutParams, TAIL_BUDGET_RATIO,
+    estimate_row, plan_cut, plan_prune, prune_items, prune_items_of_rows, summary_messages,
+    summary_text, tail_has_real_user, CompressionSettings, CutParams, PRUNE_FROM_THRESHOLD,
+    TAIL_BUDGET_RATIO,
 };
-use crate::llm::LlmError;
+use crate::llm::{ChatMessage, LlmError};
 use crate::tokens::MESSAGE_OVERHEAD_TOKENS;
 
 /// Après un échec du résumé, pas de nouvelle tentative automatique de la session avant ce délai
@@ -58,6 +59,13 @@ pub enum CompactionNote {
         /// Pourquoi l'appel du résumé a échoué ([`LlmError::log_cause`] : vocabulaire fixe, sans corps
         /// ni URL), quand c'est le modèle qui a échoué.
         cause: Option<String>,
+    },
+    /// De vieux résultats d'outils ne sont plus relus par le modèle.
+    Pruned {
+        session: String,
+        results: usize,
+        before_tokens: u64,
+        after_tokens: u64,
     },
 }
 
@@ -362,6 +370,43 @@ impl Agent {
                 Auto::Skipped
             }
         }
+    }
+
+    /// Retire de ce que le modèle relit un paquet de vieux résultats d'outils, s'il y en a assez pour
+    /// que cela rapporte ([`plan_prune`]). `body` : la requête en cours, sans le message système ; elle
+    /// décide, pour ne relire l'historique que lorsqu'il y a de quoi faire. Un échec ne gêne pas le tour.
+    pub(super) async fn prune_results(
+        &self,
+        session: &str,
+        body: &[ChatMessage],
+        threshold: u64,
+    ) -> bool {
+        // La taille n'est estimée que là où elle compte.
+        if threshold < PRUNE_FROM_THRESHOLD || plan_prune(&prune_items(body), threshold).is_none() {
+            return false;
+        }
+        let Ok(rows) = self.repo.history(session).await else {
+            return false;
+        };
+        let Some(old) = plan_prune(&prune_items_of_rows(&rows), threshold) else {
+            return false;
+        };
+        if !matches!(self.repo.prune_results(session, &old).await, Ok(n) if n > 0) {
+            return false;
+        }
+        let before_tokens = sum_rows(&rows);
+        let freed: u64 = old.iter().map(|&i| estimate_row(&rows[i])).sum();
+        let left: u64 = old
+            .iter()
+            .map(|&i| crate::tokens::estimate_text(&crate::context::pruned_text(&rows[i].content)))
+            .sum();
+        self.note(CompactionNote::Pruned {
+            session: session.to_owned(),
+            results: old.len(),
+            before_tokens,
+            after_tokens: before_tokens - freed + left,
+        });
+        true
     }
 
     fn note(&self, n: CompactionNote) {

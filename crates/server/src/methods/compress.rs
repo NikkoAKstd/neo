@@ -131,7 +131,7 @@ pub(super) fn tell_if_compressed(ctx: &Ctx, done: &Value) {
 fn to_row(m: &MessageRecord) -> neo_core::HistoryMessage {
     neo_core::HistoryMessage {
         role: m.role.as_str().to_owned(),
-        content: m.content.clone(),
+        content: m.model_content().into_owned(),
         interrupted: m.interrupted,
         display_kind: m.display_kind.clone(),
         tool_calls_json: m.tool_calls_json.clone(),

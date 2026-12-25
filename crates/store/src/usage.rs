@@ -289,7 +289,7 @@ impl Store {
         model: &str,
         spent: Spent,
     ) -> Result<()> {
-        self.record_side_usage(id, model, Some("router"), spent)
+        self.record_side_usage(id, model, Some("router"), 1, spent)
             .await
     }
 
@@ -301,7 +301,7 @@ impl Store {
         model: &str,
         spent: Spent,
     ) -> Result<()> {
-        self.record_side_usage(id, model, None, spent).await
+        self.record_side_usage(id, model, None, 1, spent).await
     }
 
     /// La réponse d'un modèle dans une comparaison (`compare.start`) : payée par la session, qu'on la
@@ -312,34 +312,49 @@ impl Store {
         model: &str,
         spent: Spent,
     ) -> Result<()> {
-        self.record_side_usage(id, model, None, spent).await
+        self.record_side_usage(id, model, None, 1, spent).await
     }
 
-    /// Un appel hors de la conversation ; avec `tier`, il compte aussi dans `routing_usage`.
+    /// Les `calls` appels d'un sous-agent : payés par la session qui l'a lancé, sans toucher à l'ancre de
+    /// son contexte (ce que le sous-agent a lu n'y est pas).
+    pub async fn record_subagent_usage(
+        &self,
+        parent: &SessionId,
+        model: &str,
+        calls: u64,
+        spent: Spent,
+    ) -> Result<()> {
+        self.record_side_usage(parent, model, None, calls, spent)
+            .await
+    }
+
+    /// Des appels hors de la conversation ; avec `tier`, il compte aussi dans `routing_usage`.
     async fn record_side_usage(
         &self,
         id: &SessionId,
         model: &str,
         tier: Option<&'static str>,
+        calls: u64,
         spent: Spent,
     ) -> Result<()> {
         let (id, model) = (id.0.clone(), model.to_owned());
         self.write(move |conn| {
             let (i, o) = (to_i64(spent.input), to_i64(spent.output));
             let (c, r) = (to_i64(spent.cost_nusd), to_i64(spent.cached));
+            let n = to_i64(calls);
             conn.execute(
                 "INSERT INTO session_usage (session_id, input, output, calls, cost_nusd, cached) \
-                 SELECT id, ?2, ?3, 1, ?4, ?5 FROM sessions WHERE id = ?1 \
+                 SELECT id, ?2, ?3, ?6, ?4, ?5 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(session_id) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 calls = calls + 1, cost_nusd = cost_nusd + ?4, cached = cached + ?5",
-                params![id, i, o, c, r],
+                 calls = calls + ?6, cost_nusd = cost_nusd + ?4, cached = cached + ?5",
+                params![id, i, o, c, r, n],
             )?;
             conn.execute(
                 "INSERT INTO session_model_usage (session_id, model, input, output, calls, cost_nusd, cached) \
-                 SELECT id, ?5, ?2, ?3, 1, ?4, ?6 FROM sessions WHERE id = ?1 \
+                 SELECT id, ?5, ?2, ?3, ?7, ?4, ?6 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(session_id, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 calls = calls + 1, cost_nusd = cost_nusd + ?4, cached = cached + ?6",
-                params![id, i, o, c, model, r],
+                 calls = calls + ?7, cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![id, i, o, c, model, r, n],
             )?;
             if let Some(tier) = tier {
                 conn.execute(
@@ -370,8 +385,7 @@ impl Store {
         .await
     }
 
-    /// Ajoute des tokens au registre du jour (appels d'un sous-agent, qui n'ont pas de ligne
-    /// `session_usage`).
+    /// Ajoute des tokens au registre du jour, sans session à qui les imputer.
     pub async fn ledger_add(&self, profile: &str, model: &str, spent: Spent) -> Result<()> {
         let (profile, model) = (profile.to_owned(), model.to_owned());
         self.write(move |conn| {

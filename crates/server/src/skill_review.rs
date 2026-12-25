@@ -570,6 +570,7 @@ mod tests {
             interrupted: false,
             display_kind: None,
             created_at: 0,
+            pruned: false,
         }
     }
 

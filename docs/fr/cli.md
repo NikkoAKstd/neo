@@ -269,7 +269,7 @@ Un fichier `<dossier de données>/agents/<nom>.md` définit un **sous-agent pré
 ```markdown
 ---
 description: Relit un diff sans rien modifier
-tools: [file, web]        # file, terminal, web, search ; défaut : tous
+tools: [file, web]        # read (fichiers, sans écriture), file, terminal, web, search ; défaut : tous
 max_rounds: 12            # tours d'outils au plus (1 à tools.max_rounds) ; défaut : le réglage global
 model: rapide             # un modèle déclaré dans config.yaml (ou `auto` : routage par difficulté, voir config.md) ; défaut : celui des sous-agents
 ---
@@ -277,6 +277,8 @@ Tu es un relecteur exigeant. Cherche les bogues, pas le style. …
 ```
 
 Le corps est le rôle, ajouté au prompt du sous-agent. Un agent ne peut que **retirer** des outils (jamais en ajouter ; les `toolsets` de la tâche réduisent encore) ; approbations, plancher dur et politique du profil s'appliquent comme à tout sous-agent. Le nom (`[a-z0-9_-]`, 40 caractères au plus) est celui du fichier sauf clé `name`. Limites : 32 agents, 16 Ko par fichier. `neo agents` liste ce qui est lu et pourquoi un fichier est ignoré ; `neo agents new <nom>` écrit un modèle à compléter. Un agent peut aussi être **propre à un profil** : `<dossier de données>/profiles/<profil>/agents/<nom>.md` remplace l'agent global du même nom pour ce profil. Le modèle les découvre avec `delegate_task {"action":"agents"}`.
+
+Le nom `explore` est celui de l'agent intégré qui [répond aux questions sur les fichiers](config.md#delegation--sous-agents) (outils `read`, 25 tours) : un fichier `explore.md` le remplace, par exemple pour lui donner un `model:` moins cher.
 
 ## Message de commit : `neo commit`
 
@@ -355,7 +357,7 @@ neo eval cas.yaml --yolo --against avant.json
 
 Le tableau donne, pour les cas joués les deux fois : cas réussis, tokens, part relue du cache, coût, durée, et l'écart de chacun. Un cas qui ne réussit plus est nommé.
 
-[`eval-tokens.yaml`](../examples/eval-tokens.yaml) est un jeu tout prêt : un long fichier de code, une longue sortie de commande, une conversation, un outil cherché à la demande. Il n'écrit que dans le dossier `token-check` de l'espace de travail, d'où `--yolo`. Les modèles sont vraiment appelés, et facturés. Les réponses varient d'un essai à l'autre : un écart de quelques pour cent ne veut rien dire.
+[`eval-tokens.yaml`](../examples/eval-tokens.yaml) est un jeu tout prêt : un long fichier de code, une longue sortie de commande, une conversation, un outil cherché à la demande, une question répartie sur beaucoup de fichiers. Il n'écrit que dans le dossier `token-check` de l'espace de travail, d'où `--yolo`. Les modèles sont vraiment appelés, et facturés. Les réponses varient d'un essai à l'autre : un écart de quelques pour cent ne veut rien dire.
 
 ## Essayer ses comptes : `neo doctor --live`
 

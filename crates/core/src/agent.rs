@@ -289,6 +289,13 @@ pub trait SessionRepo: Send + Sync {
         Err(RepoError::Other("compaction is not supported".into()))
     }
 
+    /// From now on the model reads [`crate::context::pruned_text`] instead of these rows (indices into
+    /// [`SessionRepo::history`], tool results only), and `history` returns that text for them; what the
+    /// person sees keeps the whole result. Returns how many changed. The default changes nothing.
+    async fn prune_results(&self, _id: &str, _rows: &[usize]) -> Result<usize, RepoError> {
+        Ok(0)
+    }
+
     /// The usage kept for the session (`None`: nothing recorded or not supported).
     async fn usage_state(&self, _id: &str) -> Result<Option<StoredUsage>, RepoError> {
         Ok(None)
@@ -2137,6 +2144,15 @@ impl Agent {
                     cfg.max_output,
                     cfg.settings.threshold,
                 );
+                // First what costs nothing: old tool results the model can ask for again.
+                let mut rewritten = cfg.settings.prune_tool_results
+                    && self
+                        .prune_results(session, &messages[sys_off..], threshold)
+                        .await;
+                if rewritten {
+                    rows_len = self.reread(session, &mut messages, sys_off).await?;
+                    anchor = None;
+                }
                 let (est, _) = estimate_with_anchor(
                     anchor,
                     &snap.system_prompt,
@@ -2154,15 +2170,22 @@ impl Agent {
                         compaction::Auto::Skipped => {}
                         compaction::Auto::Compressed => {
                             auto_done += 1;
-                            // The rows changed: what the model reads is rebuilt from the store,
-                            // and the provider's count no longer describes it.
-                            let history = self.repo.history(session).await?;
-                            rows_len = history.len();
+                            rewritten = true;
+                            rows_len = self.reread(session, &mut messages, sys_off).await?;
                             anchor = None;
-                            messages.truncate(sys_off);
-                            messages.extend(history_to_chat(history));
                         }
                     }
+                }
+                if rewritten {
+                    // The next replies are signed for the lighter conversation.
+                    thoughts.retain(|_, r| !r.tied_to_the_conversation());
+                    // The images of a result that is gone go with it.
+                    shown.retain(|(id, _)| {
+                        messages.iter().any(|m| {
+                            m.tool_call_id.as_deref() == Some(id)
+                                && !crate::context::is_pruned(&m.content)
+                        })
+                    });
                 }
             }
             let offer = !tool_defs.is_empty() && !capped;
@@ -2394,6 +2417,21 @@ impl Agent {
             rounds += 1;
             capped = over_cap;
         }
+    }
+
+    /// The rows changed (summary, old results removed): what the model reads after the system message
+    /// is rebuilt from the store. The provider's last count no longer describes it. Returns the rows.
+    async fn reread(
+        &self,
+        session: &str,
+        messages: &mut Vec<ChatMessage>,
+        sys_off: usize,
+    ) -> Result<usize, AgentError> {
+        let history = self.repo.history(session).await?;
+        let rows = history.len();
+        messages.truncate(sys_off);
+        messages.extend(history_to_chat(history));
+        Ok(rows)
     }
 
     /// Streams one model call. Text and reasoning are forwarded as they come;

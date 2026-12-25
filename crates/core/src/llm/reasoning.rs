@@ -25,6 +25,22 @@ pub struct Reasoning {
 }
 
 impl Reasoning {
+    /// Ses blocs signés ne valent-ils que pour la conversation où ils ont été écrits ? Les Claude depuis la
+    /// version 5 refusent la requête (400) si un message d'avant a changé. Les Claude 4 et antérieurs ne
+    /// regardent pas la conversation mais réclament le bloc ; les autres fournisseurs aussi.
+    pub(crate) fn tied_to_the_conversation(&self) -> bool {
+        let claude = self.model.rsplit('/').next().unwrap_or("");
+        let Some(rest) = claude.strip_prefix("claude-") else {
+            return false;
+        };
+        let version: String = rest
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
+        !self.details.is_empty() && version.parse().map_or(true, |v: u32| v >= 5)
+    }
+
     pub(crate) fn push_text(&mut self, delta: &str) {
         if self.text.len() + delta.len() <= MAX_REASONING_BYTES {
             self.text.push_str(delta);
@@ -613,6 +629,36 @@ mod tests {
             json!([{"type": "reasoning.text", "index": 0, "text": "why", "signature": "s"}])
         );
         assert!(m.get("reasoning").is_none());
+    }
+
+    #[test]
+    fn only_a_recent_claude_ties_its_reasoning_to_the_conversation() {
+        let tied = |model: &str, signed: bool| {
+            Reasoning {
+                model: model.into(),
+                details: signed
+                    .then(|| json!({"type": "reasoning.text", "signature": "s"}))
+                    .into_iter()
+                    .collect(),
+                ..Reasoning::default()
+            }
+            .tied_to_the_conversation()
+        };
+        for m in [
+            "anthropic/claude-opus-5.6",
+            "claude-sonnet-5-5",
+            "claude-fable-6",
+        ] {
+            assert!(tied(m, true), "{m}");
+        }
+        for m in [
+            "anthropic/claude-haiku-4.5",
+            "anthropic/claude-3.7-sonnet",
+            "google/gemini-3-pro",
+        ] {
+            assert!(!tied(m, true), "{m}");
+        }
+        assert!(!tied("claude-opus-5-6", false));
     }
 
     #[test]

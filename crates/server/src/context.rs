@@ -69,6 +69,14 @@ pub fn observer(log: crate::log::Logger) -> neo_core::CompactionObserver {
                 "compression failed session={session} class={class}{cause}"
             ))
         }
+        neo_core::CompactionNote::Pruned {
+            session,
+            results,
+            before_tokens,
+            after_tokens,
+        } => log.info(&format!(
+            "old tool results removed session={session} results={results} tokens={before_tokens}->{after_tokens}"
+        )),
     }
     })
 }

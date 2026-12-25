@@ -487,6 +487,40 @@ impl Store {
         Ok(removed)
     }
 
+    /// The model no longer reads these tool results (indices into the messages of the session, other
+    /// rows are left alone); their text is kept for the person. The usage anchor is cleared (the
+    /// next request is smaller). Returns how many changed.
+    pub async fn prune_tool_results(&self, id: &SessionId, rows: &[usize]) -> Result<usize> {
+        let msgs = self.load_messages(id).await?;
+        let ids: Vec<i64> = rows
+            .iter()
+            .filter_map(|&i| msgs.get(i))
+            .filter(|m| m.role == crate::Role::Tool && !m.pruned)
+            .map(|m| m.id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let id = id.0.clone();
+        self.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut changed = 0;
+            for m in &ids {
+                changed += tx.execute(
+                    "UPDATE messages SET pruned = 1 WHERE id = ?1 AND session_id = ?2",
+                    params![m, id],
+                )?;
+            }
+            tx.execute(
+                "UPDATE session_usage SET anchor_rows = NULL WHERE session_id = ?1",
+                params![id],
+            )?;
+            tx.commit()?;
+            Ok(changed)
+        })
+        .await
+    }
+
     /// Conversations whose messages hold every word of `query`, most recently active first, one
     /// row per conversation. Hidden sessions and messages never match. `profile: None` searches
     /// every profile; `exclude_sources` leaves out sessions of those sources.
