@@ -155,6 +155,8 @@ Référence : [`config.md`](../config.md).
 
 Changer un réglage ne touche donc que les sessions **suivantes**. C'est voulu : le début du prompt reste identique d'un tour à l'autre, ce qui préserve le cache des fournisseurs, et une session ne gagne pas de droits en cours de route.
 
+Tout ce qui change d'un tour à l'autre (souvenirs rappelés, mode plan, annonce d'une limite) va dans `ChatRequest.notes`, écrit après la partie en cache, jamais dans le message système : un caractère modifié au début, et le fournisseur refacture toute la conversation au plein tarif. `crates/core/tests/prompt_cache.rs` rejoue ce cache et échoue si une nouvelle note le casse.
+
 ## 8. Mode Code (`crates/server/src/code/`)
 
 Une session de code est liée à un dépôt GitHub ou GitLab, une branche et un environnement. Son dossier est jetable.

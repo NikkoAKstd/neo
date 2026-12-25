@@ -293,6 +293,8 @@ There is no `kind` per vendor, only a generic mechanism.
 | `max_rounds` | `usize` | `50` | Tool rounds at most per turn (1..200) |
 | `max_turn_s` | `u64` | `1800` | Maximum duration of a turn (s) before it is cancelled ("turn exceeded the maximum duration"), 60..14400: a protection, not a constraint. The time spent waiting for an approval counts. Applied when the server restarts |
 | `shell.timeout_s` | `u32` | `60` | Time limit of a shell command (1..300) |
+| `shell.compact_output` | `bool` | `true` | Shortens the output of common commands (tests, builds, git…) before the model reads it, with rtk when it is installed. See [compact-output.md](administration/compact-output.md) |
+| `lazy` | `Vec<String>` | five tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `cronjob_manage`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |
 | `allow.always` | `Vec<String>` | `[]` | Approvals granted for good (64 at most). Filled by "always" on a card; each key is worth one exact action, **including in scheduled tasks**, with nobody in front of the screen |
 
 Host folders (`tools.roots`): [host-folders.md](administration/host-folders.md). Network and packages (`tools.network`, `tools.packages`): [network-and-packages.md](administration/network-and-packages.md). One daemon per profile (`tools.profile_socket`): [isolated-tools.md](administration/isolated-tools.md).

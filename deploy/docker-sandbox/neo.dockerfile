@@ -27,6 +27,7 @@ COPY --from=oauth2-proxy /bin/oauth2-proxy /usr/local/bin/oauth2-proxy
 COPY --chmod=0755 files/bin/neo-server files/bin/neo-toolrunner /usr/local/bin/
 COPY --chmod=0755 files/bin/neo /usr/local/libexec/neo/neo
 COPY files/web /usr/local/share/neo/web
+COPY files/rtk /usr/local/libexec/neo/rtk
 COPY --chmod=0755 rootfs/bin/ files/libexec/neo-tools-entrypoint /usr/local/bin/
 COPY --chmod=0755 rootfs/libexec/ /usr/local/libexec/neo/
 COPY rootfs/share/ /usr/local/share/neo-sandbox/

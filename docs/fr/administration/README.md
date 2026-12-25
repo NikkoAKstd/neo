@@ -9,6 +9,7 @@ Ces pages s'adressent à la personne qui a l'accès root du serveur. Elles suppo
 | limiter le réseau des commandes, permettre `pip install` | [Réseau et paquets](network-and-packages.md) |
 | brancher des serveurs MCP locaux | [Serveurs MCP](mcp-servers.md) |
 | laisser l'agent se servir de `gh` et de `git` avec un jeton qu'il ne voit pas | [Commandes à identifiants](credential-commands.md) |
+| raccourcir ce que le modèle lit de la sortie d'une commande | [Sorties raccourcies](compact-output.md) |
 | vérifier que l'isolation tient sur ma machine | [Vérifier l'isolation](verify-isolation.md) |
 | mettre à jour, sauvegarder, restaurer | [Migration et sauvegardes](../migration.md) |
 | ouvrir neo à une équipe | [Mode entreprise](../enterprise.md), [haute disponibilité](../high-availability.md) |

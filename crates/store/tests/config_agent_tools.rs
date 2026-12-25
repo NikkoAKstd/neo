@@ -24,10 +24,9 @@ fn invalid(yaml: &str) -> String {
 #[test]
 fn defaults_keep_the_current_behaviour_and_bound_the_agent() {
     let c = Config::default();
-    assert!(
-        c.tools.lazy.is_empty(),
-        "no lazy tool by default: everything is sent"
-    );
+    assert_eq!(c.tools.lazy, neo_store::config::DEFAULT_LAZY_TOOLS);
+    // An empty list is a choice: everything is sent.
+    assert!(load("tools:\n  lazy: []\n").unwrap().tools.lazy.is_empty());
     assert!(c.cron.agent.enabled);
     assert_eq!(
         (

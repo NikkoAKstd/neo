@@ -447,30 +447,7 @@ async fn a_daemon_that_appears_later_is_announced_to_the_next_session_only() {
     assert_eq!(srv.status().await["tools"]["state"], "available");
 
     let (rt_b, _, info_b) = create(&mut c, 2).await;
-    assert_eq!(
-        info_tool_names(&info_b),
-        [
-            "artifact",
-            "clarify",
-            "config",
-            "cronjob_manage",
-            "delegate_task",
-            "execute_code",
-            "exit_plan_mode",
-            "fan_out",
-            "list_dir",
-            "patch_file",
-            "read_file",
-            "search_files",
-            "send_message",
-            "session_search",
-            "shell_exec",
-            "todo_list",
-            "tool_search",
-            "web_fetch",
-            "write_file"
-        ]
-    );
+    assert_eq!(info_tool_names(&info_b), ALL_TOOLS);
 
     // The new session offers the tools to the model...
     run_prompt(&mut c, 3, &rt_b, "hello").await;
@@ -839,7 +816,7 @@ async fn build_with_tools_takes_the_watchdog() {
 
 // ------------------------------------------------------------ restart
 
-const ALL_TOOLS: [&str; 19] = [
+const ALL_TOOLS: [&str; 20] = [
     "artifact",
     "clarify",
     "config",
@@ -856,16 +833,18 @@ const ALL_TOOLS: [&str; 19] = [
     "session_search",
     "shell_exec",
     "todo_list",
+    "tool_call",
     "tool_search",
     "web_fetch",
     "write_file",
 ];
 
-/// What the model is offered while nobody turned the fan-out on: all but its tool.
+/// What the model is offered while nobody turned the fan-out on: all but its tool and the lazy ones.
 fn offered_by_default() -> Vec<&'static str> {
     ALL_TOOLS
         .into_iter()
         .filter(|t| *t != neo_core::fan_out::TOOL)
+        .filter(|t| !neo_store::config::DEFAULT_LAZY_TOOLS.contains(t))
         .collect()
 }
 

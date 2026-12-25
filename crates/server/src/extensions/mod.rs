@@ -503,6 +503,16 @@ impl neo_core::TurnContext for CombinedTurnContext {
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
+    async fn recall_for(&self, session: &str, user_text: &str) -> Option<String> {
+        let mut parts = Vec::new();
+        for p in &self.0 {
+            if let Some(b) = p.recall_for(session, user_text).await {
+                parts.push(b);
+            }
+        }
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
     async fn pre_compress(&self, session: &str, rows: usize) {
         for p in &self.0 {
             p.pre_compress(session, rows).await;
@@ -515,7 +525,11 @@ pub struct MemoryTurnContext(pub Arc<Extensions>);
 
 #[async_trait::async_trait]
 impl neo_core::TurnContext for MemoryTurnContext {
-    async fn context_for(&self, session: &str, user_text: &str) -> Option<String> {
+    async fn context_for(&self, _session: &str, _user_text: &str) -> Option<String> {
+        None
+    }
+
+    async fn recall_for(&self, session: &str, user_text: &str) -> Option<String> {
         let m = self.0.memory_manager().filter(|m| m.has_external())?;
         m.turn_start_all(session);
         m.prefetch_all(user_text, session).await

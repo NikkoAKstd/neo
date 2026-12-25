@@ -28,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 use neo_core::netpolicy::NetSettings;
 
 use super::cgroup::{CgroupLimits, Delegation};
+use super::compact::Compactor;
 use super::net::{self, NetPlan};
 use super::server::{CallCtx, ExecCall};
 use super::workspace::WorkspaceRoot;
@@ -72,6 +73,9 @@ struct ShellCall {
     /// The host roots the server grants this call (`hroots`): the daemon's own list is
     /// intersected with it. Absent: the daemon's list as it is.
     hroots: Option<Vec<neo_core::profile_policy::RootGrant>>,
+    /// Set by the server for a command of the model alone: its output may be shortened.
+    #[serde(default)]
+    compact: bool,
 }
 
 /// What a confined call runs: a shell command line, or one program with its arguments and
@@ -79,6 +83,8 @@ struct ShellCall {
 #[derive(Debug, Clone, Copy)]
 pub enum Spawn<'a> {
     Shell(&'a str),
+    /// The same, its output shortened when rtk knows how ([`super::compact`]).
+    Compact(&'a str, &'a Compactor),
     Program {
         program: &'a str,
         args: &'a [String],
@@ -122,6 +128,7 @@ pub struct ShellRunner {
     kill_fault: bool,
     /// The daemon's own network policy: a ceiling the server's request can only tighten.
     net_ceiling: NetSettings,
+    compactor: Option<Compactor>,
 }
 
 impl ShellRunner {
@@ -141,7 +148,14 @@ impl ShellRunner {
             limits: CgroupLimits::default(),
             kill_fault: false,
             net_ceiling: NetSettings::default(),
+            compactor: None,
         }
+    }
+
+    /// With the rtk that shortens the output of the calls marked `compact`.
+    pub fn with_compactor(mut self, rtk: Option<Compactor>) -> ShellRunner {
+        self.compactor = rtk;
+        self
     }
 
     /// Sets the daemon's own network policy (default: `open`, the historical behaviour).
@@ -207,6 +221,33 @@ impl ShellRunner {
         progress: mpsc::Sender<String>,
         env_secrets: &std::collections::BTreeMap<String, String>,
     ) -> Result<ShellResult, String> {
+        self.run_command(
+            session,
+            args,
+            cwd,
+            net,
+            limits,
+            cancel,
+            progress,
+            env_secrets,
+            false,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn run_command(
+        &self,
+        session: &str,
+        args: ShellArgs,
+        cwd: Option<&str>,
+        net: Option<&NetSettings>,
+        limits: Limits,
+        cancel: CancellationToken,
+        progress: mpsc::Sender<String>,
+        env_secrets: &std::collections::BTreeMap<String, String>,
+        compact: bool,
+    ) -> Result<ShellResult, String> {
         if args.command.trim().is_empty() {
             return Err("invalid arguments: `command` must not be empty".to_string());
         }
@@ -222,10 +263,30 @@ impl ShellRunner {
             .clamp(1, SHELL_MAX_TIMEOUT_S)
             .min(limits.timeout_s.max(1));
         let cap = SHELL_OUTPUT_MAX.min(limits.max_output);
+        let rtk = self.compactor.as_ref().filter(|_| compact);
+        // Nobody was asked about this one: it is our rtk that runs, or nothing.
+        let recall = super::compact::recall(&args.command).filter(|_| compact);
+        let (program, quiet);
+        let spawn = match (rtk, &recall) {
+            (Some(rtk), Some(argv)) => {
+                program = rtk.program();
+                quiet = [("RTK_TELEMETRY_DISABLED".to_string(), "1".to_string())];
+                Spawn::Program {
+                    program: &program,
+                    args: argv,
+                    env: &quiet,
+                }
+            }
+            (None, Some(_)) => {
+                return Err("rtk is not installed here: no output was shortened".to_string())
+            }
+            (Some(rtk), None) => Spawn::Compact(&args.command, rtk),
+            (None, None) => Spawn::Shell(&args.command),
+        };
         self.run_confined(
             cgroups,
             session,
-            Spawn::Shell(&args.command),
+            spawn,
             cwd,
             net::plan(&net::effective(&self.net_ceiling, net)),
             timeout_s,
@@ -338,7 +399,7 @@ impl ShellRunner {
         };
         Ok(
             match self
-                .run_in_net(
+                .run_command(
                     &call.session_id,
                     args,
                     parsed.cwd.as_deref(),
@@ -347,6 +408,7 @@ impl ShellRunner {
                     ctx.cancel,
                     ctx.progress,
                     &env,
+                    parsed.compact,
                 )
                 .await
             {
@@ -823,7 +885,7 @@ pub(super) mod linux {
             .try_clone()
             .map_err(|e| format!("cannot create a pipe: {e}"))?;
         let program_name = match spawn {
-            super::Spawn::Shell(_) => "/bin/sh".to_string(),
+            super::Spawn::Shell(_) | super::Spawn::Compact(..) => "/bin/sh".to_string(),
             super::Spawn::Program { program, .. } => program.to_string(),
         };
         let isolation = netns::Isolation::new(&net)?;
@@ -831,6 +893,12 @@ pub(super) mod linux {
             super::Spawn::Shell(command) => {
                 let mut c = tokio::process::Command::new("/bin/sh");
                 c.arg("-c").arg(command);
+                c
+            }
+            super::Spawn::Compact(command, rtk) => {
+                let mut c = tokio::process::Command::new("/bin/sh");
+                c.args(["-c", super::super::compact::SCRIPT, "sh", command])
+                    .arg(rtk.config());
                 c
             }
             super::Spawn::Program { program, args, .. } => {
@@ -853,6 +921,11 @@ pub(super) mod linux {
             for (k, v) in env {
                 cmd.env(k, v);
             }
+        }
+        if let super::Spawn::Compact(_, rtk) = spawn {
+            // After the environment of the profile, which may have its own `PATH`.
+            let path = env_secrets.get("PATH").map_or(SHELL_PATH, String::as_str);
+            cmd.envs(rtk.env(path));
         }
         for (k, v) in isolation.env() {
             cmd.env(k, v);

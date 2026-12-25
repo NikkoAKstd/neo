@@ -4,5 +4,9 @@ neo is a Rust rewrite of hermes-agent (https://github.com/NousResearch/hermes-ag
 Nous Research under the MIT License. Their copyright notice is kept in the LICENSE file, as the
 license requires. neo was first called hermes-rust.
 
+The server archives and container images come with rtk (https://github.com/rtk-ai/rtk), the
+unmodified "rtk-oss" program published by its authors under the Apache License 2.0. Its license is
+beside it (/usr/local/libexec/neo/rtk/LICENSE).
+
 neo is not affiliated with Nous Research. It does not use, embed or reuse their registered
 third-party (Google Cloud OAuth) client credentials, which the upstream license does not grant.

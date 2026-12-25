@@ -310,22 +310,13 @@ impl Tool for ToolSearchTool {
     }
 
     fn schema(&self) -> Value {
-        let hidden = if self.lazy.is_empty() {
-            String::new()
-        } else {
-            format!(
-                " Tools hidden from your list (call them with `tool_call`): {}.",
-                self.lazy.join(", ")
-            )
-        };
         json!({
             "name": SEARCH_NAME,
-            "description": format!(
+            "description":
                 "Search the catalog of the tools available to this session (name, description, parameters; MCP \
                  tools included) and describe tools by name with their full parameter schema. `queries` (or \
                  `query`) = words describing what you need; `names` = tools to describe. With neither, lists the \
-                 catalog. Read-only. A tool marked `lazy` is not in your tool list: run it with `tool_call`.{hidden}"
-            ),
+                 catalog. Read-only.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -510,16 +501,9 @@ impl Tool for ToolCallTool {
     fn schema(&self) -> Value {
         json!({
             "name": CALL_NAME,
-            "description": format!(
-                "Run a tool that is hidden from your tool list (see `tool_search`, which tells which tools are \
-                 `lazy` and describes their parameters). Same approvals and same refusals as calling the tool \
-                 directly. Only the MCP tools of this session{}.",
-                if self.lazy.is_empty() {
-                    String::new()
-                } else {
-                    format!(" and: {}", self.lazy.join(", "))
-                }
-            ),
+            "description":
+                "Run a tool that is hidden from your tool list: `tool_search` names these tools and describes \
+                 their parameters. Same approvals and same refusals as calling the tool directly.",
             "parameters": {
                 "type": "object",
                 "properties": {

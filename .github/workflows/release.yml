@@ -108,10 +108,6 @@ jobs:
           cd dist
           for f in neo-*-x86_64-linux.tar.gz; do
             sha256sum "$f" | tee "$f.sha256"
-            # `hermes update` (≤ 0.61) cherche l'archive sous l'ancien nom ; son install.sh reprend tout en neo.
-            old=hermes-rust-${f#neo-}
-            cp "$f" "$old"
-            sha256sum "$old" > "$old.sha256"
           done
           cp ../deploy/get.sh get.sh
           ls -l
@@ -119,7 +115,7 @@ jobs:
       - name: Contenu de l'archive
         run: |
           a=$(ls dist/neo-*-x86_64-linux.tar.gz)
-          tar tzf "$a" | grep -E '(^|/)(install.sh|VERSION|SHA256SUMS|bin/neo-server|bin/neo|web/index.html)$'
+          tar tzf "$a" | grep -E '(^|/)(install.sh|VERSION|SHA256SUMS|bin/neo-server|bin/neo|rtk/rtk|web/index.html)$'
           tar xzOf "$a" VERSION
 
       - uses: actions/upload-artifact@v7

@@ -163,7 +163,7 @@ Non repris de hermes-agent : `gateway`, `auth`, `model`, `kanban`, `profiles`, `
 | `/fast [on\|off]` | palier prioritaire du fournisseur, si le modèle déclare un `fast_tier` |
 | `/context` | ce qui remplit la fenêtre de contexte |
 | `/compact [sujet]` | résume l'ancien pour faire de la place ; les messages résumés sont remplacés |
-| `/usage` | jetons et coût de la conversation |
+| `/usage` | jetons et coût de la conversation, et la part relue du cache du fournisseur |
 
 | neo | |
 |---|---|

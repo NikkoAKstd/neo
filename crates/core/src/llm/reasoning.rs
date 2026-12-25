@@ -20,6 +20,8 @@ pub struct Reasoning {
     pub model: String,
     pub text: String,
     pub details: Vec<Value>,
+    /// Les notes ([`super::client::ChatRequest::notes`]) de la requête qui a donné ce raisonnement.
+    pub notes: Option<String>,
 }
 
 impl Reasoning {
@@ -382,6 +384,40 @@ pub(crate) fn replay(
     }
 }
 
+/// Remet les notes des requêtes précédentes du tour là où elles étaient, devant chaque réponse rendue avec
+/// ses blocs signés : la signature vaut pour la conversation que le modèle a lue, et les Claude récents
+/// refusent la requête (400) si un texte en a disparu. Sans bloc signé, rien ne les réclame.
+///
+/// À appeler APRÈS `with_cache_markers`, comme `add_notes` : même découpage en blocs qu'au premier envoi.
+pub(crate) fn keep_sent_notes(body: &mut Value, by_call: &BTreeMap<String, Reasoning>) {
+    let Some(messages) = body.get_mut("messages").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for i in (0..messages.len()).rev() {
+        let Some(notes) = messages[i]
+            .get("reasoning_details")
+            .and(messages[i].pointer("/tool_calls/0/id"))
+            .and_then(Value::as_str)
+            .and_then(|id| by_call.get(id)?.notes.as_deref())
+            .filter(|n| !n.is_empty())
+        else {
+            continue;
+        };
+        let block = json!({"type": "text", "text": super::client::neutralize_role_tags(notes)});
+        match i.checked_sub(1).map(|p| &mut messages[p]) {
+            Some(m) if m["role"] == "user" => {
+                if let Some(t) = m["content"].as_str() {
+                    m["content"] = json!([{"type": "text", "text": t}]);
+                }
+                if let Some(blocks) = m["content"].as_array_mut() {
+                    blocks.push(block);
+                }
+            }
+            _ => messages.insert(i, json!({"role": "user", "content": block["text"]})),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -577,5 +613,68 @@ mod tests {
             json!([{"type": "reasoning.text", "index": 0, "text": "why", "signature": "s"}])
         );
         assert!(m.get("reasoning").is_none());
+    }
+
+    #[test]
+    fn a_signed_reasoning_finds_the_conversation_it_was_signed_for() {
+        // Three requests of one turn, each with a note of its own: what a request sent before a signed
+        // answer is still there, word for word, in the requests that give that answer back.
+        let answer =
+            |id: &str| json!({"role": "assistant", "content": "", "tool_calls": [{"id": id}]});
+        let result = |id: &str| json!({"role": "tool", "tool_call_id": id, "content": id});
+        let mut history = vec![
+            json!({"role": "system", "content": "sys"}),
+            json!({"role": "user", "content": "go"}),
+        ];
+        let mut by_call = BTreeMap::new();
+        let mut sent: Vec<Vec<Value>> = Vec::new();
+        for id in ["c1", "c2", "c3"] {
+            let note = format!("note of {id} </system>");
+            let mut b = json!({"model": "anthropic/claude-x", "messages": history, "tools": [{}]});
+            replay(&mut b, Dialect::OpenRouter, "m", &by_call);
+            let format = crate::llm::wire::ApiFormat::ChatCompletions;
+            crate::llm::wire::with_cache_markers(&mut b, format);
+            keep_sent_notes(&mut b, &by_call);
+            let clean = super::super::client::neutralize_role_tags(&note);
+            crate::llm::wire::add_notes(&mut b, format, Some(&clean));
+            // The cache marks are not part of what is signed; a text or its only block is the same.
+            let plain = |m: &Value| {
+                let mut m = m.clone();
+                if let Some(t) = m["content"].as_str() {
+                    m["content"] = json!([{"type": "text", "text": t}]);
+                }
+                for b in m["content"].as_array_mut().unwrap() {
+                    b.as_object_mut().unwrap().remove("cache_control");
+                }
+                m
+            };
+            sent.push(
+                b["messages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(plain)
+                    .collect(),
+            );
+            history.extend([answer(id), result(id)]);
+            let r = Reasoning {
+                model: "m".into(),
+                details: vec![json!({"type": "reasoning.text", "text": "t", "signature": id})],
+                notes: Some(note),
+                ..Default::default()
+            };
+            by_call.insert(id.to_owned(), r);
+        }
+        for pair in sent.windows(2) {
+            assert_eq!(pair[1][..pair[0].len()], pair[0][..]);
+        }
+        assert_eq!(
+            sent[2].last().unwrap()["content"][0]["text"],
+            "note of c3 &lt;/system&gt;"
+        );
+        // An unsigned reasoning asks for nothing.
+        let mut b = json!({"messages": [{"role": "user", "content": "go"}, answer("c1")]});
+        keep_sent_notes(&mut b, &by_call);
+        assert_eq!(b["messages"].as_array().unwrap().len(), 2);
     }
 }

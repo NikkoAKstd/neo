@@ -9,8 +9,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::reasoning::{
-    anthropic_levels, catalog_levels, levels_in, nearest, pick, replay, set_effort, table_levels,
-    Asked, Dialect, EffortScale, Levels,
+    anthropic_levels, catalog_levels, keep_sent_notes, levels_in, nearest, pick, replay,
+    set_effort, table_levels, Asked, Dialect, EffortScale, Levels,
 };
 use super::sse::SseParser;
 use super::wire::{self, ApiFormat, WireState};
@@ -185,6 +185,10 @@ pub struct ChatRequest {
     pub fast: bool,
     /// `service_tier` sent to the provider (the model's `fast_tier`), set by the router.
     pub service_tier: Option<String>,
+    /// Text for THIS request only (plan mode, fan-out, recalled memory, round limit). It is written
+    /// after everything else, past the cached prefix: the next request reads that prefix again
+    /// whether the text is still there, has changed or is gone.
+    pub notes: Option<String>,
 }
 
 /// Age after which the published levels are read again, and wait after a failed read.
@@ -246,6 +250,8 @@ pub enum LlmChunk {
         /// Dollars billed for the call, as reported by the provider (OpenRouter's `usage.cost`),
         /// in nano-dollars; 0 when the provider reports none.
         cost_nusd: u64,
+        /// Part of `prompt` the provider read from its prompt cache; 0 when it reports none.
+        cached: u32,
     },
 }
 
@@ -600,10 +606,15 @@ impl LlmClient {
         mut req: ChatRequest,
     ) -> Result<BoxStream<'static, Result<LlmChunk, LlmError>>, LlmError> {
         req.messages = neutralized_messages(&req.messages);
+        let notes = req
+            .notes
+            .take()
+            .map(|n| neutralize_role_tags(&n).into_owned());
         match self.format {
             ApiFormat::AnthropicMessages => {
                 let mut body = wire::anthropic_body(&req);
                 wire::with_cache_markers(&mut body, self.format);
+                wire::add_notes(&mut body, self.format, notes.as_deref());
                 // Without published or declared levels nothing is sent: several models refuse the field.
                 let levels = self.levels_of(&req).await;
                 if !matches!(levels, Levels::Known(_)) {
@@ -620,6 +631,7 @@ impl LlmClient {
             }
             ApiFormat::OpenAiResponses => {
                 let mut body = wire::responses_body(&req);
+                wire::add_notes(&mut body, self.format, notes.as_deref());
                 let (effort, chosen) = self.effort_of(&req).await;
                 match effort {
                     Some(e) => body["reasoning"] = serde_json::json!({"effort": e}),
@@ -655,6 +667,8 @@ impl LlmClient {
             body["service_tier"] = Value::from(t);
         }
         wire::with_cache_markers(&mut body, self.format);
+        keep_sent_notes(&mut body, &req.reasoning);
+        wire::add_notes(&mut body, self.format, notes.as_deref());
         if chosen || effort.is_none() {
             return self.open(body).await;
         }
@@ -1161,6 +1175,9 @@ fn parse_event(
             prompt: n("prompt_tokens"),
             completion: n("completion_tokens"),
             cost_nusd: nusd_of(u.get("cost")),
+            // OpenAI and OpenRouter; DeepSeek has its own field.
+            cached: wire::cached_of(u.get("prompt_tokens_details"))
+                .max(n("prompt_cache_hit_tokens")),
         });
     }
     Ok(finished)
