@@ -36,6 +36,9 @@ updates:
     ignore:
       # @types/vscode suit la version minimale de VS Code (engines.vscode), pas la dernière.
       - dependency-name: "@types/vscode"
+      # Pareil pour @types/node : les types suivent le Node embarqué par VS Code.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # Le site et les captures d'écran : rien de tout cela n'est installé chez les utilisateurs.
   - package-ecosystem: npm
