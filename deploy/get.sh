@@ -158,8 +158,8 @@ assets() {
         /"url": *"https?:\/\/[^"]*\/repos\/[^"]*\/releases\/assets\/[0-9]+"/ { match($0, /https?:[^"]*/); u = substr($0, RSTART, RLENGTH) }
         /"name": *"/ { match($0, /"name": *"[^"]*"/); n = substr($0, RSTART, RLENGTH); sub(/^"name": *"/, "", n); sub(/"$/, "", n); if (n ~ want) print n " " u }'
 }
-ARCHIVE_LINE=$(assets "^neo-.*-$SUFFIX[.]tar[.]gz\$" | head -n1)
-SUM_LINE=$(assets "^neo-.*-$SUFFIX[.]tar[.]gz[.]sha256\$" | head -n1)
+ARCHIVE_LINE=$(assets "^neo-.*-${SUFFIX}[.]tar[.]gz\$" | head -n1)
+SUM_LINE=$(assets "^neo-.*-${SUFFIX}[.]tar[.]gz[.]sha256\$" | head -n1)
 [ -n "$ARCHIVE_LINE" ] || die "la release $LATEST n'a pas d'archive $SUFFIX"
 [ -n "$SUM_LINE" ] || die "la release $LATEST n'a pas de somme de contrôle pour $SUFFIX : archive refusée"
 
@@ -231,7 +231,9 @@ else
     MODE=()
 fi
 run_install() { (cd "$SRC" && "$@" ./install.sh ${MODE[@]+"${MODE[@]}"} ${PASS[@]+"${PASS[@]}"}); }
-# L'installation est interactive : sous `curl | bash`, l'entrée standard est le tube.
+# L'installation est interactive : sous `curl | bash`, l'entrée standard est le tube, où bash lit AUSSI ce script. Le bloc
+# { … exit } est lu en entier avant d'être exécuté : sans lui, la suite du script serait attendue au clavier.
+{
 if [ ! -t 0 ] && { : </dev/tty; } 2>/dev/null; then exec </dev/tty; fi
 if [ "$(id -u)" -eq 0 ]; then
     info "Installation (root) : install.sh ${MODE[*]:-} ${PASS[*]:-}"
@@ -243,3 +245,5 @@ else
     dest=$(keep)
     die "ni root ni sudo : l'archive est dans $dest ; en root : cd $dest && ./install.sh ${MODE[*]:-} ${PASS[*]:-}"
 fi
+exit 0
+}
