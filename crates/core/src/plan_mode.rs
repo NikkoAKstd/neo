@@ -15,13 +15,15 @@ pub const EXIT_TOOL: &str = "exit_plan_mode";
 /// Sessions en mode plan au plus (la borne protège la mémoire).
 const MAX_SESSIONS: usize = 1000;
 
-/// Outils permis en mode plan : lecture, recherche, questions, liste de tâches. Tout le reste
+/// Outils permis en mode plan : lecture, recherche (`explore` : un sous-agent qui n'a que des outils de
+/// lecture), questions, liste de tâches. Tout le reste
 /// (`shell_exec`, écriture, `execute_code`, MCP, mémoire, cron, délégation…) est refusé : une
 /// commande shell ne peut pas être prouvée sans effet de bord.
-const READ_ONLY: [&str; 13] = [
+const READ_ONLY: [&str; 14] = [
     "read_file",
     "list_dir",
     "search_files",
+    "explore",
     "web_search",
     "web_fetch",
     "web_extract",
@@ -45,7 +47,7 @@ pub fn refusal(tool: &str) -> String {
         "error: plan mode is on: `{}` is unavailable because it could change something. Explore with \
          read-only tools ({}), then call `{EXIT_TOOL}` with your plan to ask the user to approve it.",
         tool.chars().take(64).collect::<String>(),
-        READ_ONLY[..4].join(", "),
+        READ_ONLY[..5].join(", "),
     )
 }
 

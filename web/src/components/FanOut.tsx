@@ -227,12 +227,46 @@ function Cells({ agents, seed }: { agents: FanAgent[]; seed: number }) {
   );
 }
 
+export type FanTail = { available: boolean; text: string; truncated: boolean };
+
+/** Le journal d'un agent (ses appels d'outils, ses erreurs), lu à l'ouverture et de nouveau quand son état change. */
+function Journal({ id, label, status, load }: { id: string; label: string; status: FanStatus; load: (id: string) => Promise<FanTail> }) {
+  const [open, setOpen] = useState(false);
+  const [tail, setTail] = useState<FanTail | null>(null);
+  const read = useRef(load);
+  read.current = load;
+  useEffect(() => {
+    if (!open) return;
+    let on = true;
+    read
+      .current(id)
+      .then((t) => on && setTail(t))
+      .catch(() => on && setTail({ available: false, text: "", truncated: false }));
+    return () => {
+      on = false;
+    };
+  }, [open, id, status]);
+  return (
+    <>
+      <button type="button" className="btn ghost" aria-expanded={open} aria-label={tr("Journal de l'agent « {0} »", label)} onClick={() => setOpen(!open)}>
+        {tr("Journal")}
+      </button>
+      {open && tail && (
+        <pre className="fan-log">
+          {tail.available ? `${tail.truncated ? "…\n" : ""}${tail.text}` : tr("Ce journal n'est plus disponible.")}
+        </pre>
+      )}
+    </>
+  );
+}
+
 /** La dispersion en cours, au-dessus du message : ses phases, ses agents, et de quoi la suspendre ou l'arrêter. */
-export function FanPanel({ run, onPause, onStop, onStopAgent, onClose }: {
+export function FanPanel({ run, onPause, onStop, onStopAgent, onTail, onClose }: {
   run: FanRun;
   onPause: (paused: boolean) => void;
   onStop: () => void;
   onStopAgent: (id: string) => void;
+  onTail: (id: string) => Promise<FanTail>;
   onClose: () => void;
 }) {
   const active = fanActive(run);
@@ -288,7 +322,7 @@ export function FanPanel({ run, onPause, onStop, onStopAgent, onClose }: {
         <ul>
           {fanList(run).map((a, i) => (
             <li key={a.subagent_id ?? i} className={a.status}>
-              <span className="fan-label" title={a.why || a.label}>{a.label}</span>
+              <span className="fan-label" title={a.label}>{a.label}</span>
               <span className="fan-word">
                 {a.status === "running" && a.last_tool ? a.last_tool : WORDS[a.status]}
                 {a.seconds > 0 && `, ${fmtDuration(a.seconds)}`}
@@ -298,6 +332,8 @@ export function FanPanel({ run, onPause, onStop, onStopAgent, onClose }: {
                   {tr("Arrêter")}
                 </button>
               )}
+              {a.subagent_id && <Journal id={a.subagent_id} label={a.label} status={a.status} load={onTail} />}
+              {a.why && <p className="fan-why">{a.why}</p>}
             </li>
           ))}
         </ul>

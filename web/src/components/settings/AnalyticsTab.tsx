@@ -4,7 +4,7 @@ import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Err, Stat, useLoad } from "./common";
 import { decimal } from "@/lib/numbers";
-import { compact, usage } from "@/lib/settings";
+import { cachedShare, compact, usage } from "@/lib/settings";
 import { buckets } from "@/lib/daily";
 import { DayBars } from "../DayBars";
 import { MonthPanel } from "./MonthPanel";
@@ -14,6 +14,7 @@ export function AnalyticsTab() {
   const [days, setDays] = useState(30);
   const u = useLoad(() => usage(days), [days]);
   const d = u.data;
+  const cached = d ? cachedShare(d.totals.total_input, d.totals.total_cache_read) : null;
   return (
     <div className="stack-lg">
       <MonthPanel />
@@ -35,6 +36,7 @@ export function AnalyticsTab() {
             <Stat label="sessions" value={compact(d.totals.total_sessions)} />
             <Stat label={tr("appels au modèle")} value={compact(d.totals.total_api_calls)} />
             <Stat label={tr("jetons en entrée")} value={compact(d.totals.total_input)} />
+            {cached !== null && <Stat label={tr("relus du cache")} value={`${cached} %`} hint={tr("La part des jetons en entrée que le fournisseur avait gardée d'un appel précédent, facturée bien moins cher.")} />}
             <Stat label={tr("jetons en sortie")} value={compact(d.totals.total_output)} />
             <Stat label={tr("coût facturé")} value={`${decimal(d.totals.total_actual_cost, 2)} $`} hint={tr("Le montant que les fournisseurs rapportent avoir facturé.")} />
           </div>

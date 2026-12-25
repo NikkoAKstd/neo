@@ -129,6 +129,7 @@ function Detail({ provider, format, model, onDone, onCancel }: { provider: strin
       context_window: ctx,
       max_output_tokens: num(f.maxOut),
       price_input: num(f.priceIn),
+      price_cache_read: model.price_cache_read,
       price_output: num(f.priceOut),
       supports_vision: f.vision,
       supports_tools: f.tools,

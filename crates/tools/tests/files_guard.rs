@@ -140,6 +140,11 @@ async fn reading_the_file_allows_the_write_and_a_new_file_needs_no_read() {
     let e = env();
     e.put("a.txt", "original");
     let f = fp();
+    // Un plan ne montre pas le texte : il n'autorise rien.
+    e.put("a.md", "# Title");
+    let outline = json!({"path": "a.md", "outline": true});
+    assert!(e.call("s1", "read_file", outline, f.clone()).await.ok);
+    assert!(!e.write("a.md", "x", &f).await.ok);
     assert!(e.read("a.txt", &f).await.ok);
     let w = e.write("a.txt", "second", &f).await;
     assert!(w.ok, "{}", w.content);

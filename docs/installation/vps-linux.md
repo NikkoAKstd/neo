@@ -6,7 +6,7 @@ neo is installed as a service. You reach it through **Tailscale**, a private net
 
 ## What you need
 
-- **A server** running a recent Debian or Ubuntu, `x86_64`, with systemd, cgroup v2 and a kernel 5.14 or later. The installer does not support arm64 servers.
+- **A server** running a recent Debian or Ubuntu, `x86_64` or `arm64`, with systemd, cgroup v2 and a kernel 5.14 or later. The arm64 installation is new and has not been tried on a real server yet.
 - **Root access** (or `sudo`).
 - **Tailscale** installed and connected on the server and on your devices, with HTTPS enabled in your tailnet (your Tailscale network).
 - **An API key** for the model. The installer asks for it without displaying it.
@@ -75,6 +75,8 @@ neo update --check      # is there a newer version?
 neo update              # downloads, verifies, installs
 ```
 
+Run it from a terminal: the service itself has no root access, so the web interface only announces new versions and says to run this command.
+
 Configuration, keys, conversations, skills and memory are kept. If the services do not restart, the installer puts the previous programs back by itself. Then run `verify-isolation.sh` again.
 
 Remember to make a backup first: see [Migration, backup and restore](../migration.md).
@@ -105,15 +107,15 @@ sudo tailscale serve reset             # removes the publication in the tailnet
 
 ### Building on your own machine
 
-You need Rust (the version in `rust-toolchain.toml`) with the `x86_64-unknown-linux-gnu` target, `zig`, `cargo-zigbuild`, and Node 20 or later for the web interface. The script says what is missing.
+You need Rust (the version in `rust-toolchain.toml`) with the `x86_64-unknown-linux-gnu` target (or `aarch64-unknown-linux-gnu`, with `--target`), `zig`, `cargo-zigbuild`, and Node 20 or later for the web interface. The script says what is missing.
 
 ```bash
 # on your machine, in the repository
 scripts/package-release.sh
-scp dist/neo-*-x86_64-linux.tar.gz user@server:
+scp dist/neo-*-linux.tar.gz user@server:
 
 # on the server
-mkdir -p neo && tar xzf neo-*-x86_64-linux.tar.gz -C neo && cd neo
+mkdir -p neo && tar xzf neo-*-linux.tar.gz -C neo && cd neo
 sha256sum -c SHA256SUMS
 sudo ./install.sh --tailscale-login EMAIL      # the first time
 sudo ./install.sh update                       # the next times

@@ -825,7 +825,7 @@ async fn tool_output_is_capped() {
     assert!(matches!(res, Ok(TurnOutcome::Completed { .. })));
     let c = &repo.messages("s1")[2].content;
     assert!(c.len() <= MAX_TOOL_OUTPUT_BYTES, "{}", c.len());
-    assert!(c.ends_with("[output truncated]"));
+    assert!(c.contains(" bytes) omitted ...]"));
 }
 
 /// A tool that returns `len` bytes ending with a continuation footer and
@@ -894,7 +894,7 @@ async fn tool_output_cap_is_per_tool_and_bounded_by_the_ceiling() {
     assert!(matches!(res, Ok(TurnOutcome::Completed { .. })), "{res:?}");
     let c = &repo.messages("s1")[2].content;
     assert!(c.len() <= MAX_TOOL_OUTPUT_CEILING_BYTES, "{}", c.len());
-    assert!(c.ends_with("[output truncated]"));
+    assert!(c.contains(" bytes) omitted ...]"));
 }
 
 /// Without registered tools the request carries no `tools` key.

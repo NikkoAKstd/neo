@@ -199,7 +199,7 @@ async fn two_models_answer_and_the_conversation_goes_on_with_the_chosen_one() {
         spent
             .iter()
             .find(|r| r.0 == m)
-            .map(|r| (r.1, r.2))
+            .map(|r| (r.1.input, r.1.output))
             .unwrap_or_default()
     };
     assert_eq!(of("fast"), (10, 3), "{spent:?}");
@@ -405,7 +405,7 @@ async fn what_cannot_be_compared_is_refused_before_any_request() {
     // Le budget du jour est épuisé.
     srv.state
         .store
-        .ledger_add("default", "fast", 1_000, 1, 0)
+        .ledger_add("default", "fast", neo_store::Spent::new(1_000, 1, 0))
         .await
         .unwrap();
     let r = begin(&mut c, &rt, &["fast", "big"]).await;

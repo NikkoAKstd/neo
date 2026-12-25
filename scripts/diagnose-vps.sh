@@ -223,7 +223,7 @@ dns_section() {
 
 section "Système"
 arch=$(uname -m)
-if [ "$arch" = x86_64 ]; then ok "architecture $arch (cible de compilation : x86_64-unknown-linux-gnu)"; else warn "architecture $arch : la cible prévue est x86_64, compiler pour $arch"; fi
+case $arch in x86_64 | aarch64) ok "architecture $arch (cible de compilation : $arch-unknown-linux-gnu)" ;; *) warn "architecture $arch : les archives sont x86_64 et aarch64, compiler pour $arch" ;; esac
 if [ -r /etc/os-release ]; then
     # shellcheck disable=SC1091
     . /etc/os-release

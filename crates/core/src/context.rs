@@ -7,11 +7,13 @@
 //! repris), échec du résumé sans effet sur le tour. La compression MANUELLE (`session.compress`) et
 //! l'automatique passent par le même code ([`crate::Agent::compress_session`]).
 //!
-//! Écarts assumés : pas de tête protégée (`protect_first_n`) ni de seuil par modèle ; pas de
-//! rognage persistant des vieux résultats d'outils (le résumé les réduit déjà à 400 caractères) ;
-//! pas de session fille (les anciens messages sont remplacés, comme la compression manuelle de ce
-//! serveur) ; le message système et la persona vivent dans la session, hors de la portée du
-//! compactage.
+//! Avant la compression, sur un modèle à grande fenêtre, les vieux résultats d'outils sont retirés de
+//! ce que le modèle relit ([`plan_prune`]) : par gros paquets, jamais un par un, parce que chaque
+//! retrait fait relire au prix fort tout ce qui suit dans le cache du fournisseur.
+//!
+//! Écarts assumés : pas de tête protégée (`protect_first_n`) ni de seuil par modèle ; pas de session
+//! fille (les anciens messages sont remplacés, comme la compression manuelle de ce serveur) ; le
+//! message système et la persona vivent dans la session, hors de la portée du compactage.
 
 use std::ops::RangeInclusive;
 
@@ -68,6 +70,9 @@ pub struct CompressionSettings {
     /// et où un long historique est résumé AVANT le tour (au lieu de le renvoyer en entier au prix fort).
     /// 0 : désactivé (défaut). Jamais pour une tâche planifiée ni un tour caché.
     pub resume_idle_minutes: u64,
+    /// Retire de ce que le modèle relit les vieux résultats d'outils, par gros paquets, avant d'en
+    /// arriver au résumé (grandes fenêtres seulement, voir [`plan_prune`]). L'historique reste entier.
+    pub prune_tool_results: bool,
 }
 
 // `threshold` is validated finite ([`CompressionSettings::validate`]), so equality is reflexive
@@ -82,6 +87,7 @@ impl Default for CompressionSettings {
             protect_last_turns: KEEP_USER_TURNS,
             min_messages_between: 8,
             resume_idle_minutes: 0,
+            prune_tool_results: true,
         }
     }
 }
@@ -202,6 +208,153 @@ pub fn plan_cut(rows: &[HistoryMessage], p: &CutParams) -> Option<usize> {
         return Some(cut);
     }
     by_turns
+}
+
+/// Le retrait ne sert que si la compression part tard : sous ce seuil (en tokens), le résumé arrive
+/// assez tôt pour que retirer avant lui coûte autant qu'il rapporte.
+pub const PRUNE_FROM_THRESHOLD: u64 = 200_000;
+/// Tokens de fin de conversation jamais touchés.
+pub const PRUNE_KEEP_RECENT: u64 = 16_000;
+/// Un paquet retire au moins ce nombre de tokens…
+pub const PRUNE_MIN_BATCH: u64 = 32_000;
+/// … et au moins cette part (en pour cent) de la conversation.
+const PRUNE_MIN_SHARE: u64 = 40;
+/// Un résultat plus petit reste : le retirer ne rapporte rien.
+const PRUNE_MIN_RESULT: u64 = 400;
+/// Les outils dont un résultat peut être redemandé. Ce qu'une personne a répondu, un skill chargé, le
+/// rapport d'un sous-agent ou le schéma d'un outil n'en sont pas.
+const PRUNABLE_TOOLS: [&str; 14] = [
+    "read_file",
+    "list_dir",
+    "search_files",
+    "shell_exec",
+    "execute_code",
+    "web_search",
+    "web_fetch",
+    "web_extract",
+    "x_search",
+    "http_call",
+    "browser",
+    "computer",
+    "session_search",
+    "cli_run",
+];
+
+const PRUNED_MARK: &str = "[Old tool result removed to save context: ";
+
+/// Est-ce le texte laissé par [`pruned_text`] ?
+pub fn is_pruned(content: &str) -> bool {
+    content.starts_with(PRUNED_MARK)
+}
+
+/// Ce que le modèle relit à la place d'un résultat retiré. Ne dépend que du résultat : la même ligne
+/// donne toujours le même texte, sinon le cache du fournisseur serait perdu à chaque appel.
+pub fn pruned_text(content: &str) -> String {
+    format!(
+        "{PRUNED_MARK}{} characters. If you need it again, read the \
+         source again; do not repeat a command that changes something just to see its output.]",
+        content.chars().count()
+    )
+}
+
+/// Ce que [`plan_prune`] regarde d'un message.
+#[derive(Debug, Clone, Copy)]
+pub struct PruneItem {
+    pub tokens: u64,
+    /// Un résultat qui peut être redemandé (voir [`PRUNABLE_TOOLS`]).
+    pub removable: bool,
+    /// Une réponse du modèle : ce qui la suit n'a pas encore été lu.
+    pub assistant: bool,
+}
+
+/// Un message tel que [`plan_prune`] le voit ; `calls` retient au passage le nom de chaque appel.
+fn prune_item<'a>(
+    calls: &mut std::collections::HashMap<String, bool>,
+    role: &str,
+    tokens: u64,
+    made: impl Iterator<Item = (&'a str, &'a str)>,
+    answers: Option<&str>,
+) -> PruneItem {
+    for (id, name) in made {
+        // Un identifiant réutilisé par le fournisseur désigne l'appel le plus récent.
+        calls.insert(id.to_owned(), PRUNABLE_TOOLS.contains(&name));
+    }
+    PruneItem {
+        tokens,
+        removable: role == "tool"
+            && answers.is_some_and(|id| calls.get(id).copied().unwrap_or(false)),
+        assistant: role == "assistant",
+    }
+}
+
+fn calls_of(v: &serde_json::Value) -> impl Iterator<Item = (&str, &str)> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| Some((c["id"].as_str()?, c["function"]["name"].as_str()?)))
+}
+
+/// Les messages d'une requête (sans le message système), pour [`plan_prune`].
+pub fn prune_items(messages: &[ChatMessage]) -> Vec<PruneItem> {
+    let mut calls = Default::default();
+    messages
+        .iter()
+        .map(|m| {
+            prune_item(
+                &mut calls,
+                &m.role,
+                crate::tokens::estimate_message(m),
+                m.tool_calls.iter().flat_map(calls_of),
+                m.tool_call_id.as_deref(),
+            )
+        })
+        .collect()
+}
+
+/// Les lignes de l'historique, pour [`plan_prune`].
+pub fn prune_items_of_rows(rows: &[HistoryMessage]) -> Vec<PruneItem> {
+    let mut calls = Default::default();
+    rows.iter()
+        .map(|m| {
+            let made = m
+                .tool_calls_json
+                .as_deref()
+                .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+                .unwrap_or_default();
+            prune_item(
+                &mut calls,
+                &m.role,
+                estimate_row(m),
+                calls_of(&made),
+                m.tool_call_id.as_deref(),
+            )
+        })
+        .collect()
+}
+
+/// Les résultats d'outils à retirer maintenant (indices), ou `None` : pas encore de quoi faire un
+/// paquet qui rapporte.
+///
+/// Retirer un résultat change le début de la requête : le fournisseur relit alors au prix fort tout ce
+/// qui suit, au lieu de le prendre dans son cache. Un paquet n'est donc retiré que s'il est gros en
+/// tokens ET par rapport à la conversation. Ne touche ni aux [`PRUNE_KEEP_RECENT`] derniers tokens, ni
+/// aux résultats que le modèle n'a pas encore lus.
+pub fn plan_prune(items: &[PruneItem], threshold: u64) -> Option<Vec<usize>> {
+    if threshold < PRUNE_FROM_THRESHOLD {
+        return None;
+    }
+    let mut end = items.iter().rposition(|i| i.assistant)?;
+    let mut recent: u64 = items[end..].iter().map(|i| i.tokens).sum();
+    while end > 0 && recent + items[end - 1].tokens <= PRUNE_KEEP_RECENT {
+        end -= 1;
+        recent += items[end].tokens;
+    }
+    let old: Vec<usize> = (0..end)
+        .filter(|&i| items[i].removable && items[i].tokens >= PRUNE_MIN_RESULT)
+        .collect();
+    let freed: u64 = old.iter().map(|&i| items[i].tokens).sum();
+    let total: u64 = items.iter().map(|i| i.tokens).sum();
+    (freed >= PRUNE_MIN_BATCH && freed * 100 >= total * PRUNE_MIN_SHARE).then_some(old)
 }
 
 fn cut_chars(s: &str, max: usize) -> String {

@@ -31,7 +31,7 @@ if [ -n "$FROM" ]; then
 else
     docker buildx build --target binaries --output "type=local,dest=$KIT/files" "$@" .
 fi
-for f in bin/neo bin/neo-server bin/neo-toolrunner web/index.html libexec/neo-tools-entrypoint; do
+for f in bin/neo bin/neo-server bin/neo-toolrunner web/index.html rtk/rtk libexec/neo-tools-entrypoint; do
     [ -s "$KIT/files/$f" ] || die "il manque $f"
 done
 cat <<TXT

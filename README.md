@@ -102,7 +102,7 @@ The `neo` **CLI** opens the same data folder as the server: a conversation start
 | everything on my Mac or PC, isolated tools included | [Docker Sandboxes](docs/installation/docker-sandboxes.md) |
 | to deploy it on a cluster | Kubernetes, with [Tailscale](docs/installation/kubernetes-tailscale.md) or a [company SSO](docs/installation/kubernetes-sso.md) |
 
-The most common way, on a Debian or Ubuntu x86_64 server already connected to [Tailscale](https://tailscale.com) (a private network between your devices):
+The most common way, on a Debian or Ubuntu server (x86_64 or arm64) already connected to [Tailscale](https://tailscale.com) (a private network between your devices):
 
 ```bash
 curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login you@example.com
@@ -112,7 +112,7 @@ Then open `https://<your-server>.<your-tailnet>.ts.net/` from a device on the sa
 
 Kubernetes and Docker Sandboxes are more recent: the manifests have never been deployed on a real cluster, and the kit has not yet been run with `sbx` on a Mac. Each page says what has been tried.
 
-> **Coming from Hermes-rust?** It is the same program under a new name. `install.sh update` (or `hermes update`) carries over your data, services and settings; details are in [`docs/migration.md`](docs/migration.md#from-hermes-rust-to-neo-10).
+> **Coming from Hermes-rust?** It is the same program under a new name. The installer carries over your data, services and settings; the command and details are in [`docs/migration.md`](docs/migration.md#from-hermes-rust-to-neo-10).
 
 ## Documentation
 

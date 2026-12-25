@@ -63,6 +63,8 @@ export type Usage = {
   contextMax?: number;
   /** Totaux de la session (`session.info`) : jetons relus en entrée, jetons produits, appels au modèle. */
   inputTokens?: number;
+  /** Part de `inputTokens` relue du cache du provider. */
+  cachedTokens?: number;
   outputTokens?: number;
   calls?: number;
 };
@@ -418,7 +420,7 @@ function workspaceOf(p: Record<string, unknown>, s: ConvState): Partial<ConvStat
 /** Totaux de session d'un `usage` de `session.info` ; absents tant que rien n'a été compté. */
 function totalsOf(u: Record<string, unknown>, prev: Usage): Usage {
   const n = (k: string, old?: number) => (typeof u[k] === "number" ? (u[k] as number) : old);
-  return { ...prev, inputTokens: n("input", prev.inputTokens), outputTokens: n("output", prev.outputTokens), calls: n("calls", prev.calls) };
+  return { ...prev, inputTokens: n("input", prev.inputTokens), cachedTokens: n("cache_read", prev.cachedTokens), outputTokens: n("output", prev.outputTokens), calls: n("calls", prev.calls) };
 }
 
 function applyInfo(s: ConvState, p: Record<string, unknown>): ConvState {

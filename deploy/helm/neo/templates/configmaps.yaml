@@ -1,0 +1,34 @@
+{{- include "neo.check" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: neo-config
+  labels: {{- include "neo.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    {{- include "neo.config" . | nindent 4 }}
+{{- if eq .Values.variant "tailscale" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: neo-tailscale-serve
+  labels: {{- include "neo.labels" . | nindent 4 }}
+data:
+  serve.json: |
+    {{- .Files.Get "files/tailscale-serve.json" | nindent 4 }}
+{{- else }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: neo-sso
+  labels: {{- include "neo.labels" . | nindent 4 }}
+data:
+  {{- $env := merge (deepCopy .Values.sso.env) (dict "OAUTH2_PROXY_REDIRECT_URL" (printf "https://%s/oauth2/callback" .Values.ingress.host)) }}
+  {{- range $k, $v := $env }}
+  {{- if $v }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}

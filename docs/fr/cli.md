@@ -51,7 +51,7 @@ Avec `-q`, `--output-format json` écrit sur stdout **un seul objet** à la fin 
 
 ```json
 {"type":"result","subtype":"success","is_error":false,"session_id":"…","result":"…",
- "usage":{"prompt_tokens":812,"completion_tokens":96},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
+ "usage":{"prompt_tokens":812,"completion_tokens":96,"cached_tokens":640},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
 ```
 
 `subtype` : `success`, `error`, `interrupted`, `schema_mismatch`, `budget_exceeded` (avec `limit` : `rounds`, `tokens` ou `cost`). `cost_usd` s'ajoute quand le modèle déclare `price_input` et `price_output`.
@@ -163,7 +163,7 @@ Non repris de hermes-agent : `gateway`, `auth`, `model`, `kanban`, `profiles`, `
 | `/fast [on\|off]` | palier prioritaire du fournisseur, si le modèle déclare un `fast_tier` |
 | `/context` | ce qui remplit la fenêtre de contexte |
 | `/compact [sujet]` | résume l'ancien pour faire de la place ; les messages résumés sont remplacés |
-| `/usage` | jetons et coût de la conversation |
+| `/usage` | jetons et coût de la conversation, et la part relue du cache du fournisseur |
 
 | neo | |
 |---|---|
@@ -269,7 +269,7 @@ Un fichier `<dossier de données>/agents/<nom>.md` définit un **sous-agent pré
 ```markdown
 ---
 description: Relit un diff sans rien modifier
-tools: [file, web]        # file, terminal, web, search ; défaut : tous
+tools: [file, web]        # read (fichiers, sans écriture), file, terminal, web, search ; défaut : tous
 max_rounds: 12            # tours d'outils au plus (1 à tools.max_rounds) ; défaut : le réglage global
 model: rapide             # un modèle déclaré dans config.yaml (ou `auto` : routage par difficulté, voir config.md) ; défaut : celui des sous-agents
 ---
@@ -277,6 +277,8 @@ Tu es un relecteur exigeant. Cherche les bogues, pas le style. …
 ```
 
 Le corps est le rôle, ajouté au prompt du sous-agent. Un agent ne peut que **retirer** des outils (jamais en ajouter ; les `toolsets` de la tâche réduisent encore) ; approbations, plancher dur et politique du profil s'appliquent comme à tout sous-agent. Le nom (`[a-z0-9_-]`, 40 caractères au plus) est celui du fichier sauf clé `name`. Limites : 32 agents, 16 Ko par fichier. `neo agents` liste ce qui est lu et pourquoi un fichier est ignoré ; `neo agents new <nom>` écrit un modèle à compléter. Un agent peut aussi être **propre à un profil** : `<dossier de données>/profiles/<profil>/agents/<nom>.md` remplace l'agent global du même nom pour ce profil. Le modèle les découvre avec `delegate_task {"action":"agents"}`.
+
+Le nom `explore` est celui de l'agent intégré qui [répond aux questions sur les fichiers](config.md#delegation--sous-agents) (outils `read`, 25 tours) : un fichier `explore.md` le remplace, par exemple pour lui donner un `model:` moins cher.
 
 ## Message de commit : `neo commit`
 
@@ -316,6 +318,7 @@ model: rapide                 # facultatif (sinon le modèle du profil) ; `profi
 cases:
   - name: capitale
     message: "Quelle est la capitale de la France ?"   # `/nom-de-skill …` teste un skill
+    then: ["En un mot ?"]     # facultatif : la suite de la conversation ; `expect` porte sur la dernière réponse
     expect:
       contains: [Paris]       # chacun doit apparaître dans la réponse
       not_contains: [Lyon]
@@ -327,7 +330,7 @@ cases:
       no_tool_errors: true
 ```
 
-Chaque cas tourne dans une session neuve, supprimée ensuite (`--keep` la garde ; `model:` peut aussi se poser par cas). Sans `--yolo`, une action qui demande une approbation est refusée : rien n'est modifié sans l'avoir voulu. Le rapport est une ligne `PASS`/`FAIL` par cas (avec les attentes non tenues) et un total ; `--json` écrit un seul objet `{type:"eval", passed, failed, cases:[…]}`. Au plus 200 cas, 512 Ko.
+Chaque cas tourne dans une session neuve, supprimée ensuite (`--keep` la garde ; `model:` peut aussi se poser par cas). Sans `--yolo`, une action qui demande une approbation est refusée : rien n'est modifié sans l'avoir voulu. Le rapport est une ligne `PASS`/`FAIL` par cas (avec les attentes non tenues), puis un total : tokens, part relue du cache, coût ; `--json` écrit un seul objet `{type:"eval", passed, failed, cases:[…]}`. Au plus 200 cas, 512 Ko.
 
 ### Comparer des modèles sur vos cas
 
@@ -335,12 +338,26 @@ Pour choisir un modèle, donnez-en plusieurs : `neo eval cas.yaml -m rapide,appr
 
 ![CLI : neo eval sur trois modèles](../assets/screenshots/cli/eval.png)
 
-Le premier tableau donne le résultat et la durée de chaque cas, le second le total de chaque modèle : cas réussis, durée moyenne, coût. La dernière ligne nomme le moins cher de ceux qui réussissent tout ; si un prix manque, le plus rapide.
+Le premier tableau donne le résultat et la durée de chaque cas, le second le total de chaque modèle : cas réussis, durée moyenne, tokens, part relue du cache, coût. La dernière ligne nomme le moins cher de ceux qui réussissent tout ; si un prix manque, le plus rapide.
 
 - `-m` remplace tous les modèles du fichier, y compris le `model:` d'un cas. Un nom inconnu est refusé avant le premier appel.
 - Une réponse donnée par un modèle de secours compte comme un échec : elle ne dit rien du modèle essayé.
 - Le coût vient du montant facturé quand le fournisseur le rapporte, sinon des prix de `config.yaml`. Un cas joué une fois ne prouve pas tout : relancez avant de décider.
 - Code de sortie 0 dès qu'un modèle réussit tous les cas. Avec `--json` : `{type:"eval", models:[…], cases:[…]}`.
+
+### Mesurer un changement : `--against`
+
+Un réglage, un modèle ou une nouvelle version de neo dépense-t-il moins, avec d'aussi bonnes réponses ? Gardez un essai, changez une chose, comparez :
+
+```bash
+neo eval cas.yaml --yolo --json > avant.json
+neo config set tools.shell.compact_output false
+neo eval cas.yaml --yolo --against avant.json
+```
+
+Le tableau donne, pour les cas joués les deux fois : cas réussis, tokens, part relue du cache, coût, durée, et l'écart de chacun. Un cas qui ne réussit plus est nommé.
+
+[`eval-tokens.yaml`](../examples/eval-tokens.yaml) est un jeu tout prêt : un long fichier de code, une longue sortie de commande, une conversation, un outil cherché à la demande, une question répartie sur beaucoup de fichiers. Il n'écrit que dans le dossier `token-check` de l'espace de travail, d'où `--yolo`. Les modèles sont vraiment appelés, et facturés. Les réponses varient d'un essai à l'autre : un écart de quelques pour cent ne veut rien dire.
 
 ## Essayer ses comptes : `neo doctor --live`
 

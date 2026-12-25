@@ -58,7 +58,8 @@ async fn streams_deltas_in_order_then_finish() {
             LlmChunk::Usage {
                 prompt: 10,
                 completion: 2,
-                cost_nusd: 0
+                cost_nusd: 0,
+                cached: 0
             },
         ]
     );

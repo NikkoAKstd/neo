@@ -30,6 +30,29 @@ use crate::tool::{
     ToolHost, ToolOutput, ToolRegistry, LAZY_BRIDGE,
 };
 
+/// Appends to the description of `tool_search` the lazy tools this session has: the model looks for
+/// what it knows to exist.
+fn name_hidden(defs: &mut [Value], hidden: &[String]) {
+    for d in defs {
+        if d["function"]["name"] == LAZY_BRIDGE[0] {
+            let named: Vec<String> = hidden
+                .iter()
+                .map(|n| match crate::tool::purpose(n) {
+                    Some(p) => format!("{n} ({p})"),
+                    None => n.clone(),
+                })
+                .collect();
+            let text = format!(
+                "{} Tools of this session that are not in your list (describe them with this tool, run \
+                 them with `tool_call`): {}.",
+                d["function"]["description"].as_str().unwrap_or_default(),
+                named.join(", ")
+            );
+            d["function"]["description"] = Value::String(text);
+        }
+    }
+}
+
 /// Appends the names of the deferred MCP tools to the description of `tool_search`: without them
 /// the model would not know they exist. Stable for a session (frozen set, prompt cache).
 fn name_deferred(defs: &mut [Value], deferred: &[&str]) {
@@ -57,9 +80,7 @@ pub const MAX_TOOL_ROUNDS: usize = 12;
 ///
 /// [`Tool::max_output_bytes`]: crate::Tool::max_output_bytes
 pub const MAX_TOOL_OUTPUT_BYTES: usize = 64 * 1024;
-/// Highest cap a tool may ask for: `read_file`'s 256 KiB page plus room for
-/// its continuation footer, so the footer that gives the next offset is
-/// stored with the page.
+/// Highest cap a tool may ask for.
 pub const MAX_TOOL_OUTPUT_CEILING_BYTES: usize = 256 * 1024 + 1024;
 /// `session` / `always` approvals remembered per session (beyond: `once`).
 pub const MAX_SESSION_APPROVALS: usize = 64;
@@ -85,6 +106,10 @@ const PROGRESS_BUFFER: usize = 16;
 /// Cap on unparsable arguments echoed in `ToolStart`/`ToolComplete`.
 const MAX_SHOWN_RAW_ARGS: usize = 4096;
 const TRUNCATION_MARKER: &str = "\n[output truncated]";
+/// Room for the line that says what was left out between the beginning and the end of an output.
+const OMITTED_MARKER_ROOM: usize = 80;
+/// Below this many bytes for the end, only the beginning is kept.
+const MIN_KEPT_END: usize = 256;
 const INTERRUPTED_CALL: &str = "error: the tool call was interrupted";
 const NOT_RUN_CALL: &str = "error: not run, the turn was interrupted";
 
@@ -264,6 +289,13 @@ pub trait SessionRepo: Send + Sync {
         Err(RepoError::Other("compaction is not supported".into()))
     }
 
+    /// From now on the model reads [`crate::context::pruned_text`] instead of these rows (indices into
+    /// [`SessionRepo::history`], tool results only), and `history` returns that text for them; what the
+    /// person sees keeps the whole result. Returns how many changed. The default changes nothing.
+    async fn prune_results(&self, _id: &str, _rows: &[usize]) -> Result<usize, RepoError> {
+        Ok(0)
+    }
+
     /// The usage kept for the session (`None`: nothing recorded or not supported).
     async fn usage_state(&self, _id: &str) -> Result<Option<StoredUsage>, RepoError> {
         Ok(None)
@@ -306,6 +338,8 @@ pub struct UsageUpdate {
     pub completion: u64,
     /// Dollars the provider reported billing for the call, in nano-dollars (0: none reported).
     pub cost_nusd: u64,
+    /// Part of `prompt` read from the provider's prompt cache (0: none reported).
+    pub cached: u64,
     /// History rows the request covered.
     pub anchor_rows: usize,
 }
@@ -435,8 +469,8 @@ fn prefix(s: &str, max: usize) -> &str {
 }
 
 /// Content of a stored `tool` message: no NUL (the store refuses it), at most
-/// `max` bytes (the tool's cap, see [`MAX_TOOL_OUTPUT_CEILING_BYTES`]) with a
-/// truncation marker when cut.
+/// `max` bytes (the tool's cap, see [`MAX_TOOL_OUTPUT_CEILING_BYTES`]). When cut: the beginning and
+/// the end (where a log says what went wrong), with what was left out in between.
 fn cap_tool_output(s: String, max: usize) -> String {
     cap_tool_output_cut(s, max).0
 }
@@ -452,8 +486,31 @@ fn cap_tool_output_cut(s: String, max: usize) -> (String, bool) {
     if s.len() <= max {
         return (s, false);
     }
-    let mut out = prefix(&s, max - TRUNCATION_MARKER.len()).to_string();
-    out.push_str(TRUNCATION_MARKER);
+    let half = max.saturating_sub(OMITTED_MARKER_ROOM) / 2;
+    if half < MIN_KEPT_END {
+        let mut out = prefix(&s, max - TRUNCATION_MARKER.len()).to_string();
+        out.push_str(TRUNCATION_MARKER);
+        return (out, true);
+    }
+    // Whole lines on both sides, unless a line is so long that half of the room would be lost.
+    let mut head = prefix(&s, half);
+    if let Some(n) = head.rfind('\n').filter(|n| *n >= half / 2) {
+        head = &head[..n];
+    }
+    let mut from = s.len() - half;
+    while !s.is_char_boundary(from) {
+        from += 1;
+    }
+    if let Some(n) = s[from..].find('\n').filter(|n| *n <= half / 2) {
+        from += n + 1;
+    }
+    let omitted = s[head.len()..from].trim_matches('\n');
+    let out = format!(
+        "{head}\n[... {} lines ({} bytes) omitted ...]\n{}",
+        omitted.split('\n').count(),
+        omitted.len(),
+        &s[from..]
+    );
     (out, true)
 }
 
@@ -477,6 +534,8 @@ pub struct TextAnswer {
     /// Prompt and completion tokens; both 0 when the provider reported none.
     pub prompt: u32,
     pub completion: u32,
+    /// Part of `prompt` the provider read from its cache.
+    pub cached: u32,
     /// Dollars the provider reported billing, in nano-dollars (0: none reported).
     pub cost_nusd: u64,
 }
@@ -489,6 +548,7 @@ pub struct ToolProbe {
     pub elapsed: Duration,
     pub prompt: u32,
     pub completion: u32,
+    pub cached: u32,
     pub cost_nusd: u64,
 }
 
@@ -506,6 +566,8 @@ pub struct TurnUsage {
     pub last_prompt: u32,
     /// Dollars the provider reported billing for the turn's calls, in nano-dollars (0: none reported).
     pub cost_nusd: u64,
+    /// Part of `prompt` read from the provider's prompt cache (0: none reported).
+    pub cached: u32,
 }
 
 /// How a turn ended.
@@ -652,13 +714,20 @@ impl ApprovalMemory {
     }
 }
 
-/// Context recalled for ONE turn (the memory provider). The text is added to the system
-/// message of that turn's model requests only: never stored, never shown as history, and only for
-/// the primary agent (a child never gets it). It is DATA: the provider fences and bounds it.
+/// Context added to ONE turn's model requests: never stored, never shown as history, and only for
+/// the primary agent (a child never gets it). It is DATA: its source fences and bounds it.
 #[async_trait::async_trait]
 pub trait TurnContext: Send + Sync {
-    /// The block for the turn whose last user message is `user_text`; `None`: nothing.
+    /// A block for the system message; `None`: nothing. It must be the SAME from one turn to the
+    /// next: the system message comes first, a change there makes the provider read the whole
+    /// conversation again instead of its cache.
     async fn context_for(&self, session: &str, user_text: &str) -> Option<String>;
+
+    /// What is recalled for the turn whose last user message is `user_text`, different each time:
+    /// sent after the conversation ([`ChatRequest::notes`]), past the cached prefix.
+    async fn recall_for(&self, _session: &str, _user_text: &str) -> Option<String> {
+        None
+    }
 
     /// `rows` rows of the history are about to be replaced by a summary (primary agent only). Counts
     /// only, never the text. Must not block: a provider is told through a bounded queue.
@@ -801,8 +870,8 @@ struct TurnState {
     last_assistant: Option<i64>,
     usage: TurnUsage,
     usage_reported: bool,
-    /// `(prompt, completion)` of the last model call, until the loop has taken it.
-    fresh_usage: Option<(u32, u32, u64)>,
+    /// `(prompt, completion, cost, cached)` of the last model call, until the loop has taken it.
+    fresh_usage: Option<(u32, u32, u64, u32)>,
     /// Per `(tool, arguments)` of this turn: the last result (hashed) and how often it came back.
     seen: std::collections::HashMap<(String, String), (u64, u32)>,
 }
@@ -1229,6 +1298,36 @@ impl Agent {
         self
     }
 
+    /// The lazy tool a `tool_call` runs, and its arguments; `None`: another call, or one the bridge
+    /// answers itself (an MCP tool, a name that is not lazy, malformed arguments).
+    fn unbridged(
+        &self,
+        call: &PendingCall,
+        allowed: &Option<Vec<String>>,
+    ) -> Option<(String, String)> {
+        if call.name != LAZY_BRIDGE[1] || call.refused.is_some() {
+            return None;
+        }
+        let args = parse_args(&call.args).ok()?;
+        let args = args.as_object()?;
+        if args.keys().any(|k| k != "name" && k != "arguments") {
+            return None;
+        }
+        let name = args.get("name")?.as_str()?.trim();
+        let known = self.lazy.iter().any(|l| l == name)
+            && !LAZY_BRIDGE.contains(&name)
+            && self.tools.get(name).is_some()
+            && tool_allowed(allowed, name);
+        let inner = match args.get("arguments") {
+            None | Some(Value::Null) => "{}".to_owned(),
+            Some(v @ Value::Object(_)) => v.to_string(),
+            // Some models send the arguments as JSON text.
+            Some(Value::String(s)) => parse_args(s).ok()?.to_string(),
+            Some(_) => return None,
+        };
+        known.then(|| (name.to_owned(), inner))
+    }
+
     /// The person allowed `keys` in advance for this session, as the `session` choice of a card does
     /// (same limits: refusals and `security.taint: strict` still win); `false`: takes them back.
     pub fn allow_for_session(&self, session: &str, keys: &[&str], allowed: bool) {
@@ -1336,7 +1435,9 @@ impl Agent {
                     prompt,
                     completion,
                     cost_nusd,
+                    cached,
                 } => {
+                    out.cached = cached;
                     out.prompt = prompt;
                     out.completion = completion;
                     out.cost_nusd = cost_nusd;
@@ -1411,7 +1512,9 @@ impl Agent {
                     prompt,
                     completion,
                     cost_nusd,
+                    cached,
                 } => {
+                    out.cached = cached;
                     out.prompt = prompt;
                     out.completion = completion;
                     out.cost_nusd = cost_nusd;
@@ -1905,7 +2008,9 @@ impl Agent {
             crate::taint::Taint::from_history(&history, &self.taint_tools)
         });
         messages.extend(history_to_chat(history));
-        // Recalled context (memory provider): added to THIS turn's system message only.
+        // The context of the turn: what never changes in the system message, what is recalled for this
+        // very message in the notes of each request.
+        let mut recalled = None;
         if let (Some(tc), false, true) = (
             &self.turn_context,
             self.child,
@@ -1917,6 +2022,7 @@ impl Agent {
                     sys.content.push_str(&block);
                 }
             }
+            recalled = tc.recall_for(session, &last_user).await;
         }
         let mut tool_defs = self.tools.schemas_for(snap.tools.as_deref());
         tool_defs.retain(|t| t["function"]["name"] != crate::fan_out::TOOL);
@@ -1927,6 +2033,7 @@ impl Agent {
                     .schemas_for(Some(&[crate::fan_out::TOOL.to_owned()])),
             );
         }
+        let mut bridged = false;
         // A child never gets the dynamic tools.
         let extra = if self.child {
             tool_defs
@@ -1941,7 +2048,7 @@ impl Agent {
                     .map(|t| t.definition.clone()),
             );
             // Lazy and deferred tools: out of the list; only the bridge can reach them.
-            let bridged = LAZY_BRIDGE
+            bridged = LAZY_BRIDGE
                 .iter()
                 .all(|b| tool_allowed(&snap.tools, b) && self.tools.get(b).is_some())
                 && snap.tools.is_some();
@@ -1951,11 +2058,19 @@ impl Agent {
                 .filter_map(FrozenTool::name)
                 .collect();
             if bridged {
+                let mut hidden: Vec<String> = Vec::new();
                 tool_defs.retain(|t| {
                     let n = t["function"]["name"].as_str().unwrap_or("");
-                    !self.lazy.iter().any(|l| l == n)
+                    let lazy = self.lazy.iter().any(|l| l == n);
+                    if lazy {
+                        hidden.push(n.to_owned());
+                    }
+                    !lazy
                 });
-                if self.lazy.is_empty() && deferred.is_empty() {
+                if !hidden.is_empty() {
+                    name_hidden(&mut tool_defs, &hidden);
+                }
+                if hidden.is_empty() && deferred.is_empty() {
                     // Nothing hidden: nothing to call through the bridge.
                     tool_defs.retain(|t| t["function"]["name"] != LAZY_BRIDGE[1]);
                 } else if !deferred.is_empty() {
@@ -2029,6 +2144,15 @@ impl Agent {
                     cfg.max_output,
                     cfg.settings.threshold,
                 );
+                // First what costs nothing: old tool results the model can ask for again.
+                let mut rewritten = cfg.settings.prune_tool_results
+                    && self
+                        .prune_results(session, &messages[sys_off..], threshold)
+                        .await;
+                if rewritten {
+                    rows_len = self.reread(session, &mut messages, sys_off).await?;
+                    anchor = None;
+                }
                 let (est, _) = estimate_with_anchor(
                     anchor,
                     &snap.system_prompt,
@@ -2046,48 +2170,41 @@ impl Agent {
                         compaction::Auto::Skipped => {}
                         compaction::Auto::Compressed => {
                             auto_done += 1;
-                            // The rows changed: what the model reads is rebuilt from the store,
-                            // and the provider's count no longer describes it.
-                            let history = self.repo.history(session).await?;
-                            rows_len = history.len();
+                            rewritten = true;
+                            rows_len = self.reread(session, &mut messages, sys_off).await?;
                             anchor = None;
-                            messages.truncate(sys_off);
-                            messages.extend(history_to_chat(history));
                         }
                     }
+                }
+                if rewritten {
+                    // The next replies are signed for the lighter conversation.
+                    thoughts.retain(|_, r| !r.tied_to_the_conversation());
+                    // The images of a result that is gone go with it.
+                    shown.retain(|(id, _)| {
+                        messages.iter().any(|m| {
+                            m.tool_call_id.as_deref() == Some(id)
+                                && !crate::context::is_pruned(&m.content)
+                        })
+                    });
                 }
             }
             let offer = !tool_defs.is_empty() && !capped;
             let body_len = messages.len() - usize::from(!snap.system_prompt.is_empty());
-            let mut request_messages = messages.clone();
+            // For this request only, nothing of it is stored: after the cached prefix (see `ChatRequest::notes`).
+            let mut notes: Vec<String> = recalled.iter().cloned().collect();
             if capped {
-                // For this request only: nothing of it is stored.
-                request_messages.push(ChatMessage {
-                    role: "user".into(),
-                    content: match budget_stop {
-                        Some(l) => crate::budget::notice(l),
-                        None => round_limit_notice(max_rounds),
-                    },
-                    tool_calls: None,
-                    tool_call_id: None,
+                notes.push(match budget_stop {
+                    Some(l) => crate::budget::notice(l),
+                    None => round_limit_notice(max_rounds),
                 });
             }
             if !self.child && self.plan.is_on(session) {
-                request_messages.push(ChatMessage {
-                    role: "user".into(),
-                    content: crate::plan_mode::note(),
-                    tool_calls: None,
-                    tool_call_id: None,
-                });
+                notes.push(crate::plan_mode::note());
             }
             if fan_out && offer {
-                request_messages.push(ChatMessage {
-                    role: "user".into(),
-                    content: crate::fan_out::note(),
-                    tool_calls: None,
-                    tool_call_id: None,
-                });
+                notes.push(crate::fan_out::note());
             }
+            let sent_notes = (!notes.is_empty()).then(|| notes.join("\n\n"));
             // `routing.plan`: the plan is drafted by its own model; the effort and the fast tier of the
             // session belong to the session's model, not to that one.
             let planner = self
@@ -2095,7 +2212,8 @@ impl Agent {
                 .as_ref()
                 .filter(|_| !self.child && self.plan.is_on(session));
             let req = ChatRequest {
-                messages: merge_consecutive_users(request_messages),
+                messages: merge_consecutive_users(messages.clone()),
+                notes: sent_notes.clone(),
                 model: planner.cloned().unwrap_or_else(|| snap.model.clone()),
                 tools: offer.then(|| tool_defs.clone()),
                 reasoning_effort: if planner.is_some() {
@@ -2112,7 +2230,7 @@ impl Agent {
             let round = self
                 .stream_round(session, req, rounds, &cancel, &events, st)
                 .await;
-            let (text, calls, reasoning) = match round {
+            let (text, mut calls, mut reasoning) = match round {
                 (
                     Round::Reply {
                         text,
@@ -2126,7 +2244,7 @@ impl Agent {
                 }
                 (Round::End(r), _) => return r,
             };
-            if let Some((p, c, cost)) = st.fresh_usage.take() {
+            if let Some((p, c, cost, cached)) = st.fresh_usage.take() {
                 anchor = Some(UsageAnchor {
                     prompt: u64::from(p),
                     completion: u64::from(c),
@@ -2142,6 +2260,7 @@ impl Agent {
                             prompt: u64::from(p),
                             completion: u64::from(c),
                             cost_nusd: cost,
+                            cached: u64::from(cached),
                             anchor_rows: rows_len,
                         },
                     )
@@ -2167,6 +2286,15 @@ impl Agent {
                 return self.finish(session, text, st, &cancel, &events).await;
             }
 
+            // A hidden tool called through the bridge IS that tool from here on: hooks, plan mode,
+            // approvals, what the app shows and what is stored all know it by its own name.
+            if bridged {
+                for call in &mut calls {
+                    if let Some((name, args)) = self.unbridged(call, &snap.tools) {
+                        (call.name, call.args) = (name, args);
+                    }
+                }
+            }
             // A tool round: the reply with its calls, then one `tool` message per call.
             let calls_json: Vec<Value> = calls
                 .iter()
@@ -2193,6 +2321,7 @@ impl Agent {
             rows_len += 1;
             st.last_assistant = Some(row);
             if let Some(first) = calls.first() {
+                reasoning.notes = sent_notes;
                 thoughts.insert(first.id.clone(), reasoning);
             }
             messages.push(ChatMessage {
@@ -2288,6 +2417,21 @@ impl Agent {
             rounds += 1;
             capped = over_cap;
         }
+    }
+
+    /// The rows changed (summary, old results removed): what the model reads after the system message
+    /// is rebuilt from the store. The provider's last count no longer describes it. Returns the rows.
+    async fn reread(
+        &self,
+        session: &str,
+        messages: &mut Vec<ChatMessage>,
+        sys_off: usize,
+    ) -> Result<usize, AgentError> {
+        let history = self.repo.history(session).await?;
+        let rows = history.len();
+        messages.truncate(sys_off);
+        messages.extend(history_to_chat(history));
+        Ok(rows)
     }
 
     /// Streams one model call. Text and reasoning are forwarded as they come;
@@ -2471,14 +2615,16 @@ impl Agent {
                     prompt,
                     completion,
                     cost_nusd,
+                    cached,
                 })) => {
                     let u = &mut st.usage;
                     u.prompt = u.prompt.saturating_add(prompt);
                     u.completion = u.completion.saturating_add(completion);
                     u.cost_nusd = u.cost_nusd.saturating_add(cost_nusd);
+                    u.cached = u.cached.saturating_add(cached);
                     u.last_prompt = prompt;
                     st.usage_reported = true;
-                    st.fresh_usage = Some((prompt, completion, cost_nusd));
+                    st.fresh_usage = Some((prompt, completion, cost_nusd, cached));
                 }
                 Some(Ok(LlmChunk::Finish(_))) => {}
                 Some(Err(e)) => {
@@ -3237,15 +3383,31 @@ mod tests {
         let s = "é".repeat(MAX_TOOL_OUTPUT_BYTES);
         let c = cap_tool_output(s, m);
         assert!(c.len() <= MAX_TOOL_OUTPUT_BYTES);
-        assert!(c.ends_with(TRUNCATION_MARKER));
+        assert!(c.contains(" bytes) omitted ...]") && c.starts_with('é') && c.ends_with('é'));
         let exact = "x".repeat(MAX_TOOL_OUTPUT_BYTES);
         assert_eq!(cap_tool_output(exact.clone(), m), exact);
         // A larger cap is honoured up to the ceiling, never beyond.
         let wide = "x".repeat(MAX_TOOL_OUTPUT_CEILING_BYTES);
         assert_eq!(cap_tool_output(wide.clone(), usize::MAX), wide);
         let c = cap_tool_output(wide + "y", usize::MAX);
-        assert_eq!(c.len(), MAX_TOOL_OUTPUT_CEILING_BYTES);
-        assert!(c.ends_with(TRUNCATION_MARKER));
+        assert!(c.len() <= MAX_TOOL_OUTPUT_CEILING_BYTES);
+        assert!(c.len() > MAX_TOOL_OUTPUT_CEILING_BYTES - 100);
+        // Too small for two ends: the beginning alone.
+        assert!(cap_tool_output("y".repeat(500), 200).ends_with(TRUNCATION_MARKER));
+    }
+
+    #[test]
+    fn a_long_output_keeps_whole_lines_of_both_ends_and_counts_the_others() {
+        let log: String = (1..=5000).map(|i| format!("line {i}\n")).collect();
+        let c = cap_tool_output(log.clone() + "error: it broke", 4096);
+        assert!(c.len() <= 4096);
+        assert!(c.starts_with("line 1\nline 2\n") && c.ends_with("line 5000\nerror: it broke"));
+        let (head, rest) = c.split_once("\n[... ").unwrap();
+        let (count, tail) = rest.split_once(" omitted ...]\n").unwrap();
+        let lines: usize = count.split(' ').next().unwrap().parse().unwrap();
+        assert_eq!(head.lines().count() + lines + tail.lines().count(), 5001);
+        assert!(log.contains(&format!("{}\n", head.lines().last().unwrap())));
+        assert!(log.contains(&format!("\n{}\n", tail.lines().next().unwrap())));
     }
 
     #[test]

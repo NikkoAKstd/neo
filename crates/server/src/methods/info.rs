@@ -31,7 +31,7 @@ fn tools_info(tools_json: &str) -> Value {
             "text_to_speech" => "tts",
             "execute_code" => "code_execution",
             "clarify" => "clarify",
-            "delegate_task" | "fan_out" => "delegation",
+            "delegate_task" | "explore" | "fan_out" => "delegation",
             _ => "other",
         };
         map.entry(category)
@@ -59,6 +59,7 @@ pub fn usage_json(model: &str, u: &SessionUsage, window: u64) -> Value {
         "model": model,
         "input": u.input, "output": u.output, "reasoning": 0,
         "prompt": u.input, "completion": u.output, "total": u.input + u.output,
+        "cache_read": u.cached,
         "calls": u.calls, "compressions": u.compressions, "active_subagents": 0,
     });
     if u.calls > 0 {

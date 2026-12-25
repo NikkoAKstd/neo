@@ -74,7 +74,7 @@ impl Fx {
         self.store
             .exec_for_tests(
                 "UPDATE sessions SET created_at = ?2 WHERE id = ?1",
-                rusqlite::params![id.0, ms],
+                &[&id.0, &ms],
             )
             .unwrap();
     }

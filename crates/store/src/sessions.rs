@@ -219,6 +219,19 @@ pub struct MessageRecord {
     pub display_kind: Option<String>,
     /// Unix time, milliseconds.
     pub created_at: i64,
+    /// A tool result the model no longer reads (see [`MessageRecord::model_content`]).
+    pub pruned: bool,
+}
+
+impl MessageRecord {
+    /// What the model reads of this message; `content` is what a person sees.
+    pub fn model_content(&self) -> std::borrow::Cow<'_, str> {
+        if self.pruned {
+            neo_core::context::pruned_text(&self.content).into()
+        } else {
+            self.content.as_str().into()
+        }
+    }
 }
 
 fn check_text(what: &str, s: &str) -> Result<()> {
@@ -303,11 +316,12 @@ pub(crate) fn message_from_row(r: &Row<'_>) -> crate::sql::Result<MessageRecord>
         interrupted: r.get("interrupted")?,
         display_kind: r.get("display_kind")?,
         created_at: r.get("created_at")?,
+        pruned: r.get("pruned")?,
     })
 }
 
 pub(crate) const MSG_COLS: &str =
-    "id, rank, role, content, tool_calls_json, tool_call_id, interrupted, display_kind, created_at";
+    "id, rank, role, content, tool_calls_json, tool_call_id, interrupted, display_kind, created_at, pruned";
 
 const SESSION_COLS: &str =
     "id, title, model, system_prompt, tools_json, mcp_tools_json, cwd, profile, pinned, archived, unread, hidden, \
@@ -682,6 +696,7 @@ impl Store {
                 interrupted: msg.interrupted,
                 display_kind: msg.display_kind,
                 created_at: now,
+                pruned: false,
             })
         })
         .await
@@ -1106,9 +1121,9 @@ impl Store {
             )?;
             tx.execute(
                 "INSERT INTO messages (session_id, rank, role, content, tool_calls_json, \
-                   tool_call_id, interrupted, display_kind, created_at) \
+                   tool_call_id, interrupted, display_kind, created_at, pruned) \
                  SELECT ?1, rank, role, content, tool_calls_json, tool_call_id, interrupted, \
-                        display_kind, created_at \
+                        display_kind, created_at, pruned \
                  FROM messages WHERE session_id = ?2 AND (?3 IS NULL OR rank <= ?3)",
                 params![rec.id.0, parent, cutoff],
             )?;

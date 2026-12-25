@@ -16,6 +16,7 @@
 //! `subagent.*` methods and events: see `methods/subagent.rs`.
 
 pub mod agents;
+pub mod explore;
 mod journal;
 mod registry;
 pub mod structured;
@@ -98,7 +99,7 @@ fn parse_tasks(args: &Value, max: usize) -> Result<Vec<TaskSpec>, String> {
                         .find(|n| !registry::CHILD_TOOLSETS.iter().any(|(k, _)| k == n))
                     {
                         return Err(format!(
-                            "unknown toolset `{}` for a subagent: use file, terminal, web or search",
+                            "unknown toolset `{}` for a subagent: use read, file, terminal, web or search",
                             bad.chars().take(30).collect::<String>()
                         ));
                     }
@@ -175,8 +176,8 @@ impl Tool for DelegateTaskTool {
                                 },
                                 "toolsets": {
                                     "type": "array",
-                                    "items": {"type": "string", "enum": ["file", "terminal", "web", "search"]},
-                                    "description": "Optional: restrict THIS subagent to these toolsets (it only loses tools, never gains one)."
+                                    "items": {"type": "string", "enum": ["read", "file", "terminal", "web", "search"]},
+                                    "description": "Optional: restrict THIS subagent to these toolsets (it only loses tools, never gains one). `read`: files, without writing."
                                 },
                                 "output_schema": {
                                     "type": "object",

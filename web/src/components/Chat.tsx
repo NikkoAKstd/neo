@@ -64,7 +64,7 @@ import { byScore, chatChoices } from "@/lib/modelChoices";
 import { ScreenPanel } from "./ScreenPanel";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { EffortGauge } from "./EffortGauge";
-import { FanBurst, FanPanel, FanToggle, useFanLimits } from "./FanOut";
+import { FanBurst, FanPanel, FanToggle, useFanLimits, type FanTail } from "./FanOut";
 import { FAN_COMMAND, FAN_NAME, mentionsFan } from "@/lib/fanOut";
 import { APPROVAL_HELP, APPROVAL_LEVELS, BarSelect, SettingsMenu, PlusItem, PlusMenu, PlusRow, SPEEDS } from "./ComposerControls";
 import { ContextGauge } from "./ContextGauge";
@@ -1121,7 +1121,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
               <Icon name={reading ? "collapse" : "expand"} size={17} />
             </button>
             <PinsMenu pins={pins} items={st.items} onJump={jumpTo} onRemove={(pin) => updatePins((p) => p.filter((x) => x !== pin))} />
-            <SessionCost input={st.usage.inputTokens} output={st.usage.outputTokens} calls={st.usage.calls} model={modelDetail} />
+            <SessionCost input={st.usage.inputTokens} cached={st.usage.cachedTokens} output={st.usage.outputTokens} calls={st.usage.calls} model={modelDetail} />
             {usagePct != null && (
               <ContextGauge
                 pct={usagePct}
@@ -1399,6 +1399,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                 onPause={(paused) => void conv.call("fan_out.pause", { run_id: st.fanRun!.run_id, paused }).catch(fail)}
                 onStop={() => void conv.call("fan_out.stop", { run_id: st.fanRun!.run_id }).catch(fail)}
                 onStopAgent={(subagent_id) => void conv.call("subagent.interrupt", { subagent_id }).catch(fail)}
+                onTail={(subagent_id) => conv.call("subagent.tail", { subagent_id }) as Promise<FanTail>}
                 onClose={() => conv.closeFan()}
               />
             )}

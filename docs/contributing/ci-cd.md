@@ -30,7 +30,7 @@ scripts/ci-local.sh --keep-going        # goes to the end and sums up the failur
 | `deny`, `audit` | licenses and vulnerabilities (skipped if `cargo-deny` or `cargo-audit` is missing) |
 | `privileged` | confinement of the tools daemon (Linux, cgroup v2) |
 
-On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job).
+On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job), and runs the tests of the database and the server on PostgreSQL, shared between two machines (`scripts/test-shard.sh`); the `postgres` check sums them up.
 
 You need the version of Rust in `rust-toolchain.toml` and Node 22. `target/` can exceed 50 GB: see [`CLAUDE.md`](../../CLAUDE.md).
 
@@ -48,7 +48,7 @@ feat/…, fix/…  ──squash──▶  develop  ──merge commit──▶  
                             v1.14.0-rc.1, rc.2…         v1.14.0
 ```
 
-- **`develop`** receives every pull request. Each merge publishes a **release candidate**.
+- **`develop`** receives every pull request. A merge that changes the product publishes a **release candidate**; one that only touches documentation, tests or checks publishes nothing.
 - **`main`** is what people install. Merging `develop` into it publishes the **stable version**.
 
 Nobody writes a version number. `scripts/next-version.sh` works it out from the titles of the commits since the last stable version; the strongest one wins:
@@ -75,11 +75,11 @@ The number is written in a commit that only the tag carries: on the branches, `C
 1. Open a pull request from `develop` to `main`, titled `Release X.Y.Z`.
 2. Merge it with a **merge commit**, not a squash: the titles of the commits are what the version is computed from.
 
-`release.yml` publishes the Linux x86_64 archive, the macOS archives (Apple Silicon and Intel), the VS Code extension, `get.sh` and the checksums. The notes are the titles of the commits, sorted by type.
+`release.yml` publishes the Linux archives (x86_64 and arm64), the macOS archives (Apple Silicon and Intel), the VS Code extension, `get.sh` and the checksums. The notes are the titles of the commits, sorted by type.
 
 This is also the time to refresh what neo knows about the models, with `scripts/model-table/gen_efforts.py` (effort levels), `gen_vision.py` (models without vision) and `gen_prices.py` (prices): the server never fetches them by itself.
 
-The Docker image is **not** built by a release: run `docker.yml` by hand and pick the tag.
+The extension is also published to the Visual Studio Marketplace and Open VSX, for stable versions only, when the secrets `VSCE_PAT` and `OVSX_PAT` exist (publisher `nikkoakstd`); without them the steps are skipped. Stable releases also write the Homebrew formula (`scripts/homebrew-formula.sh`) to `<owner>/homebrew-tap` when the secret `HOMEBREW_TAP_TOKEN` exists; the tap repository does not exist yet. With a Homebrew installation, `neo update` and the web interface point to `brew upgrade neo`. Stable releases also publish the Docker Sandboxes kit to `ghcr.io/<owner>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, built from the two Linux archives), to be made public once too. Stable releases also push the Helm chart to `oci://ghcr.io/<owner>/charts/neo` (a second package to make public once). It also calls `docker.yml`, which pushes the Docker image to `ghcr.io/<owner>/neo` for amd64 and arm64; `latest` only follows stable versions. The package has to be made public once, by the owner, in its GitHub settings. `docker.yml` can still be run by hand.
 
 ### An urgent fix
 
@@ -89,7 +89,11 @@ The Docker image is **not** built by a release: run `docker.yml` by hand and pic
 
 ### If a publication fails
 
-Run the failed job again (*Actions › Release › Re-run failed jobs*). The macOS archives and the VS Code extension are added to a version that is already published: their failure does not block the Linux one.
+Run the failed job again (*Actions › Release › Re-run failed jobs*). The other archives, the Docker image and the VS Code extension are added to a version that is already published: their failure does not block Linux x86_64.
+
+Everything is compiled at the same time, on one machine per system and architecture. macOS often waits for a machine: GitHub gives up after about fifteen minutes, and the job has to be run again later.
+
+To try the whole build without publishing anything: *Actions › Release › Run workflow*. The archives stay in the artifacts of the run, and the Docker image is built from them and started.
 
 ## Dependencies
 
@@ -98,7 +102,7 @@ Dependabot opens its pull requests on `develop` on Mondays: one per ecosystem fo
 ## Building an archive yourself
 
 ```bash
-scripts/package-release.sh              # Linux x86_64
+scripts/package-release.sh              # Linux x86_64 (--target aarch64-unknown-linux-gnu : arm64)
 scripts/package-release-macos.sh        # macOS
 ```
 

@@ -99,11 +99,10 @@ exec docker run --rm ${plat_args[@]+"${plat_args[@]}"} "${common[@]}" \
         # what the next ones would show).
         rc=0
         cargo test --locked --no-fail-fast "$@" || rc=1
-        cargo test --locked --no-fail-fast -p neo-tools --test shell_limits -- --ignored || rc=1
-        cargo test --locked --no-fail-fast -p neo-tools --test execute_code -- --ignored || rc=1
-        # Says SKIP without a Chromium in the image.
-        cargo test --locked --no-fail-fast -p neo-tools --test browser -- --ignored || rc=1
-        cargo test --locked --no-fail-fast -p neo-tools --test mcp_daemon -- --ignored || rc=1
-        cargo test --locked --no-fail-fast -p neo-server --test e2e_tools -- --ignored || rc=1
+        # One command, on the workspace: with `-p`, the features differ and neo-server is compiled again.
+        # `browser` says SKIP without a Chromium in the image.
+        cargo test --locked --no-fail-fast --workspace \
+            --test shell_limits --test execute_code --test browser --test mcp_daemon --test e2e_tools \
+            -- --ignored || rc=1
         exit $rc
     ' sh "$@"

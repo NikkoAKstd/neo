@@ -8,7 +8,7 @@
 //! ---
 //! name: reviewer              # défaut : le nom du fichier ; [a-z0-9_-], 40 caractères au plus
 //! description: Relit un diff sans rien modifier
-//! tools: [file, web]          # file, terminal, web, search (défaut : tous)
+//! tools: [file, web]          # read, file, terminal, web, search (défaut : tous)
 //! model: fast                 # un modèle déclaré dans config.yaml (défaut : celui des sous-agents)
 //! max_rounds: 8               # tours d'outils au plus par tour (défaut : delegation.max_rounds)
 //! ---
@@ -131,7 +131,7 @@ pub fn parse(stem: &str, text: &str, path: &Path) -> Result<AgentDef, String> {
                 .find(|n| !CHILD_TOOLSETS.iter().any(|(k, _)| k == n))
             {
                 return Err(format!(
-                    "unknown toolset {:?} (use file, terminal, web or search)",
+                    "unknown toolset {:?} (use read, file, terminal, web or search)",
                     bad.chars().take(30).collect::<String>()
                 ));
             }
@@ -262,7 +262,7 @@ pub fn narrow(agent: Option<&Vec<String>>, task: Option<&Vec<String>>) -> Option
 pub fn template(name: &str) -> String {
     format!(
         "---\ndescription: One line the main agent reads to decide when to use {name}\n\
-         tools: [file, web]   # file, terminal, web, search (default: all)\n\
+         tools: [file, web]   # read, file, terminal, web, search (default: all)\n\
          # model: a-model-declared-in-config.yaml\n\
          # max_rounds: 8\n\
          ---\nYou are {name}. Say here what this agent does, how it works and what its final summary must contain.\n"

@@ -40,7 +40,7 @@ async fn fx() -> Fx {
 }
 
 impl Fx {
-    fn sql(&self, sql: &str, args: &[&dyn rusqlite::ToSql]) {
+    fn sql(&self, sql: &str, args: &[&dyn neo_store::sql::ToSql]) {
         self.store.exec_for_tests(sql, args).unwrap();
     }
 

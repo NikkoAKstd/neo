@@ -8,7 +8,12 @@ name: Release
 # Le numéro est écrit dans un commit « release: » qui n'existe que sous le tag : les branches sont protégées, et ce commit ne
 # change que la version. Actions > Release > Run workflow : construit les archives en artefacts, ne publie rien.
 #
-# Une version = archive Linux x86_64 + archives macOS (arm64 et x86_64) + extension VS Code + get.sh + sommes de contrôle.
+# Linux x86_64, Linux arm64 et les deux macOS se compilent EN MÊME TEMPS : chacun écrit la version de son côté
+# (scripts/release-commit.sh, même commit partout). Le job `linux` crée la release ; les autres y joignent leurs fichiers
+# quand elle existe (scripts/release-attach.sh). L'image Docker prend les binaires des deux archives Linux.
+#
+# Une version = archives Linux et macOS (x86_64 et arm64) + extension VS Code + get.sh + sommes de contrôle, et l'image
+# Docker (amd64 et arm64) sur ghcr.io.
 # Installation : `curl -fsSL …/releases/latest/download/get.sh | sudo bash`, puis `neo update` (deploy/get.sh).
 
 on:
@@ -67,15 +72,7 @@ jobs:
       # Avant la compilation, pour que les binaires et l'archive portent le numéro ; poussé seulement à la publication.
       - name: Écrire la version
         if: needs.plan.outputs.publish == 'true'
-        env:
-          TAG: ${{ needs.plan.outputs.tag }}
-          VERSION: ${{ needs.plan.outputs.version }}
-        run: |
-          scripts/bump-version.sh "$VERSION"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -aqm "release: $VERSION"
-          git tag "$TAG"
+        run: scripts/release-commit.sh ${{ needs.plan.outputs.tag }}
 
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
@@ -108,10 +105,6 @@ jobs:
           cd dist
           for f in neo-*-x86_64-linux.tar.gz; do
             sha256sum "$f" | tee "$f.sha256"
-            # `hermes update` (≤ 0.61) cherche l'archive sous l'ancien nom ; son install.sh reprend tout en neo.
-            old=hermes-rust-${f#neo-}
-            cp "$f" "$old"
-            sha256sum "$old" > "$old.sha256"
           done
           cp ../deploy/get.sh get.sh
           ls -l
@@ -119,7 +112,7 @@ jobs:
       - name: Contenu de l'archive
         run: |
           a=$(ls dist/neo-*-x86_64-linux.tar.gz)
-          tar tzf "$a" | grep -E '(^|/)(install.sh|VERSION|SHA256SUMS|bin/neo-server|bin/neo|web/index.html)$'
+          tar tzf "$a" | grep -E '(^|/)(install.sh|VERSION|SHA256SUMS|bin/neo-server|bin/neo|rtk/rtk|web/index.html)$'
           tar xzOf "$a" VERSION
 
       - uses: actions/upload-artifact@v7
@@ -147,6 +140,121 @@ jobs:
           gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/get.sh \
             --title "$TAG" --notes-file notes.md --verify-tag $kind
 
+  # Linux arm64 : compilé sur un runner arm64, qui lance les binaires avant de les publier. Comme macOS, jamais bloquant
+  # pour la release Linux x86_64 ; s'il échoue, on relance ce job seul.
+  linux-arm64:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      actions: read # où en est le job `linux`
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Écrire la version
+        if: needs.plan.outputs.publish == 'true'
+        run: scripts/release-commit.sh ${{ needs.plan.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: cargo-zigbuild et zig
+        run: |
+          pip install --user --break-system-packages cargo-zigbuild ziglang
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Archive Linux arm64
+        run: scripts/package-release.sh --target aarch64-unknown-linux-gnu
+      - name: Les binaires démarrent
+        run: |
+          target/aarch64-unknown-linux-gnu/release/neo --version
+          target/aarch64-unknown-linux-gnu/release/neo-server --version
+          mkdir -p smoke && tar xzf dist/neo-*-aarch64-linux.tar.gz -C smoke rtk && smoke/rtk/rtk --version
+          cd dist && for f in neo-*-aarch64-linux.tar.gz; do sha256sum "$f" | tee "$f.sha256"; done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: neo-linux-arm64
+          path: dist/*
+          retention-days: 14
+      - name: Joindre à la release
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: scripts/release-attach.sh "$TAG" dist/*-aarch64-linux.tar.gz dist/*-aarch64-linux.tar.gz.sha256
+
+  # Image Docker (ghcr.io/<propriétaire>/neo), pour le déploiement Kubernetes, faite des deux archives Linux : rien n'est
+  # recompilé. `latest` : versions stables seulement. À la main : construite et essayée, pas publiée.
+  image:
+    needs: [plan, linux, linux-arm64]
+    if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+      push: ${{ needs.plan.outputs.publish == 'true' }}
+      prebuilt: true
+
+  # Kit Docker Sandboxes (ghcr.io/<propriétaire>/neo-sandbox), versions stables seulement, fait des deux archives Linux.
+  sandbox-kit:
+    needs: [plan, linux, linux-arm64]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+      - uses: docker/setup-qemu-action@v3 # les `RUN` du kit s'exécutent aussi pour arm64
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          gh release download "$TAG" -D release -p "neo-$TAG-*-linux.tar.gz" -p "neo-$TAG-*-linux.tar.gz.sha256"
+          scripts/docker-sandbox-publish.sh "$TAG" release "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo-sandbox"
+
+  # Chart Helm (oci://ghcr.io/<propriétaire>/charts/neo), versions stables seulement, après l'image qu'il désigne.
+  chart:
+    needs: [plan, image]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm package deploy/helm/neo --version "$VERSION" --app-version "$VERSION" -d dist
+          helm push "dist/neo-$VERSION.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+
   # Extension VS Code : un .vsix joint à la release déjà publiée ; comme macOS, jamais bloquant.
   vscode:
     needs: [plan, linux]
@@ -155,6 +263,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    env: # au niveau du job : le `if` d'une étape ne voit pas l'`env` de cette étape
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
     defaults:
       run:
         working-directory: editors/vscode
@@ -174,37 +285,52 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: gh release upload "$TAG" ../../dist/neo-vscode.vsix --clobber
+      # Marketplace et Open VSX : versions stables seulement (ils refusent un suffixe -rc.N), et seulement si le secret
+      # du jeton existe. Sans lui, l'étape est sautée.
+      - name: Publier sur le Visual Studio Marketplace
+        if: ${{ !contains(needs.plan.outputs.tag, '-rc.') && env.VSCE_PAT != '' }}
+        run: npx vsce publish --skip-duplicate --packagePath ../../dist/neo-vscode.vsix
+      - name: Publier sur Open VSX
+        if: ${{ !cancelled() && !contains(needs.plan.outputs.tag, '-rc.') && env.OVSX_PAT != '' }}
+        run: npx --yes ovsx@1.5.0 publish --skip-duplicate ../../dist/neo-vscode.vsix
 
-  # macOS : jamais bloquant pour la release Linux, déjà publiée quand ce job démarre ; s'il échoue, on relance ce job
-  # seul (Re-run) : les archives sont ajoutées à la release existante (--clobber).
+  # macOS : une machine par architecture, dès le début. Jamais bloquant pour la release Linux ; si l'une échoue (GitHub
+  # manque parfois de machines Mac), on relance ce job seul (Re-run) : l'archive est ajoutée à la release existante.
   macos:
-    needs: [plan, linux]
+    needs: plan
     if: needs.plan.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && inputs.macos)
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
     runs-on: macos-latest # Apple Silicon ; la cible x86_64 se compile depuis ce runner (macos-14 était refusé : « configuration not supported »)
     timeout-minutes: 60
     permissions:
+      actions: read # où en est le job `linux`
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.plan.outputs.tag }} # vide à la main : la branche choisie
           fetch-depth: 0
+      - name: Écrire la version
+        if: needs.plan.outputs.publish == 'true'
+        run: scripts/release-commit.sh ${{ needs.plan.outputs.tag }}
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.arch }}-apple-darwin
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.arch }}
       - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Archive aarch64 (l'interface web est construite ici)
-        run: scripts/package-release-macos.sh --target aarch64-apple-darwin
-      - name: Archive x86_64 (interface déjà construite)
-        run: scripts/package-release-macos.sh --target x86_64-apple-darwin
+      - name: Archive macOS
+        run: scripts/package-release-macos.sh --target ${{ matrix.arch }}-apple-darwin
       - uses: actions/upload-artifact@v7
         with:
-          name: neo-macos
+          name: neo-macos-${{ matrix.arch }}
           path: dist/*
           retention-days: 14
       - name: Joindre à la release
@@ -212,4 +338,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: gh release upload "$TAG" dist/*-macos.tar.gz dist/*-macos.tar.gz.sha256 --clobber
+        run: scripts/release-attach.sh "$TAG" dist/*-macos.tar.gz dist/*-macos.tar.gz.sha256
+
+  # Formule Homebrew : versions stables seulement, et seulement si le secret HOMEBREW_TAP_TOKEN (écriture sur le dépôt
+  # <propriétaire>/homebrew-tap) existe. Sans lui, rien n'est fait.
+  homebrew:
+    needs: [plan, macos]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.TAP_TOKEN != ''
+      - name: Écrire et pousser la formule
+        if: env.TAP_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" -p '*-macos.tar.gz.sha256' -D dist
+          git clone -q --depth 1 "https://x-access-token:${TAP_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/homebrew-tap.git" tap
+          mkdir -p tap/Formula
+          scripts/homebrew-formula.sh "$TAG" dist > tap/Formula/neo.rb
+          cd tap
+          git add Formula/neo.rb
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "neo ${TAG#v}"
+          git push -q

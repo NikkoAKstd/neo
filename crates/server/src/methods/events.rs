@@ -591,6 +591,7 @@ pub fn terminal_event(t: &Terminal, f: &TurnFacts<'_>) -> (&'static str, Value) 
                     calls: 1,
                     last_prompt: prompt,
                     cost_nusd: 0,
+                    cached: 0,
                 })
             });
             let usage = usage_full(
@@ -601,6 +602,7 @@ pub fn terminal_event(t: &Terminal, f: &TurnFacts<'_>) -> (&'static str, Value) 
                     calls: 1,
                     last_prompt: 0,
                     cost_nusd: 0,
+                    cached: 0,
                 }),
                 f.elapsed_s,
                 true,

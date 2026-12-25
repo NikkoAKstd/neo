@@ -151,9 +151,11 @@ redémarrage applique la configuration restaurée. Pour migrer vers un nouveau s
 Une vérification périodique de la dernière release GitHub : une nouvelle version est notée dans le **journal** (événement
 `update.available`, une fois par version, utilisable par `automations` et `webhooks`). Avec `auto_install`, la version est installée
 quand le serveur est **inactif** (aucun tour, aucun client connecté depuis `idle_min` minutes) : c'est le script de `neo update`
-(celui embarqué dans ce binaire ; sommes de contrôle de la release vérifiées), suivi d'un redémarrage propre. Il faut que
-l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe) ; sinon l'échec est noté (`update.failed`) et rien ne
-change. Sans `check`, aucune requête ne sort. Réglages › Système › Mises à jour : vérifier maintenant, installer.
+(celui embarqué dans ce binaire ; sommes de contrôle de la release vérifiées), suivi d'un redémarrage propre. Sous Linux, il faut que
+l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe, ce que le `NoNewPrivileges` du service livré
+interdit). Là où le serveur ne peut pas installer (ce cas, une image Docker, un sandbox Docker), rien n'est tenté : avec
+`auto_install`, chaque nouvelle version est notée en `update.failed` avec la marche à suivre, et les réglages l'affichent au
+lieu du bouton d'installation. `neo update` refuse aussi dans une image ou un sandbox Docker. Sans `check`, aucune requête ne sort. Réglages › Système › Mises à jour : vérifier maintenant, installer.
 
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
@@ -320,7 +322,11 @@ serveur d'autorisation) ; **Entra ID** (inscription d'application + secret clien
 | `max_rounds` | `usize` | `50` | Tours d'outils au plus par tour (1..200) |
 | `max_turn_s` | `u64` | `1800` | Durée maximale (protection, pas une contrainte) d'un tour (s) avant annulation (« turn exceeded the maximum duration »), 60..14400. Le temps passé à attendre une approbation compte. Pris en compte au redémarrage du serveur |
 | `shell.timeout_s` | `u32` | `60` | Timeout commande shell (1..300) |
+| `shell.compact_output` | `bool` | `true` | Raccourcit la sortie des commandes courantes (tests, compilation, git…) avant que le modèle la lise, avec rtk s'il est installé. Voir [compact-output.md](administration/compact-output.md) |
+| `lazy` | `Vec<String>` | cinq outils | Outils qui ne sont pas décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens : il les trouve avec `tool_search` quand il en a besoin. Par défaut `cronjob_manage`, `session_search`, `send_message`, `skill_create`, `skill_manage` ; `[]` : tous les outils sont décrits |
 | `allow.always` | `Vec<String>` | `[]` | Accords donnés pour de bon (64 au plus). Se remplit par « toujours » sur une carte ; chaque clé vaut pour une action exacte, **y compris dans les tâches planifiées**, sans personne devant l'écran |
+
+L'agent n'a pas à lire un long fichier en entier : `read_file` peut lister ce qu'il définit (fonctions, types, sections, avec leurs lignes), puis n'en lire qu'un élément. Cela marche pour Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP et Markdown, sans réglage. Sur le code de neo, une telle liste pèse environ 8 % de la taille des fichiers.
 
 Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](administration/host-folders.md). Réseau et paquets (`tools.network`, `tools.packages`) : [reseau-et-paquets.md](administration/network-and-packages.md). Un démon par profil (`tools.profile_socket`) : [outils-isoles.md](administration/isolated-tools.md#6-un-démon-doutils-par-profil).
 
@@ -395,7 +401,7 @@ Tous facultatifs (absent = pas de plafond) ; réservés à l'humain (l'outil `co
 | `daily_usd` | dollars au plus par jour UTC |
 | `profiles.<nom>` | mêmes clés, qui remplacent champ par champ celles du dessus pour ce profil |
 
-Un plafond par tour atteint clôt le tour par une réponse en clair (les outils sont refusés) ; un plafond du jour atteint refuse le tour suivant avec un message. Les dollars se calculent avec `price_input` / `price_output` du modèle (par million de tokens) : un modèle sans prix déclaré prend le **prix indicatif de la table intégrée** quand elle le connaît (identifiant exact ; `scripts/model-table/gen_prices.py` la régénère depuis le catalogue public d'OpenRouter, prix de revente), sinon il compte 0 $, et le démarrage le signale si un plafond en dollars existe. Les tâches planifiées suivent les plafonds du profil `default`. Quand le fournisseur rapporte le coût réellement facturé (OpenRouter : `usage.cost`, remise de cache comprise), neo le cumule (`usage_ledger.cost_nusd`, en nano-dollars) et il prime sur l'estimation par tarif, qui ne sert plus que pour les fournisseurs sans coût rapporté ; l'historique antérieur garde l'estimation. Le décompte du jour se lit dans la table `usage_ledger`.
+Un plafond par tour atteint clôt le tour par une réponse en clair (les outils sont refusés) ; un plafond du jour atteint refuse le tour suivant avec un message. Les dollars se calculent avec `price_input` / `price_output` du modèle (par million de tokens) : un modèle sans prix déclaré prend le **prix indicatif de la table intégrée** quand elle le connaît (identifiant exact ; `scripts/model-table/gen_prices.py` la régénère depuis le catalogue public d'OpenRouter, prix de revente), sinon il compte 0 $, et le démarrage le signale si un plafond en dollars existe. Les tâches planifiées suivent les plafonds du profil `default`. Quand le fournisseur rapporte le coût réellement facturé (OpenRouter : `usage.cost`, remise de cache comprise), neo le cumule (`usage_ledger.cost_nusd`, en nano-dollars) et il prime sur l'estimation par tarif, qui ne sert plus que pour les fournisseurs sans coût rapporté ; l'historique antérieur garde l'estimation. Le décompte du jour se lit dans la table `usage_ledger`. Les tokens d'entrée que le fournisseur relit de son cache comptent au `price_cache_read` du modèle ; à défaut, à la remise publiée pour ce modèle, appliquée à `price_input` ; et au plein tarif si aucune remise n'est connue, pour qu'un plafond ne soit jamais dépassé sans qu'on le voie. L'écriture dans le cache, que certains fournisseurs facturent un peu plus cher que l'entrée, compte au prix d'entrée.
 
 ### `routing` — Un modèle par usage
 
@@ -509,7 +515,18 @@ Pour rester chez Claude : Haiku 5.5 (simple), Sonnet 5.5 (intermediate), Opus 5.
 
 Contrat vérifié le 2026-12-16 par un appel réel : `POST https://openrouter.ai/api/v1/decisions` avec `model: typesafe/jev-1.14` répond `answers.tier.choice` (`complex`), `probabilities` et `usage.cost` en dollars. L'identifiant `typesafe/jev-1.14` ne figure pas dans `GET /models` (seul `typesafe/jev-router` y est) : déclarez-le quand même dans `models` (la WebUI le fait pour vous : Réglages › Modèles et routage › « Modèle de décision »). N'utilisez pas `typesafe/jev-router` : c'est un routeur de chat, `/decisions` répond `400 Model … does not exist` et chaque tour retombe sur le palier de repli. Un modèle de décision annonce la sortie `decisions` dans le catalogue d'OpenRouter.
 
-**Reprise économe.** `compression.resume_idle_minutes` (0 par défaut = désactivé, 0..=1440) : quand une conversation reprend après au moins ce nombre de minutes d'inactivité (le cache de prompt du fournisseur a alors expiré) et que son historique dépasse environ 8 000 tokens, il est résumé AVANT le tour par le même chemin que `session.compress` (modèle `routing.compression`, derniers tours conservés), au lieu d'être renvoyé en entier au prix fort. Jamais pour une tâche planifiée ni un tour caché, ni pour une conversation servie par un harnais externe ; en cas d'échec du résumé, l'historique reste intact. Le résumé est destructif (les messages remplacés sont supprimés) : à activer en connaissance de cause. Se règle dans `config.yaml` ou dans Réglages → Configuration (clé `compression.resume_idle_minutes`) ; pris en compte au redémarrage du serveur.
+### `compression.prune_tool_results` — Longues conversations allégées
+
+`true` par défaut. Dans une longue conversation, l'essentiel de ce qui est renvoyé au modèle à chaque appel vient de vieux résultats d'outils : fichiers lus, sorties de commandes, pages web. Quand la conversation est grande, neo remplace les anciens par une ligne dans ce que lit le **modèle** ; les derniers restent entiers, et vous voyez toujours tout. L'agent relance l'outil s'il a besoin du contenu.
+
+- **Par gros paquets, jamais un par un** : chaque retrait fait relire une fois la conversation au prix fort par le fournisseur ; neo attend donc qu'un paquet libère au moins 32 000 tokens et 40 % de la conversation.
+- **Grands modèles seulement** : il agit quand le seuil du résumé (`compression.threshold` × la fenêtre du modèle) atteint 200 000 tokens, par exemple avec une fenêtre de 1M. En dessous, le résumé suffit.
+- Jamais retirés : ce que vous avez écrit, les réponses, les modifications, les skills, les rapports de sous-agents, les résultats MCP.
+- Avec `compression.enabled: false`, rien n'est retiré.
+
+### `compression.resume_idle_minutes` — Reprise économe
+
+0 par défaut (désactivé), 0..=1440. Quand une conversation reprend après au moins ce nombre de minutes d'inactivité (le cache de prompt du fournisseur a alors expiré) et que son historique dépasse environ 8 000 tokens, il est résumé AVANT le tour par le même chemin que `session.compress` (modèle `routing.compression`, derniers tours conservés), au lieu d'être renvoyé en entier au prix fort. Jamais pour une tâche planifiée ni un tour caché, ni pour une conversation servie par un harnais externe ; en cas d'échec du résumé, l'historique reste intact. Le résumé est destructif (les messages remplacés sont supprimés) : à activer en connaissance de cause. Se règle dans `config.yaml` ou dans Réglages → Configuration (clé `compression.resume_idle_minutes`) ; pris en compte au redémarrage du serveur.
 
 ### `code` — Mode Code (sessions sur un dépôt GitHub ou GitLab)
 
@@ -561,6 +578,8 @@ Contrat vérifié le 2026-12-16 par un appel réel : `POST https://openrouter.ai
 **Mode Matrix** (dispersion en sous-agents, outil `fan_out`). L'agent décompose un travail en phases : un sous-agent par élément (« relis chacun de ces fichiers »), puis au besoin un par trouvaille pour la vérifier, puis un seul pour la synthèse. Seule la synthèse revient dans la conversation ; le détail reste chez les sous-agents. L'outil n'est offert à l'agent que si **vous** l'avez voulu : interrupteur de la session (WebUI : pastille du modèle, sous l'effort ; CLI : `/matrix` ou `/effort`), ou les mots « mode Matrix » dans votre message, pour ce message seulement. Chaque agent est un appel de modèle de plus : le modèle bon marché de `routing.delegation` et le budget quotidien s'y appliquent. Une seule dispersion à la fois par session ; `max_children` ne la limite pas. Ces quatre clés sont au plancher de config (l'agent ne peut pas les changer) et demandent un redémarrage.
 
 Un sous-agent **interrompu** (redémarrage du serveur compris), **en échec** ou **hors délai** garde son historique : `delegate_task` action `continue` le fait repartir là où il s'est arrêté, avec ses outils ; un appel resté sans réponse lui est signalé comme tel. Rien n'est relancé tout seul. Seules les 50 tâches les plus récentes gardent un historique ; il disparaît à la réussite de la tâche ou avec la session.
+
+**Explorer.** Pour répondre à « où est-ce fait ? » ou « comment ça marche ? », l'agent peut confier la question à un sous-agent en lecture seule (outil `explore`) qui fouille les fichiers et ne rend que sa réponse, avec des références `fichier:ligne`. Ce qu'il a ouvert ne remplit pas la conversation. Il tourne sur le modèle de `routing.delegation` et compte dans `max_children` ; ses tokens comptent dans l'usage de la conversation. Un fichier `<dossier de données>/agents/explore.md` le remplace : voir les [agents personnalisés](cli.md#agents-personnalisés).
 
 ### `cron` — Tâches planifiées
 
@@ -876,5 +895,5 @@ engines:
 - Le dossier de travail est une racine déclarée **`rw`** du démon (`/etc/neo/engine-roots`, ou `--root`) correspondant au `cwd` de la session, sinon un
   espace privé par session. Une racine `ro` est refusée au harnais.
 - `limits.timeout_secs` est plafonné à 7200 s dans ce mode (0 vaut 7200 s) ; `limits.memory_mb` fixe `NODE_OPTIONS` et le sous-cgroup en prend le quadruple (au moins 1 Gio).
-- Installation : `sudo deploy/install.sh --engine` (VPS), composant `deploy/kubernetes/components/engine` (Kubernetes). Modèle de menace, limites et ce qui n'a pas été
+- Installation : `sudo deploy/install.sh --engine` (VPS), `engine.enabled: true` du chart Helm (Kubernetes). Modèle de menace, limites et ce qui n'a pas été
   vérifié : `docs/fr/contributing/security/threat-model-engine.md`.

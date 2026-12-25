@@ -494,7 +494,8 @@ impl FanOutService {
             Ok(r) => r,
             Err(_) => {
                 run.agent(phase, i, |a| {
-                    a.status = AgentStatus::Ended(SubagentStatus::Error)
+                    a.status = AgentStatus::Ended(SubagentStatus::Error);
+                    a.why = Some("the subagent stopped on an internal error".to_owned());
                 });
                 return None;
             }

@@ -94,9 +94,10 @@ Hermes-rust has been called neo since version 1.0: the command, the services, th
 ### On a VPS
 
 ```bash
-hermes update                                  # from 0.61; or, with the archive extracted: sudo ./install.sh update
-sudo ./install.sh update --dry-run             # optional: shows the plan, changes nothing
+curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash
 ```
+
+`hermes update`, the former command, no longer finds the new versions. To see the plan first without changing anything, extract the [release archive](https://github.com/NikkoAKstd/neo/releases/latest) and run `sudo ./install.sh update --dry-run` in it.
 
 The move stops the services, renames the accounts while keeping their numbers (no file changes owner), moves the folders and the tools' disk, rewrites the units and their settings, then starts neo.
 
@@ -130,7 +131,7 @@ Another program is also called `neo` (a rain of code for the terminal). If it is
 
 ### On Kubernetes, in Docker Sandboxes
 
-A volume does not change its name by itself: see [Coming from Hermes-rust (Kubernetes)](installation/kubernetes-options.md#coming-from-hermes-rust) and [Coming from Hermes-rust (Docker Sandboxes)](installation/docker-sandboxes.md#coming-from-hermes-rust).
+A volume does not change its name by itself: see [Coming from Hermes-rust (Docker Sandboxes)](installation/docker-sandboxes.md#coming-from-hermes-rust).
 
 ### What still works under the old name
 

@@ -51,7 +51,7 @@ With `-q`, `--output-format json` writes **a single object** to stdout at the en
 
 ```json
 {"type":"result","subtype":"success","is_error":false,"session_id":"…","result":"…",
- "usage":{"prompt_tokens":812,"completion_tokens":96},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
+ "usage":{"prompt_tokens":812,"completion_tokens":96,"cached_tokens":640},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
 ```
 
 `subtype`: `success`, `error`, `interrupted`, `schema_mismatch`, `budget_exceeded` (with `limit`: `rounds`, `tokens` or `cost`). `cost_usd` is added when the model declares `price_input` and `price_output`.
@@ -169,7 +169,7 @@ Not carried over from hermes-agent: `gateway`, `auth`, `model`, `kanban`, `profi
 | `/fast [on\|off]` | the provider's priority tier, if the model declares a `fast_tier` |
 | `/context` | what fills the context window |
 | `/compact [subject]` | summarizes the older part to make room; the summarized messages are replaced |
-| `/usage` | the conversation's tokens and cost |
+| `/usage` | the conversation's tokens and cost, and the share read from the provider's cache |
 
 | neo | |
 |---|---|
@@ -281,7 +281,7 @@ A file `<data folder>/agents/<name>.md` defines a **preset sub-agent** that `del
 ```markdown
 ---
 description: Reviews a diff without changing anything
-tools: [file, web]        # file, terminal, web, search; default: all
+tools: [file, web]        # read (files, no writing), file, terminal, web, search; default: all
 max_rounds: 12            # tool rounds at most (1 to tools.max_rounds); default: the global setting
 model: fast               # a model declared in config.yaml (or `auto`: routing by difficulty, see config.md); default: the sub-agents' one
 ---
@@ -291,6 +291,8 @@ You are a demanding reviewer. Look for bugs, not style. …
 The body is the role, added to the sub-agent's prompt. An agent can only **remove** tools (never add any; the task's `toolsets` narrow them further); approvals, the hard floor and the profile's policy apply as to any sub-agent. The name (`[a-z0-9_-]`, 40 characters at most) is the file's unless there is a `name` key. Limits: 32 agents, 16 KB per file.
 
 `neo agents` lists what is read and why a file is ignored; `neo agents new <name>` writes a template to fill in. An agent can also belong **to a profile**: `<data folder>/profiles/<profile>/agents/<name>.md` replaces the global agent of the same name for that profile. The model discovers them with `delegate_task {"action":"agents"}`.
+
+The name `explore` is that of the built-in agent that [answers questions about the files](config.md#delegation--sub-agents) (tools `read`, 25 rounds): a file `explore.md` replaces it, for example to give it a cheaper `model:`.
 
 ## Commit message: `neo commit`
 
@@ -330,6 +332,7 @@ model: fast                   # optional (otherwise the profile's model); `profi
 cases:
   - name: capital
     message: "What is the capital of France?"   # `/skill-name …` tests a skill
+    then: ["In one word?"]    # optional: the rest of the conversation; `expect` looks at the last answer
     expect:
       contains: [Paris]       # each one must appear in the answer
       not_contains: [Lyon]
@@ -341,7 +344,7 @@ cases:
       no_tool_errors: true
 ```
 
-Each case runs in a fresh session, deleted afterwards (`--keep` keeps it; `model:` can also be set per case). Without `--yolo`, an action that asks for an approval is refused: nothing is changed unless you wanted it. The report is one `PASS`/`FAIL` line per case (with the expectations not met) and a total; `--json` writes a single object `{type:"eval", passed, failed, cases:[…]}`. 200 cases at most, 512 KB.
+Each case runs in a fresh session, deleted afterwards (`--keep` keeps it; `model:` can also be set per case). Without `--yolo`, an action that asks for an approval is refused: nothing is changed unless you wanted it. The report is one `PASS`/`FAIL` line per case (with the expectations not met), then a total: tokens, share read from the cache, cost; `--json` writes a single object `{type:"eval", passed, failed, cases:[…]}`. 200 cases at most, 512 KB.
 
 ### Comparing models on your cases
 
@@ -349,12 +352,26 @@ To choose a model, give several: `neo eval cases.yaml -m fast,deep,local`, or `m
 
 ![CLI: neo eval on three models](assets/screenshots/cli/eval.png)
 
-The first table gives the result and the duration of each case, the second the total of each model: cases passed, average duration, cost. The last line names the cheapest of those that pass everything; if a price is missing, the fastest.
+The first table gives the result and the duration of each case, the second the total of each model: cases passed, average duration, tokens, share read from the cache, cost. The last line names the cheapest of those that pass everything; if a price is missing, the fastest.
 
 - `-m` replaces all the file's models, including a case's `model:`. An unknown name is refused before the first call.
 - An answer given by a fallback model counts as a failure: it says nothing about the model being tried.
 - The cost comes from the amount billed when the provider reports it, otherwise from the prices in `config.yaml`. A case played once does not prove everything: run it again before deciding.
 - Exit code 0 as soon as one model passes all the cases. With `--json`: `{type:"eval", models:[…], cases:[…]}`.
+
+### Measuring a change: `--against`
+
+Does a setting, a model or a new version of neo spend less, with answers as good? Save a run, change one thing, compare:
+
+```bash
+neo eval cases.yaml --yolo --json > before.json
+neo config set tools.shell.compact_output false
+neo eval cases.yaml --yolo --against before.json
+```
+
+The table shows, for the cases played both times: cases passed, tokens, share read from the cache, cost, time, and the change of each. A case that no longer passes is named.
+
+[`eval-tokens.yaml`](examples/eval-tokens.yaml) is a ready-made set: a long code file, a long command output, a conversation, a tool looked up on demand, a question spread over many files. It writes only in the `token-check` folder of the workspace, hence `--yolo`. The models are really called, and billed. Answers vary from one run to the next: a change of a few percent means nothing.
 
 ## Trying your accounts: `neo doctor --live`
 

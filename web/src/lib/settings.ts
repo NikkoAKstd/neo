@@ -29,6 +29,8 @@ export type ModelDetail = {
   effort_auto?: string | null;
   fast: boolean;
   price_input?: number | null;
+  /** Un jeton d'entrée relu du cache du provider ; `null` : inconnu. */
+  price_cache_read?: number | null;
   price_output?: number | null;
   input_modalities?: string[] | null;
   /** Ce que le nom du modèle dit de sa sortie : `chat`, `image`, `speech`, `transcription`, `embedding`, `video`, `rerank`, `decisions`. */
@@ -50,6 +52,8 @@ export type CatalogModel = {
   context_source: "catalog" | "table" | "unknown";
   max_output_tokens?: number | null;
   price_input?: number | null;
+  /** Un jeton d'entrée relu du cache du provider ; `null` : inconnu. */
+  price_cache_read?: number | null;
   price_output?: number | null;
   input_modalities: string[];
   output_modalities: string[];
@@ -74,6 +78,8 @@ export type DeclareBody = {
   supports_reasoning?: boolean | null;
   reasoning_levels?: string[] | null;
   price_input?: number | null;
+  /** Un jeton d'entrée relu du cache du provider ; `null` : inconnu. */
+  price_cache_read?: number | null;
   price_output?: number | null;
   input_modalities?: string[] | null;
 };
@@ -242,10 +248,14 @@ export const clearEnv = (key: string) => apiJson("/api/env", { method: "DELETE",
 // ---- Analytics
 export type Usage = {
   period_days: number;
-  totals: { total_input: number; total_output: number; total_api_calls: number; total_sessions: number; total_estimated_cost: number; total_actual_cost: number };
+  totals: { total_input: number; total_output: number; total_cache_read?: number; total_api_calls: number; total_sessions: number; total_estimated_cost: number; total_actual_cost: number };
   daily: Array<{ day: string; input_tokens: number; output_tokens: number; sessions: number }>;
   by_model: Array<{ model: string; input_tokens: number; output_tokens: number; sessions: number; api_calls: number; estimated_cost: number }>;
 };
+/** Part de l'entrée relue du cache du fournisseur, en % ; `null` : rien relu, ou un serveur qui ne le dit pas. */
+export function cachedShare(input: number, cached?: number): number | null {
+  return cached && input > 0 ? Math.min(100, Math.round((cached * 100) / input)) : null;
+}
 export const usage = (days: number) => apiJson<Usage>(`/api/analytics/usage?days=${days}`);
 
 // ---- Système
@@ -361,7 +371,7 @@ export const modelChecks = () => apiJson<{ checks: DoctorCheck[]; failed: number
 export const doctorFix = (fix: string) => apiJson<{ ok: boolean; detail: string }>("/api/doctor/fix", { method: "POST", ...body({ fix }) });
 
 // ---- Mises à jour
-export type UpdateInfo = { status: { current: string; latest?: string | null; available: boolean; checked_at?: number | null; error?: string | null }; check: boolean; auto_install: boolean; interval_h: number };
+export type UpdateInfo = { status: { current: string; latest?: string | null; available: boolean; checked_at?: number | null; error?: string | null }; check: boolean; auto_install: boolean; interval_h: number; manual?: "docker" | "docker-sandbox" | "homebrew" | "no-root" | null };
 export const updateInfo = () => apiJson<UpdateInfo>("/api/update");
 export const updateCheck = () => apiJson<UpdateInfo>("/api/update/check", { method: "POST" });
 export const updateInstall = () => apiJson<{ ok: boolean; restarting: boolean }>("/api/update/install", { method: "POST" });

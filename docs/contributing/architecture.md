@@ -155,6 +155,8 @@ Reference: [`config.md`](../config.md).
 
 Changing a setting therefore only affects the **following** sessions. This is intended: the beginning of the prompt stays identical from one turn to the next, which preserves the providers' cache, and a session does not gain rights along the way.
 
+Anything that changes from one turn to the next (recalled memory, plan mode, the notice of a limit) goes in `ChatRequest.notes`, written after the cached part, never in the system message: one changed character at the beginning makes the provider bill the whole conversation again at full price. `crates/core/tests/prompt_cache.rs` replays that cache and fails if a new note breaks it.
+
 ## 8. Code mode (`crates/server/src/code/`)
 
 A code session is linked to a GitHub or GitLab repository, a branch and an environment. Its folder is disposable.
@@ -178,6 +180,7 @@ The environment (`e_…`) is the only thing kept: network (it narrows `tools.net
 |---|---|
 | **Delegation** | `delegate_task`: 1 to 5 tasks in parallel (`delegation.max_children`, 3 by default), a single level. A sub-agent has neither `delegate_task`, `clarify`, `execute_code`, the memory nor the MCP tools |
 | **Dispatch** (Matrix mode) | `fan_out` (`crates/server/src/fan_out/`): up to 6 phases, one agent per item then per result, 6 at a time, 60 at most (`delegation.fan_out`); only offered if the person turned the mode on (session or message); only the synthesis of the last phase comes back. Displayed name: `neo_core::fan_out::NAME` and `FAN_NAME` (`web/src/lib/fanOut.ts`); the identifiers stay `fan_out` |
+| **Exploration** | `explore` (`crates/server/src/subagents/explore.rs`): a read-only sub-agent answers in the same turn; only its answer enters the conversation, its tokens count in it. Allowed in plan mode |
 | **Custom agents** | `<data folder>/agents/*.md`: role, tools, model; named by `delegate_task {agent}` (see [`cli.md`](../cli.md#custom-agents)) |
 | **Approvals** | a sub-agent's card is displayed in the parent session |
 | **Scheduled tasks** | each run is a `source: "cron"` session. A waiting card frees the slot, then expires (30 minutes by default) |

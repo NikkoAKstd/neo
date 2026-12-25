@@ -71,11 +71,16 @@ pub fn run(
         f.write_all(GET_SCRIPT.as_bytes())
             .map_err(|e| cli_err(format!("cannot write the update script: {e}")))?;
         drop(f);
-        std::process::Command::new("bash")
-            .arg(&path)
+        let mut bash = std::process::Command::new("bash");
+        bash.arg(&path)
             .args(&args)
-            .env("NEO_CURRENT_VERSION", env!("CARGO_PKG_VERSION"))
-            .status()
+            .env("NEO_CURRENT_VERSION", env!("CARGO_PKG_VERSION"));
+        // Installé par Homebrew : le script renvoie à `brew upgrade` au lieu d'écraser.
+        let exe = std::env::current_exe().and_then(std::fs::canonicalize);
+        if exe.is_ok_and(|e| e.to_string_lossy().contains("/Cellar/neo/")) {
+            bash.env("NEO_INSTALL_KIND", "homebrew");
+        }
+        bash.status()
             .map_err(|e| cli_err(format!("cannot run bash: {e}")))
     })();
     let _ = std::fs::remove_dir_all(&dir);

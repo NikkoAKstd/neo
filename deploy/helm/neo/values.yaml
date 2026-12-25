@@ -1,0 +1,100 @@
+# Réglages du chart neo (docs/installation/kubernetes-options.md). Une installation par espace de noms : les noms des objets
+# sont fixes (neo, neo-data, ...).
+
+# Comment les personnes arrivent jusqu'au serveur, qui n'écoute qu'en loopback du pod. OBLIGATOIRE :
+#   tailscale : un conteneur Tailscale voisin publie en HTTPS dans le tailnet, sans Service ni Ingress ;
+#   ingress   : un conteneur oauth2-proxy fait la connexion (OIDC) derrière un Ingress.
+variant: ""
+
+image:
+  repository: ghcr.io/nikkoakstd/neo
+  # Vide : la version du chart (appVersion).
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# config.yaml de DÉPART, copié dans le volume au tout premier démarrage SEULEMENT : ensuite le volume fait foi.
+# Qui peut se connecter : logins Tailscale, ou adresses e-mail (`*@example.com` : tout un domaine). Obligatoire sans `config`.
+allowedLogins: []
+llm:
+  baseUrl: https://openrouter.ai/api/v1
+  model: openai/gpt-4o-mini
+  # Nom de la variable d'environnement qui porte la clé, fournie par le Secret des modèles.
+  apiKeyEnv: OPEN_ROUTER_KEY
+# Un config.yaml complet, à la place de celui que le chart écrit (--set-file config=config.yaml). Gardez alors
+# `server.listen: 127.0.0.1:9119`, `auth.identity_header: x-forwarded-email` en variante ingress, et les blocs `tools`, `mcp`,
+# `engines` ou `database` des composants activés ci-dessous.
+config: ""
+
+secrets:
+  # Clés des modèles et secrets MCP : soit un Secret existant, soit des paires NOM: valeur (gardées dans les valeurs Helm).
+  llm:
+    existingSecret: ""
+    env: {}
+  # Variante tailscale : Secret avec la clé TS_AUTHKEY, ou la clé ici.
+  tailscale:
+    existingSecret: ""
+    authKey: ""
+  # Variante ingress : Secret avec OAUTH2_PROXY_CLIENT_SECRET et OAUTH2_PROXY_COOKIE_SECRET, ou les deux ici.
+  sso:
+    existingSecret: ""
+    clientSecret: ""
+    cookieSecret: ""
+
+storage:
+  size: 5Gi
+  # Vide : la classe par défaut du cluster.
+  className: ""
+
+tailscale:
+  image: tailscale/tailscale:stable
+  hostname: neo
+
+ingress:
+  host: ""
+  className: nginx
+  tlsSecretName: neo-tls
+  # ingress-nginx : le WebSocket du chat et les réponses en flux sont de longues connexions.
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 64m
+    # cert-manager.io/cluster-issuer: letsencrypt
+
+sso:
+  image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+  # Configuration non secrète d'oauth2-proxy (variables OAUTH2_PROXY_<OPTION>), docs/installation/kubernetes-sso.md.
+  env:
+    OAUTH2_PROXY_PROVIDER: oidc
+    OAUTH2_PROXY_OIDC_ISSUER_URL: ""
+    OAUTH2_PROXY_CLIENT_ID: ""
+    OAUTH2_PROXY_EMAIL_DOMAINS: ""
+    OAUTH2_PROXY_COOKIE_EXPIRE: 12h
+
+# Les trois composants suivants exigent un espace de noms « privileged » (CAP_SYS_ADMIN au démarrage de leur conteneur).
+# Outils de l'agent (shell, fichiers, execute_code).
+tools:
+  enabled: false
+  network:
+    # deny : aucun réseau pour les commandes ; allowlist : les hôtes ci-dessous (hôte:port).
+    mode: deny
+    allow: []
+# Serveurs MCP stdio (les serveurs MCP HTTP n'en ont pas besoin).
+mcp:
+  enabled: false
+  allowLaunchers: true
+# Harnais externes (Claude Code, Codex, ...). ÉPINGLEZ les versions (`paquet@X.Y.Z`).
+engine:
+  enabled: false
+  npmPackages: "@anthropic-ai/claude-code"
+
+# Haute disponibilité : PostgreSQL, deux pods dont un seul actif, volume ReadWriteMany (docs/high-availability.md).
+postgresHa:
+  enabled: false
+  # Secret avec la clé `url` (postgres://...).
+  existingSecret: neo-postgres
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { memory: 512Mi }
+nodeSelector: {}
+tolerations: []

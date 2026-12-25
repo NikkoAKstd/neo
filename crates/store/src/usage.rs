@@ -1,9 +1,50 @@
 //! Usage des modèles par session (table `session_usage`) : totaux affichés par `session.info`, et
 //! dernière requête, référence de l'estimation du contexte.
 
+use neo_core::model_meta::Price;
+
 use crate::sql::{params, OptionalExtension};
 
 use crate::{Result, SessionId, Store};
+
+/// Ce que des appels à un modèle ont consommé.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Spent {
+    pub input: u64,
+    pub output: u64,
+    /// Part de `input` relue du cache du fournisseur (0 : aucune rapportée).
+    pub cached: u64,
+    /// Nano-dollars facturés rapportés par le fournisseur (0 : aucun rapporté).
+    pub cost_nusd: u64,
+}
+
+impl Spent {
+    /// Un appel sans lecture du cache.
+    pub fn new(input: u64, output: u64, cost_nusd: u64) -> Spent {
+        Spent {
+            input,
+            output,
+            cost_nusd,
+            cached: 0,
+        }
+    }
+
+    pub fn tokens(&self) -> u64 {
+        self.input + self.output
+    }
+
+    /// Lit `input, output, cost_nusd, cached` à partir de la colonne `at`.
+    pub(crate) fn from_row(r: &crate::sql::Row<'_>, at: usize) -> crate::sql::Result<Spent> {
+        let n =
+            |i: usize| -> crate::sql::Result<u64> { Ok(r.get::<_, i64>(at + i)?.max(0) as u64) };
+        Ok(Spent {
+            input: n(0)?,
+            output: n(1)?,
+            cost_nusd: n(2)?,
+            cached: n(3)?,
+        })
+    }
+}
 
 /// Usage d'une session.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -22,6 +63,8 @@ pub struct SessionUsage {
     pub anchor_rows: Option<u64>,
     /// Nano-dollars facturés rapportés par le fournisseur (0 : aucun rapporté).
     pub cost_nusd: u64,
+    /// Part de `input` que le fournisseur a relue de son cache de prompt (0 : aucune rapportée).
+    pub cached: u64,
 }
 
 /// Un groupe de sessions : par jour (`key` = `AAAA-MM-JJ`, UTC) ou par modèle (`key` = le modèle de
@@ -38,6 +81,8 @@ pub struct UsageGroup {
     pub last_used_ms: i64,
     /// Nano-dollars facturés rapportés par le fournisseur (0 : aucun rapporté).
     pub cost_nusd: u64,
+    /// Part de `input` que le fournisseur a relue de son cache de prompt (0 : aucune rapportée).
+    pub cached: u64,
 }
 
 /// Ce qu'une conversation a consommé avec un modèle (voir [`Store::month_usage`]).
@@ -50,9 +95,7 @@ pub struct MonthUsage {
     pub hidden: bool,
     /// Le modèle qui a servi.
     pub model: String,
-    pub input: u64,
-    pub output: u64,
-    pub cost_nusd: u64,
+    pub spent: Spent,
     /// Messages de la personne et résultats d'outils de toute la conversation.
     pub messages: u64,
     pub tool_results: u64,
@@ -69,7 +112,8 @@ pub struct UsageCounts {
 /// NULL pour tous.
 const USAGE_SELECT: &str = "COUNT(*) AS sessions, \
      COALESCE(SUM(u.input), 0) AS input, COALESCE(SUM(u.output), 0) AS output, \
-     COALESCE(SUM(u.calls), 0) AS calls, COALESCE(MAX(s.updated_at), 0) AS last_used, COALESCE(SUM(u.cost_nusd), 0) AS cost \
+     COALESCE(SUM(u.calls), 0) AS calls, COALESCE(MAX(s.updated_at), 0) AS last_used, COALESCE(SUM(u.cost_nusd), 0) AS cost, \
+     COALESCE(SUM(u.cached), 0) AS cached \
      FROM sessions s LEFT JOIN session_usage u ON u.session_id = s.id \
      WHERE s.created_at >= ?1 AND (?2 IS NULL OR s.profile = ?2)";
 
@@ -83,6 +127,7 @@ fn group_from_row(r: &crate::sql::Row<'_>) -> crate::sql::Result<UsageGroup> {
         calls: n(4)?,
         last_used_ms: r.get(5)?,
         cost_nusd: n(6)?,
+        cached: n(7)?,
     })
 }
 
@@ -98,7 +143,7 @@ impl Store {
             let row = conn
                 .query_row(
                     "SELECT input, output, calls, compressions, last_prompt, last_completion, \
-                     anchor_rows, cost_nusd FROM session_usage WHERE session_id = ?1",
+                     anchor_rows, cost_nusd, cached FROM session_usage WHERE session_id = ?1",
                     params![id],
                     |r| {
                         Ok(SessionUsage {
@@ -110,6 +155,7 @@ impl Store {
                             last_completion: r.get::<_, i64>(5)?.max(0) as u64,
                             anchor_rows: r.get::<_, Option<i64>>(6)?.map(|v| v.max(0) as u64),
                             cost_nusd: r.get::<_, i64>(7)?.max(0) as u64,
+                            cached: r.get::<_, i64>(8)?.max(0) as u64,
                         })
                     },
                 )
@@ -119,26 +165,17 @@ impl Store {
         .await
     }
 
-    /// Ce que la session a consommé, par modèle qui a servi les appels : `(modèle, entrée, sortie,
-    /// nano-dollars facturés rapportés par le fournisseur)`.
-    pub async fn session_models_usage(
-        &self,
-        id: &SessionId,
-    ) -> Result<Vec<(String, u64, u64, u64)>> {
+    /// Ce que la session a consommé, par modèle qui a servi les appels.
+    pub async fn session_models_usage(&self, id: &SessionId) -> Result<Vec<(String, Spent)>> {
         let id = id.0.clone();
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT model, input, output, cost_nusd FROM session_model_usage \
+                "SELECT model, input, output, cost_nusd, cached FROM session_model_usage \
                  WHERE session_id = ?1 ORDER BY model",
             )?;
             let rows = stmt
                 .query_map(params![id], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, i64>(1)?.max(0) as u64,
-                        r.get::<_, i64>(2)?.max(0) as u64,
-                        r.get::<_, i64>(3)?.max(0) as u64,
-                    ))
+                    Ok((r.get::<_, String>(0)?, Spent::from_row(r, 1)?))
                 })?
                 .collect::<crate::sql::Result<Vec<_>>>()?;
             Ok(rows)
@@ -155,8 +192,17 @@ impl Store {
         cost_nusd: u64,
         anchor_rows: u64,
     ) -> Result<()> {
-        self.record_session_usage_as(id, None, None, prompt, completion, cost_nusd, anchor_rows)
-            .await
+        self.record_session_usage_as(
+            id,
+            None,
+            None,
+            prompt,
+            completion,
+            cost_nusd,
+            0,
+            anchor_rows,
+        )
+        .await
     }
 
     /// Comme [`Store::record_session_usage`], avec le modèle qui a réellement servi l'appel quand il
@@ -172,6 +218,7 @@ impl Store {
         prompt: u64,
         completion: u64,
         cost_nusd: u64,
+        cached: u64,
         anchor_rows: u64,
     ) -> Result<()> {
         let id = id.0.clone();
@@ -179,51 +226,53 @@ impl Store {
         self.write(move |conn| {
             conn.execute(
                 "INSERT INTO session_usage (session_id, input, output, calls, last_prompt, \
-                 last_completion, anchor_rows, cost_nusd) \
-                 SELECT id, ?2, ?3, 1, ?2, ?3, ?4, ?5 FROM sessions WHERE id = ?1 \
+                 last_completion, anchor_rows, cost_nusd, cached) \
+                 SELECT id, ?2, ?3, 1, ?2, ?3, ?4, ?5, ?6 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(session_id) DO UPDATE SET input = input + ?2, output = output + ?3, \
                  calls = calls + 1, last_prompt = ?2, last_completion = ?3, anchor_rows = ?4, \
-                 cost_nusd = cost_nusd + ?5",
+                 cost_nusd = cost_nusd + ?5, cached = cached + ?6",
                 params![
                     id,
                     to_i64(prompt),
                     to_i64(completion),
                     to_i64(anchor_rows),
-                    to_i64(cost_nusd)
+                    to_i64(cost_nusd),
+                    to_i64(cached)
                 ],
             )?;
             conn.execute(
-                "INSERT INTO usage_ledger (day, profile, model, input, output, cost_nusd) \
-                 SELECT date('now'), profile, COALESCE(?5, model), ?2, ?3, ?4 FROM sessions WHERE id = ?1 \
+                "INSERT INTO usage_ledger (day, profile, model, input, output, cost_nusd, cached) \
+                 SELECT date('now'), profile, COALESCE(?5, model), ?2, ?3, ?4, ?6 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(day, profile, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 cost_nusd = cost_nusd + ?4",
-                params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model],
+                 cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model, to_i64(cached)],
             )?;
             // Un appel routé, par palier (`routing_usage`).
             if let (Some(tier), Some(model)) = (&tier, &model) {
                 conn.execute(
-                    "INSERT INTO routing_usage (day, profile, tier, model, input, output, calls, cost_nusd) \
-                     SELECT date('now'), profile, ?6, ?5, ?2, ?3, 1, ?4 FROM sessions WHERE id = ?1 \
+                    "INSERT INTO routing_usage (day, profile, tier, model, input, output, calls, cost_nusd, cached) \
+                     SELECT date('now'), profile, ?6, ?5, ?2, ?3, 1, ?4, ?7 FROM sessions WHERE id = ?1 \
                      ON CONFLICT(day, profile, tier, model) DO UPDATE SET input = input + ?2, \
-                     output = output + ?3, calls = calls + 1, cost_nusd = cost_nusd + ?4",
-                    params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model, tier],
+                     output = output + ?3, calls = calls + 1, cost_nusd = cost_nusd + ?4, \
+                     cached = cached + ?7",
+                    params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model, tier, to_i64(cached)],
                 )?;
             }
             // Le même appel, par modèle qui l'a servi (statistiques par modèle).
             conn.execute(
-                "INSERT INTO session_model_usage (session_id, model, input, output, calls, cost_nusd) \
-                 SELECT id, COALESCE(?5, model), ?2, ?3, 1, ?4 FROM sessions WHERE id = ?1 \
+                "INSERT INTO session_model_usage (session_id, model, input, output, calls, cost_nusd, cached) \
+                 SELECT id, COALESCE(?5, model), ?2, ?3, 1, ?4, ?6 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(session_id, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 calls = calls + 1, cost_nusd = cost_nusd + ?4",
-                params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model],
+                 calls = calls + 1, cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model, to_i64(cached)],
             )?;
             // Le login propriétaire de la session (plafonds `enterprise.user_daily_*`, rapports par login).
             conn.execute(
-                "INSERT INTO user_ledger (day, login, model, input, output, cost_nusd) \
-                 SELECT date('now'), owner, COALESCE(?5, model), ?2, ?3, ?4 FROM sessions WHERE id = ?1 AND owner IS NOT NULL \
+                "INSERT INTO user_ledger (day, login, model, input, output, cost_nusd, cached) \
+                 SELECT date('now'), owner, COALESCE(?5, model), ?2, ?3, ?4, ?6 FROM sessions WHERE id = ?1 AND owner IS NOT NULL \
                  ON CONFLICT(day, login, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 cost_nusd = cost_nusd + ?4",
-                params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model],
+                 cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model, to_i64(cached)],
             )?;
             Ok(())
         })
@@ -238,11 +287,9 @@ impl Store {
         &self,
         id: &SessionId,
         model: &str,
-        input: u64,
-        output: u64,
-        cost_nusd: u64,
+        spent: Spent,
     ) -> Result<()> {
-        self.record_side_usage(id, model, Some("router"), input, output, cost_nusd)
+        self.record_side_usage(id, model, Some("router"), 1, spent)
             .await
     }
 
@@ -252,12 +299,9 @@ impl Store {
         &self,
         id: &SessionId,
         model: &str,
-        input: u64,
-        output: u64,
-        cost_nusd: u64,
+        spent: Spent,
     ) -> Result<()> {
-        self.record_side_usage(id, model, None, input, output, cost_nusd)
-            .await
+        self.record_side_usage(id, model, None, 1, spent).await
     }
 
     /// La réponse d'un modèle dans une comparaison (`compare.start`) : payée par la session, qu'on la
@@ -266,113 +310,115 @@ impl Store {
         &self,
         id: &SessionId,
         model: &str,
-        input: u64,
-        output: u64,
-        cost_nusd: u64,
+        spent: Spent,
     ) -> Result<()> {
-        self.record_side_usage(id, model, None, input, output, cost_nusd)
+        self.record_side_usage(id, model, None, 1, spent).await
+    }
+
+    /// Les `calls` appels d'un sous-agent : payés par la session qui l'a lancé, sans toucher à l'ancre de
+    /// son contexte (ce que le sous-agent a lu n'y est pas).
+    pub async fn record_subagent_usage(
+        &self,
+        parent: &SessionId,
+        model: &str,
+        calls: u64,
+        spent: Spent,
+    ) -> Result<()> {
+        self.record_side_usage(parent, model, None, calls, spent)
             .await
     }
 
-    /// Un appel hors de la conversation ; avec `tier`, il compte aussi dans `routing_usage`.
+    /// Des appels hors de la conversation ; avec `tier`, il compte aussi dans `routing_usage`.
     async fn record_side_usage(
         &self,
         id: &SessionId,
         model: &str,
         tier: Option<&'static str>,
-        input: u64,
-        output: u64,
-        cost_nusd: u64,
+        calls: u64,
+        spent: Spent,
     ) -> Result<()> {
         let (id, model) = (id.0.clone(), model.to_owned());
         self.write(move |conn| {
-            let (i, o, c) = (to_i64(input), to_i64(output), to_i64(cost_nusd));
+            let (i, o) = (to_i64(spent.input), to_i64(spent.output));
+            let (c, r) = (to_i64(spent.cost_nusd), to_i64(spent.cached));
+            let n = to_i64(calls);
             conn.execute(
-                "INSERT INTO session_usage (session_id, input, output, calls, cost_nusd) \
-                 SELECT id, ?2, ?3, 1, ?4 FROM sessions WHERE id = ?1 \
+                "INSERT INTO session_usage (session_id, input, output, calls, cost_nusd, cached) \
+                 SELECT id, ?2, ?3, ?6, ?4, ?5 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(session_id) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 calls = calls + 1, cost_nusd = cost_nusd + ?4",
-                params![id, i, o, c],
+                 calls = calls + ?6, cost_nusd = cost_nusd + ?4, cached = cached + ?5",
+                params![id, i, o, c, r, n],
             )?;
             conn.execute(
-                "INSERT INTO session_model_usage (session_id, model, input, output, calls, cost_nusd) \
-                 SELECT id, ?5, ?2, ?3, 1, ?4 FROM sessions WHERE id = ?1 \
+                "INSERT INTO session_model_usage (session_id, model, input, output, calls, cost_nusd, cached) \
+                 SELECT id, ?5, ?2, ?3, ?7, ?4, ?6 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(session_id, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 calls = calls + 1, cost_nusd = cost_nusd + ?4",
-                params![id, i, o, c, model],
+                 calls = calls + ?7, cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![id, i, o, c, model, r, n],
             )?;
             if let Some(tier) = tier {
                 conn.execute(
-                    "INSERT INTO routing_usage (day, profile, tier, model, input, output, calls, cost_nusd) \
-                     SELECT date('now'), profile, ?6, ?5, ?2, ?3, 1, ?4 FROM sessions WHERE id = ?1 \
+                    "INSERT INTO routing_usage (day, profile, tier, model, input, output, calls, cost_nusd, cached) \
+                     SELECT date('now'), profile, ?6, ?5, ?2, ?3, 1, ?4, ?7 FROM sessions WHERE id = ?1 \
                      ON CONFLICT(day, profile, tier, model) DO UPDATE SET input = input + ?2, \
-                     output = output + ?3, calls = calls + 1, cost_nusd = cost_nusd + ?4",
-                    params![id, i, o, c, model, tier],
+                     output = output + ?3, calls = calls + 1, cost_nusd = cost_nusd + ?4, \
+                     cached = cached + ?7",
+                    params![id, i, o, c, model, tier, r],
                 )?;
             }
             conn.execute(
-                "INSERT INTO usage_ledger (day, profile, model, input, output, cost_nusd) \
-                 SELECT date('now'), profile, ?5, ?2, ?3, ?4 FROM sessions WHERE id = ?1 \
+                "INSERT INTO usage_ledger (day, profile, model, input, output, cost_nusd, cached) \
+                 SELECT date('now'), profile, ?5, ?2, ?3, ?4, ?6 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(day, profile, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 cost_nusd = cost_nusd + ?4",
-                params![id, i, o, c, model],
+                 cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![id, i, o, c, model, r],
             )?;
             conn.execute(
-                "INSERT INTO user_ledger (day, login, model, input, output, cost_nusd) \
-                 SELECT date('now'), owner, ?5, ?2, ?3, ?4 FROM sessions WHERE id = ?1 AND owner IS NOT NULL \
+                "INSERT INTO user_ledger (day, login, model, input, output, cost_nusd, cached) \
+                 SELECT date('now'), owner, ?5, ?2, ?3, ?4, ?6 FROM sessions WHERE id = ?1 AND owner IS NOT NULL \
                  ON CONFLICT(day, login, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 cost_nusd = cost_nusd + ?4",
-                params![id, i, o, c, model],
+                 cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![id, i, o, c, model, r],
             )?;
             Ok(())
         })
         .await
     }
 
-    /// Ajoute des tokens au registre du jour (appels d'un sous-agent, qui n'ont pas de ligne
-    /// `session_usage`).
-    pub async fn ledger_add(
-        &self,
-        profile: &str,
-        model: &str,
-        input: u64,
-        output: u64,
-        cost_nusd: u64,
-    ) -> Result<()> {
+    /// Ajoute des tokens au registre du jour, sans session à qui les imputer.
+    pub async fn ledger_add(&self, profile: &str, model: &str, spent: Spent) -> Result<()> {
         let (profile, model) = (profile.to_owned(), model.to_owned());
         self.write(move |conn| {
             conn.execute(
-                "INSERT INTO usage_ledger (day, profile, model, input, output, cost_nusd) \
-                 VALUES (date('now'), ?1, ?2, ?3, ?4, ?5) \
+                "INSERT INTO usage_ledger (day, profile, model, input, output, cost_nusd, cached) \
+                 VALUES (date('now'), ?1, ?2, ?3, ?4, ?5, ?6) \
                  ON CONFLICT(day, profile, model) DO UPDATE SET input = input + ?3, output = output + ?4, \
-                 cost_nusd = cost_nusd + ?5",
-                params![profile, model, to_i64(input), to_i64(output), to_i64(cost_nusd)],
+                 cost_nusd = cost_nusd + ?5, cached = cached + ?6",
+                params![
+                    profile,
+                    model,
+                    to_i64(spent.input),
+                    to_i64(spent.output),
+                    to_i64(spent.cost_nusd),
+                    to_i64(spent.cached)
+                ],
             )?;
             Ok(())
         })
         .await
     }
 
-    /// Les tokens d'aujourd'hui (jour UTC) par modèle, pour `profile` (`None` : tous les profils) :
-    /// `(modèle, entrée, sortie, nano-dollars facturés rapportés par le fournisseur)`.
-    pub async fn ledger_today(
-        &self,
-        profile: Option<&str>,
-    ) -> Result<Vec<(String, u64, u64, u64)>> {
+    /// Les tokens d'aujourd'hui (jour UTC) par modèle, pour `profile` (`None` : tous les profils).
+    pub async fn ledger_today(&self, profile: Option<&str>) -> Result<Vec<(String, Spent)>> {
         let profile = profile.map(str::to_owned);
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd) FROM usage_ledger \
+                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached) FROM usage_ledger \
                  WHERE day = date('now') AND (?1 IS NULL OR profile = ?1) GROUP BY model",
             )?;
             let rows = stmt
                 .query_map(params![profile], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, i64>(1)?.max(0) as u64,
-                        r.get::<_, i64>(2)?.max(0) as u64,
-                        r.get::<_, i64>(3)?.max(0) as u64,
-                    ))
+                    Ok((r.get::<_, String>(0)?, Spent::from_row(r, 1)?))
                 })?
                 .collect::<crate::sql::Result<Vec<_>>>()?;
             Ok(rows)
@@ -380,27 +426,23 @@ impl Store {
         .await
     }
 
-    /// Le registre par modèle, du jour `from` compris au jour `to` exclu (`AAAA-MM-JJ`, UTC) : `(modèle,
-    /// entrée, sortie, nano-dollars facturés)`.
+    /// Le registre par modèle, du jour `from` compris au jour `to` exclu (`AAAA-MM-JJ`, UTC).
     pub async fn ledger_between(
         &self,
         profile: Option<&str>,
         from: &str,
         to: &str,
-    ) -> Result<Vec<(String, u64, u64, u64)>> {
+    ) -> Result<Vec<(String, Spent)>> {
         let (profile, from, to) = (profile.map(str::to_owned), from.to_owned(), to.to_owned());
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd) FROM usage_ledger \
+                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached) FROM usage_ledger \
                  WHERE day >= ?2 AND day < ?3 AND (?1 IS NULL OR profile = ?1) \
                  GROUP BY model ORDER BY model",
             )?;
             let rows = stmt
                 .query_map(params![profile, from, to], |r| {
-                    let n = |i: usize| -> crate::sql::Result<u64> {
-                        Ok(r.get::<_, i64>(i)?.max(0) as u64)
-                    };
-                    Ok((r.get(0)?, n(1)?, n(2)?, n(3)?))
+                    Ok((r.get(0)?, Spent::from_row(r, 1)?))
                 })?
                 .collect::<crate::sql::Result<Vec<_>>>()?;
             Ok(rows)
@@ -420,7 +462,7 @@ impl Store {
         let (profile, owner) = (profile.map(str::to_owned), owner.map(str::to_owned));
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT s.id, COALESCE(s.title, ''), s.model, s.hidden, m.model, m.input, m.output, m.cost_nusd, \
+                "SELECT s.id, COALESCE(s.title, ''), s.model, s.hidden, m.model, m.input, m.output, m.cost_nusd, m.cached, \
                  (SELECT COUNT(*) FROM messages x WHERE x.session_id = s.id AND x.role = 'user'), \
                  (SELECT COUNT(*) FROM messages x WHERE x.session_id = s.id AND x.role = 'tool') \
                  FROM sessions s JOIN session_model_usage m ON m.session_id = s.id \
@@ -438,11 +480,9 @@ impl Store {
                         session_model: r.get(2)?,
                         hidden: r.get::<_, i64>(3)? != 0,
                         model: r.get(4)?,
-                        input: n(5)?,
-                        output: n(6)?,
-                        cost_nusd: n(7)?,
-                        messages: n(8)?,
-                        tool_results: n(9)?,
+                        spent: Spent::from_row(r, 5)?,
+                        messages: n(9)?,
+                        tool_results: n(10)?,
                     })
                 })?
                 .collect::<crate::sql::Result<Vec<_>>>()?;
@@ -457,12 +497,12 @@ impl Store {
         &self,
         profile: Option<&str>,
         days: u32,
-    ) -> Result<Vec<(String, String, String, u64, u64, u64)>> {
+    ) -> Result<Vec<(String, String, String, Spent)>> {
         let profile = profile.map(str::to_owned);
         let back = format!("-{} days", days.saturating_sub(1));
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT day, profile, model, input, output, cost_nusd FROM usage_ledger \
+                "SELECT day, profile, model, input, output, cost_nusd, cached FROM usage_ledger \
                  WHERE day >= date('now', ?2) AND (?1 IS NULL OR profile = ?1) \
                  ORDER BY day, profile, model",
             )?;
@@ -472,9 +512,7 @@ impl Store {
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
                         r.get::<_, String>(2)?,
-                        r.get::<_, i64>(3)?.max(0) as u64,
-                        r.get::<_, i64>(4)?.max(0) as u64,
-                        r.get::<_, i64>(5)?.max(0) as u64,
+                        Spent::from_row(r, 3)?,
                     ))
                 })?
                 .collect::<crate::sql::Result<Vec<_>>>()?;
@@ -483,19 +521,18 @@ impl Store {
         .await
     }
 
-    /// Le routage automatique des `days` derniers jours : `(palier, modèle, entrée, sortie, appels,
-    /// nano-dollars facturés)`, pour `profile` (`None` : tous). Les paliers sont `simple`,
+    /// Le routage automatique des `days` derniers jours : `(palier, modèle, consommé, appels)`, pour `profile` (`None` : tous). Les paliers sont `simple`,
     /// `intermediate`, `complex` et `router`.
     pub async fn routing_range(
         &self,
         profile: Option<&str>,
         days: u32,
-    ) -> Result<Vec<(String, String, u64, u64, u64, u64)>> {
+    ) -> Result<Vec<(String, String, Spent, u64)>> {
         let profile = profile.map(str::to_owned);
         let back = format!("-{} days", days.saturating_sub(1));
         self.read(move |conn| {
             let mut stmt = conn.prepare(
-                "SELECT tier, model, SUM(input), SUM(output), SUM(calls), SUM(cost_nusd) \
+                "SELECT tier, model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached), SUM(calls) \
                  FROM routing_usage WHERE day >= date('now', ?2) AND (?1 IS NULL OR profile = ?1) \
                  GROUP BY tier, model ORDER BY tier, model",
             )?;
@@ -504,10 +541,8 @@ impl Store {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
-                        r.get::<_, i64>(2)?.max(0) as u64,
-                        r.get::<_, i64>(3)?.max(0) as u64,
-                        r.get::<_, i64>(4)?.max(0) as u64,
-                        r.get::<_, i64>(5)?.max(0) as u64,
+                        Spent::from_row(r, 2)?,
+                        r.get::<_, i64>(6)?.max(0) as u64,
                     ))
                 })?
                 .collect::<crate::sql::Result<Vec<_>>>()?;
@@ -580,10 +615,11 @@ impl Store {
             let mut out: Vec<UsageGroup> = Vec::new();
             for sql in [
                 "SELECT m.model AS key, COUNT(*), COALESCE(SUM(m.input), 0), COALESCE(SUM(m.output), 0), \
-                 COALESCE(SUM(m.calls), 0), COALESCE(MAX(s.updated_at), 0), COALESCE(SUM(m.cost_nusd), 0) \
+                 COALESCE(SUM(m.calls), 0), COALESCE(MAX(s.updated_at), 0), COALESCE(SUM(m.cost_nusd), 0), \
+                 COALESCE(SUM(m.cached), 0) \
                  FROM session_model_usage m JOIN sessions s ON s.id = m.session_id \
                  WHERE s.created_at >= ?1 AND (?2 IS NULL OR s.profile = ?2) GROUP BY m.model",
-                "SELECT s.model AS key, COUNT(*), 0, 0, 0, COALESCE(MAX(s.updated_at), 0), 0 \
+                "SELECT s.model AS key, COUNT(*), 0, 0, 0, COALESCE(MAX(s.updated_at), 0), 0, 0 \
                  FROM sessions s \
                  WHERE s.created_at >= ?1 AND (?2 IS NULL OR s.profile = ?2) \
                  AND NOT EXISTS (SELECT 1 FROM session_model_usage m WHERE m.session_id = s.id) \
@@ -602,6 +638,7 @@ impl Store {
                             o.calls += g.calls;
                             o.last_used_ms = o.last_used_ms.max(g.last_used_ms);
                             o.cost_nusd += g.cost_nusd;
+                            o.cached += g.cached;
                         }
                         None => out.push(g),
                     }
@@ -638,23 +675,39 @@ impl Store {
 }
 
 /// Les dollars d'une ligne du registre : ce que le fournisseur a réellement facturé quand il l'a rapporté
-/// (`cost_nusd`, en nano-dollars), sinon l'estimation jetons × tarif (`price` : entrée, sortie, par million
-/// de tokens). `None` : rien de facturé rapporté et aucun tarif.
-pub fn ledger_usd(
-    price: Option<(f64, f64)>,
-    input: u64,
-    output: u64,
-    cost_nusd: u64,
-) -> Option<f64> {
-    if cost_nusd > 0 {
-        return Some(cost_nusd as f64 / 1e9);
+/// (`cost_nusd`), sinon l'estimation tokens × tarif. `None` : rien de facturé rapporté et aucun tarif.
+pub fn ledger_usd(price: Option<Price>, spent: &Spent) -> Option<f64> {
+    if spent.cost_nusd > 0 {
+        return Some(spent.cost_nusd as f64 / 1e9);
     }
-    price.map(|(pi, po)| (input as f64 * pi + output as f64 * po) / 1_000_000.0)
+    price.map(|p| p.usd(spent.input, spent.output, spent.cached))
 }
 
 #[cfg(test)]
 mod ledger_tests {
     use super::*;
+
+    fn spent(input: u64, output: u64, cached: u64, cost_nusd: u64) -> Spent {
+        Spent {
+            input,
+            output,
+            cached,
+            cost_nusd,
+        }
+    }
+
+    #[test]
+    fn a_billed_cost_comes_before_our_estimate_and_the_cache_has_its_price() {
+        let price = Some(Price {
+            input: 4.0,
+            output: 20.0,
+            cache_read: Some(0.2),
+        });
+        let usd = |s: Spent| ledger_usd(price, &s).unwrap();
+        assert!((usd(spent(1_000_000, 0, 900_000, 0)) - 0.58).abs() < 1e-9);
+        assert!((usd(spent(1_000_000, 0, 900_000, 2_000_000_000)) - 2.0).abs() < 1e-9);
+        assert_eq!(ledger_usd(None, &spent(5, 5, 0, 0)), None);
+    }
 
     #[tokio::test]
     async fn the_ledger_sums_main_and_child_calls_per_model_and_profile() {
@@ -679,14 +732,17 @@ mod ledger_tests {
             .await
             .unwrap();
         store
-            .ledger_add("default", "m2", 7, 3, 1_500)
+            .ledger_add("default", "m2", spent(7, 3, 4, 1_500))
             .await
             .unwrap();
         let mut all = store.ledger_today(None).await.unwrap();
         all.sort();
         assert_eq!(
             all,
-            vec![("m1".into(), 150, 15, 2_500), ("m2".into(), 7, 3, 1_500)]
+            vec![
+                ("m1".into(), spent(150, 15, 0, 2_500)),
+                ("m2".into(), spent(7, 3, 4, 1_500))
+            ]
         );
         assert!(store.ledger_today(Some("nobody")).await.unwrap().is_empty());
         // Le coût facturé s'ajoute aussi au total de la session et à ses regroupements.
@@ -710,11 +766,11 @@ mod ledger_tests {
             .await
             .unwrap();
         store
-            .record_session_usage_as(&rec.id, Some("strong"), Some("complex"), 100, 10, 0, 1)
+            .record_session_usage_as(&rec.id, Some("strong"), Some("complex"), 100, 10, 0, 80, 1)
             .await
             .unwrap();
         store
-            .record_session_usage_as(&rec.id, None, None, 5, 1, 0, 2)
+            .record_session_usage_as(&rec.id, None, None, 5, 1, 0, 0, 2)
             .await
             .unwrap();
         let mut all = store.ledger_today(None).await.unwrap();
@@ -722,7 +778,10 @@ mod ledger_tests {
         // The session still names the routing alias; the ledger names the tier model.
         assert_eq!(
             all,
-            vec![("auto".into(), 5, 1, 0), ("strong".into(), 100, 10, 0)]
+            vec![
+                ("auto".into(), spent(5, 1, 0, 0)),
+                ("strong".into(), spent(100, 10, 80, 0))
+            ]
         );
         assert_eq!(store.session_usage(&rec.id).await.unwrap().input, 105);
         // By model (the session statistics): the tier's model, not the alias, plus the call without a tier.
@@ -734,11 +793,14 @@ mod ledger_tests {
                 .map(|g| (g.input, g.calls))
         };
         assert_eq!(get("strong"), Some((100, 1)));
+        // What the provider read from its cache follows the same path.
+        assert_eq!(store.session_usage(&rec.id).await.unwrap().cached, 80);
+        assert_eq!(by_model.iter().map(|g| g.cached).sum::<u64>(), 80);
         assert_eq!(get("auto"), Some((5, 1)));
         // By tier: only the routed call.
         assert_eq!(
             store.routing_range(None, 1).await.unwrap(),
-            vec![("complex".into(), "strong".into(), 100, 10, 1, 0)]
+            vec![("complex".into(), "strong".into(), spent(100, 10, 80, 0), 1)]
         );
     }
 
@@ -757,11 +819,20 @@ mod ledger_tests {
             .await
             .unwrap();
         store
-            .record_session_usage_as(&rec.id, Some("strong"), Some("complex"), 100, 10, 5_000, 3)
+            .record_session_usage_as(
+                &rec.id,
+                Some("strong"),
+                Some("complex"),
+                100,
+                10,
+                5_000,
+                0,
+                3,
+            )
             .await
             .unwrap();
         store
-            .record_router_usage(&rec.id, "jev", 400, 0, 17_600)
+            .record_router_usage(&rec.id, "jev", spent(400, 0, 300, 17_600))
             .await
             .unwrap();
         // The session total includes the router, and its context anchor is untouched.
@@ -776,8 +847,8 @@ mod ledger_tests {
         assert_eq!(
             ledger,
             vec![
-                ("jev".into(), 400, 0, 17_600),
-                ("strong".into(), 100, 10, 5_000)
+                ("jev".into(), spent(400, 0, 300, 17_600)),
+                ("strong".into(), spent(100, 10, 0, 5_000))
             ]
         );
         let mut tiers = store.routing_range(None, 1).await.unwrap();
@@ -785,13 +856,18 @@ mod ledger_tests {
         assert_eq!(
             tiers,
             vec![
-                ("complex".into(), "strong".into(), 100, 10, 1, 5_000),
-                ("router".into(), "jev".into(), 400, 0, 1, 17_600),
+                (
+                    "complex".into(),
+                    "strong".into(),
+                    spent(100, 10, 0, 5_000),
+                    1
+                ),
+                ("router".into(), "jev".into(), spent(400, 0, 300, 17_600), 1),
             ]
         );
         // An unknown session (or a sub-agent whose parent is gone) changes nothing.
         store
-            .record_router_usage(&SessionId("nope".into()), "jev", 1, 1, 1)
+            .record_router_usage(&SessionId("nope".into()), "jev", spent(1, 1, 0, 1))
             .await
             .unwrap();
         assert_eq!(store.ledger_today(None).await.unwrap().len(), 2);

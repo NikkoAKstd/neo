@@ -1133,7 +1133,7 @@ async fn delete_while_a_tool_runs_is_refused_then_keeps_the_profile_workspace() 
 #[tokio::test]
 async fn malformed_or_huge_arguments_are_refused_cleanly() {
     let long = "x".repeat(20 * 1024);
-    let huge = "y".repeat(1024 * 1024);
+    let huge = "y".repeat(512 * 1024);
     let srv = start(vec![shell(&long), hello(), shell(&huge), hello(), hello()]).await;
     let mut c = connect(&srv, true).await;
     let (rt, _) = create(&mut c, 1).await;
@@ -1151,7 +1151,7 @@ async fn malformed_or_huge_arguments_are_refused_cleanly() {
         find(&frames, |f| is_event(f, "message.complete"))["params"]["payload"]["status"],
         "complete"
     );
-    // Arguments over the per-call cap (256 KiB; 1 MiB here, 4x over it):
+    // Arguments over the per-call cap (256 KiB; 512 KiB here, 2x over it):
     // that call is refused with a tool error, no card, and the turn goes on
     // to the model's answer; nothing panics.
     submit(&mut c, 3, &rt, "huge").await;
@@ -1207,23 +1207,29 @@ async fn endless_tool_calls_are_capped() {
     assert_eq!(srv.daemon.execs().len(), 50);
 }
 
-/// `read_file` delivers its whole 256 KiB page through the server (real
-/// proxy tool, real client, real agent and store): the stored tool row keeps
-/// the page and the daemon's continuation footer, and a second call at the
-/// footer's offset reads the rest, so the two pages give back every byte of
-/// the file once (no gap, no overlap).
+/// `read_file` delivers its whole page through the server (real proxy tool, real client, real agent
+/// and store): each stored tool row keeps its page and the daemon's continuation footer, and calls at
+/// the offsets the footers give return every byte of the file once (no gap, no overlap).
 #[tokio::test]
-async fn read_file_over_64_kib_reads_back_whole_in_two_calls() {
-    let srv = start(vec![
-        calls("read_file", json!({"path": "big.txt"})),
-        Scripted::ToolCalls(vec![ScriptedToolCall {
-            id: "call_fake2".into(),
-            name: "read_file".into(),
-            args_json: json!({"path": "big.txt", "offset": 262_144}).to_string(),
-        }]),
-        hello(),
-    ])
-    .await;
+async fn read_file_over_64_kib_reads_back_whole_page_by_page() {
+    const PAGE: usize = 64 * 1024 + 256;
+    let offsets: Vec<usize> = (0..300_000).step_by(PAGE).collect();
+    let mut script: Vec<Scripted> = offsets
+        .iter()
+        .map(|o| {
+            Scripted::ToolCalls(vec![ScriptedToolCall {
+                id: format!("call_{o}"),
+                name: "read_file".into(),
+                args_json: match o {
+                    0 => json!({"path": "big.txt"}),
+                    o => json!({"path": "big.txt", "offset": o}),
+                }
+                .to_string(),
+            }])
+        })
+        .collect();
+    script.push(hello());
+    let srv = start(script).await;
     let mut c = connect(&srv, true).await;
     let (rt, stored) = create(&mut c, 1).await;
     submit(&mut c, 2, &rt, "read the big file").await;
@@ -1234,23 +1240,27 @@ async fn read_file_over_64_kib_reads_back_whole_in_two_calls() {
         .load_messages(&SessionId(stored))
         .await
         .unwrap();
-    let tool_rows: Vec<&str> = msgs
-        .iter()
-        .filter(|m| m.role == Role::Tool)
-        .map(|m| m.content.as_str())
-        .collect();
-    assert_eq!(tool_rows.len(), 2);
-    let footer = "\n[truncated: read up to byte 262144 of 300000; continue with offset=262144]";
-    assert!(
-        tool_rows[0].ends_with(footer),
-        "the first page keeps the daemon's footer: …{}",
-        &tool_rows[0][tool_rows[0].len().saturating_sub(120)..]
-    );
-    let first = tool_rows[0].strip_suffix(footer).unwrap();
-    assert_eq!(first.len(), 262_144);
-    let joined = format!("{first}{}", tool_rows[1]);
+    let rows = msgs.iter().filter(|m| m.role == Role::Tool);
+    let mut joined = String::new();
+    for (row, from) in rows.zip(&offsets) {
+        let next = from + PAGE;
+        let footer =
+            format!("\n[truncated: read up to byte {next} of 300000; continue with offset={next}]");
+        let page = match row.content.strip_suffix(&footer) {
+            Some(p) => p,
+            None => {
+                assert_eq!(
+                    Some(from),
+                    offsets.last(),
+                    "only the last page has no footer"
+                );
+                &row.content
+            }
+        };
+        joined.push_str(page);
+    }
     assert_eq!(joined.len(), 300_000);
-    assert!(joined == big_file(), "the two pages are the file");
+    assert!(joined == big_file(), "the pages are the file");
 }
 
 /// A deleted session's workspace that could not be dropped is logged (one

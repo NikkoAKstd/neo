@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use neo_store::config::Config;
-use neo_store::Store;
+use neo_store::{Spent, Store};
 use neo_tools::image_api::Billed;
 
 use super::AgentLink;
@@ -54,10 +54,8 @@ pub async fn explicit_model(
 /// journalisé et ne fait pas perdre le fichier déjà payé.
 pub async fn record_media(store: &Store, session: &str, alias: &str, billed: Billed) {
     let id = neo_store::SessionId(session.to_owned());
-    if let Err(e) = store
-        .record_media_usage(&id, alias, billed.input, billed.output, billed.cost_nusd)
-        .await
-    {
+    let spent = Spent::new(billed.input, billed.output, billed.cost_nusd);
+    if let Err(e) = store.record_media_usage(&id, alias, spent).await {
         eprintln!("neo-server: WARNING media usage not recorded: {e}");
     }
 }

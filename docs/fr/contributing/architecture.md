@@ -155,6 +155,8 @@ Référence : [`config.md`](../config.md).
 
 Changer un réglage ne touche donc que les sessions **suivantes**. C'est voulu : le début du prompt reste identique d'un tour à l'autre, ce qui préserve le cache des fournisseurs, et une session ne gagne pas de droits en cours de route.
 
+Tout ce qui change d'un tour à l'autre (souvenirs rappelés, mode plan, annonce d'une limite) va dans `ChatRequest.notes`, écrit après la partie en cache, jamais dans le message système : un caractère modifié au début, et le fournisseur refacture toute la conversation au plein tarif. `crates/core/tests/prompt_cache.rs` rejoue ce cache et échoue si une nouvelle note le casse.
+
 ## 8. Mode Code (`crates/server/src/code/`)
 
 Une session de code est liée à un dépôt GitHub ou GitLab, une branche et un environnement. Son dossier est jetable.
@@ -178,6 +180,7 @@ L'environnement (`e_…`) est le seul élément gardé : réseau (il restreint `
 |---|---|
 | **Délégation** | `delegate_task` : 1 à 5 tâches en parallèle (`delegation.max_children`, 3 par défaut), un seul niveau. Un sous-agent n'a ni `delegate_task`, ni `clarify`, ni `execute_code`, ni la mémoire, ni les outils MCP |
 | **Dispersion** (mode Matrix) | `fan_out` (`crates/server/src/fan_out/`) : jusqu'à 6 phases, un agent par élément puis par résultat, 6 à la fois, 60 au plus (`delegation.fan_out`) ; offert seulement si la personne a activé le mode (session ou message) ; seule la synthèse de la dernière phase revient. Nom affiché : `neo_core::fan_out::NAME` et `FAN_NAME` (`web/src/lib/fanOut.ts`), les identifiants restent `fan_out` |
+| **Exploration** | `explore` (`crates/server/src/subagents/explore.rs`) : un sous-agent en lecture seule répond dans le même tour ; seule sa réponse entre dans la conversation, ses tokens y comptent. Permis en mode plan |
 | **Agents personnalisés** | `<dossier de données>/agents/*.md` : rôle, outils, modèle ; nommés par `delegate_task {agent}` (voir [`cli.md`](../cli.md#agents-personnalisés)) |
 | **Approbations** | la carte d'un sous-agent s'affiche dans la session parente |
 | **Tâches planifiées** | chaque exécution est une session `source: "cron"`. Une carte en attente libère le créneau, puis expire (30 minutes par défaut) |

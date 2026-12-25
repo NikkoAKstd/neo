@@ -115,6 +115,8 @@ pub fn put_line(sink: &Sink, v: &Value) {
 pub struct Collected {
     pub text: String,
     pub usage: Option<(u32, u32)>,
+    /// Part des tokens d'entrée relue du cache du provider.
+    pub cached: u32,
     pub tool_calls: u32,
     pub tool_errors: u32,
     pub error: Option<String>,

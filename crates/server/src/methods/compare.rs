@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use neo_core::llm::ChatMessage;
 use neo_protocol::{codes, RpcError};
-use neo_store::{NewMessage, Role, SessionId, StoreError, MAX_MESSAGE_BYTES};
+use neo_store::{NewMessage, Role, SessionId, Spent, StoreError, MAX_MESSAGE_BYTES};
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -350,28 +350,28 @@ impl One {
                     a.input = r.prompt;
                     a.output = r.completion;
                     if r.prompt + r.completion > 0 || r.cost_nusd > 0 {
-                        a.usd = neo_store::ledger_usd(
-                            self.layer.mcfg().model_price(&self.model),
-                            r.prompt.into(),
-                            r.completion.into(),
-                            r.cost_nusd,
-                        );
-                        spent = Some((r.prompt, r.completion, r.cost_nusd));
+                        let s = Spent {
+                            input: r.prompt.into(),
+                            output: r.completion.into(),
+                            cached: r.cached.into(),
+                            cost_nusd: r.cost_nusd,
+                        };
+                        let price = self.layer.mcfg().model_price(&self.model);
+                        a.usd = neo_store::ledger_usd(price, &s);
+                        spent = Some(s);
                     }
                 }
                 Err(why) => a.error = Some(why),
             }
         }
-        if let Some((input, output, cost)) = spent {
+        if let Some(spent) = spent {
             let _ = self
                 .layer
                 .store
                 .record_compare_usage(
                     &SessionId(self.session.stored_id.clone()),
                     &self.model,
-                    input.into(),
-                    output.into(),
-                    cost,
+                    spent,
                 )
                 .await;
         }

@@ -96,9 +96,12 @@ sont repris. Rien n'est supprimé : ce qui est remplacé est d'abord mis de côt
 ### Sur un VPS
 
 ```bash
-hermes update                                  # depuis la 0.61 ; ou, archive extraite : sudo ./install.sh update
-sudo ./install.sh update --dry-run             # facultatif : montre le plan, ne change rien
+curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash
 ```
+
+`hermes update`, l'ancienne commande, ne trouve plus les nouvelles versions. Pour voir d'abord le plan sans rien changer,
+extrayez l'[archive de la version](https://github.com/NikkoAKstd/neo/releases/latest) et lancez-y
+`sudo ./install.sh update --dry-run`.
 
 La reprise arrête les services, renomme les comptes en gardant leurs numéros (aucun fichier ne change de propriétaire),
 déplace les dossiers et le disque des outils, réécrit les unités et leurs réglages, puis démarre neo.
@@ -138,8 +141,7 @@ hermes-agent et n'est jamais touché.
 
 ### Sur Kubernetes, dans Docker Sandboxes
 
-Un volume ne change pas de nom tout seul : voir [Venir de Hermes-rust (Kubernetes)](installation/kubernetes-options.md#venir-de-hermes-rust) et
-[Venir de Hermes-rust (Docker Sandboxes)](installation/docker-sandboxes.md#venir-de-hermes-rust).
+Un volume ne change pas de nom tout seul : voir [Venir de Hermes-rust (Docker Sandboxes)](installation/docker-sandboxes.md#venir-de-hermes-rust).
 
 ### Ce qui marche encore sous l'ancien nom
 

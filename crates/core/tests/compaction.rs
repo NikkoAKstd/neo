@@ -85,6 +85,7 @@ fn settings_are_validated() {
             protect_last_turns: p,
             min_messages_between: m,
             resume_idle_minutes: 0,
+            prune_tool_results: true,
         };
         assert!(s.validate().is_err(), "{t} {p} {m}");
     }
@@ -315,6 +316,7 @@ impl LlmProvider for Llm {
                 prompt,
                 completion: 3,
                 cost_nusd: 0,
+                cached: 0,
             }),
         ])))
     }

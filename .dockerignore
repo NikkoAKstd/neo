@@ -2,11 +2,13 @@
 *
 !Cargo.toml
 !LICENSE
+!NOTICE
 !Cargo.lock
 !rust-toolchain.toml
 !crates
 !web
 !deploy/get.sh
+!deploy/rtk
 !deploy/docker/tools-entrypoint.sh
 !deploy/docker/net-guard.sh
 # Ce que le poste de développement a déjà construit : l'image le reconstruit.

@@ -141,7 +141,7 @@ A copy of **the configuration, the profiles and the skills** in a private Git re
 
 A periodic check of the latest GitHub release: a new version is noted in the **activity feed** (event `update.available`, once per version, usable by `automations` and `webhooks`).
 
-With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart. The service's user must be able to install (root, or `sudo` without a password); otherwise the failure is noted (`update.failed`) and nothing changes. Without `check`, no request goes out. Settings › System › Updates: check now, install.
+With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart. On Linux, the service's user must be able to install (root, or `sudo` without a password, which the `NoNewPrivileges` of the shipped service forbids). Where the server cannot install (that case, a Docker image, a Docker sandbox), nothing is attempted: with `auto_install` each new version is noted as `update.failed` with what to do instead, and Settings shows it in place of the install button. `neo update` also refuses in a Docker image or sandbox. Without `check`, no request goes out. Settings › System › Updates: check now, install.
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
@@ -293,7 +293,11 @@ There is no `kind` per vendor, only a generic mechanism.
 | `max_rounds` | `usize` | `50` | Tool rounds at most per turn (1..200) |
 | `max_turn_s` | `u64` | `1800` | Maximum duration of a turn (s) before it is cancelled ("turn exceeded the maximum duration"), 60..14400: a protection, not a constraint. The time spent waiting for an approval counts. Applied when the server restarts |
 | `shell.timeout_s` | `u32` | `60` | Time limit of a shell command (1..300) |
+| `shell.compact_output` | `bool` | `true` | Shortens the output of common commands (tests, builds, git…) before the model reads it, with rtk when it is installed. See [compact-output.md](administration/compact-output.md) |
+| `lazy` | `Vec<String>` | five tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `cronjob_manage`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |
 | `allow.always` | `Vec<String>` | `[]` | Approvals granted for good (64 at most). Filled by "always" on a card; each key is worth one exact action, **including in scheduled tasks**, with nobody in front of the screen |
+
+The agent does not have to read a long file whole: `read_file` can list what it defines (functions, types, sections, with their lines), then read only one of them. It works on Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP and Markdown, without a setting. On neo's own code, such a list is about 8 % of the size of the files.
 
 Host folders (`tools.roots`): [host-folders.md](administration/host-folders.md). Network and packages (`tools.network`, `tools.packages`): [network-and-packages.md](administration/network-and-packages.md). One daemon per profile (`tools.profile_socket`): [isolated-tools.md](administration/isolated-tools.md).
 
@@ -370,7 +374,7 @@ All optional (absent = no limit); reserved for humans (the agent's `config` tool
 
 When a limit per turn is reached, the turn ends with an answer in plain text (tools are refused); when a daily limit is reached, the next turn is refused with a message. Scheduled tasks follow the limits of the `default` profile.
 
-**How dollars are counted.** With the model's `price_input` / `price_output` (per million tokens). A model without a declared price takes the **indicative price of the built-in table** when it knows it (exact identifier; `scripts/model-table/gen_prices.py` regenerates it from OpenRouter's public catalog, resale prices); otherwise it counts as $0, and the startup says so if a dollar limit exists. When the provider reports the cost actually billed (OpenRouter: `usage.cost`, cache discount included), neo adds it up (`usage_ledger.cost_nusd`, in nano-dollars) and it takes precedence over the estimate, which is then only used for providers that report no cost; earlier history keeps the estimate. The day's count can be read in the `usage_ledger` table.
+**How dollars are counted.** With the model's `price_input` / `price_output` (per million tokens). A model without a declared price takes the **indicative price of the built-in table** when it knows it (exact identifier; `scripts/model-table/gen_prices.py` regenerates it from OpenRouter's public catalog, resale prices); otherwise it counts as $0, and the startup says so if a dollar limit exists. When the provider reports the cost actually billed (OpenRouter: `usage.cost`, cache discount included), neo adds it up (`usage_ledger.cost_nusd`, in nano-dollars) and it takes precedence over the estimate, which is then only used for providers that report no cost; earlier history keeps the estimate. Input tokens the provider read from its cache count at the model's `price_cache_read`; without it, at the published discount applied to `price_input`; and at full price when no discount is known, so a limit is never passed unseen. Writing to the cache, which some providers bill a little above the input price, is counted at the input price. The day's count can be read in the `usage_ledger` table.
 
 ### `routing` — One model per use
 
@@ -492,6 +496,15 @@ The table (`crates/core/src/effort_table.rs`) comes from [models.dev](https://mo
 
 During a turn's tool loop, the reasoning is sent back to OpenRouter, DeepSeek and Moonshot; it is not recorded.
 
+### `compression.prune_tool_results` — Lighter long conversations
+
+`true` by default. In a long conversation, most of what is sent again to the model at every call is old tool output: files read, command output, web pages. Once the conversation is large, neo replaces the old ones by one line in what the **model** reads; the latest stay whole, and you still see everything. The agent runs the tool again if it needs the content.
+
+- **In big batches, never one by one**: each removal makes the provider read the conversation again at full price once, so neo waits until a batch frees at least 32,000 tokens and 40% of the conversation.
+- **Large models only**: it acts when the summary threshold (`compression.threshold` × the model's window) is 200,000 tokens or more, for example a 1M window. Below, the summary is enough.
+- Never removed: what you wrote, the answers, edits, skills, sub-agent reports, MCP results.
+- With `compression.enabled: false`, nothing is removed.
+
 ### `compression.resume_idle_minutes` — Cheaper resumption
 
 0 by default (off), 0..=1440. When a conversation resumes after at least this number of minutes of inactivity (the provider's prompt cache has then expired) and its history exceeds about 8,000 tokens, it is summarized BEFORE the turn through the same path as `session.compress` (model `routing.compression`, latest turns kept), instead of being sent again in full at the full price.
@@ -550,6 +563,8 @@ Never for a scheduled task or a hidden turn, nor for a conversation served by an
 The tool is only offered to the agent if **you** wanted it: the session's switch (web interface: the model's button, under the effort; CLI: `/matrix` or `/effort`), or the words "Matrix mode" in your message, for that message only. Each agent is one more model call: `routing.delegation`'s cheap model and the daily budget apply. A single dispatch at a time per session; `max_children` does not limit it. These four keys are on the configuration floor (the agent cannot change them) and require a restart.
 
 **Resuming.** A sub-agent that was **interrupted** (including by a server restart), **failed** or **timed out** keeps its history: `delegate_task` action `continue` starts it again where it stopped, with its tools; a call left without an answer is reported to it as such. Nothing is started again by itself. Only the 50 most recent tasks keep a history; it disappears when the task succeeds or with the session.
+
+**Exploring.** To answer "where is this done?" or "how does this work?", the agent can hand the question to a read-only sub-agent (`explore` tool) that searches the files and returns only its answer with `file:line` references. What it opened does not fill the conversation. It runs on `routing.delegation`'s model and counts in `max_children`; its tokens count in the conversation's usage. A file `<data folder>/agents/explore.md` replaces it: see [custom agents](cli.md#custom-agents).
 
 ### `cron` — Scheduled tasks
 
@@ -753,7 +768,7 @@ engines:
 - With `sandbox: true`, the provider's `command:` is a **bare name** (`claude`) that the daemon looks for in its own folders; the CLI installed from the application (under the server's data) is not used. Install it for the uid `neo-engine` (see `deploy/neo-engine.service`).
 - The working folder is a root declared **`rw`** to the daemon (`/etc/neo/engine-roots`, or `--root`) that matches the session's `cwd`, otherwise a private space per session. A `ro` root is refused to the harness.
 - `limits.timeout_secs` is capped at 7200 s in this mode (0 means 7200 s); `limits.memory_mb` sets `NODE_OPTIONS` and the sub-cgroup takes four times that (at least 1 GiB).
-- Installation: `sudo deploy/install.sh --engine` (VPS), component `deploy/kubernetes/components/engine` (Kubernetes). Threat model, limits and what has not been verified: [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French).
+- Installation: `sudo deploy/install.sh --engine` (VPS), `engine.enabled: true` of the Helm chart (Kubernetes). Threat model, limits and what has not been verified: [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French).
 
 ---
 

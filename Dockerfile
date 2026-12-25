@@ -3,12 +3,12 @@
 # Image de neo : le serveur (avec l'interface web), la CLI `neo` et le démon d'outils.
 #
 #   docker build -t neo:dev .            # scripts/docker-build.sh fait pareil, avec la version en étiquette
-#   kubectl apply -k deploy/kubernetes/ingress   # ou /tailscale ; voir docs/installation/README.md
+#   helm install neo deploy/helm/neo -f values.yaml   # voir docs/installation/README.md
 #
 # Trois étages : l'interface (Node), les binaires (Rust, même version que rust-toolchain.toml), puis une image
 # Debian mince qui ne garde que le résultat. Le serveur écoute en LOOPBACK (`server.listen`) et lit l'identité de la
 # personne dans l'en-tête que `tailscale serve` pose : dans Kubernetes, `tailscale` tourne donc dans le MÊME pod
-# (deploy/kubernetes) ; il n'y a aucun port à publier.
+# (deploy/helm/neo) ; il n'y a aucun port à publier.
 
 ARG RUST_VERSION=1.94.1
 ARG NODE_VERSION=20
@@ -27,12 +27,17 @@ RUN npm run build
 FROM rust:${RUST_VERSION}-bookworm AS build
 # Le fichier rust-toolchain.toml réclame rustfmt et clippy : inutiles ici, et il faudrait les télécharger.
 ARG RUST_VERSION
+# Peu de mémoire (8 Go et moins) : `--build-arg CARGO_BUILD_JOBS=1`, sinon rustc peut être tué faute de place.
+ARG CARGO_BUILD_JOBS
 ENV RUSTUP_TOOLCHAIN=${RUST_VERSION} CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # crates/cli/src/update.rs embarque deploy/get.sh (include_str!).
 COPY deploy/get.sh ./deploy/get.sh
+# Raccourcit la sortie des commandes de l'agent ; version et somme de contrôle dans le script.
+COPY deploy/rtk ./deploy/rtk
+RUN deploy/rtk/fetch.sh "linux-$(uname -m)" /out-rtk
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
@@ -50,6 +55,7 @@ FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv-runtime
 FROM scratch AS binaries
 COPY --from=build /out/ /bin/
 COPY --from=web /src/web/out /web
+COPY --from=build /out-rtk/ /rtk/
 COPY deploy/docker/tools-entrypoint.sh /libexec/neo-tools-entrypoint
 
 # --- Exécution. ---
@@ -73,10 +79,13 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
  && node --version && npm --version && npx --version && uv --version && uvx --version
 COPY --from=build /out/neo-server /out/neo /out/neo-toolrunner /usr/local/bin/
+COPY --from=build /out-rtk/ /usr/local/libexec/neo/rtk/
 COPY LICENSE NOTICE /usr/share/licenses/neo/
 COPY deploy/docker/tools-entrypoint.sh /usr/local/bin/neo-tools-entrypoint
 COPY deploy/docker/net-guard.sh /usr/local/bin/neo-net-guard
 COPY --from=web /src/web/out /usr/local/share/neo/web
+# `neo update` et le serveur disent alors de mettre l'image à jour (deploy/get.sh, updater.rs).
+RUN echo docker > /usr/local/share/neo/install-kind
 ENV NEO_HOME=/data \
     NEO_WEB_DIR=/usr/local/share/neo/web
 USER 10001:10001

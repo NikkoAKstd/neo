@@ -32,6 +32,7 @@ const GROUPS = [
     ["administration/isolated-tools", "Isolated tools", "Outils isolés"],
     ["administration/host-folders", "Host folders", "Dossiers de l'hôte"],
     ["administration/network-and-packages", "Network and packages", "Réseau et paquets"],
+    ["administration/compact-output", "Shortened command output", "Sorties de commandes raccourcies"],
     ["administration/mcp-servers", "MCP servers", "Serveurs MCP"],
     ["administration/credential-commands", "Commands with credentials", "Commandes à identifiants"],
     ["administration/verify-isolation", "Check the isolation", "Vérifier l'isolation"],

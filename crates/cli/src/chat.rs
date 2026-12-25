@@ -168,9 +168,8 @@ impl Chat {
                 "--max-turns and --max-tokens must be at least 1".into(),
             ));
         }
-        if let Some((i, out)) = self.prices(model) {
-            b.price_input = i;
-            b.price_output = out;
+        if let Some(price) = self.price(model) {
+            b.price = price;
         } else if o.max_budget_usd.is_some() {
             return Err(CliError(format!(
                 "--max-budget-usd needs a price: set price_input and price_output (dollars per million tokens) on model {model:?} in config.yaml"
@@ -184,11 +183,12 @@ impl Chat {
         Ok(())
     }
 
-    /// `(price_input, price_output)` du modèle, si les deux sont déclarés.
-    pub fn prices(&self, model: &str) -> Option<(f64, f64)> {
+    /// Le prix du modèle, si `price_input` et `price_output` sont déclarés.
+    pub fn price(&self, model: &str) -> Option<neo_core::model_meta::Price> {
         let m = self.engine.config.effective_models();
         let m = m.get(model)?;
-        Some((m.price_input?, m.price_output?))
+        m.price_input.zip(m.price_output)?;
+        self.engine.config.model_price(model)
     }
 
     fn apply_plan(&self) {
@@ -405,6 +405,9 @@ impl Chat {
                 interrupted: jr.got.interrupted,
                 usage: jr.got.usage,
             };
+            if let Ok(TurnOutcome::Completed { usage: Some(u), .. }) = &result {
+                jr.got.cached = u.cached;
+            }
             self.last = Some(jr.got);
             (result, seen)
         } else {

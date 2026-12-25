@@ -64,7 +64,7 @@ impl SessionRepo for Store {
             .into_iter()
             .map(|m| HistoryMessage {
                 role: m.role.as_str().to_string(),
-                content: m.content,
+                content: m.model_content().into_owned(),
                 interrupted: m.interrupted,
                 display_kind: m.display_kind,
                 tool_calls_json: m.tool_calls_json,
@@ -104,6 +104,12 @@ impl SessionRepo for Store {
             .map_err(map_err)
     }
 
+    async fn prune_results(&self, id: &str, rows: &[usize]) -> Result<usize, RepoError> {
+        Store::prune_tool_results(self, &SessionId(id.to_string()), rows)
+            .await
+            .map_err(map_err)
+    }
+
     async fn usage_state(&self, id: &str) -> Result<Option<StoredUsage>, RepoError> {
         let u = self
             .session_usage(&SessionId(id.to_string()))
@@ -128,6 +134,7 @@ impl SessionRepo for Store {
             usage.prompt,
             usage.completion,
             usage.cost_nusd,
+            usage.cached,
             usage.anchor_rows as u64,
         )
         .await

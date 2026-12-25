@@ -531,6 +531,11 @@ pub async fn context(chat: &Chat) {
     }
 }
 
+/// The percentage of `input` the provider read from its prompt cache; `None` when it reported none.
+pub fn cached_share(input: u64, cached: u64) -> Option<u64> {
+    (input > 0 && cached > 0).then(|| (cached.min(input) * 100 + input / 2) / input)
+}
+
 pub async fn usage(chat: &Chat) -> Result<()> {
     let store = chat.engine.store();
     let u = store.session_usage(&chat.session.id).await;
@@ -539,10 +544,13 @@ pub async fn usage(chat: &Chat) -> Result<()> {
         "{} in / {} out tokens over {} model calls; last prompt {} tokens",
         u.input, u.output, u.calls, u.last_prompt
     );
+    if let Some(share) = cached_share(u.input, u.cached) {
+        text.push_str(&format!("; {share}% of the input read from the cache"));
+    }
     if u.cost_nusd > 0 {
         text.push_str(&format!("; ${:.4} billed", u.cost_nusd as f64 / 1e9));
-    } else if let Some((i, o)) = chat.prices(&chat.session.model) {
-        let cost = (u.input as f64 * i + u.output as f64 * o) / 1e6;
+    } else if let Some(price) = chat.price(&chat.session.model) {
+        let cost = price.usd(u.input, u.output, u.cached);
         text.push_str(&format!("; about ${cost:.4} at the prices of config.yaml"));
     }
     chat.note(&text);

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Test de scripts/next-version.sh, release-notes.sh, bump-version.sh et check-pr.sh, sans réseau : dépôt git jetable.
+# Test de scripts/next-version.sh, release-notes.sh, bump-version.sh, release-commit.sh, release-attach.sh et check-pr.sh,
+# sans réseau : dépôt git jetable.
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -27,6 +28,9 @@ c "fix(web): bouton"
 expect "fix : correctif, rc.1" rc "release=true tag=v1.13.1-rc.1 version=1.13.1-rc.1 previous=v1.13.0"
 publish v1.13.1-rc.1 develop
 expect "déjà publié : rien" rc "release=false tag=v1.13.1-rc.1"
+c "ci: machines"; c "docs: page"; c "test: cas"
+expect "ci, docs et test après une rc : rien, même si la stable est plus vieille" rc "release=false tag=v1.13.1-rc.1 version=1.13.1-rc.1 previous=v1.13.0"
+expect "la même branche, en stable : publiée" stable "release=true tag=v1.13.1 version=1.13.1 previous=v1.13.0"
 c "fix: autre"
 expect "deuxième correctif : rc.2" rc "release=true tag=v1.13.1-rc.2 version=1.13.1-rc.2 previous=v1.13.1-rc.1"
 for i in 2 3 4 5 6 7 8 9; do git tag "v1.13.1-rc.$i" v1.13.1-rc.1; done
@@ -72,6 +76,32 @@ grep -q '^version = "1.3.0-rc.2"' Cargo.toml && grep -q 'foo = { version = "1.2.
 for bad in "1.2.3" "1.3.0; x" "1.3" "minor" "1.3.0-rc2" ""; do
     scripts/bump-version.sh "$bad" >/dev/null 2>&1 && fail "bump « $bad » accepté" || pass "bump « $bad » refusé"
 done
+
+# release-commit : deux jobs partis du même commit, à des moments différents, obtiennent le même.
+cp "$ROOT/scripts/release-commit.sh" scripts/ && printf '[workspace.package]\nversion = "1.2.3"\n' >Cargo.toml
+git init -q . && git add -A && GIT_COMMITTER_DATE="2026-01-02T03:04:05+01:00" git commit -qm "feat: x"
+git clone -q . ../r2
+scripts/release-commit.sh v1.3.0-rc.1 >/dev/null 2>&1; sleep 1.1; (cd ../r2 && scripts/release-commit.sh v1.3.0-rc.1 >/dev/null 2>&1)
+one=$(git rev-parse "v1.3.0-rc.1^{commit}") two=$(git -C ../r2 rev-parse "v1.3.0-rc.1^{commit}")
+[ -n "$one" ] && [ "$one" = "$two" ] && [ "$(git describe --tags --dirty)" = v1.3.0-rc.1 ] && [ "$(git log -1 --format=%s)" = "release: 1.3.0-rc.1" ] &&
+    pass "release-commit : même commit dans chaque job" || fail "release-commit : $one / $two"
+
+# release-attach, avec un faux gh : la release apparaît au troisième essai, ou le job linux échoue.
+mkdir "$T/bin"; : >"$T/f"; export T
+cat >"$T/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "release view") echo x >>"$T/views"; [ "$MODE" = late ] && [ "$(wc -l <"$T/views")" -ge 3 ] ;;
+    "release upload") echo "$*" >"$T/upload" ;;
+    "api "*) [ "$MODE" != broken ] || echo failure ;;
+esac
+GH
+chmod +x "$T/bin/gh"
+attach() { rm -f "$T/views" "$T/upload"; MODE=$1 PATH="$T/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 ATTACH_DELAY=0 ATTACH_TRIES=5 "$ROOT/scripts/release-attach.sh" v1.0.0 "${2:-$T/f}" >/dev/null 2>&1; }
+attach late && grep -q "release upload v1.0.0 $T/f --clobber" "$T/upload" && pass "release-attach : attend la release" || fail "release-attach : release en retard"
+attach broken || [ "$(wc -l <"$T/views")" != 1 ] || [ -e "$T/upload" ] && fail "release-attach : job linux en échec" || pass "release-attach : s'arrête si le job linux a échoué"
+attach never && fail "release-attach : release jamais créée" || pass "release-attach : abandonne si la release ne vient pas"
+attach late "$T/absent" && fail "release-attach : fichier absent accepté" || pass "release-attach : fichier absent refusé"
 
 ok() { "$ROOT/scripts/check-pr.sh" "$@" >/dev/null 2>&1 && pass "PR acceptée : $*" || fail "PR refusée : $*"; }
 ko() { "$ROOT/scripts/check-pr.sh" "$@" >/dev/null 2>&1 && fail "PR acceptée : $*" || pass "PR refusée : $*"; }

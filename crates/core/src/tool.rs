@@ -134,6 +134,18 @@ pub trait DynamicTools: Send + Sync {
 /// `tool_call` runs it. Lazy tools are only left out of the list when a session has both.
 pub const LAZY_BRIDGE: [&str; 2] = ["tool_search", "tool_call"];
 
+/// What a tool hidden by default is for, in a few words: enough for the model to think of it.
+pub(crate) fn purpose(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "cronjob_manage" => "scheduled tasks and reminders",
+        "session_search" => "past conversations",
+        "send_message" => "a notification to the user",
+        "skill_create" => "save a new skill",
+        "skill_manage" => "edit or delete a skill",
+        _ => return None,
+    })
+}
+
 /// Tools a child agent never gets: the list below, the memory and skills tools
 /// and every `mcp__*` tool.
 pub fn forbidden_for_child(name: &str) -> bool {
@@ -141,6 +153,7 @@ pub fn forbidden_for_child(name: &str) -> bool {
         name,
         "delegate_task"
             | "fan_out"
+            | "explore"
             // Pushes and pull requests are for the conversation the person follows.
             | "code_remote"
             | "code_review"
@@ -240,6 +253,7 @@ pub(crate) fn forbidden_nested(name: &str) -> bool {
         name,
         "delegate_task"
             | "fan_out"
+            | "explore"
             | "clarify"
             | "execute_code"
             | "memory"

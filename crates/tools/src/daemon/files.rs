@@ -19,6 +19,7 @@ use super::docs;
 use super::edit;
 use super::library;
 use super::ocr;
+use super::outline;
 use super::server::{clamp, CallCtx, ExecCall, ToolRunner};
 use super::workspace::{
     glob_matches, EntryKind, FileStamp, FsError, Hit, SearchMode, SearchSpec, Stop, Workspace,
@@ -84,12 +85,80 @@ struct RenameArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ReadArgs {
+pub(crate) struct ReadArgs {
     path: String,
     /// First line to read, 1-indexed (default 1); negative: the last N lines (upstream's tail).
     offset: Option<i64>,
     /// Most lines to read (default and maximum 2000).
     limit: Option<usize>,
+    /// What the file defines instead of its text.
+    outline: Option<bool>,
+    /// One definition of the file instead of a range of lines.
+    symbol: Option<String>,
+}
+
+impl ReadArgs {
+    pub(crate) fn of(args: Value) -> Result<ReadArgs, String> {
+        let a: ReadArgs = parse(args)?;
+        a.check()?;
+        Ok(a)
+    }
+
+    /// An outline does not show the text: it is not a reading that allows a write.
+    pub(crate) fn shows_text(&self) -> bool {
+        self.outline != Some(true)
+    }
+
+    fn symbol(&self) -> Option<&str> {
+        self.symbol.as_deref().filter(|s| !s.trim().is_empty())
+    }
+
+    /// A call that asks for nothing, or for two things: refused before the file is opened.
+    fn check(&self) -> Result<(), String> {
+        if self.limit == Some(0) {
+            return Err("invalid arguments: `limit` must be at least 1".to_string());
+        }
+        if self.offset == Some(0) {
+            return Err(
+                "invalid arguments: `offset` is a line number, starting at 1 (negative: the \
+                 last N lines)"
+                    .to_string(),
+            );
+        }
+        if !self.shows_text() && self.symbol().is_some() {
+            return Err("invalid arguments: give `outline` or `symbol`, not both".to_string());
+        }
+        Ok(())
+    }
+
+    /// What the call shows of the file, whose bytes are `data`; and whether something is left.
+    pub(crate) fn show(&self, data: Vec<u8>, max_output: usize) -> Result<(String, bool), String> {
+        if !self.shows_text() {
+            return outline::outline(&self.path, &data, max_output);
+        }
+        if let Some(wanted) = self.symbol() {
+            let (from, to, note) = outline::symbol(&self.path, &data, wanted)?;
+            let (mut text, more) = page(
+                data,
+                Some(from as i64),
+                Some(to + 1 - from),
+                max_output,
+                true,
+            )?;
+            if let Some(note) = note {
+                text.push_str(&note);
+            }
+            return Ok((text, more));
+        }
+        let (mut text, more) = page(data, self.offset, self.limit, max_output, false)?;
+        // The whole file was asked for and does not fit: there is a shorter way.
+        let whole = self.offset.is_none() && self.limit.is_none();
+        if more && whole && outline::known(&self.path) {
+            let at = text.rfind("[truncated").unwrap_or(text.len());
+            text.insert_str(at, "[`outline: true` lists what this file defines]\n");
+        }
+        Ok((text, more))
+    }
 }
 
 /// Most lines one `read_file` call returns, and the size of the file it will read at all.
@@ -145,28 +214,15 @@ fn count_lines(data: &[u8]) -> u64 {
 /// What a call may spend on a document: less than its time limit (`proxy`), or what was read would be lost.
 const DOCUMENT_TIME: Duration = Duration::from_secs(24);
 
-/// A page of `read_file` that asks for nothing: refused before the file is opened.
-pub(crate) fn check_page(offset: Option<i64>, limit: Option<usize>) -> Result<(), String> {
-    if limit == Some(0) {
-        return Err("invalid arguments: `limit` must be at least 1".to_string());
-    }
-    if offset == Some(0) {
-        return Err(
-            "invalid arguments: `offset` is a line number, starting at 1 (negative: the \
-             last N lines)"
-                .to_string(),
-        );
-    }
-    Ok(())
-}
-
 /// What `read_file` shows of a file whose bytes are `data`: numbered lines from `offset`, at most
-/// `limit` of them and `max_output` bytes, then where to go on; and whether something is left.
-pub(crate) fn page(
+/// `limit` of them and `max_output` bytes, then where to go on; and whether something is left. `part`: the lines
+/// are all that was asked for, what follows them in the file is not left over.
+fn page(
     data: Vec<u8>,
     offset: Option<i64>,
     limit: Option<usize>,
     max_output: usize,
+    part: bool,
 ) -> Result<(String, bool), String> {
     // A document (PDF, Word, Excel, PowerPoint, EPUB) is read as its TEXT, judged on the
     // bytes; the parsers run under hard limits (see `docs`).
@@ -201,7 +257,8 @@ pub(crate) fn page(
         }
     };
     let budget = max_output.saturating_sub(FOOTER_RESERVE);
-    let limit = limit.unwrap_or(READ_LINES_MAX).min(READ_LINES_MAX);
+    let asked = limit.unwrap_or(READ_LINES_MAX);
+    let limit = asked.min(READ_LINES_MAX);
     let first = match offset {
         Some(n) if n < 0 => {
             let total = count_lines(&data);
@@ -218,6 +275,8 @@ pub(crate) fn page(
             "(no lines at this offset: past the end of the file)".to_string()
         };
     }
+    let end = first.saturating_add(asked as u64);
+    let next = next.filter(|n| !part || *n < end);
     let more = next.is_some();
     if let Some(n) = next {
         content.push_str(&format!("[truncated: continue with offset={n}]"));
@@ -476,8 +535,7 @@ fn run(
 ) -> Result<(String, bool), String> {
     match tool {
         "read_file" => {
-            let a: ReadArgs = parse(args)?;
-            check_page(a.offset, a.limit)?;
+            let a = ReadArgs::of(args)?;
             let (ws, rel, vp) = root
                 .target_in(session, &a.path, grants)
                 .map_err(|e| describe(&e))?;
@@ -509,7 +567,7 @@ fn run(
                 }
                 Err(e) => return Err(describe(&e)),
             };
-            page(data, a.offset, a.limit, max_output)
+            a.show(data, max_output)
         }
         "list_dir" => {
             let a: ListArgs = parse(args)?;
@@ -1153,6 +1211,9 @@ fn guarded(
         "read_file" => {
             let a: ReadArgs = parse(args.clone())?;
             let out = run(root, session, tool, args, max_output, stop, grants)?;
+            if !a.shows_text() {
+                return Ok(out);
+            }
             // Lu : son état est celui d'après la lecture (une page partielle compte aussi).
             if let Ok((ws, rel, vp)) = root.target_in(session, &a.path, grants) {
                 if let (Ok(Some(st)), Ok(key)) = (ws.stamp(&rel), state_key(&vp, &rel)) {
