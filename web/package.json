@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "highlight.js": "11.11.1",
-    "next": "15.5.29",
+    "next": "16.5.3",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "react-markdown": "10.1.0",
