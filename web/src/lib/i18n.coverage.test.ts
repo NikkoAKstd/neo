@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import ts from "typescript";
+import { parseSync, Visitor } from "vite";
 import { describe, expect, it } from "vitest";
 import { EN } from "./i18n.en";
 
@@ -101,13 +101,16 @@ function sources(dir: string): string[] {
 /** Les textes passés à `tr("…")`. */
 function keys(file: string): string[] {
   const out: string[] = [];
-  const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-  const visit = (n: ts.Node): void => {
-    const arg = ts.isCallExpression(n) && n.expression.getText(sf) === "tr" ? n.arguments[0] : undefined;
-    if (arg && ts.isStringLiteralLike(arg)) out.push(arg.text);
-    ts.forEachChild(n, visit);
-  };
-  visit(sf);
+  const { program, errors } = parseSync(file, readFileSync(file, "utf8"));
+  if (errors.length) throw new Error(`${file}: ${errors[0]?.message}`);
+  new Visitor({
+    CallExpression(n) {
+      if (n.callee.type !== "Identifier" || n.callee.name !== "tr") return;
+      const arg = n.arguments[0];
+      if (arg?.type === "Literal" && typeof arg.value === "string") out.push(arg.value);
+      if (arg?.type === "TemplateLiteral" && !arg.expressions.length) out.push(arg.quasis[0]?.value.cooked ?? "");
+    },
+  }).visit(program);
   return out;
 }
 

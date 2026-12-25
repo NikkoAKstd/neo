@@ -13,11 +13,10 @@ pub(crate) mod pg;
 pub(crate) mod translate;
 
 pub use rusqlite::{
-    ffi, params, types, Error, ErrorCode, OpenFlags, OptionalExtension, Result, ToSql,
-    TransactionBehavior,
+    ffi, types, Error, ErrorCode, OpenFlags, OptionalExtension, Result, TransactionBehavior,
 };
 
-use rusqlite::types::{ToSqlOutput, Value, ValueRef};
+use rusqlite::types::{Value, ValueRef};
 use std::ops::{Deref, DerefMut};
 
 /// Une connexion, à SQLite ou à PostgreSQL.
@@ -204,7 +203,8 @@ impl Connection {
     }
 
     pub fn pragma_update<V: ToSql>(&self, schema: Option<&str>, name: &str, v: V) -> Result<()> {
-        self.lite_only("PRAGMA")?.pragma_update(schema, name, v)
+        self.lite_only("PRAGMA")?
+            .pragma_update(schema, name, v.to_value())
     }
 }
 
@@ -509,19 +509,76 @@ pub trait Params {
     fn into_values(self) -> Result<Vec<Value>>;
 }
 
-fn owned(p: &dyn ToSql) -> Result<Value> {
-    match p.to_sql()? {
-        ToSqlOutput::Borrowed(v) => lift(v),
-        ToSqlOutput::Owned(v) => Ok(v),
-        _ => Err(Error::ToSqlConversionFailure(
-            "unsupported parameter".into(),
-        )),
-    }
+/// Un type qui peut être un paramètre. Celui de rusqlite ne sait qu'écrire dans une requête SQLite ;
+/// PostgreSQL a besoin de la valeur elle-même.
+pub trait ToSql {
+    fn to_value(&self) -> Value;
 }
 
 fn lift(v: ValueRef<'_>) -> Result<Value> {
     Value::try_from(v).map_err(|e| Error::ToSqlConversionFailure(Box::new(e)))
 }
+
+impl ToSql for Value {
+    fn to_value(&self) -> Value {
+        self.clone()
+    }
+}
+
+impl ToSql for str {
+    fn to_value(&self) -> Value {
+        Value::Text(self.to_owned())
+    }
+}
+
+impl ToSql for String {
+    fn to_value(&self) -> Value {
+        Value::Text(self.clone())
+    }
+}
+
+impl ToSql for [u8] {
+    fn to_value(&self) -> Value {
+        Value::Blob(self.to_vec())
+    }
+}
+
+impl ToSql for Vec<u8> {
+    fn to_value(&self) -> Value {
+        Value::Blob(self.clone())
+    }
+}
+
+impl<T: ToSql> ToSql for Option<T> {
+    fn to_value(&self) -> Value {
+        self.as_ref().map_or(Value::Null, ToSql::to_value)
+    }
+}
+
+impl<T: ToSql + ?Sized> ToSql for &T {
+    fn to_value(&self) -> Value {
+        (**self).to_value()
+    }
+}
+
+macro_rules! number_params {
+    ($($t:ty)+) => {$(
+        impl ToSql for $t {
+            fn to_value(&self) -> Value {
+                Value::from(*self)
+            }
+        }
+    )+};
+}
+number_params!(bool i8 i16 i32 i64 u8 u16 u32 f64);
+
+/// Les paramètres d'une requête, chacun de son type.
+macro_rules! params {
+    ($($p:expr),* $(,)?) => {
+        &[$(&$p as &dyn $crate::sql::ToSql),*] as &[&dyn $crate::sql::ToSql]
+    };
+}
+pub(crate) use params;
 
 impl Params for [&(dyn ToSql + Send + Sync); 0] {
     fn into_values(self) -> Result<Vec<Value>> {
@@ -531,7 +588,7 @@ impl Params for [&(dyn ToSql + Send + Sync); 0] {
 
 impl Params for &[&dyn ToSql] {
     fn into_values(self) -> Result<Vec<Value>> {
-        self.iter().map(|p| owned(*p)).collect()
+        Ok(self.iter().map(|p| p.to_value()).collect())
     }
 }
 
@@ -543,7 +600,7 @@ impl Params for () {
 
 impl<T: ToSql, const N: usize> Params for &[&T; N] {
     fn into_values(self) -> Result<Vec<Value>> {
-        self.iter().map(|p| owned(*p as &dyn ToSql)).collect()
+        Ok(self.iter().map(|p| p.to_value()).collect())
     }
 }
 
@@ -551,7 +608,7 @@ macro_rules! array_params {
     ($($n:literal)+) => {$(
         impl<T: ToSql> Params for [T; $n] {
             fn into_values(self) -> Result<Vec<Value>> {
-                self.iter().map(|p| owned(p)).collect()
+                Ok(self.iter().map(|p| p.to_value()).collect())
             }
         }
     )+};
@@ -562,7 +619,7 @@ macro_rules! tuple_params {
     ($($n:tt $t:ident),+) => {
         impl<$($t: ToSql),+> Params for ($($t,)+) {
             fn into_values(self) -> Result<Vec<Value>> {
-                Ok(vec![$(owned(&self.$n)?),+])
+                Ok(vec![$(self.$n.to_value()),+])
             }
         }
     };
@@ -593,6 +650,6 @@ where
     I::Item: ToSql,
 {
     fn into_values(self) -> Result<Vec<Value>> {
-        self.0.into_iter().map(|p| owned(&p)).collect()
+        Ok(self.0.into_iter().map(|p| p.to_value()).collect())
     }
 }
