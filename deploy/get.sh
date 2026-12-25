@@ -143,8 +143,8 @@ assets() {
         /"url": *"https?:\/\/[^"]*\/repos\/[^"]*\/releases\/assets\/[0-9]+"/ { match($0, /https?:[^"]*/); u = substr($0, RSTART, RLENGTH) }
         /"name": *"/ { match($0, /"name": *"[^"]*"/); n = substr($0, RSTART, RLENGTH); sub(/^"name": *"/, "", n); sub(/"$/, "", n); if (n ~ want) print n " " u }'
 }
-ARCHIVE_LINE=$(assets "^neo-.*-$SUFFIX\\.tar\\.gz\$" | head -n1)
-SUM_LINE=$(assets "^neo-.*-$SUFFIX\\.tar\\.gz\\.sha256\$" | head -n1)
+ARCHIVE_LINE=$(assets "^neo-.*-$SUFFIX[.]tar[.]gz\$" | head -n1)
+SUM_LINE=$(assets "^neo-.*-$SUFFIX[.]tar[.]gz[.]sha256\$" | head -n1)
 [ -n "$ARCHIVE_LINE" ] || die "la release $LATEST n'a pas d'archive $SUFFIX"
 [ -n "$SUM_LINE" ] || die "la release $LATEST n'a pas de somme de contrôle pour $SUFFIX : archive refusée"
 
