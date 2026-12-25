@@ -55,6 +55,63 @@ fn read_file_numbers_lines_and_pages_by_line() {
 }
 
 #[test]
+fn read_file_outlines_a_code_file_then_reads_one_symbol() {
+    let e = env();
+    let mut src = String::from("/// Adds.\nfn add(a: u8) -> u8 {\n    a + 1\n}\n\n");
+    for i in 0..3000 {
+        src.push_str(&format!("fn f{i}() {{}}\n"));
+    }
+    write(&e, "a.rs", &src);
+    let read = |args: Value| run(&e, "read_file", args);
+    let (ok, out) = read(json!({"path": "a.rs", "outline": true}));
+    assert!(ok, "{out}");
+    assert!(
+        out.contains("     2-4     |fn add(a: u8) -> u8\n     6-6     |fn f0()\n"),
+        "{out}"
+    );
+    // Exactly the lines of the symbol, its comment included, and nothing about the rest of the file.
+    let (ok, out) = read(json!({"path": "a.rs", "symbol": "add"}));
+    assert!(ok, "{out}");
+    assert_eq!(
+        out,
+        "     1|/// Adds.\n     2|fn add(a: u8) -> u8 {\n     3|    a + 1\n     4|}\n"
+    );
+    // The whole file does not fit: the shorter way is named once, before the footer.
+    let (_, out) = read(json!({"path": "a.rs"}));
+    assert!(
+        out.ends_with(
+            "[`outline: true` lists what this file defines]\n[truncated: continue with offset=2001]"
+        ),
+        "{}",
+        &out[out.len() - 200..]
+    );
+    let (_, out) = read(json!({"path": "a.rs", "offset": 1}));
+    assert!(!out.contains("[`outline"));
+    for (args, why) in [
+        (json!({"path": "a.rs", "symbol": "ad"}), "close names: add"),
+        (
+            json!({"path": "a.rs", "symbol": "add", "outline": true}),
+            "not both",
+        ),
+        (json!({"path": "a", "outline": true}), "a.rs"),
+    ] {
+        let (ok, m) = read(args);
+        assert!(!ok && m.contains(why), "{m}");
+    }
+    write(&e, "a.txt", "x\n");
+    let (ok, m) = read(json!({"path": "a.txt", "outline": true}));
+    assert!(!ok && m.contains("no outline for this kind"), "{m}");
+    // A symbol longer than a page goes on like any other reading.
+    let long = format!(
+        "fn long() {{\n{}}}\nfn end() {{}}\n",
+        "    x();\n".repeat(2500)
+    );
+    write(&e, "long.rs", &long);
+    let (_, out) = read(json!({"path": "long.rs", "symbol": "long"}));
+    assert!(out.ends_with("[truncated: continue with offset=2001]"));
+}
+
+#[test]
 fn read_file_refuses_offset_zero_binary_and_suggests_similar_names() {
     let e = env();
     write(&e, "notes.md", "x\n");

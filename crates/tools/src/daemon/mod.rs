@@ -39,6 +39,7 @@ pub mod net;
 pub mod netns;
 pub mod netproxy;
 pub mod ocr;
+mod outline;
 pub mod process;
 pub mod server;
 pub mod shell;
