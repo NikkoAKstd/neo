@@ -141,7 +141,7 @@ A copy of **the configuration, the profiles and the skills** in a private Git re
 
 A periodic check of the latest GitHub release: a new version is noted in the **activity feed** (event `update.available`, once per version, usable by `automations` and `webhooks`).
 
-With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart. On Linux, the service's user must be able to install (root, or `sudo` without a password, which the `NoNewPrivileges` of the shipped service forbids). Where the server cannot install (that case, a Docker image, a Docker sandbox), nothing is attempted: with `auto_install` each new version is noted as `update.failed` with what to do instead, and Settings shows it in place of the install button. `neo update` also refuses in a Docker image or sandbox. Without `check`, no request goes out. Settings › System › Updates: check now, install.
+With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart. On Linux, the service's user must be able to install (root, or `sudo` without a password), or the [update service](installation/vps-linux.md#from-the-web-interface) must be on: the shipped service has neither right by itself. Where the server cannot install (that case, a Docker image, a Docker sandbox), nothing is attempted: with `auto_install` each new version is noted as `update.failed` with what to do instead, and Settings shows it in place of the install button. `neo update` also refuses in a Docker image or sandbox. Without `check`, no request goes out. Settings › System › Updates: check now, install.
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
@@ -298,6 +298,8 @@ There is no `kind` per vendor, only a generic mechanism.
 | `allow.always` | `Vec<String>` | `[]` | Approvals granted for good (64 at most). Filled by "always" on a card; each key is worth one exact action, **including in scheduled tasks**, with nobody in front of the screen |
 
 The agent does not have to read a long file whole: `read_file` can list what it defines (functions, types, sections, with their lines), then read only one of them. It works on Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP and Markdown, without a setting. On neo's own code, such a list is about 8 % of the size of the files.
+
+What the tools send back is kept short, without a setting: a search writes the path of each file once, above its lines, and a file read again a moment later, unchanged, is answered by a line that says so (the agent gets the text again if it asks again, or if it has changed a file since).
 
 Host folders (`tools.roots`): [host-folders.md](administration/host-folders.md). Network and packages (`tools.network`, `tools.packages`): [network-and-packages.md](administration/network-and-packages.md). One daemon per profile (`tools.profile_socket`): [isolated-tools.md](administration/isolated-tools.md).
 

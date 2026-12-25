@@ -78,9 +78,9 @@ fn grant(name: &str, mode: RootMode) -> RootGrant {
 fn without_grants_the_daemon_list_applies_as_before() {
     let e = Env::new();
     let (ok, t) = e.tool("read_file", json!({"path": "@projects/note.txt"}), None);
-    assert!(ok && t == "     1|in projects\n", "{t}");
+    assert!(ok && t == "1|in projects\n", "{t}");
     let (ok, t) = e.tool("read_file", json!({"path": "@docs/note.txt"}), None);
-    assert!(ok && t == "     1|in docs\n", "{t}");
+    assert!(ok && t == "1|in docs\n", "{t}");
     let (ok, _) = e.tool(
         "write_file",
         json!({"path": "@projects/new.txt", "content": "x"}),
@@ -98,7 +98,7 @@ fn only_granted_roots_are_reachable() {
         json!({"path": "@docs/note.txt"}),
         Some(&only_docs),
     );
-    assert!(ok && t == "     1|in docs\n", "{t}");
+    assert!(ok && t == "1|in docs\n", "{t}");
     // Une racine servie mais non accordée : refusée, même message qu'un chemin absent.
     for tool in [
         "read_file",
@@ -145,7 +145,7 @@ fn an_empty_grant_list_means_no_root_at_all() {
         json!({"path": "@workspace/mine.txt"}),
         Some(&[]),
     );
-    assert!(ok && t == "     1|hi\n", "{t}");
+    assert!(ok && t == "1|hi\n", "{t}");
 }
 
 #[test]

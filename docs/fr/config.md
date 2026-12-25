@@ -152,8 +152,8 @@ Une vérification périodique de la dernière release GitHub : une nouvelle vers
 `update.available`, une fois par version, utilisable par `automations` et `webhooks`). Avec `auto_install`, la version est installée
 quand le serveur est **inactif** (aucun tour, aucun client connecté depuis `idle_min` minutes) : c'est le script de `neo update`
 (celui embarqué dans ce binaire ; sommes de contrôle de la release vérifiées), suivi d'un redémarrage propre. Sous Linux, il faut que
-l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe, ce que le `NoNewPrivileges` du service livré
-interdit). Là où le serveur ne peut pas installer (ce cas, une image Docker, un sandbox Docker), rien n'est tenté : avec
+l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe), ou que le [service de mise à jour](installation/vps-linux.md#depuis-les-réglages)
+soit activé : le service livré n'a pas ces droits à lui seul. Là où le serveur ne peut pas installer (ce cas, une image Docker, un sandbox Docker), rien n'est tenté : avec
 `auto_install`, chaque nouvelle version est notée en `update.failed` avec la marche à suivre, et les réglages l'affichent au
 lieu du bouton d'installation. `neo update` refuse aussi dans une image ou un sandbox Docker. Sans `check`, aucune requête ne sort. Réglages › Système › Mises à jour : vérifier maintenant, installer.
 
@@ -327,6 +327,8 @@ serveur d'autorisation) ; **Entra ID** (inscription d'application + secret clien
 | `allow.always` | `Vec<String>` | `[]` | Accords donnés pour de bon (64 au plus). Se remplit par « toujours » sur une carte ; chaque clé vaut pour une action exacte, **y compris dans les tâches planifiées**, sans personne devant l'écran |
 
 L'agent n'a pas à lire un long fichier en entier : `read_file` peut lister ce qu'il définit (fonctions, types, sections, avec leurs lignes), puis n'en lire qu'un élément. Cela marche pour Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP et Markdown, sans réglage. Sur le code de neo, une telle liste pèse environ 8 % de la taille des fichiers.
+
+Ce que rendent les outils est court, sans réglage : une recherche écrit le chemin de chaque fichier une seule fois, au-dessus de ses lignes, et un fichier relu peu après sans avoir changé donne une ligne qui le dit (l'agent reçoit le texte de nouveau s'il insiste, ou s'il a modifié un fichier entre-temps).
 
 Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](administration/host-folders.md). Réseau et paquets (`tools.network`, `tools.packages`) : [reseau-et-paquets.md](administration/network-and-packages.md). Un démon par profil (`tools.profile_socket`) : [outils-isoles.md](administration/isolated-tools.md#6-un-démon-doutils-par-profil).
 

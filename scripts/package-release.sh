@@ -97,6 +97,8 @@ install -m 0644 deploy/neo-tools.service.d/*.example "$STAGE/deploy/neo-tools.se
 install -m 0755 deploy/neo-cli-wrapper.sh "$STAGE/deploy/neo-cli-wrapper.sh"
 # Provisionnement d'un démon d'outils par profil (unités modèles neo-tools@.* déjà dans *.service/*.socket).
 install -m 0755 deploy/neo-provision-profile.sh "$STAGE/deploy/neo-provision-profile.sh"
+# Ce que lance le bouton « Installer » de l'interface web (neo-update@.service).
+install -m 0755 deploy/neo-update.sh "$STAGE/deploy/neo-update.sh"
 # Reprise d'un VPS installé sous l'ancien nom (Hermes-rust), sourcée par install.sh.
 install -m 0644 deploy/migrate-from-hermes.sh "$STAGE/deploy/migrate-from-hermes.sh"
 install -m 0644 deploy/sysusers.d/neo.conf "$STAGE/deploy/sysusers.d/"
@@ -117,7 +119,7 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
     SUM() { shasum -a 256 "$@"; }
 fi
-(cd "$STAGE" && SUM install.sh LICENSE NOTICE VERSION bin/* rtk/* deploy/*.service deploy/*.socket deploy/neo-cli-wrapper.sh deploy/neo-provision-profile.sh deploy/migrate-from-hermes.sh deploy/cli-credentials.yaml deploy/sysusers.d/* deploy/neo-tools.service.d/* scripts/* $( [ -d web ] && find web -type f | LC_ALL=C sort ) >SHA256SUMS)
+(cd "$STAGE" && SUM install.sh LICENSE NOTICE VERSION bin/* rtk/* deploy/*.service deploy/*.socket deploy/neo-cli-wrapper.sh deploy/neo-provision-profile.sh deploy/neo-update.sh deploy/migrate-from-hermes.sh deploy/cli-credentials.yaml deploy/sysusers.d/* deploy/neo-tools.service.d/* scripts/* $( [ -d web ] && find web -type f | LC_ALL=C sort ) >SHA256SUMS)
 
 # Archive reproductible : propriétaire root, dates normalisées (date du commit),
 # pas de métadonnées macOS (._*, attributs étendus).

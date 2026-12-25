@@ -1,0 +1,22 @@
+# Socket du bouton « Installer » de l'interface web. INACTIVE par défaut : `install.sh --ui-update` l'active,
+# `--no-ui-update` la retire.
+#
+# Seul l'utilisateur du serveur (neo, 0600) peut s'y connecter, et s'y connecter est tout ce qu'il peut faire : rien de
+# ce qu'il envoie n'est lu (voir neo-update@.service).
+
+[Unit]
+Description=neo update from the web interface (socket)
+
+[Socket]
+ListenStream=/run/neo-update/update.sock
+SocketUser=neo
+SocketGroup=neo
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+# Une mise à jour à la fois.
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -392,9 +392,11 @@ impl Local {
             .map_err(|e| e.to_string())?;
         }
         let q = find::Query::read(args)?;
-        tokio::task::spawn_blocking(move || find::search(&root, &t.path, &q, &cancel))
-            .await
-            .map_err(|e| e.to_string())?
+        tokio::task::spawn_blocking(move || {
+            find::search(&root, &t.path, &q, neo_core::MAX_TOOL_OUTPUT_BYTES, &cancel)
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
 
     async fn shell(&self, ctx: &ToolCtx, args: &Value) -> Result<(String, bool), String> {

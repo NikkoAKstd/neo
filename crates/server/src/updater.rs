@@ -5,12 +5,15 @@
 //! * L'installation lance le script embarqué de `neo update` (celui avec lequel cette version a été construite :
 //!   somme de contrôle de la release, puis `SHA256SUMS`), puis demande un redémarrage propre. Elle n'a lieu que si
 //!   aucun tour ne tourne, aucun client n'est connecté et que cela dure depuis `idle_min` minutes.
-//! * Là où ce serveur ne peut pas s'installer lui-même (image Docker, sandbox, service sans droits root), rien n'est
-//!   tenté : [`manual`] dit comment mettre à jour, et l'interface l'affiche au lieu du bouton.
+//! * Sans droits root (le service livré), l'installation est faite par `neo-update@.service`, s'il est activé
+//!   (`install.sh --ui-update`) : ce serveur le déclenche, sans rien lui transmettre ([`RootUpdate`]).
+//! * Là où ce serveur ne peut pas s'installer du tout (image Docker, sandbox, service sans droits root ni ce
+//!   relais), rien n'est tenté : [`manual`] dit comment mettre à jour, et l'interface l'affiche au lieu du bouton.
 
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use neo_store::config::UpdateSettings;
 use neo_tools::daemon::web::fetch::{fetch_with, Policy, SystemResolver};
@@ -50,7 +53,8 @@ impl Manual {
             }
             Self::Homebrew => "neo was installed with Homebrew: run `brew upgrade neo`",
             Self::NoRoot => {
-                "the server has no root access: run `neo update` from a terminal on its machine"
+                "the server has no root access: run `neo update` from a terminal on its machine \
+                 (`neo update -- --ui-update` to allow it from here)"
             }
         }
     }
@@ -87,8 +91,13 @@ fn manual_of(
     }
 }
 
-/// Ce qui empêche l'installation depuis ce serveur, décidé une fois par processus.
-pub fn manual() -> Option<Manual> {
+/// Ce qui empêche l'installation depuis ce serveur. `repo` : le dépôt suivi (`update.repo`).
+pub fn manual(repo: &str) -> Option<Manual> {
+    own_limit().filter(|m| *m != Manual::NoRoot || !RootUpdate::here().ready(repo))
+}
+
+/// Ce que ce processus ne peut pas faire lui-même, décidé une fois.
+fn own_limit() -> Option<Manual> {
     static MANUAL: OnceLock<Option<Manual>> = OnceLock::new();
     *MANUAL.get_or_init(|| {
         let kind = std::fs::read_to_string(INSTALL_KIND_FILE).ok();
@@ -202,10 +211,110 @@ impl Updater {
     }
 }
 
-/// Installe la dernière release avec le script embarqué ; `Ok` : à redémarrer.
-pub async fn install() -> Result<(), String> {
-    if let Some(m) = manual() {
+/// Où en est la dernière mise à jour faite par le service root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RootRun {
+    Running,
+    Done,
+    Failed(String),
+}
+
+/// `neo-update.socket` : s'y connecter lance `neo update` en root. Rien n'est envoyé ni reçu ; le résultat est dans un
+/// fichier (deploy/neo-update.sh), car ce serveur est redémarré au milieu.
+pub struct RootUpdate {
+    dir: PathBuf,
+}
+
+/// Au-delà, une mise à jour « en cours » a été tuée (`RuntimeMaxSec` de l'unité, 30 min).
+const ROOT_RUN_MAX: Duration = Duration::from_secs(35 * 60);
+
+impl RootUpdate {
+    pub fn here() -> RootUpdate {
+        RootUpdate::at("/run/neo-update")
+    }
+
+    pub fn at(dir: impl AsRef<Path>) -> RootUpdate {
+        RootUpdate {
+            dir: dir.as_ref().to_owned(),
+        }
+    }
+
+    /// Le service root n'installe que depuis le dépôt officiel : un autre `update.repo` reste à faire à la main.
+    fn ready(&self, repo: &str) -> bool {
+        repo == UpdateSettings::default().repo && self.dir.join("update.sock").exists()
+    }
+
+    fn read(&self) -> Option<(SystemTime, RootRun)> {
+        let path = self.dir.join("result");
+        let at = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
+        let text = std::fs::read_to_string(&path).ok()?;
+        let (state, why) = text.split_once('\n').unwrap_or((&text, ""));
+        let failed = |why: &str| {
+            let why: String = why.trim().chars().take(300).collect();
+            RootRun::Failed(match why.is_empty() {
+                true => "see `journalctl -u 'neo-update@*'`".to_owned(),
+                false => why,
+            })
+        };
+        let run = match state.trim() {
+            "running" if at.elapsed().is_ok_and(|d| d > ROOT_RUN_MAX) => failed(""),
+            "running" => RootRun::Running,
+            "0" => RootRun::Done,
+            _ => failed(why),
+        };
+        Some((at, run))
+    }
+
+    pub fn state(&self) -> Option<RootRun> {
+        self.read().map(|(_, run)| run)
+    }
+
+    /// Lance la mise à jour ; rend la main dès qu'elle a commencé.
+    pub async fn start(&self) -> Result<(), String> {
+        let before = self.read();
+        if matches!(before, Some((_, RootRun::Running))) {
+            return Ok(());
+        }
+        let _signal = tokio::net::UnixStream::connect(self.dir.join("update.sock"))
+            .await
+            .map_err(|_| "the update service cannot be reached (neo-update.socket)".to_owned())?;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if self.read() != before {
+                return Ok(());
+            }
+        }
+        Err("the update service did not start: see `journalctl -u 'neo-update@*'`".into())
+    }
+
+    /// Attend la fin de la mise à jour en cours.
+    pub async fn wait(&self) -> Result<(), String> {
+        loop {
+            match self.state() {
+                Some(RootRun::Running) => tokio::time::sleep(Duration::from_secs(2)).await,
+                Some(RootRun::Failed(why)) => return Err(why),
+                Some(RootRun::Done) | None => return Ok(()),
+            }
+        }
+    }
+}
+
+/// Ce qu'il reste à faire après [`install`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Installed {
+    /// Les fichiers sont en place : ce serveur doit redémarrer.
+    Restart,
+    /// Le service root travaille, et redémarrera ce serveur lui-même.
+    ByRoot,
+}
+
+/// Installe la dernière release : avec le script embarqué, ou par le service root s'il est activé.
+pub async fn install(repo: &str) -> Result<Installed, String> {
+    if let Some(m) = manual(repo) {
         return Err(m.how().into());
+    }
+    if own_limit() == Some(Manual::NoRoot) {
+        return RootUpdate::here().start().await.map(|()| Installed::ByRoot);
     }
     let dir = std::env::temp_dir().join(format!("neo-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -240,7 +349,7 @@ pub async fn install() -> Result<(), String> {
     };
     let _ = std::fs::remove_dir_all(&dir);
     match out {
-        Ok(Ok(o)) if o.status.success() => Ok(()),
+        Ok(Ok(o)) if o.status.success() => Ok(Installed::Restart),
         Ok(Ok(o)) => {
             let tail: String = String::from_utf8_lossy(&o.stderr)
                 .lines()
@@ -276,9 +385,27 @@ async fn report_failure(app: &AppState, message: &str) {
     app.sessions.notify_webhook("update.failed", data, None);
 }
 
+/// `update.installed` dans le journal.
+async fn report_installed(app: &AppState, title: &str) {
+    let _ = app
+        .store
+        .feed_add("update.installed", "ok", title, &serde_json::json!({}))
+        .await;
+}
+
 /// La boucle : vérifie toutes les `check_interval_h` heures, annonce une nouvelle version, installe si inactif.
 pub fn spawn(app: AppState) {
     let cfg = app.config.update.clone();
+    // Démarré par le service root, au milieu de sa mise à jour : il reste à dire comment elle finit.
+    if RootUpdate::here().state() == Some(RootRun::Running) {
+        let app = app.clone();
+        tokio::spawn(async move {
+            match RootUpdate::here().wait().await {
+                Ok(()) => report_installed(&app, "Mise à jour installée").await,
+                Err(m) => report_failure(&app, &m).await,
+            }
+        });
+    }
     if !cfg.check {
         return;
     }
@@ -305,11 +432,11 @@ pub fn spawn(app: AppState) {
                     .await;
                 app.sessions.notify_webhook("update.available", data, None);
                 // Installation automatique demandée mais impossible ici : dit une fois par version.
-                if let Some(m) = manual().filter(|_| cfg.auto_install) {
+                if let Some(m) = manual(&cfg.repo).filter(|_| cfg.auto_install) {
                     report_failure(&app, m.how()).await;
                 }
             }
-            if cfg.auto_install && manual().is_none() && app.updater.status().available {
+            if cfg.auto_install && manual(&cfg.repo).is_none() && app.updater.status().available {
                 // Wait for a quiet moment: poll every minute until idle for `idle_min`.
                 loop {
                     tokio::select! {
@@ -325,19 +452,18 @@ pub fn spawn(app: AppState) {
                         idle_since = None;
                     }
                 }
-                match install().await {
-                    Ok(()) => {
-                        let _ = app
-                            .store
-                            .feed_add(
-                                "update.installed",
-                                "ok",
-                                "Mise à jour installée, redémarrage",
-                                &serde_json::json!({}),
-                            )
-                            .await;
+                match install(&cfg.repo).await {
+                    Ok(Installed::Restart) => {
+                        report_installed(&app, "Mise à jour installée, redémarrage").await;
                         crate::app::request_restart(&app.shutdown);
                         return;
+                    }
+                    // Réussie, elle redémarre ce serveur : la suite n'est vue qu'en cas d'échec.
+                    Ok(Installed::ByRoot) => {
+                        if let Err(m) = RootUpdate::here().wait().await {
+                            report_failure(&app, &m).await;
+                        }
+                        idle_since = None;
                     }
                     Err(m) => {
                         report_failure(&app, &m).await;
@@ -400,6 +526,52 @@ mod tests {
         );
         // macOS : pas de /proc, l'installation va dans ~/.local.
         assert_eq!(manual_of(None, "", "", || false), None);
+    }
+
+    /// Un faux service root : à la connexion, il écrit ce que deploy/neo-update.sh écrirait.
+    fn fake_service(dir: &Path, results: &'static [&'static str]) {
+        let l = tokio::net::UnixListener::bind(dir.join("update.sock")).unwrap();
+        let dir = dir.to_owned();
+        tokio::spawn(async move {
+            let _peer = l.accept().await.unwrap();
+            for r in results {
+                std::fs::write(dir.join("result.new"), r).unwrap();
+                std::fs::rename(dir.join("result.new"), dir.join("result")).unwrap();
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn the_root_service_is_started_and_its_failure_is_told() {
+        let t = tempfile::tempdir().unwrap();
+        let root = RootUpdate::at(t.path());
+        assert!(!root.ready("NikkoAKstd/neo"));
+        assert!(root.start().await.is_err());
+        fake_service(t.path(), &["running\n", "1\nplus de place\n"]);
+        assert!(root.ready("NikkoAKstd/neo"));
+        // Un autre dépôt n'est pas celui que le service installe.
+        assert!(!root.ready("someone/fork"));
+        root.start().await.unwrap();
+        assert_eq!(root.state(), Some(RootRun::Running));
+        // Déjà en cours : pas de seconde demande.
+        root.start().await.unwrap();
+        assert_eq!(root.wait().await, Err("plus de place".into()));
+    }
+
+    #[test]
+    fn a_root_run_that_never_ended_is_a_failure() {
+        let t = tempfile::tempdir().unwrap();
+        let root = RootUpdate::at(t.path());
+        assert_eq!(root.state(), None);
+        let path = t.path().join("result");
+        std::fs::write(&path, "0\n\n").unwrap();
+        assert_eq!(root.state(), Some(RootRun::Done));
+        std::fs::write(&path, "running\n").unwrap();
+        let old = SystemTime::now() - ROOT_RUN_MAX - Duration::from_secs(60);
+        let f = std::fs::File::options().write(true).open(&path).unwrap();
+        f.set_modified(old).unwrap();
+        assert!(matches!(root.state(), Some(RootRun::Failed(_))));
     }
 
     #[test]

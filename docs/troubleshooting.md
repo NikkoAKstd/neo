@@ -51,6 +51,7 @@ journalctl -u neo -n 50 --no-pager  # the server's log
 | `web_fetch` is not offered | the tools are off | `tools.enabled: true` |
 | Code mode: "A setting is missing on the server", or "cannot start /bin/sh with the network isolation the policy requires" | the tools service is not allowed to cut neo's git off from the network | [Allow the isolation](#code-mode-cannot-isolate-its-commands) |
 | `tar: … Cannot open: Function not implemented` | the `tar` of Ubuntu 26.04 needs the `openat2` system call, which the protection of the tool service (`RestrictSUIDSGID=`) refuses | Code mode: update neo, which no longer uses `tar`. Commands of the agent: `python3 -m tarfile -e archive.tar folder` does the same work |
+| "the installer failed: tar: …" when updating from Settings | version 1.14 or earlier: the server has no right to install itself | run `neo update` in a terminal, then [turn the button on](installation/vps-linux.md#from-the-web-interface) |
 | `execute_code is unavailable` | Python is missing | `sudo apt install python3`, then `sudo systemctl restart neo-tools` |
 | `MCP server unavailable` | missing variable, or the program does not start | `journalctl -u neo-mcp -n 50`; `sudo systemctl enable --now neo-mcp.socket` |
 | An MCP tool does not appear | the conversation was opened before the change | open a new conversation |

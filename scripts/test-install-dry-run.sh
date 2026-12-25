@@ -571,6 +571,36 @@ check "auto : le service est durci (NoNewPrivileges, ProtectSystem=strict, AF_UN
 check "auto : la socket n'est ouverte qu'à neo (0600)" bash -c "grep -q '^SocketUser=neo' '$ROOT/deploy/neo-provisioner.socket' && grep -q '^SocketMode=0600' '$ROOT/deploy/neo-provisioner.socket' && grep -q '^Accept=yes' '$ROOT/deploy/neo-provisioner.socket'"
 check "auto : la désinstallation retire le service" bash -c "grep -q 'PROVISIONER_UNITS' '$INSTALL' && grep -q 'disable --now \"\$PROVISIONER_SOCKET_UNIT\"' '$INSTALL'"
 
+# ------------------------------------------- mise à jour depuis l'interface web (service root)
+UU=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --ui-update 2>&1)
+UN=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" update --dry-run --yes --no-ui-update 2>&1)
+contains "ui : --ui-update active la socket" "$UU" 'systemctl enable --now neo-update.socket'
+contains "ui : --no-ui-update la désactive" "$UN" 'systemctl disable --now neo-update.socket'
+lacks "ui : sans option, rien n'est activé" "$OUT" 'enable --now neo-update.socket'
+lacks "ui : sans option, rien n'est désactivé" "$OUT" 'disable --now neo-update.socket'
+contains "ui : unités toujours installées" "$OUT" 'neo-update@.service'
+USVC=$(cat "$ROOT/deploy/neo-update@.service")
+USOCK=$(cat "$ROOT/deploy/neo-update.socket")
+contains "ui : rien de ce que le serveur envoie n'est lu" "$USVC" 'StandardInput=null'
+lacks "ui : l'installateur n'écrit pas dans la socket" "$(grep '^Standard' "$ROOT/deploy/neo-update@.service")" 'socket'
+contains "ui : la socket n'est ouverte qu'à neo" "$USOCK" 'SocketUser=neo'
+contains "ui : la socket est en 0600" "$USOCK" 'SocketMode=0600'
+lacks "ui : aucun espace de montage à part" "$(grep -E '^(Private|Protect|ReadWrite|Restrict)' "$ROOT/deploy/neo-update@.service")" '='
+check "ui : package-release embarque la commande" bash -c "[ \"\$(grep -c 'deploy/neo-update.sh' '$ROOT/scripts/package-release.sh')\" = 2 ]"
+# La commande elle-même : ce que le serveur lit.
+UD=$(mktemp -d)
+printf '#!/bin/sh\nprintf "%%s|" "$@" >"%s/args"; head -n1 "%s/result" >"%s/during"\necho "[ok]  a"; echo "[ÉCHEC]     plus de place" >&2; echo "journal"; exit 3\n' "$UD" "$UD" "$UD" >"$UD/neo"
+chmod +x "$UD/neo"
+UC=0; NEO_UPDATE_STATE=$UD NEO_UPDATE_COMMAND=$UD/neo "$ROOT/deploy/neo-update.sh" >/dev/null 2>&1 || UC=$?
+contains "ui : la commande lancée est « neo update -- --yes »" "$(cat "$UD/args")" 'update|--|--yes|'
+contains "ui : l'état dit que ça tourne" "$(cat "$UD/during")" 'running'
+check "ui : un échec garde son code et sa cause" test "$UC $(tr '\n' ' ' <"$UD/result")" = "3 3 plus de place "
+printf '#!/bin/sh\nexit 0\n' >"$UD/neo"
+NEO_UPDATE_STATE=$UD NEO_UPDATE_COMMAND=$UD/neo "$ROOT/deploy/neo-update.sh" >/dev/null 2>&1
+check "ui : une réussite rend 0" test "$(head -n1 "$UD/result")" = 0
+check "ui : aucun journal ne reste" test -z "$(find "$UD" -name '.*' -type f)"
+rm -rf "$UD"
+
 # ------------------- point de montage des outils : 0700, ou 0711 avec des démons par profil
 # Un utilisateur de profil doit TRAVERSER le point de montage pour atteindre son dossier : avec 0700 son
 # unité échoue au démarrage (WorkingDirectory : Permission denied) et redémarre en boucle.

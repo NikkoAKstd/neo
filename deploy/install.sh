@@ -83,6 +83,11 @@
 #                             de config.yaml à ajouter à la main. Garde-fous et risque résiduel :
 #                             docs/fr/contributing/security/threat-model-provisioner.md. Sans cette option, le service
 #                             est installé mais INACTIF
+#   --ui-update               le bouton « Installer » de l'interface web marche : active neo-update.socket, qui
+#                             laisse le serveur (sans droits root) DÉCLENCHER `neo update`, sans rien
+#                             choisir (ni version, ni dépôt, ni option). Gardé aux mises à jour. Sans cette
+#                             option, l'interface renvoie à `neo update`
+#   --no-ui-update            la désactive
 #   --cli-repo OWNER/REPO     dépôt GitHub visé par `cli_run` (GH_REPO) : défaut NikkoAKstd/neo
 #   --no-cli-credentials      install et update injectent tools.credentials (commandes `gh` et `git`
 #                             de cli_run : lecture de main, push de branche, PR ; jamais de merge ni de
@@ -155,6 +160,10 @@ PROVISIONER_BIN=neo-provisioner
 PROVISIONER_UNITS="neo-provisioner.socket neo-provisioner@.service"
 PROVISIONER_SOCKET_UNIT=neo-provisioner.socket
 PROVISIONER_SOCK=/run/neo-provisioner/provision.sock
+# Bouton « Installer » de l'interface web : unités toujours installées, inertes sans --ui-update.
+UPDATE_UNITS="neo-update.socket neo-update@.service"
+UPDATE_SOCKET_UNIT=neo-update.socket
+UPDATE_DST=/usr/local/libexec/neo/neo-update
 PROVISION_SRC=neo-provision-profile.sh
 PROVISION_DST=neo-provision-profile
 PROVISION_MARK='# neo-provision-profile'
@@ -204,6 +213,7 @@ NETWORK_FILE=$ROOTS_DIR/tools-network
 # Démons d'outils par profil.
 PER_PROFILE=0
 AUTO_PROVISION=0
+UI_UPDATE="" # 1, 0 ; vide : garder l'état en place
 PROVISION_PROFILES=()
 # Contenu du drop-in de résolveurs des outils que step_resolvers a écrit ou
 # planifié (--dry-run) ; vide sinon. Reporté à l'unité MCP.
@@ -345,6 +355,8 @@ parse_args() {
             --clear-tools-roots) CLEAR_ROOTS=1 ;;
             --clear-tools-network) CLEAR_NETWORK=1 ;;
             --per-profile-tools) PER_PROFILE=1 ;;
+            --ui-update) UI_UPDATE=1 ;;
+            --no-ui-update) UI_UPDATE=0 ;;
             --auto-provision)
                 AUTO_PROVISION=1
                 PER_PROFILE=1
@@ -1454,6 +1466,7 @@ step_units() {
         fi
     done
     step_template_units
+    step_ui_update_units
     step_resolvers
     step_mcp_resolvers
     step_mcp_launchers
@@ -1469,6 +1482,7 @@ step_units() {
     else
         skip "aucune unité modifiée : pas de daemon-reload"
     fi
+    step_ui_update
     if [ "$DRY" != 1 ] && have systemd-analyze; then
         if systemd-analyze verify "$UNIT_DIR/neo-tools.service" "$UNIT_DIR/neo-mcp.service" "$UNIT_DIR/neo.service" >/dev/null 2>&1; then
             ok "systemd-analyze verify : aucune erreur"
@@ -1509,6 +1523,53 @@ step_template_units() {
         run install -m 0755 -o root -g root "$src" "$dst"
         okr "$dst installé"
     fi
+}
+
+# Le bouton « Installer » de l'interface web : la commande et ses unités, inertes tant que --ui-update ne les active pas.
+step_ui_update_units() {
+    local u src dst
+    src=${DEPLOY_DIR:-}/neo-update.sh
+    if [ "$DRY" != 1 ] && [ ! -f "$src" ]; then
+        skip "pas de neo-update.sh (archive antérieure) : pas de mise à jour depuis l'interface"
+        return 0
+    fi
+    for u in $UPDATE_UNITS; do
+        src=${DEPLOY_DIR:-}/$u
+        dst=$UNIT_DIR/$u
+        [ -f "$src" ] || [ "$DRY" = 1 ] || die "introuvable : $src"
+        if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+            skip "$u déjà à jour"
+        else
+            run install -m 0644 -o root -g root "$src" "$dst"
+            UNITS_CHANGED=1
+            okr "$u installé (inactif sans --ui-update)"
+        fi
+    done
+    src=${DEPLOY_DIR:-}/neo-update.sh
+    if [ -f "$UPDATE_DST" ] && cmp -s "$src" "$UPDATE_DST"; then
+        skip "$UPDATE_DST déjà à jour"
+    else
+        # Remplacé d'un bloc : c'est peut-être lui qui nous lance.
+        run install -d -m 0755 -o root -g root "$(dirname "$UPDATE_DST")"
+        run install -m 0755 -o root -g root "$src" "$UPDATE_DST.new"
+        run mv -f "$UPDATE_DST.new" "$UPDATE_DST"
+        okr "$UPDATE_DST installé"
+    fi
+}
+
+# Après daemon-reload.
+step_ui_update() {
+    case $UI_UPDATE in
+        1)
+            if [ "$DRY" != 1 ] && [ ! -x "$UPDATE_DST" ]; then die "--ui-update demande $UPDATE_DST (archive antérieure)"; fi
+            run systemctl enable --now "$UPDATE_SOCKET_UNIT" || die "activation de $UPDATE_SOCKET_UNIT impossible"
+            okr "mise à jour depuis l'interface web activée"
+            ;;
+        0)
+            run systemctl disable --now "$UPDATE_SOCKET_UNIT" || die "désactivation de $UPDATE_SOCKET_UNIT impossible"
+            okr "mise à jour depuis l'interface web désactivée"
+            ;;
+    esac
 }
 
 # Le service de provisionnement automatique : binaire (s'il est dans l'archive) et unités, inertes tant que
@@ -3146,7 +3207,8 @@ step_uninstall() {
     # Service de provisionnement : arrêté avant tout le reste (plus aucune création d'utilisateur possible).
     run systemctl disable --now "$PROVISIONER_SOCKET_UNIT" 2>/dev/null || true
     run systemctl stop 'neo-provisioner@*.service' 2>/dev/null || true
-    for u in $UNITS $TEMPLATE_UNITS $PROVISIONER_UNITS; do
+    run systemctl disable --now "$UPDATE_SOCKET_UNIT" 2>/dev/null || true
+    for u in $UNITS $TEMPLATE_UNITS $PROVISIONER_UNITS $UPDATE_UNITS; do
         if [ -e "$UNIT_DIR/$u" ]; then
             run rm -f -- "$UNIT_DIR/$u"
             okr "$u retiré"
@@ -3155,6 +3217,10 @@ step_uninstall() {
     if [ -e "$INST_BIN/$PROVISION_DST" ] && grep -qxF "$PROVISION_MARK" "$INST_BIN/$PROVISION_DST" 2>/dev/null; then
         run rm -f -- "$INST_BIN/$PROVISION_DST"
         okr "$INST_BIN/$PROVISION_DST retiré"
+    fi
+    if [ -e "$UPDATE_DST" ]; then
+        run rm -f -- "$UPDATE_DST" "$UPDATE_DST.new"
+        okr "$UPDATE_DST retiré"
     fi
     if [ -e "$INST_BIN/$PROVISIONER_BIN" ]; then
         run rm -f -- "$INST_BIN/$PROVISIONER_BIN" "$INST_BIN/$PROVISIONER_BIN.prev" "$INST_BIN/$PROVISIONER_BIN.new"

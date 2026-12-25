@@ -391,7 +391,7 @@ step_revert_migration() {
     info "les sessions et les réglages créés depuis la reprise restent dans neo.db et config.yaml.neo, mais l'ancienne version ne les verra pas"
     [ "$DRY" = 1 ] || ask "Arrêter neo et remettre l'ancienne installation ?" || die "annulé"
     local e u p f units=""
-    for u in neo.service neo-engine.socket neo-engine.service neo-mcp.socket neo-mcp.service neo-provisioner.socket neo-tools.socket neo-tools.service; do
+    for u in neo-update.socket neo.service neo-engine.socket neo-engine.service neo-mcp.socket neo-mcp.service neo-provisioner.socket neo-tools.socket neo-tools.service; do
         [ ! -e "$SYS$UNIT_DIR/$u" ] || units="$units $u"
     done
     for p in $(mig_profile_users neo-p- /var/lib/neo-tools); do

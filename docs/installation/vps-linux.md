@@ -75,7 +75,19 @@ neo update --check      # is there a newer version?
 neo update              # downloads, verifies, installs
 ```
 
-Run it from a terminal: the service itself has no root access, so the web interface only announces new versions and says to run this command.
+Run it from a terminal: the service itself has no root access, so by default the web interface only announces new versions and says to run this command.
+
+### From the web interface
+
+To get an **Install** button in Settings › System, run this once:
+
+```bash
+neo update --force -- --ui-update
+```
+
+It turns on a small root service that does one thing: `neo update`. The server can only trigger it. It chooses neither the version, nor the repository, nor an option, and nothing it sends is read. What it costs: a compromised neo server could start the installation of the latest official version without you. Later updates keep this choice; `--no-ui-update` undoes it. If an update fails, the page says why, and the full log is in `journalctl -u 'neo-update@*'`.
+
+### After an update
 
 Configuration, keys, conversations, skills and memory are kept. If the services do not restart, the installer puts the previous programs back by itself. Then run `verify-isolation.sh` again.
 
@@ -152,6 +164,7 @@ Put them after `sudo ./install.sh`, or after `--` with `get.sh` and `neo update`
 | `--mcp-allow-launchers` | allows `npx`, `uvx`… for the [MCP servers](../administration/mcp-servers.md) |
 | `--per-profile-tools`, `--provision-profile NAME`, `--auto-provision` | one tools daemon [per profile](../administration/isolated-tools.md#6-one-tools-daemon-per-profile) |
 | `--engine` | a dedicated account for [external harnesses](../config.md#harnesses-under-a-dedicated-uid-engines) |
+| `--ui-update`, `--no-ui-update` | turns the [Install button](#from-the-web-interface) of the web interface on or off |
 | `--cli-repo OWNER/REPO`, `--no-cli-credentials` | sets or refuses the agent's access to [commands with credentials](../administration/credential-commands.md) |
 
 Without a terminal, keys are passed through the `NEO_LLM_KEY` and `NEO_TAVILY_KEY` variables, never as arguments.

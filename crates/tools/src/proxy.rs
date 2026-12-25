@@ -705,8 +705,8 @@ pub(crate) fn schema_of(
              back-references), find files by name (target `files`, glob pattern), or answer a \
              question from documents (target `documents`: PDF, Word, Excel, PowerPoint, EPUB, \
              notes; best passages first, each with its page and a link to cite). Use this \
-             instead of grep/rg/find/ls. Matching lines print as `path:line: text`, context \
-             lines as `path-line- text`.",
+             instead of grep/rg/find/ls. Matches are grouped by file: \
+             its path on one line, then `line: text` for each match and `line- text` for context.",
             json!({
                 "pattern": {"type": "string", "description": "Regular expression for content search, or a glob (e.g. `*.py`, `src/**/*.rs`) when target is `files`, or the words to look for, in the language of the documents, when target is `documents`."},
                 "target": {"type": "string", "enum": ["content", "files", "documents"], "description": "`content` searches inside text files (default), `files` finds files by name, `documents` finds the passages of PDF, Office files and notes that speak of a subject: use it when the person asks about their documents."},

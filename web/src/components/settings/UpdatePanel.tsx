@@ -1,11 +1,11 @@
 "use client";
 
 import { tr } from "@/lib/i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Err, useLoad } from "./common";
 import { Icon } from "../Icon";
 import { updateCheck, updateInfo, updateInstall } from "@/lib/settings";
-import { waitForServer } from "@/lib/restart";
+import { followUpdate, waitForServer } from "@/lib/restart";
 import { errorText } from "@/lib/rpc";
 import { ago } from "@/lib/sessions";
 
@@ -24,6 +24,7 @@ export function UpdatePanel() {
     try {
       await f();
     } catch (e) {
+      setMsg("");
       setErr(errorText(e));
     } finally {
       setBusy(false);
@@ -32,10 +33,38 @@ export function UpdatePanel() {
   };
   const s = info.data?.status;
   const manual = info.data?.manual;
+  const current = s?.current;
+  // Le service root installe et redémarre le serveur : on suit, aussi quand la page est ouverte en cours de route.
+  const follow = async (from: string) => {
+    setMsg(tr("Installation en cours : le serveur va redémarrer, la page se rechargera."));
+    const end = await followUpdate(from, async () => {
+      const i = await updateInfo();
+      return { version: i.status.current, running: !!i.running, failed: i.failed };
+    });
+    if (end === "updated") window.location.reload();
+    else if (end === null) throw new Error(tr("La mise à jour n'aboutit pas : voir `journalctl -u 'neo-update@*'` sur la machine."));
+    else {
+      setMsg("");
+      info.reload();
+    }
+  };
+  const install = async () => {
+    const r = await updateInstall();
+    if (!r.restarting) return follow(current ?? "");
+    setMsg(tr("Installé : le serveur redémarre, la page se rechargera."));
+    if (await waitForServer()) window.location.reload();
+    else throw new Error(tr("Le serveur n'est pas revenu : il n'est probablement pas relancé par un superviseur (systemd). Relancez-le à la main."));
+  };
+  const running = !!info.data?.running;
+  useEffect(() => {
+    if (running && !busy && current) void run(() => follow(current));
+    // Une fois par mise à jour trouvée en cours.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running, current]);
   return (
     <section className="panel form">
       <div className="card-title">{tr("Mises à jour")}</div>
-      <Err text={err || info.err} />
+      <Err text={err || info.err || (s?.available && !busy && info.data?.failed ? tr("Dernière mise à jour en échec : {0}", info.data.failed) : "")} />
       {s && (
         <div className="small">
           {tr("Version")}{" "}{s.current}
@@ -61,7 +90,7 @@ export function UpdatePanel() {
           ) : (
             <>
               <span className="small">{tr("Installer et redémarrer ? Les tours en cours sont interrompus.")}</span>
-              <button type="button" className="btn primary" disabled={busy} onClick={() => run(async () => { await updateInstall(); setMsg(tr("Installé : le serveur redémarre, la page se rechargera.")); if (await waitForServer()) window.location.reload(); else throw new Error(tr("Le serveur n'est pas revenu : il n'est probablement pas relancé par un superviseur (systemd). Relancez-le à la main.")); })}>
+              <button type="button" className="btn primary" disabled={busy} onClick={() => run(install)}>
                 {tr("Oui, installer")}
               </button>
               <button type="button" className="btn" onClick={() => setAsk(false)}>
@@ -78,7 +107,7 @@ export function UpdatePanel() {
               ? tr("Ce serveur tourne dans un sandbox Docker : reconstruisez le kit sur votre poste et recréez le sandbox.")
               : manual === "homebrew"
                 ? tr("neo a été installé avec Homebrew : lancez `brew upgrade neo`.")
-                : tr("Le serveur n'a pas les droits root : lancez `neo update` dans un terminal sur sa machine.")}
+                : tr("Le serveur n'a pas les droits root : lancez `neo update` dans un terminal sur sa machine (`neo update -- --ui-update` pour installer les suivantes d'ici).")}
         </div>
       )}
       {msg && <div className="banner ok">{msg}</div>}

@@ -73,7 +73,19 @@ neo update --check      # y a-t-il une version plus récente ?
 neo update              # télécharge, vérifie, installe
 ```
 
-Lancez-la dans un terminal : le service lui-même n'a pas les droits root, l'interface web se contente d'annoncer les nouvelles versions et de renvoyer à cette commande.
+Lancez-la dans un terminal : le service lui-même n'a pas les droits root ; par défaut, l'interface web se contente d'annoncer les nouvelles versions et de renvoyer à cette commande.
+
+### Depuis les réglages
+
+Pour avoir un bouton **Installer** dans Réglages › Système, lancez une fois :
+
+```bash
+neo update --force -- --ui-update
+```
+
+Cela active un petit service root qui ne fait qu'une chose : `neo update`. Le serveur peut seulement le déclencher. Il ne choisit ni la version, ni le dépôt, ni une option, et rien de ce qu'il envoie n'est lu. Ce que cela coûte : un serveur neo compromis pourrait lancer sans vous l'installation de la dernière version officielle. Les mises à jour suivantes gardent ce choix ; `--no-ui-update` l'annule. Si une mise à jour échoue, la page dit pourquoi, et le journal complet est dans `journalctl -u 'neo-update@*'`.
+
+### Après une mise à jour
 
 La configuration, les clés, les conversations, les skills et la mémoire sont conservés. Si les services ne repartent pas, l'installateur remet lui-même les programmes précédents. Relancez ensuite `verify-isolation.sh`.
 
@@ -150,6 +162,7 @@ La compilation tourne dans un service limité en mémoire, sans accès aux donn�
 | `--mcp-allow-launchers` | autorise `npx`, `uvx`… pour les [serveurs MCP](../administration/mcp-servers.md) |
 | `--per-profile-tools`, `--provision-profile NOM`, `--auto-provision` | un démon d'outils [par profil](../administration/isolated-tools.md#6-un-démon-doutils-par-profil) |
 | `--engine` | un compte dédié pour les [harnais externes](../config.md#harnais-sous-un-uid-dédié-engines) |
+| `--ui-update`, `--no-ui-update` | active ou retire le [bouton Installer](#depuis-les-réglages) de l'interface web |
 | `--cli-repo PROPRIÉTAIRE/DÉPÔT`, `--no-cli-credentials` | règle ou refuse l'accès de l'agent aux [commandes à identifiants](../administration/credential-commands.md) |
 
 Sans terminal, les clés se passent par les variables `NEO_LLM_KEY` et `NEO_TAVILY_KEY`, jamais en argument.

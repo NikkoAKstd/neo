@@ -703,9 +703,10 @@ async fn daemon_killed_during_a_call_is_a_tool_error_and_the_turn_ends() {
 }
 
 /// `read_file` through the whole chain with the REAL daemon: a 5 000-line file is read in three calls, each at
-/// the line the footer of the page before gives. The daemon numbers the lines (`{n:>6}|text`) and ends a page before
-/// 64 KiB (1 879 lines of 35 bytes here); the stored tool rows give back every line once, in order, and keep the
-/// continuation footer (the core stores `read_file`'s page whole, not cut to the 64 KiB default).
+/// the line the footer of the page before gives. The daemon numbers the lines (`{n}|text`) and ends a page before
+/// 64 KiB (1 967 lines here, fewer than the 2 000 a page may hold); the stored tool rows give back every line
+/// once, in order, and keep the continuation footer (the core stores `read_file`'s page whole, not cut to the
+/// 64 KiB default).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "real neo-toolrunner with a delegated cgroup: scripts/linux-test.sh --privileged"]
 async fn read_file_over_64_kib_page_by_page_gives_back_every_line() {
@@ -716,12 +717,12 @@ async fn read_file_over_64_kib_page_by_page_gives_back_every_line() {
             tool_call(
                 "call_read2",
                 "read_file",
-                json!({"path": "big.txt", "offset": 1880}),
+                json!({"path": "big.txt", "offset": 1968}),
             ),
             tool_call(
                 "call_read3",
                 "read_file",
-                json!({"path": "big.txt", "offset": 3759}),
+                json!({"path": "big.txt", "offset": 3903}),
             ),
             hello(),
         ],
@@ -745,7 +746,7 @@ async fn read_file_over_64_kib_page_by_page_gives_back_every_line() {
 
     // The file, put in the profile's workspace as the daemon's uid would.
     let big: String = (0..5000)
-        .map(|i| format!("line {i:06} of the big file\n"))
+        .map(|i| format!("line {i:06} of the big file.\n"))
         .collect();
     let ws = daemon.workspaces.join(PROFILE_WORKSPACE);
     std::fs::create_dir_all(&ws).unwrap();
@@ -798,12 +799,12 @@ async fn read_file_over_64_kib_page_by_page_gives_back_every_line() {
             .unwrap_or_else(|| panic!("page {row} keeps its footer: …{}", tail(&rows[row])))
             .to_owned()
     };
-    let text = [page(0, 1880), page(1, 3759), rows[2].clone()].concat();
+    let text = [page(0, 1968), page(1, 3903), rows[2].clone()].concat();
     // The pages are the lines of the file, numbered, each once and in order.
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 5000);
     for (k, l) in lines.iter().enumerate() {
-        assert_eq!(*l, format!("{:>6}|line {k:06} of the big file", k + 1));
+        assert_eq!(*l, format!("{}|line {k:06} of the big file.", k + 1));
     }
 }
 
@@ -889,7 +890,7 @@ async fn execute_code_script_calls_tools_with_a_card_each() {
     let done = completed(&frames, "execute_code");
     let out = done["result"]["output"].as_str().unwrap_or_default();
     assert!(out.contains("refused: BLOCKED: the user denied"), "{done}");
-    // `read_file` numbers its lines (`     1|text`).
+    // `read_file` numbers its lines (`1|text`).
     assert!(out.contains("1|hello from python"), "{done}");
     assert!(out.contains("[tool calls made by the script: 3]"), "{done}");
     assert_eq!(

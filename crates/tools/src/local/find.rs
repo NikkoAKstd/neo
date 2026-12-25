@@ -1,7 +1,8 @@
 //! Listing and searching a project folder from the disk: `.gitignore` is honoured, `.git` and the files that
-//! hold credentials are left out. The output has the form of the daemon's (`path:line: text`).
+//! hold credentials are left out. The output has the form of the daemon's (see `HitPage`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use ignore::overrides::{Override, OverrideBuilder};
@@ -11,7 +12,7 @@ use regex::{Regex, RegexBuilder};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::daemon::files::{escape_pub as escape, LIST_MAX};
+use crate::daemon::files::{escape_pub as escape, HitPage, LIST_MAX};
 use crate::daemon::library;
 use crate::daemon::workspace::glob_matches;
 
@@ -218,6 +219,7 @@ pub(super) fn search(
     root: &Path,
     from: &Path,
     q: &Query,
+    max_output: usize,
     cancel: &CancellationToken,
 ) -> Result<(String, bool), String> {
     if !from.exists() {
@@ -258,7 +260,7 @@ pub(super) fn search(
             std::cmp::Reverse(time.unwrap_or(SystemTime::UNIX_EPOCH))
         });
     }
-    let mut hits: Vec<String> = Vec::new();
+    let mut hits: Vec<Found> = Vec::new();
     let mut skipped = 0;
     for (path, name) in &files {
         if cancel.is_cancelled() {
@@ -269,7 +271,7 @@ pub(super) fn search(
             break;
         }
         let Some(regex) = &regex else {
-            hits.push(escape(name));
+            hits.push(Found::Row(escape(name)));
             continue;
         };
         let small = std::fs::metadata(path).is_ok_and(|m| m.len() <= FILE_BYTES_MAX);
@@ -286,7 +288,7 @@ pub(super) fn search(
             &mut hits,
         );
     }
-    Ok(shown(&hits, q, note, truncated, skipped))
+    Ok(shown(&hits, q, note, truncated, skipped, max_output))
 }
 
 /// Target `documents`: the passages that answer, best first.
@@ -357,8 +359,19 @@ pub(super) fn documents(
     Ok((out, more))
 }
 
+/// A hit, before it is laid out.
+enum Found {
+    Row(String),
+    Line {
+        file: Arc<str>,
+        n: u64,
+        text: String,
+        context: bool,
+    },
+}
+
 /// The hits of one file.
-fn in_text(name: &str, text: &str, regex: &Regex, q: &Query, hits: &mut Vec<String>) {
+fn in_text(name: &str, text: &str, regex: &Regex, q: &Query, hits: &mut Vec<Found>) {
     let lines: Vec<&str> = text.lines().collect();
     let found: Vec<usize> = (0..lines.len())
         .filter(|i| regex.is_match(lines[*i]))
@@ -367,19 +380,20 @@ fn in_text(name: &str, text: &str, regex: &Regex, q: &Query, hits: &mut Vec<Stri
         return;
     }
     match q.mode {
-        Mode::Names | Mode::FilesWithMatch => hits.push(name.to_owned()),
-        Mode::Count => hits.push(format!("{name}: {}", found.len())),
+        Mode::Names | Mode::FilesWithMatch => hits.push(Found::Row(name.to_owned())),
+        Mode::Count => hits.push(Found::Row(format!("{name}: {}", found.len()))),
         Mode::Lines => {
+            let name: Arc<str> = name.into();
             let mut next = 0;
             for i in &found {
                 let from = i.saturating_sub(q.context).max(next);
                 let to = (i + q.context + 1).min(lines.len());
                 for (n, line) in lines.iter().enumerate().take(to).skip(from) {
-                    let line = cut(line);
-                    hits.push(if found.binary_search(&n).is_ok() {
-                        format!("{name}:{}: {line}", n + 1)
-                    } else {
-                        format!("{name}-{}- {line}", n + 1)
+                    hits.push(Found::Line {
+                        file: name.clone(),
+                        n: n as u64 + 1,
+                        text: cut(line),
+                        context: found.binary_search(&n).is_err(),
                     });
                 }
                 next = next.max(to);
@@ -390,20 +404,38 @@ fn in_text(name: &str, text: &str, regex: &Regex, q: &Query, hits: &mut Vec<Stri
 
 /// The page asked for, and what it leaves out.
 fn shown(
-    hits: &[String],
+    hits: &[Found],
     q: &Query,
     note: Option<String>,
     truncated: bool,
     skipped: usize,
+    max_output: usize,
 ) -> (String, bool) {
     let mut out: Vec<String> = note.into_iter().collect();
-    let page: Vec<String> = hits.iter().skip(q.offset).take(q.limit).cloned().collect();
-    if page.is_empty() {
-        out.push("no matches".into());
+    let mut more = false;
+    let mut page = HitPage::new(max_output);
+    for h in hits.iter().skip(q.offset).take(q.limit) {
+        let kept = match h {
+            Found::Row(r) => page.row(r.clone()),
+            Found::Line {
+                file,
+                n,
+                text,
+                context,
+            } => page.line(file, *n, text, *context),
+        };
+        if !kept {
+            break;
+        }
     }
-    out.extend(page);
-    let end = q.offset + q.limit;
-    if end < hits.len() {
+    let end = q.offset + page.hits;
+    if page.rows.is_empty() {
+        out.push("no matches".into());
+    } else if end < hits.len() {
+        more = true;
+    }
+    out.extend(page.rows);
+    if more {
         out.push(format!(
             "[{} more results; continue with offset={end}]",
             hits.len() - end
