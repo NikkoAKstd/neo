@@ -1776,6 +1776,8 @@ export const EN: Record<string, string> = {
   "contexte utilisé": "context used",
   "L'aperçu de ce diagramme n'a pas pu être dessiné : voyez l'onglet Code.": "The preview of this diagram could not be drawn: see the Code tab.",
   "coût facturé": "billed cost",
+  "relus du cache": "read from the cache",
+  "La part des jetons en entrée que le fournisseur avait gardée d'un appel précédent, facturée bien moins cher.": "The share of the input tokens the provider had kept from an earlier call, billed at a much lower price.",
   "Le montant que les fournisseurs rapportent avoir facturé.": "The amount the providers report they billed.",
   "dans": "in",
   "dans config.yaml) : lecture seule.": "in config.yaml): read-only.",

@@ -662,3 +662,59 @@ async fn dropping_the_client_closes_the_connection() {
         .expect("connection closed after drop");
     assert!(r.is_none());
 }
+
+/// `compact` is the server's: set on a direct call of the model when the setting is on, never on
+/// one made by a script (it reads the output), in the background, or because the model wrote it.
+#[tokio::test]
+async fn compact_is_sent_for_the_calls_of_the_model_only() {
+    let d = daemon();
+    let c = Arc::new(ToolClient::connect(&d.path, fast()));
+    let (args_tx, mut args_rx) = mpsc::channel(8);
+    tokio::spawn(async move {
+        let mut conn = d.accept().await;
+        while let Some(Request::Exec { call_id, args, .. }) = conn.req().await {
+            args_tx.send(args).await.unwrap();
+            conn.send(&Response::Result {
+                call_id,
+                ok: true,
+                content: "x".into(),
+                truncated: false,
+            })
+            .await;
+        }
+    });
+    wait_available(&c, true).await;
+    for (on, call_id, args, expected) in [
+        (true, "c1", json!({"command": "ls"}), true),
+        (true, "", json!({"command": "ls"}), false),
+        (true, "", json!({"command": "rtk recall 70225f44"}), true),
+        (
+            false,
+            "c1",
+            json!({"command": "ls", "compact": true}),
+            false,
+        ),
+    ] {
+        let tool = ProxyTool::new(c.clone(), "shell_exec")
+            .unwrap()
+            .with_compact_output(on);
+        let (ptx, _prx) = chan();
+        let ctx = ToolCtx {
+            session_id: "s".into(),
+            call_id: call_id.into(),
+            cancel: CancellationToken::new(),
+            progress: ptx,
+            host: None,
+        };
+        let label = format!("{on} {call_id:?} {args}");
+        let args = tool.prepare_args("s", args);
+        tool.call(ctx, args).await.unwrap();
+        let sent = args_rx.recv().await.unwrap();
+        assert_eq!(
+            sent.get("compact") == Some(&json!(true)),
+            expected,
+            "{label}"
+        );
+        assert_ne!(sent.get("compact"), Some(&json!(false)));
+    }
+}

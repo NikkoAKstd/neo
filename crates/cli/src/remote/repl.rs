@@ -443,6 +443,9 @@ fn usage(u: &Value) -> String {
         n("output"),
         n("calls")
     );
+    if let Some(share) = crate::talk::cached_share(n("input"), n("cache_read")) {
+        s.push_str(&format!("; {share}% of the input read from the cache"));
+    }
     if n("context_max") > 0 {
         s.push_str(&format!(
             "; context {} of {} tokens",

@@ -3,7 +3,8 @@
 # développement) :
 #   dist/neo-<version>-x86_64-linux.tar.gz
 # contenant, à la racine : install.sh, VERSION, SHA256SUMS, bin/ (neo-server,
-# neo-toolrunner, neo-toolprobe, neo : la CLI, posée sur le VPS derrière un enveloppeur), deploy/ (unités, sysusers.d) et
+# neo-toolrunner, neo-toolprobe, neo : la CLI, posée sur le VPS derrière un enveloppeur), rtk/ (deploy/rtk/fetch.sh),
+# deploy/ (unités, sysusers.d) et
 # scripts/ (diagnose-vps.sh, verify-isolation.sh, fake_mcp.py) et web/ (l'interface web : export
 # statique de web/ construit avec npm, si npm est là ; sinon l'archive n'en a pas et install.sh le dit).
 #
@@ -81,6 +82,7 @@ fi
 for b in $BINARIES; do
     install -m 0755 "$RELEASE_DIR/$b" "$STAGE/bin/$b"
 done
+deploy/rtk/fetch.sh linux-x86_64 "$STAGE/rtk"
 install -m 0644 deploy/*.service deploy/*.socket "$STAGE/deploy/"
 # Exemples de drop-ins (réseau, navigateur, bureau) : les guides disent de les copier.
 install -m 0644 deploy/neo-tools.service.d/*.example "$STAGE/deploy/neo-tools.service.d/"
@@ -108,7 +110,7 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
     SUM() { shasum -a 256 "$@"; }
 fi
-(cd "$STAGE" && SUM install.sh LICENSE NOTICE VERSION bin/* deploy/*.service deploy/*.socket deploy/neo-cli-wrapper.sh deploy/neo-provision-profile.sh deploy/migrate-from-hermes.sh deploy/cli-credentials.yaml deploy/sysusers.d/* deploy/neo-tools.service.d/* scripts/* $( [ -d web ] && find web -type f | LC_ALL=C sort ) >SHA256SUMS)
+(cd "$STAGE" && SUM install.sh LICENSE NOTICE VERSION bin/* rtk/* deploy/*.service deploy/*.socket deploy/neo-cli-wrapper.sh deploy/neo-provision-profile.sh deploy/migrate-from-hermes.sh deploy/cli-credentials.yaml deploy/sysusers.d/* deploy/neo-tools.service.d/* scripts/* $( [ -d web ] && find web -type f | LC_ALL=C sort ) >SHA256SUMS)
 
 # Archive reproductible : propriétaire root, dates normalisées (date du commit),
 # pas de métadonnées macOS (._*, attributs étendus).

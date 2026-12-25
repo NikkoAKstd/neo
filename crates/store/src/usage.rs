@@ -22,6 +22,8 @@ pub struct SessionUsage {
     pub anchor_rows: Option<u64>,
     /// Nano-dollars facturés rapportés par le fournisseur (0 : aucun rapporté).
     pub cost_nusd: u64,
+    /// Part de `input` que le fournisseur a relue de son cache de prompt (0 : aucune rapportée).
+    pub cached: u64,
 }
 
 /// Un groupe de sessions : par jour (`key` = `AAAA-MM-JJ`, UTC) ou par modèle (`key` = le modèle de
@@ -38,6 +40,8 @@ pub struct UsageGroup {
     pub last_used_ms: i64,
     /// Nano-dollars facturés rapportés par le fournisseur (0 : aucun rapporté).
     pub cost_nusd: u64,
+    /// Part de `input` que le fournisseur a relue de son cache de prompt (0 : aucune rapportée).
+    pub cached: u64,
 }
 
 /// Ce qu'une conversation a consommé avec un modèle (voir [`Store::month_usage`]).
@@ -69,7 +73,8 @@ pub struct UsageCounts {
 /// NULL pour tous.
 const USAGE_SELECT: &str = "COUNT(*) AS sessions, \
      COALESCE(SUM(u.input), 0) AS input, COALESCE(SUM(u.output), 0) AS output, \
-     COALESCE(SUM(u.calls), 0) AS calls, COALESCE(MAX(s.updated_at), 0) AS last_used, COALESCE(SUM(u.cost_nusd), 0) AS cost \
+     COALESCE(SUM(u.calls), 0) AS calls, COALESCE(MAX(s.updated_at), 0) AS last_used, COALESCE(SUM(u.cost_nusd), 0) AS cost, \
+     COALESCE(SUM(u.cached), 0) AS cached \
      FROM sessions s LEFT JOIN session_usage u ON u.session_id = s.id \
      WHERE s.created_at >= ?1 AND (?2 IS NULL OR s.profile = ?2)";
 
@@ -83,6 +88,7 @@ fn group_from_row(r: &crate::sql::Row<'_>) -> crate::sql::Result<UsageGroup> {
         calls: n(4)?,
         last_used_ms: r.get(5)?,
         cost_nusd: n(6)?,
+        cached: n(7)?,
     })
 }
 
@@ -98,7 +104,7 @@ impl Store {
             let row = conn
                 .query_row(
                     "SELECT input, output, calls, compressions, last_prompt, last_completion, \
-                     anchor_rows, cost_nusd FROM session_usage WHERE session_id = ?1",
+                     anchor_rows, cost_nusd, cached FROM session_usage WHERE session_id = ?1",
                     params![id],
                     |r| {
                         Ok(SessionUsage {
@@ -110,6 +116,7 @@ impl Store {
                             last_completion: r.get::<_, i64>(5)?.max(0) as u64,
                             anchor_rows: r.get::<_, Option<i64>>(6)?.map(|v| v.max(0) as u64),
                             cost_nusd: r.get::<_, i64>(7)?.max(0) as u64,
+                            cached: r.get::<_, i64>(8)?.max(0) as u64,
                         })
                     },
                 )
@@ -155,8 +162,17 @@ impl Store {
         cost_nusd: u64,
         anchor_rows: u64,
     ) -> Result<()> {
-        self.record_session_usage_as(id, None, None, prompt, completion, cost_nusd, anchor_rows)
-            .await
+        self.record_session_usage_as(
+            id,
+            None,
+            None,
+            prompt,
+            completion,
+            cost_nusd,
+            0,
+            anchor_rows,
+        )
+        .await
     }
 
     /// Comme [`Store::record_session_usage`], avec le modèle qui a réellement servi l'appel quand il
@@ -172,6 +188,7 @@ impl Store {
         prompt: u64,
         completion: u64,
         cost_nusd: u64,
+        cached: u64,
         anchor_rows: u64,
     ) -> Result<()> {
         let id = id.0.clone();
@@ -179,17 +196,18 @@ impl Store {
         self.write(move |conn| {
             conn.execute(
                 "INSERT INTO session_usage (session_id, input, output, calls, last_prompt, \
-                 last_completion, anchor_rows, cost_nusd) \
-                 SELECT id, ?2, ?3, 1, ?2, ?3, ?4, ?5 FROM sessions WHERE id = ?1 \
+                 last_completion, anchor_rows, cost_nusd, cached) \
+                 SELECT id, ?2, ?3, 1, ?2, ?3, ?4, ?5, ?6 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(session_id) DO UPDATE SET input = input + ?2, output = output + ?3, \
                  calls = calls + 1, last_prompt = ?2, last_completion = ?3, anchor_rows = ?4, \
-                 cost_nusd = cost_nusd + ?5",
+                 cost_nusd = cost_nusd + ?5, cached = cached + ?6",
                 params![
                     id,
                     to_i64(prompt),
                     to_i64(completion),
                     to_i64(anchor_rows),
-                    to_i64(cost_nusd)
+                    to_i64(cost_nusd),
+                    to_i64(cached)
                 ],
             )?;
             conn.execute(
@@ -211,11 +229,11 @@ impl Store {
             }
             // Le même appel, par modèle qui l'a servi (statistiques par modèle).
             conn.execute(
-                "INSERT INTO session_model_usage (session_id, model, input, output, calls, cost_nusd) \
-                 SELECT id, COALESCE(?5, model), ?2, ?3, 1, ?4 FROM sessions WHERE id = ?1 \
+                "INSERT INTO session_model_usage (session_id, model, input, output, calls, cost_nusd, cached) \
+                 SELECT id, COALESCE(?5, model), ?2, ?3, 1, ?4, ?6 FROM sessions WHERE id = ?1 \
                  ON CONFLICT(session_id, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
-                 calls = calls + 1, cost_nusd = cost_nusd + ?4",
-                params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model],
+                 calls = calls + 1, cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![id, to_i64(prompt), to_i64(completion), to_i64(cost_nusd), model, to_i64(cached)],
             )?;
             // Le login propriétaire de la session (plafonds `enterprise.user_daily_*`, rapports par login).
             conn.execute(
@@ -580,10 +598,11 @@ impl Store {
             let mut out: Vec<UsageGroup> = Vec::new();
             for sql in [
                 "SELECT m.model AS key, COUNT(*), COALESCE(SUM(m.input), 0), COALESCE(SUM(m.output), 0), \
-                 COALESCE(SUM(m.calls), 0), COALESCE(MAX(s.updated_at), 0), COALESCE(SUM(m.cost_nusd), 0) \
+                 COALESCE(SUM(m.calls), 0), COALESCE(MAX(s.updated_at), 0), COALESCE(SUM(m.cost_nusd), 0), \
+                 COALESCE(SUM(m.cached), 0) \
                  FROM session_model_usage m JOIN sessions s ON s.id = m.session_id \
                  WHERE s.created_at >= ?1 AND (?2 IS NULL OR s.profile = ?2) GROUP BY m.model",
-                "SELECT s.model AS key, COUNT(*), 0, 0, 0, COALESCE(MAX(s.updated_at), 0), 0 \
+                "SELECT s.model AS key, COUNT(*), 0, 0, 0, COALESCE(MAX(s.updated_at), 0), 0, 0 \
                  FROM sessions s \
                  WHERE s.created_at >= ?1 AND (?2 IS NULL OR s.profile = ?2) \
                  AND NOT EXISTS (SELECT 1 FROM session_model_usage m WHERE m.session_id = s.id) \
@@ -602,6 +621,7 @@ impl Store {
                             o.calls += g.calls;
                             o.last_used_ms = o.last_used_ms.max(g.last_used_ms);
                             o.cost_nusd += g.cost_nusd;
+                            o.cached += g.cached;
                         }
                         None => out.push(g),
                     }
@@ -710,11 +730,11 @@ mod ledger_tests {
             .await
             .unwrap();
         store
-            .record_session_usage_as(&rec.id, Some("strong"), Some("complex"), 100, 10, 0, 1)
+            .record_session_usage_as(&rec.id, Some("strong"), Some("complex"), 100, 10, 0, 80, 1)
             .await
             .unwrap();
         store
-            .record_session_usage_as(&rec.id, None, None, 5, 1, 0, 2)
+            .record_session_usage_as(&rec.id, None, None, 5, 1, 0, 0, 2)
             .await
             .unwrap();
         let mut all = store.ledger_today(None).await.unwrap();
@@ -734,6 +754,9 @@ mod ledger_tests {
                 .map(|g| (g.input, g.calls))
         };
         assert_eq!(get("strong"), Some((100, 1)));
+        // What the provider read from its cache follows the same path.
+        assert_eq!(store.session_usage(&rec.id).await.unwrap().cached, 80);
+        assert_eq!(by_model.iter().map(|g| g.cached).sum::<u64>(), 80);
         assert_eq!(get("auto"), Some((5, 1)));
         // By tier: only the routed call.
         assert_eq!(
@@ -757,7 +780,16 @@ mod ledger_tests {
             .await
             .unwrap();
         store
-            .record_session_usage_as(&rec.id, Some("strong"), Some("complex"), 100, 10, 5_000, 3)
+            .record_session_usage_as(
+                &rec.id,
+                Some("strong"),
+                Some("complex"),
+                100,
+                10,
+                5_000,
+                0,
+                3,
+            )
             .await
             .unwrap();
         store

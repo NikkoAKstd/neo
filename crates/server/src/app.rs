@@ -695,6 +695,7 @@ impl AppState {
                     .with_proc(proc_policy.clone())
                     .with_files(file_policy.clone())
                     .with_site(site_policy.clone())
+                    .with_compact_output(t.shell.compact_output)
                     .with_cli_hint(
                         !t.credentials.is_empty() || any_profile_declares_credentials(&config),
                     );

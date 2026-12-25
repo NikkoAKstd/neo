@@ -326,3 +326,25 @@ async fn checkpoint_restore_is_judged_like_writing_the_file() {
         .approval(&json!({"action": "restore", "id": "c1"}))
         .is_none());
 }
+
+/// `tools.shell.compact_output`: a card for every command but the plain re-reading of an output
+/// that was shortened, which only the daemon's own rtk serves.
+#[tokio::test]
+async fn reading_a_shortened_output_again_needs_no_card() {
+    let on = tool("shell_exec").with_compact_output(true);
+    let off = tool("shell_exec");
+    let recall = json!({"command": "rtk recall 70225f4458a83f44 --full"});
+    assert!(on.approval(&recall).is_none());
+    assert!(off.approval(&recall).is_some());
+    for command in ["cargo test", "rtk recall 70225f44; id", "rtk run id"] {
+        assert!(
+            on.approval(&json!({"command": command})).is_some(),
+            "{command}"
+        );
+    }
+    let background = json!({"command": "rtk recall 70225f44", "background": true});
+    assert!(on.with_proc(proc(false)).approval(&background).is_some());
+    let text = |t: ProxyTool| t.schema()["description"].as_str().unwrap().to_string();
+    assert!(text(tool("shell_exec").with_compact_output(true)).contains("rtk recall"));
+    assert!(!text(off).contains("rtk"));
+}

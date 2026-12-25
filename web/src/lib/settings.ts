@@ -242,10 +242,14 @@ export const clearEnv = (key: string) => apiJson("/api/env", { method: "DELETE",
 // ---- Analytics
 export type Usage = {
   period_days: number;
-  totals: { total_input: number; total_output: number; total_api_calls: number; total_sessions: number; total_estimated_cost: number; total_actual_cost: number };
+  totals: { total_input: number; total_output: number; total_cache_read?: number; total_api_calls: number; total_sessions: number; total_estimated_cost: number; total_actual_cost: number };
   daily: Array<{ day: string; input_tokens: number; output_tokens: number; sessions: number }>;
   by_model: Array<{ model: string; input_tokens: number; output_tokens: number; sessions: number; api_calls: number; estimated_cost: number }>;
 };
+/** Part de l'entrée relue du cache du fournisseur, en % ; `null` : rien relu, ou un serveur qui ne le dit pas. */
+export function cachedShare(input: number, cached?: number): number | null {
+  return cached && input > 0 ? Math.min(100, Math.round((cached * 100) / input)) : null;
+}
 export const usage = (days: number) => apiJson<Usage>(`/api/analytics/usage?days=${days}`);
 
 // ---- Système

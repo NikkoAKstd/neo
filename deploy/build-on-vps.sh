@@ -1053,6 +1053,14 @@ install_outputs() {
     # Le kit d'installation DU MÊME COMMIT (install.sh, unités, enveloppeur de la CLI, sysusers...) : install.sh
     # update --bin-dir en a besoin, et un install.sh copié seul sur le VPS n'a pas de deploy/ à côté.
     install_kit "$STAGE"
+    if as_build "$SRC_DIR" -- deploy/rtk/fetch.sh linux-x86_64 "$TARGET_DIR/rtk" && [ -x "$TARGET_DIR/rtk/rtk" ]; then
+        install -d -m 0755 "$STAGE/rtk"
+        install -m 0755 "$TARGET_DIR/rtk/rtk" "$STAGE/rtk/rtk"
+        install -m 0644 "$TARGET_DIR/rtk/LICENSE" "$TARGET_DIR/rtk/config.toml" "$STAGE/rtk/"
+        KIT_FILES="$KIT_FILES rtk/rtk rtk/LICENSE rtk/config.toml"
+    else
+        warn "rtk indisponible : les sorties des commandes de l'agent ne seront pas raccourcies"
+    fi
     rustc_v=$(as_build "$BUILD_HOME" "RUSTUP_TOOLCHAIN=$CHANNEL" -- "$CARGO_HOME_B/bin/rustc" --version)
     (
         cd "$STAGE"
