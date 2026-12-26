@@ -189,6 +189,9 @@ pub struct ChatRequest {
     /// after everything else, past the cached prefix: the next request reads that prefix again
     /// whether the text is still there, has changed or is gone.
     pub notes: Option<String>,
+    /// The longest answer declared for the model (`max_output_tokens`), set by the router: what a
+    /// Messages request asks for instead of [`super::ANTHROPIC_MAX_TOKENS`] and its deep-effort room.
+    pub max_output_tokens: Option<u64>,
 }
 
 /// Age after which the published levels are read again, and wait after a failed read.
@@ -623,6 +626,10 @@ impl LlmClient {
                 let asked = asked_of(&req);
                 if let Some(e) = pick(asked, &levels) {
                     wire::set_anthropic_effort(&mut body, &e);
+                    // The limit declared for the model wins over the room a deep effort takes.
+                    if let Some(n) = req.max_output_tokens {
+                        body["max_tokens"] = n.into();
+                    }
                 }
                 if matches!(asked, Asked::Person(_)) {
                     return self.open(body).await;

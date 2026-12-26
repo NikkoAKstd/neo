@@ -136,6 +136,8 @@ pub struct ModelRoute {
     /// `service_tier` envoyé quand la session est en mode rapide (`fast_tier`) ; absent : le mode
     /// rapide n'existe pas pour ce modèle et rien n'est envoyé.
     pub fast_tier: Option<String>,
+    /// Longest answer declared for the model (`max_output_tokens`); absent: the default of the request.
+    pub max_output_tokens: Option<u64>,
 }
 
 /// Pourquoi un modèle n'a pas pu répondre : ce qui peut déclencher le passage au modèle de secours.
@@ -662,6 +664,7 @@ impl LlmProvider for ModelRouter {
             let (levels, fast_tier) = self.wire_caps(&name);
             attempt.wire_levels = levels;
             attempt.asked_model = Some(req.model.clone());
+            attempt.max_output_tokens = self.models.get(&name).and_then(|r| r.max_output_tokens);
             attempt.service_tier = if req.fast { fast_tier } else { None };
             attempt.model = model_id;
             tried.push(name.clone());

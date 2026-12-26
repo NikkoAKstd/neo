@@ -451,7 +451,7 @@ From root: `runuser --pty`; from another account: `sudo -u neo` (sudo rights are
 ## Differences and limits
 
 - **No scheduler**: the CLI starts neither cron, nor the Kanban dispatcher, nor the skills curator (only `neo-server` drives them). The `cronjob_manage` and Kanban tools write to the database; a server started afterwards runs them.
-- **No turn ceiling**: the limiter at 2 turns, the maximum duration of a turn (30 minutes by default, `tools.max_turn_s`) and the server's memory watchdog do not apply (one turn at a time, interruptible with Ctrl-C).
+- **No turn ceiling**: the limit on simultaneous turns (`tools.max_concurrent_turns`), the maximum duration of a turn (30 minutes by default, `tools.max_turn_s`) and the server's memory watchdog do not apply (one turn at a time, interruptible with Ctrl-C).
 - **One voice per session**: do not write in the same session from the CLI and the app at the same time; there is no lock between the two processes. With `--server`, the question does not arise: the server holds the conversation.
 - **Log**: the core's log lines (compression, model fallback, `cli_run` audit) go to stderr, like the server's.
 - **Input history**: the last 1000 lines typed in the REPL are kept in `<data folder>/cli_history` (readable only by you, 0600) and come back with the up arrow in the next session. A line that starts with a space is not written there; answers to cards and secrets never are. Delete the file to forget it.

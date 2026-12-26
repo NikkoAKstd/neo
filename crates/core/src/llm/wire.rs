@@ -433,7 +433,11 @@ pub(crate) fn cached_of(details: Option<&Value>) -> u32 {
 /// quand un outil a été appelé, et l'historique ne les garde pas. L'effort est ajouté par le client,
 /// quand les niveaux du modèle sont connus ([`set_anthropic_effort`]) ; `service_tier` n'est pas envoyé.
 pub(crate) fn anthropic_body(req: &ChatRequest) -> Value {
-    anthropic_body_of(&req.model, msgs_of_request(req), req.tools.as_deref())
+    let mut body = { anthropic_body_of(&req.model, msgs_of_request(req), req.tools.as_deref()) };
+    if let Some(n) = req.max_output_tokens {
+        body["max_tokens"] = Value::from(n);
+    }
+    body
 }
 
 /// L'effort d'une requête Messages. La réflexion compte dans `max_tokens` : les deux plus hauts niveaux,
@@ -856,6 +860,14 @@ mod tests {
             r["input"][0]["content"][1],
             json!({"type": "input_image", "image_url": "data:image/png;base64,AAAA"})
         );
+    }
+
+    #[test]
+    fn a_declared_output_limit_replaces_the_default_of_a_messages_request() {
+        let mut req = convo();
+        assert_eq!(anthropic_body(&req)["max_tokens"], ANTHROPIC_MAX_TOKENS);
+        req.max_output_tokens = Some(32_000);
+        assert_eq!(anthropic_body(&req)["max_tokens"], 32_000);
     }
 
     #[test]

@@ -251,7 +251,7 @@ export class Gateway {
   }
 }
 
-// Un seul socket par onglet, partagé par le chat et le mode CLI.
+// Un seul socket par onglet, partagé par toutes les pages.
 let shared: Gateway | null = null;
 export function gateway(): Gateway {
   shared ??= new Gateway();
