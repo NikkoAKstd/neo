@@ -14,7 +14,7 @@ This page completes the two Kubernetes installation modes: [access through Tails
 
 The deployment is a [Helm](https://helm.sh) chart, `deploy/helm/neo`, published with each stable release as `oci://ghcr.io/nikkoakstd/charts/neo`. Its settings are listed in [`values.yaml`](../../deploy/helm/neo/values.yaml); one installation per namespace.
 
-> None of these options has run on a real cluster. Each section says what has been checked.
+> These options were tried on a single-node [K3s](https://k3s.io) cluster (Kubernetes 1.37), except for one thing: that node had no usable cgroup v2, so the confinement of commands was not. Each section says what has been checked.
 
 ## How it fits together
 
@@ -116,7 +116,7 @@ The `tools` container therefore needs:
 
 **Checking.** `kubectl -n neo logs deploy/neo -c tools` should only show warnings about what the node does not offer: "cgroup v2 is not mounted" or "shell_exec and execute_code are disabled" means that the confinement could not be set up and that **commands are refused** (file tools are still served). Then ask the agent to run `id`: `uid=10002`, no network.
 
-**Current limits.** The workspaces are in an `emptyDir`: they disappear with the pod (the agent's repository on `/data` stays). The daemon serves a single agent profile, without the VPS's dedicated daemons per profile. **stdio** MCP servers are covered in the next section. Like the rest of this folder, **nothing in this chapter has run on a real cluster**: only the peer uid check (integration test and a try on a real socket), the validation of the manifests against the schemas, and the entrypoint's syntax have been exercised. Remounting the cgroup, creating the namespaces and Pod Security admission are to be checked on your cluster before you trust it with anything.
+**Current limits.** The workspaces are in an `emptyDir`: they disappear with the pod (the agent's repository on `/data` stays). The daemon serves a single agent profile, without the VPS's dedicated daemons per profile. **stdio** MCP servers are covered in the next section. **Tried on K3s**: the container starting and dropping its rights, the file tools from a conversation, `/data` out of reach, admission by Pod Security, and commands being refused on a node without cgroup v2. **Not tried**: running a command (remounting the cgroup, creating the namespaces); check it on your cluster with the `id` test above before you trust it with anything.
 
 ## stdio MCP servers
 
@@ -137,7 +137,7 @@ The MCP daemon is a **separate** container from the tools, under another uid: it
 
 **The servers' commands.** The image ships `node`, `npm`, `npx`, `uv`, `uvx` and `python3` (versions: build arguments `NODE_VERSION` and `UV_VERSION`), and the chart starts the daemon with `--allow-launchers`: a server is declared as is, for example `command: npx` + `args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]`, or `command: uvx` + `args: ["mcp-server-fetch"]`. Add `allow_launchers: true` to the `mcp:` block of `config.yaml` (the server enforces the rule too). These launchers download the package at each start of the pod (caches in a 512 Mi `emptyDir`): the daemon only needs outbound access to the registry, and a server whose version you want to pin is written `package@1.2.3`. A server that needs something else (Go, Java…) calls for a derived image (`FROM` yours).
 
-**Same requirements as the tools**: a `privileged` namespace (set by you), nodes on cgroup v2; and also a kernel that provides `iptables` (nf_tables or legacy) and the `NET_ADMIN` right for the initContainer. **Checking**: `kubectl -n neo logs deploy/neo -c mcp` must not say "no MCP server can start (mcp_cgroup_failed)"; `-c net-guard` (an initContainer, `--previous` is not needed) shows the two "net-guard: …" lines. Same caveat as above: the guard and the uid check were really run (rules set in a throwaway network namespace, connections refused for uid 10003 and accepted for 10001), but not the MCP daemon in a container.
+**Same requirements as the tools**: a `privileged` namespace (set by you), nodes on cgroup v2; and also a kernel that provides `iptables` (nf_tables or legacy) and the `NET_ADMIN` right for the initContainer. **Checking**: `kubectl -n neo logs deploy/neo -c mcp` must not say "no MCP server can start (mcp_cgroup_failed)"; `-c net-guard` (an initContainer, `--previous` is not needed) shows the two "net-guard: …" lines. **Tried on K3s**: the daemon starting, and the guard (from uid 10003, the server, the proxy, the cluster's services, its API and the provider's metadata are refused). **Not tried**: a stdio server running, for lack of cgroup v2 on that node.
 
 ## External harnesses (Claude Code, Codex...)
 
@@ -147,14 +147,14 @@ Without anything more, an external harness is started by the server, under its u
 2. on an initialized volume, add `engines: {sandbox: true, socket: /run/neo-engine/engine.sock}` to `config.yaml` (and `allow_operators: true` for operators);
 3. **pin the CLI's version**: `engine.npmPackages: "@anthropic-ai/claude-code@X.Y.Z"` (without a number, each start of the pod takes the latest published one).
 
-The chart does not offer extra folders for the harnesses: each session only has its private space. Like `tools` and `mcp`, the container starts as root with `CAP_SYS_ADMIN` to delegate the cgroup, then drops everything. **Not checked on a cluster** (see [the harnesses' threat model](../fr/contributing/security/threat-model-engine.md), in French).
+The chart does not offer extra folders for the harnesses: each session only has its private space. Like `tools` and `mcp`, the container starts as root with `CAP_SYS_ADMIN` to delegate the cgroup, then drops everything. **Tried on K3s**: installing the CLI's packages, the guard and the daemon starting; not a harness running, for lack of cgroup v2 on that node (see [the harnesses' threat model](../fr/contributing/security/threat-model-engine.md), in French).
 
 ## High availability (PostgreSQL)
 
 By default the deployment runs with **a single pod** (`replicas: 1`, `Recreate` strategy): SQLite has only one writer. `postgresHa.enabled: true` moves the database to PostgreSQL and runs **two pods**, one active and one standby that takes over within seconds:
 
 1. create the `neo-postgres` Secret: `kubectl -n neo create secret generic neo-postgres --from-literal=url='postgres://…?sslmode=require'`;
-2. set `postgresHa: {enabled: true}` in `values.yaml`, then `helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml`;
-3. on an initialized volume, add `database: {url_env: NEO_DATABASE_URL}` to `config.yaml`.
+2. set `postgresHa: {enabled: true}` in `values.yaml`, with a StorageClass that allows **ReadWriteMany** (`storage.className`: NFS, EFS, Azure Files…);
+3. `helm install`. **An existing installation** first moves its data to a new volume and to PostgreSQL: [the steps](../high-availability.md#on-kubernetes).
 
-The data volume becomes **ReadWriteMany** (NFS, EFS, Azure Files… StorageClass), the probes follow the pod's role (only the active one is ready) and a `PodDisruptionBudget` keeps one pod during maintenance. Prefer the Ingress variant. An existing installation is copied with `neo db copy-to-postgres`. Details, failover times and limits: [`high-availability.md`](../high-availability.md).
+A single pod is ready, the active one: this is normal. An upgrade ends with a handover that you trigger ([upgrading](../high-availability.md#upgrading)). Prefer the Ingress variant. Tried on K3s with PostgreSQL 16: installation, move from SQLite, upgrade, eviction and failover. Details, failover times and limits: [`high-availability.md`](../high-availability.md).

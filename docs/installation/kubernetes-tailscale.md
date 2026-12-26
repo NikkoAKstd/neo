@@ -4,7 +4,7 @@
 
 If your users sign in with the company directory instead: [Kubernetes + SSO](kubernetes-sso.md).
 
-> **Good to know.** The image has been built and run, and the Helm chart validated against the Kubernetes 1.30 schemas. This deployment has **never run on a real cluster**. Try it outside production first.
+> **Good to know.** The chart runs on a real cluster with the [company SSO](kubernetes-sso.md) variant, but **this Tailscale variant has not been tried there yet**. Try it outside production first.
 
 ## What you need
 

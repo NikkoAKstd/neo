@@ -44,6 +44,9 @@ storage:
   size: 5Gi
   # Vide : la classe par défaut du cluster.
   className: ""
+  # Un volume déjà créé, monté à la place de `neo-data` (docs/high-availability.md : passer un volume existant en
+  # ReadWriteMany).
+  existingClaim: ""
 
 tailscale:
   image: tailscale/tailscale:stable

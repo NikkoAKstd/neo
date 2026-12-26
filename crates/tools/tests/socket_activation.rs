@@ -163,7 +163,20 @@ mod linux {
             !fallback.exists(),
             "an activated daemon must not bind --socket"
         );
-        let _ = child.kill();
-        let _ = child.wait();
+        // `SIGTERM` is handled, not left to the kernel: the first process of a container would otherwise ignore it.
+        // SAFETY: plain system call on our own child.
+        assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGTERM) }, 0);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let status = loop {
+            if let Some(s) = child.try_wait().unwrap() {
+                break s;
+            }
+            if Instant::now() > deadline {
+                let _ = child.kill();
+                panic!("the daemon ignored SIGTERM");
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        assert_eq!(status.code(), Some(0), "{status}");
     }
 }

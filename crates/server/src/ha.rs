@@ -58,9 +58,9 @@ pub async fn wait_for_leadership(
     };
     let mut last = String::new();
     let leadership = Leadership::acquire(url, |why| {
-        // Une ligne quand la raison change, pas toutes les 3 secondes.
+        // Une ligne quand la raison change, pas à chaque essai.
         if why != last {
-            log.info(&format!("ha: standby ({why}), retrying"));
+            log.info(&format!("ha: standby ({why}), waiting"));
             last = why.to_owned();
         }
     })
