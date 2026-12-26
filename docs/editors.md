@@ -6,7 +6,7 @@
 
 ![The VS Code extension: the diff of a change before you approve it](assets/editors/vscode.png)
 
-The extension is in [`editors/vscode`](../editors/vscode/README.md): chat panel, native diffs, "Send Selection to Neo" (`Ctrl+Alt+N`, `Cmd+Alt+N` on a Mac), `/` commands, history. From the next stable version, it is on the Visual Studio Marketplace: search for "Neo" by `nikkoakstd` in the Extensions view, or run `code --install-extension nikkoakstd.neo-vscode`; VS Code then keeps it up to date. For a release candidate, or an editor without the Marketplace, each release also attaches `neo-vscode.vsix`:
+The extension is in [`editors/vscode`](../editors/vscode/README.md): chat panel, native diffs, "Send Selection to Neo" (`Ctrl+Alt+N`, `Cmd+Alt+N` on a Mac), `/` commands, history. From the next stable version, it is on the Visual Studio Marketplace: search for "Neo Agent" by `nikkoakstd` in the Extensions view, or run `code --install-extension nikkoakstd.neo-vscode`; VS Code then keeps it up to date. For a release candidate, or an editor without the Marketplace, each release also attaches `neo-vscode.vsix`:
 
 ```bash
 gh release download -R NikkoAKstd/neo -p neo-vscode.vsix

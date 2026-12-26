@@ -1,6 +1,6 @@
 {
   "name": "neo-vscode",
-  "displayName": "Neo",
+  "displayName": "Neo Agent",
   "description": "Neo in VS Code: a chat panel, native diffs, and every change under your approval",
   "version": "1.13.0",
   "publisher": "nikkoakstd",
