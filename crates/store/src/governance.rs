@@ -437,6 +437,7 @@ impl Store {
             tx.execute("DELETE FROM artifacts WHERE LOWER(owner) = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM artifact_folders WHERE LOWER(owner) = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM user_ledger WHERE login = ?1", params![login])?;
+            tx.execute("DELETE FROM approval_rules WHERE owner = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM scim_group_members WHERE login = ?1", params![login])?;
             tx.execute("DELETE FROM users WHERE login = ?1", params![login])?;
             tx.commit()?;

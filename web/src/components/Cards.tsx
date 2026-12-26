@@ -7,6 +7,7 @@ import type { ApprovalCard, ClarifyCard } from "@/lib/conversation";
 import { PLAN_APPROVE, PLAN_MODE_QID } from "@/lib/conversation";
 import { useConv, useConvState } from "@/lib/useConversation";
 import { Icon } from "./Icon";
+import { Info } from "./Info";
 import { Markdown } from "./Markdown";
 
 const LABEL: Record<string, string> = {
@@ -148,6 +149,15 @@ export function ApprovalView({ card, active = true }: { card: ApprovalCard; acti
                 : tr("Vaut pour cette commande exacte seulement")}
           {choices.includes("always") ? tr(" ; « Toujours », jusqu'au redémarrage du serveur.") : "."}
         </p>
+      )}
+      {card.rule && (
+        <div className="approval-rule">
+          <span className="muted small">{tr("Vous l'avez déjà accepté {0} fois.", card.rule.times)}</span>
+          <button type="button" className="btn" onClick={() => answer("rule")}>
+            {tr("Accepter et ne plus demander pour")} <code>{card.rule.command}</code>
+          </button>
+          <Info about={tr("Ne plus demander")}>{tr("Neo ne demandera plus pour cette commande, dans vos conversations avec cet agent et dans ce dossier. « … » couvre d'autres noms (un test, un fichier), jamais une option de plus. Une commande dangereuse demande toujours, et une tâche planifiée aussi. Pour revenir en arrière : Réglages › Agents.")}</Info>
+        </div>
       )}
     </div>
   );

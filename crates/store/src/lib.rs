@@ -4,6 +4,7 @@
 //! `spawn_blocking`. A pool of 2 connections serves reads; writes are
 //! serialized by a single write lock so only one connection writes at a time.
 
+mod approval_rules;
 mod auth;
 pub mod budget_config;
 mod code;
@@ -59,6 +60,7 @@ mod todos;
 mod upstream_import;
 mod usage;
 
+pub use approval_rules::{ApprovalHabit, ApprovalRule, MAX_APPROVAL_RULES};
 pub use artifacts::{
     is_media_kind, valid_artifact_id, valid_folder_id, Artifact, ArtifactFolder, ArtifactPlacement,
     ArtifactQuery, ArtifactVersion, ArtifactVersionInfo, NewArtifact, WriteOpts, ARTIFACT_KINDS,

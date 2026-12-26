@@ -17,6 +17,8 @@ export type OracleSettings = {
   night_time: string;
   timezone: string;
   max_rounds: number;
+  /** Oracle dépose des brouillons dans la boîte mail ; il n'envoie jamais rien. */
+  mail_drafts: boolean;
 };
 
 export type WorkStatus = "running" | "waiting" | "answered" | "failed" | "taken_over" | "done";
@@ -103,6 +105,7 @@ export function sourceError(e: unknown): string {
   if (m.includes("calendar answers HTTP")) return tr("L'agenda a répondu {0} : l'adresse a peut-être été renouvelée.", m.replace(/^.*HTTP /, "HTTP "));
   if (m.includes("secure connection")) return tr("Pas de connexion sécurisée (TLS) à cette adresse.");
   if (m.includes("mail server refuses: ")) return tr("La boîte refuse : {0}", m.split("refuses: ")[1]!);
+  if (m.includes("no Drafts folder")) return tr("Cette boîte n'a pas de dossier de brouillons.");
   if (m.includes("no key configured")) return tr("Le coffre de ce serveur n'a pas de clé (vault.key_file) : il ne peut rien garder.");
   if (m.includes("too long to answer")) return tr("Le serveur met trop de temps à répondre.");
   return m;

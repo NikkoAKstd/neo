@@ -51,6 +51,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
+use neo_core::approval::learn;
 use neo_core::approval::{Ctx as PolicyCtx, Op, Verdict};
 use neo_core::{
     ApprovalDecision, ApprovalPolicy, ApprovalSpec, Question, TurnInteraction,
@@ -180,6 +181,13 @@ impl PendingCards {
                     .as_str()
                     .is_some_and(|k| k.starts_with("computer:mine:"))
         })
+    }
+
+    /// Does the card `request_id` suggest a rule?
+    fn offers_rule(&self, request_id: &str) -> bool {
+        self.lock()
+            .iter()
+            .any(|c| c.request_id.as_deref() == Some(request_id) && c.params.get("rule").is_some())
     }
 
     pub(super) fn take_approval(&self, request_id: &str) -> Option<Card> {
@@ -416,6 +424,8 @@ pub struct ServerInteraction {
     front: Mutex<Option<Arc<dyn TurnInteraction>>>,
     /// Webhooks sortants : `approval.pending` quand une carte attend un humain.
     webhooks: std::sync::OnceLock<Arc<crate::webhooks::Webhooks>>,
+    /// Where the rules people made of what they keep accepting are (`neo_core::approval::learn`).
+    store: std::sync::OnceLock<neo_store::Store>,
 }
 
 /// Marque une session comme run sans humain tant qu'il vit (voir [`ServerInteraction::mark_unattended`]).
@@ -447,7 +457,39 @@ impl ServerInteraction {
             unattended: Arc::default(),
             front: Mutex::new(None),
             webhooks: std::sync::OnceLock::new(),
+            store: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Gives access to the rules people accepted (once, when the server is built).
+    pub(super) fn set_store(&self, store: neo_store::Store) {
+        let _ = self.store.set(store);
+    }
+
+    /// What `spec` counts as for the owner of `session`; `None`: always asked, never counted. Nobody in front of the
+    /// screen, a conversation without an owner, or `approvals.suggest_rules: false`: nothing is learned nor applied.
+    async fn habit(&self, session: &str, spec: &ApprovalSpec) -> Option<neo_store::ApprovalHabit> {
+        let habit = learn::habit(spec)?;
+        if self.is_unattended(session)
+            || self.policy_for(session).no_rules
+            || !self.always_shape(session, spec)
+        {
+            return None;
+        }
+        let id = neo_store::SessionId(session.to_owned());
+        let rec = self.store.get()?.get_session(&id).await.ok()?;
+        let owner = self.store.get()?.session_owner(&id).await.ok()??;
+        Some(neo_store::ApprovalHabit {
+            owner,
+            profile: rec.profile,
+            place: habit.place,
+            command: habit.text,
+        })
+    }
+
+    /// Whether an approval that lasts may stand in for this card under the policy of the session.
+    fn always_shape(&self, session: &str, spec: &ApprovalSpec) -> bool {
+        Op::from_spec(spec).is_none_or(|op| self.policy_for(session).always_applies(&op))
     }
 
     /// Plugs the outgoing webhooks (once, at startup).
@@ -569,7 +611,7 @@ impl ServerInteraction {
         if self.policies.get(session).is_some_and(|p| p.overridden) {
             return false;
         }
-        Op::from_spec(spec).is_none_or(|op| self.policy_for(session).always_applies(&op))
+        self.always_shape(session, spec)
     }
 
     /// Whether this exact `pattern_key` is approved for good.
@@ -736,6 +778,17 @@ impl ServerInteraction {
             }
             return decision;
         }
+        // A rule the person made stands in for the card; short of one, the card suggests it.
+        let mut suggested = None;
+        if let (Some(h), Some(store)) = (self.habit(session, spec).await, self.store.get()) {
+            match store.approval_rule_use(&h).await {
+                Ok((true, _)) => return ApprovalDecision::Once,
+                Ok((false, times)) if times >= learn::TIMES => {
+                    suggested = Some(json!({"command": h.command, "times": times}));
+                }
+                _ => {}
+            }
+        }
         let choices: Vec<&str> = CHOICES
             .iter()
             .copied()
@@ -773,6 +826,9 @@ impl ServerInteraction {
         // Only when set (strict taint): the recorded contract of the Python server has no such key.
         if !spec.tainted_by.is_empty() {
             params["tainted_by"] = json!(spec.tainted_by);
+        }
+        if let Some(rule) = suggested {
+            params["rule"] = rule;
         }
         match self
             .ask(
@@ -1054,6 +1110,9 @@ impl TurnInteraction for ParkingInteraction {
     }
 }
 
+/// The answer "stop asking for this": accepts, and makes the rule the card suggests.
+const RULE: &str = "rule";
+
 fn decision_of(choice: &str) -> Option<ApprovalDecision> {
     Some(match choice {
         "once" => ApprovalDecision::Once,
@@ -1085,11 +1144,9 @@ pub(crate) async fn answer(
     let p = params_object(params)?;
     let s = layer.resolve(&p).await?; // unknown session: 4001 (recorded)
     let none = Ok(json!({"resolved": 0}));
-    let Some(decision) = p
-        .get("choice")
-        .and_then(Value::as_str)
-        .and_then(decision_of)
-    else {
+    let choice = p.get("choice").and_then(Value::as_str).unwrap_or_default();
+    let as_rule = choice == RULE;
+    let Some(decision) = decision_of(if as_rule { "once" } else { choice }) else {
         return none;
     };
     // Without a request_id nothing is guessed: an old answer must never
@@ -1099,12 +1156,24 @@ pub(crate) async fn answer(
     };
     // A person's own computer: they answer, not someone else who can open the conversation.
     let turn = layer.registry.running_turn(&s.runtime_id);
-    if turn.is_some_and(|t| t.inflight.cards.is_their_computer(request_id)) {
-        let id = neo_store::SessionId(s.stored_id.clone());
-        let owner = layer.store.session_owner(&id).await.ok().flatten();
-        if !owner.is_some_and(|o| o.eq_ignore_ascii_case(login)) {
+    if as_rule {
+        let holders = [
+            turn.as_ref().map(|t| t.inflight.clone()),
+            layer.registry.background(&s.runtime_id),
+        ];
+        // Only what the card suggested, and only to the person the rule is for.
+        let offered = holders
+            .iter()
+            .flatten()
+            .any(|i| i.cards.offers_rule(request_id));
+        if !offered || !is_owner(layer, &s.stored_id, login).await {
             return none;
         }
+    }
+    if turn.is_some_and(|t| t.inflight.cards.is_their_computer(request_id))
+        && !is_owner(layer, &s.stored_id, login).await
+    {
+        return none;
     }
     // A turn's card, else a sub-agent's (asked outside any turn).
     let card = layer
@@ -1120,11 +1189,49 @@ pub(crate) async fn answer(
     let Some(card) = card else {
         return none;
     };
+    note_answer(layer, &s.stored_id, login, &card, decision, as_rule).await;
     // The waiting call sends `request.cancel` once this result is queued.
     if !card.answer(Reply::Approval(decision, sent)) {
         return none;
     }
     Ok(json!({"resolved": 1}))
+}
+
+async fn is_owner(layer: &SessionLayer, stored: &str, login: &str) -> bool {
+    let id = neo_store::SessionId(stored.to_owned());
+    let owner = layer.store.session_owner(&id).await.ok().flatten();
+    owner.is_some_and(|o| o.eq_ignore_ascii_case(login))
+}
+
+/// Counts what the owner of the conversation accepts, and makes a rule of it when they ask.
+async fn note_answer(
+    layer: &SessionLayer,
+    stored: &str,
+    login: &str,
+    card: &Card,
+    decision: ApprovalDecision,
+    as_rule: bool,
+) {
+    let word = |k: &str| card.params[k].as_str().unwrap_or_default().to_owned();
+    let spec = ApprovalSpec {
+        command: word("command"),
+        description: word("description"),
+        pattern_key: word("pattern_key"),
+        allow_session: card.params["allow_session"] == true,
+        allow_permanent: card.params["allow_permanent"] == true,
+        tainted_by: Vec::new(),
+    };
+    if card.params.get("tainted_by").is_some() || !is_owner(layer, stored, login).await {
+        return;
+    }
+    let Some(habit) = layer.interaction.habit(stored, &spec).await else {
+        return;
+    };
+    let accepted = decision != ApprovalDecision::Deny;
+    let _ = layer.store.approval_answered(&habit, accepted).await;
+    if as_rule {
+        let _ = layer.store.approval_rule_make(&habit).await;
+    }
 }
 
 /// The text of an answer: a string, or a list of strings joined by ", ".

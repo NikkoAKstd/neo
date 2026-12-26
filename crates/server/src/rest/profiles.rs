@@ -284,6 +284,7 @@ async fn delete_inner(app: &AppState, name: &str) -> Result<Json<Value>, RestErr
         app.secrets.forget_of_environment(&e.id, &none);
     }
     let _ = app.store.forget_profile_code(&canon).await;
+    let _ = app.store.forget_profile_approvals(&canon).await;
     // Its skill activations go with it (a later profile of the same name starts clean).
     let _ = app.store.clear_profile_extensions(&canon).await;
     if let Some(ext) = app.sessions.extensions.as_ref() {

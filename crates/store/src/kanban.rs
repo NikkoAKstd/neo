@@ -1236,6 +1236,8 @@ impl Store {
     pub async fn kanban_detail(&self, id: &str) -> Result<KanbanDetail> {
         let id = id.to_owned();
         self.read(move |conn| {
+            // The events first: what one of them announces was written with it, so the reads that follow see it.
+            let events = events_where(conn, "task_id = ?1", params![id], 200, true)?;
             let task = get_task_in(conn, &id)?;
             let comments = {
                 let mut s = conn.prepare(
@@ -1246,7 +1248,6 @@ impl Store {
                 })?;
                 rows.collect::<crate::sql::Result<Vec<_>>>()?
             };
-            let events = events_where(conn, "task_id = ?1", params![id], 200, true)?;
             let ids = |sql: &str| -> Result<Vec<String>> {
                 let mut s = conn.prepare(sql)?;
                 let rows = s.query_map(params![id], |r| r.get(0))?;

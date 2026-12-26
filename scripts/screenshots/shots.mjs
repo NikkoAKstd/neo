@@ -122,6 +122,24 @@ const fakeRollback = (checkpoints, diffs) => async ({ context }) => {
   });
 };
 
+/** Une carte d'approbation qui propose une règle, posée dans la conversation dès qu'elle s'ouvre (la démo n'a pas de shell). */
+const fakeApproval = () => async ({ context }) => {
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      ws.send(m);
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return; }
+      if (!r.result?.resumed) return;
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: "srq-0123456789ab", method: "approval", params: {
+        session_id: r.result.session_id, command: "cargo test verrou", pattern_key: "shell_exec:cargo test verrou", description: "Run this shell command in the session workspace",
+        request_id: "demo", timeout_s: 300, choices: ["once", "session", "always", "deny"], rule: { command: "cargo test …", times: 3 },
+      } }));
+    });
+  });
+};
+
 /** Répond à `GET /api/analytics/cost` par des dépenses fixes : la démo n'a ni prix de modèle ni registre quotidien. */
 const fakeCost = (payload) => async ({ context }) => {
   await context.route("**/api/analytics/cost*", (route) => route.fulfill({ json: payload }));
@@ -592,6 +610,7 @@ export const WEB_SHOTS = [
       await page.locator(".changes-list .tsum-file", { hasText: "src/lock.rs" }).click();
       await page.waitForSelector(".changes-list .diff");
     }, settleMs: 600 },
+  { id: "web/chat-approval-rule", title: "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander", path: "/", waitFor: ".approval-rule", before: fakeApproval(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/today-en", title: "Today in English: the page is prerendered in the visitor's language (browser in English, or Settings › Appearance › Language)", path: "/today/", locale: "en-US", english: true, settleMs: 1500 },
   { id: "web/today", title: "Dashboard : tableau de bord en widgets", path: "/today/", settleMs: 1500 },
   { id: "web/today-light", theme: "light", title: "Dashboard, thème clair", path: "/today/", settleMs: 1500 },

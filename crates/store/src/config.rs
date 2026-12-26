@@ -2234,7 +2234,7 @@ pub const MAX_APPROVAL_GLOB_BYTES: usize = 256;
 
 /// Politique d'approbation (`approvals:` de config.yaml). Protégée contre l'édition par l'agent
 /// (plancher de l'outil `config`, voir `config_edit::FLOOR_DOC`) : ce sont les règles de sécurité.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ApprovalsSettings {
     /// `manual` (défaut : une carte pour chaque action à risque), `smart` (accepte seul ce qui n'a
@@ -2247,6 +2247,21 @@ pub struct ApprovalsSettings {
     /// Runs sans humain (cron, workers Kanban) : `card` (défaut : une carte puis expiration),
     /// `deny` (refus immédiat), `approve` (accepté après le plancher).
     pub cron_mode: CronMode,
+    /// Suggest a rule when a person keeps accepting the same command. `false`: the rules already accepted do not
+    /// apply either.
+    pub suggest_rules: bool,
+}
+
+impl Default for ApprovalsSettings {
+    fn default() -> Self {
+        ApprovalsSettings {
+            mode: ApprovalMode::default(),
+            deny: Vec::new(),
+            allow: Vec::new(),
+            cron_mode: CronMode::default(),
+            suggest_rules: true,
+        }
+    }
 }
 
 impl ApprovalsSettings {
@@ -2279,6 +2294,7 @@ impl ApprovalsSettings {
             deny: self.deny.clone(),
             allow: self.allow.clone(),
             cron_mode: self.cron_mode,
+            no_rules: !self.suggest_rules,
             // Vient de `tools.packages` : voir [`Config::approval_policy`].
             ..ApprovalPolicy::default()
         }

@@ -10,6 +10,7 @@ pub mod access_log;
 mod agent_import;
 mod ai_edit;
 mod analytics;
+mod approval_rules;
 mod artifacts;
 pub(crate) mod audio;
 mod automations;
@@ -332,6 +333,11 @@ pub fn routes() -> Router<AppState> {
             post(memory::consolidation_reject),
         )
         .route("/api/sessions/{id}/approval", post(push::answer_approval))
+        .route("/api/approvals/rules", get(approval_rules::list))
+        .route(
+            "/api/approvals/rules/{id}",
+            axum::routing::delete(approval_rules::remove),
+        )
         .route("/api/push/web", get(push::web_key))
         .route("/api/push/web/subscribe", post(push::web_subscribe))
         .route("/api/push/web/unsubscribe", post(push::web_unsubscribe))

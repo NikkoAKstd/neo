@@ -86,6 +86,17 @@ Pendant le travail, un panneau au-dessus du message montre une ligne par phase e
 
 **Carte d'accord.** Pour un fichier, elle montre ce qui sera écrit (le contenu, ou les lignes retirées et ajoutées) ; pour une commande, la commande. Elle rappelle ce que couvrent « Pour la session » et « Toujours », et le temps qu'il reste avant le refus automatique, y compris quand on rejoint une demande déjà ouverte. Dans la demi-seconde où une carte apparaît, clics et touches sont ignorés : un double clic sur la précédente n'approuve pas la suivante.
 
+**Ne plus demander ce que vous acceptez toujours.** Quand vous avez accepté trois fois la même commande, la carte suivante propose une règle : *Accepter et ne plus demander pour* `cargo test …`. Rien ne change tant que vous n'appuyez pas. La règle est étroite :
+
+- elle ne vaut que pour vos conversations, avec cet agent, dans ce dossier ;
+- `…` remplace d'autres noms (un test, un paquet, un fichier du dossier), et seulement pour les outils de développement courants (`cargo test`, `git diff`, `pytest`, `ls`…) ; toute autre commande est couverte à la lettre ;
+- une option que la règle ne montre pas demande toujours, comme une commande dangereuse, enchaînée, redirigée, ou qui installe des paquets ;
+- elle ne sert jamais à une tâche planifiée, ni quand la conversation a lu du contenu extérieur (web, e-mail).
+
+Un refus remet le compte à zéro. Vos règles, avec le nombre de fois où chacune a servi, sont en bas de Réglages › **Agents**, où vous pouvez les retirer. `approvals.suggest_rules: false` désactive le tout ([config.md](config.md)).
+
+![Chat : au bout de trois fois, la carte propose de ne plus demander](../assets/screenshots/web/chat-approval-rule.png)
+
 **Clavier.** Dans un champ vide, flèche haut reprend votre dernier message (puis les précédents) ; pendant un tour, Échap depuis le champ arrête l'agent. `?` affiche tous les raccourcis.
 
 **Recherche.** La recherche de la liste porte sur les messages ; cliquer un résultat ouvre la conversation **sur le passage trouvé**, surligné, avec la barre de recherche pour aller aux suivants. Échap ou ✕ efface la recherche.

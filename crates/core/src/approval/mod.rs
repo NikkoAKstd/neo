@@ -21,6 +21,7 @@
 pub mod detect;
 pub mod floor;
 pub mod fnmatch;
+pub mod learn;
 pub mod packages;
 pub mod shell;
 
@@ -127,6 +128,9 @@ pub struct ApprovalPolicy {
     pub cron_mode: CronMode,
     /// `tools.packages` : installation de paquets dans l'espace de la session.
     pub packages: PackagesMode,
+    /// `approvals.suggest_rules: false`: no rule is suggested, and those a person accepted do not apply ([`learn`]).
+    #[serde(default)]
+    pub no_rules: bool,
 }
 
 impl ApprovalPolicy {
@@ -154,6 +158,7 @@ impl ApprovalPolicy {
             allow,
             cron_mode: self.cron_mode.stricter(other.cron_mode),
             packages: self.packages.stricter(other.packages),
+            no_rules: self.no_rules || other.no_rules,
         }
     }
 }

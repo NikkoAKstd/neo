@@ -342,6 +342,7 @@ Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](administration/host-fol
 | `deny` | `[String]` | `[]` | Commandes toujours refusées, sans carte (motifs avec `*`, 64 au plus) |
 | `allow` | `[String]` | `[]` | Commandes toujours acceptées (texte exact ou motif), après le plancher |
 | `cron_mode` | `String` | `card` | Pour les tâches sans personne devant l'écran : `card`, `smart`, `deny` (conseillé) ou `approve` |
+| `suggest_rules` | `bool` | `true` | Quand une personne accepte toujours la même commande, lui proposer de [ne plus demander](web.md). `false` : les règles déjà acceptées ne s'appliquent plus non plus |
 
 ### `web` — Outils web
 

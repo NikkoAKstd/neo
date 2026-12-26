@@ -401,6 +401,11 @@ export type AutomationRule = { name: string; on: string; status: string | null; 
 export type AutomationsInfo = { rules: AutomationRule[]; events: string[]; jobs: { id: string; name: string }[] };
 export const getAutomations = () => apiJson<AutomationsInfo>("/api/automations");
 
+/** Ce qu'une personne a accepté « sans plus demander », depuis une carte d'approbation. */
+export type ApprovalRule = { id: string; profile: string; place: string; command: string; created_at: number; used: number; used_at: number | null };
+export const getApprovalRules = () => apiJson<{ rules: ApprovalRule[] }>("/api/approvals/rules");
+export const removeApprovalRule = (id: string) => apiJson(`/api/approvals/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
+
 export const getRole = () => apiJson<{ role: "admin" | "operator" | "reader" }>("/api/role");
 
 export type EngineLimits = { memory_mb: number; nice: number; timeout_secs: number };
