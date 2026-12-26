@@ -152,6 +152,12 @@ impl FakeLlm {
         }
     }
 
+    /// One more route, for a script that needs something only known once the server runs (an id).
+    pub fn add_route(&self, needle: &str, script: Vec<Scripted>) {
+        let mut routes = self.shared.routes.lock().unwrap();
+        routes.push((needle.to_owned(), script.into()));
+    }
+
     /// Request bodies received so far (parsed JSON; a non-JSON body is kept as a string).
     pub fn requests(&self) -> Vec<Value> {
         self.shared.requests.lock().unwrap().clone()

@@ -186,7 +186,7 @@ fn plain(s: &str, max: usize) -> String {
 }
 
 /// Characters a reader does not see, where instructions could hide.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{34f}' | '\u{ad}')
         || matches!(c as u32, 0xE0000..=0xE007F)
 }

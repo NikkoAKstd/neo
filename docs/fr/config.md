@@ -47,7 +47,7 @@ Le fichier est vérifié au démarrage. Une clé inconnue ou une valeur hors lim
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
 | `reasoning` | `hidden` \| `collapsed` \| `shown` | `hidden` | Le raisonnement que certains modèles publient avant de répondre. `hidden` : seulement « Réflexion… 12 s » pendant l'attente. `collapsed` : une ligne à ouvrir au-dessus de la réponse. `shown` : ouvert pendant que le modèle réfléchit, replié ensuite. Pris en compte au prochain chargement de la page, sans redémarrage. Chaque personne peut choisir autrement dans **Réglages → Apparence** (retenu dans son navigateur). Dans le terminal, c'est l'option `--show-reasoning`. |
-| `share_days` | `u32` | `30` | Durée la plus longue, en jours (365 au plus), d'un [lien de lecture vers une conversation](web.md#partager-une-conversation). `0` : pas de lien, et ceux déjà envoyés ne s'ouvrent plus. Pris en compte tout de suite. |
+| `share_days` | `u32` | `30` | Durée la plus longue, en jours (365 au plus), d'un [lien de lecture vers une conversation](web.md#partager-une-conversation). Elle borne aussi les liens des [interviews](web.md#interviews--questionner-quelquun-sans-compte). `0` : pas de lien, et ceux déjà envoyés ne s'ouvrent plus. Pris en compte tout de suite. |
 
 ### `model_ranking` — Classement des modèles par capacité
 
@@ -323,7 +323,7 @@ serveur d'autorisation) ; **Entra ID** (inscription d'application + secret clien
 | `max_turn_s` | `u64` | `1800` | Durée maximale (protection, pas une contrainte) d'un tour (s) avant annulation (« turn exceeded the maximum duration »), 60..14400. Le temps passé à attendre une approbation compte. Pris en compte au redémarrage du serveur |
 | `shell.timeout_s` | `u32` | `60` | Timeout commande shell (1..300) |
 | `shell.compact_output` | `bool` | `true` | Raccourcit la sortie des commandes courantes (tests, compilation, git…) avant que le modèle la lise, avec rtk s'il est installé. Voir [compact-output.md](administration/compact-output.md) |
-| `lazy` | `Vec<String>` | cinq outils | Outils qui ne sont pas décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens : il les trouve avec `tool_search` quand il en a besoin. Par défaut `cronjob_manage`, `session_search`, `send_message`, `skill_create`, `skill_manage` ; `[]` : tous les outils sont décrits |
+| `lazy` | `Vec<String>` | sept outils | Outils qui ne sont pas décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens : il les trouve avec `tool_search` quand il en a besoin. Par défaut `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage` ; `[]` : tous les outils sont décrits |
 | `allow.always` | `Vec<String>` | `[]` | Accords donnés pour de bon (64 au plus). Se remplit par « toujours » sur une carte ; chaque clé vaut pour une action exacte, **y compris dans les tâches planifiées**, sans personne devant l'écran |
 
 L'agent n'a pas à lire un long fichier en entier : `read_file` peut lister ce qu'il définit (fonctions, types, sections, avec leurs lignes), puis n'en lire qu'un élément. Cela marche pour Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP et Markdown, sans réglage. Sur le code de neo, une telle liste pèse environ 8 % de la taille des fichiers.

@@ -3564,3 +3564,25 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
 
 /* Une ligne de pastilles se centre sur le bouton « rétablir » à sa droite. */
 .cfg-set.wide .cfg-set-ctl > .cfg-multi:first-child { padding-top: 4px; }
+
+/* Artefact vivant : l'âge des chiffres, d'où ils viennent, et de quoi les rafraîchir. */
+.art-live { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px 6px 20px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--t13); }
+.art-live-bad { color: var(--warn); }
+.art-live-acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.art-live-err { margin: 8px 20px; }
+.art-live-source { display: grid; gap: 2px; margin-bottom: 8px; }
+.art-live-source code { overflow-wrap: anywhere; }
+
+/* L'interview : la carte dans la conversation, et la page des questions. */
+.interview-what { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.interview form { display: grid; gap: 28px; }
+.interview fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.interview legend { padding: 0; margin-bottom: 10px; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.interview-choice { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm, 8px); cursor: pointer; overflow-wrap: anywhere; }
+.interview-choice:has(:checked) { border-color: var(--accent); background: var(--raised); }
+.interview-choice:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.interview-choice input { flex: none; accent-color: var(--accent); }
+.interview textarea { width: 100%; resize: vertical; }
+.interview-intro { white-space: pre-line; }
+.interview-send { display: grid; gap: 10px; justify-items: start; }
+.interview-send p { margin: 0; }

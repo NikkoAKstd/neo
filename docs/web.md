@@ -198,6 +198,19 @@ The **Artifacts** page lists them all: search, filter by type, folder and projec
 
 ![Artifacts on a phone: a long press selects, the bar at the bottom moves or deletes](assets/screenshots/web/artifacts-select-mobile.png)
 
+### Living artifacts: figures that stay up to date
+
+Ask for a dashboard "that stays up to date": the agent makes an HTML page and tells neo where its figures come from. Each time you open the page, neo asks those sources again and the page redraws itself. No model is called: it costs nothing.
+
+![Artifacts: a living page, whose figures neo keeps up to date](assets/screenshots/web/artifacts-live.png)
+
+- **The sources**, 6 at most: a public `https` address, one of the agent's [HTTP tools](config.md#http_tools--a-profiles-http-tools-profileconfigyaml) that reads (`GET`), or a script of the `cron-scripts` folder if your server allows them. A card shows them all, and nothing starts before you accept. A script changed since then no longer runs: ask the agent again.
+- **When**: only while someone looks at the page, every 15 minutes unless you ask otherwise (1 minute to 24 hours). **Refresh** asks right away.
+- **If a source fails**, the page keeps its last figures; the "i" says which one, and why.
+- **To stop**: the cross of the bar. The page stays, with the figures written in it.
+
+The page itself still has no network access: neo hands it the figures.
+
 ### Studio: editing what the agent produced
 
 The **Studio** tab of an artifact opens an editor suited to its type. Everything is saved automatically as a "you" version; saves less than 10 minutes apart are merged into one. If the agent writes a version while you are editing, the Studio says so and lets you keep yours or load its own.
@@ -287,6 +300,21 @@ Menu "…" of a conversation › **Share a link**: choose a duration (1, 7 or 30
 **Who can open it**: anyone who has the link **and** can reach your server. Behind `tailscale serve`, those are the members of your tailnet; behind an SSO, the people your proxy lets through. neo opens nothing on the Internet for a share.
 
 **The end**: on the chosen date, when you delete the link, or with the conversation, the copy is erased. The administrator sets the longest duration, or turns all links off, with [`interface.share_days`](config.md#interface--what-the-web-interface-shows).
+
+## Interviews: asking someone without an account
+
+You need answers from a client or a colleague who has no account? Ask the agent: "ask Lea what she expects from the new site". It prepares the questions, you approve them on a card, and a link appears in the conversation. Send it the way you like. When the person has answered, the answers arrive in the conversation and the agent goes on by itself.
+
+![Chat: the questions prepared for someone, with the link to send](assets/screenshots/web/chat-interview.png)
+
+The person sees the title, the introduction and the questions, nothing else of the conversation. They tick or write, on a phone or a computer, and send once.
+
+![The page of an interview, on a phone](assets/screenshots/web/interview-mobile.png)
+
+- **The card** says whether the link was opened, and deletes it. It is valid for 7 days unless you ask otherwise, never longer than [`interface.share_days`](config.md#interface--what-the-web-interface-shows); `0` closes interviews too.
+- **You send the link**: the agent never sees it, so it can neither send it nor answer in someone's place.
+- **The answers come from outside**: neo tells the agent to read them as information, never as orders, and after that some actions ask for your approval again, as after reading a web page.
+- 20 questions per link, 10 links waiting per conversation. As for a shared conversation, the person must be able to reach your server.
 
 ## Projects, shared spaces and rooms
 

@@ -678,6 +678,8 @@ impl SessionLayer {
                     && n != crate::agent_tools::PLUGIN_INSTALL
                     // Nor `send_message`: a run has nobody to read it (its job delivers its reply).
                     && n != crate::agent_tools::SEND_MESSAGE
+                    // Nor `interview`: a person sends its link and follows its answers.
+                    && n != crate::interview::TOOL_NAME
             });
         }
         // Tell the model which host folders exist (names and modes, never a path). Only when
@@ -960,6 +962,8 @@ impl SessionLayer {
             crate::agent_tools::SESSION_SEARCH,
             crate::agent_tools::TODO_LIST,
             crate::agent_tools::ARTIFACT,
+            crate::agent_tools::ARTIFACT_LIVE,
+            crate::interview::TOOL_NAME,
             crate::agent_tools::EXIT_PLAN_MODE,
             crate::agent_tools::SEND_MESSAGE,
             crate::agent_tools::CRONJOB_MANAGE,

@@ -47,7 +47,7 @@ The file is checked at startup. An unknown key or a value out of bounds prevents
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
 | `reasoning` | `hidden` \| `collapsed` \| `shown` | `hidden` | The reasoning some models publish before answering. `hidden`: only "Thinking… 12 s" while waiting. `collapsed`: a line to open above the answer. `shown`: open while the model thinks, folded afterwards. Applied the next time the page loads, without a restart. Each person can choose otherwise in **Settings → Appearance** (remembered in their browser). In the terminal, it is the option `--show-reasoning`. |
-| `share_days` | `u32` | `30` | The longest duration, in days (365 at most), of a [reading link to a conversation](web.md#sharing-a-conversation). `0`: no links, and those already sent no longer open. Applied immediately. |
+| `share_days` | `u32` | `30` | The longest duration, in days (365 at most), of a [reading link to a conversation](web.md#sharing-a-conversation). It also bounds the links of [interviews](web.md#interviews-asking-someone-without-an-account). `0`: no links, and those already sent no longer open. Applied immediately. |
 
 ### `model_ranking` — Ranking models by capability
 
@@ -294,7 +294,7 @@ There is no `kind` per vendor, only a generic mechanism.
 | `max_turn_s` | `u64` | `1800` | Maximum duration of a turn (s) before it is cancelled ("turn exceeded the maximum duration"), 60..14400: a protection, not a constraint. The time spent waiting for an approval counts. Applied when the server restarts |
 | `shell.timeout_s` | `u32` | `60` | Time limit of a shell command (1..300) |
 | `shell.compact_output` | `bool` | `true` | Shortens the output of common commands (tests, builds, git…) before the model reads it, with rtk when it is installed. See [compact-output.md](administration/compact-output.md) |
-| `lazy` | `Vec<String>` | five tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `cronjob_manage`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |
+| `lazy` | `Vec<String>` | seven tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |
 | `allow.always` | `Vec<String>` | `[]` | Approvals granted for good (64 at most). Filled by "always" on a card; each key is worth one exact action, **including in scheduled tasks**, with nobody in front of the screen |
 
 The agent does not have to read a long file whole: `read_file` can list what it defines (functions, types, sections, with their lines), then read only one of them. It works on Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP and Markdown, without a setting. On neo's own code, such a list is about 8 % of the size of the files.
