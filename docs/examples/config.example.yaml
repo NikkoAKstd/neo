@@ -423,6 +423,8 @@ tools:
     # Dans l'éditeur (`neo acp`, outils sur la machine) seulement : demander d'abord à rust-analyzer (à
     # installer). Il peut exécuter du code du dépôt (toolchain, configuration de cargo) : dépôts de confiance uniquement.
     language_server: false
+    # true : rust-analyzer tourne avec vos droits et le réseau, au lieu d'être confiné.
+    language_server_unsandboxed: false
 
   # Chargement PARESSEUX des outils. Par défaut, cinq outils peu fréquents (ci-dessous) ne sont pas
   # décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens ; liste VIDE : tous le
@@ -569,6 +571,7 @@ delegation:
     max_tokens: 2000000                 # jetons d'une exécution, 1000..=100000000
     max_cost_usd: 0                     # dollars d'une exécution (entier), 0..=10000 (0 : pas de limite propre)
     max_seconds: 3600                   # temps de travail d'une exécution, 10..=86400
+    auto_resume: false                  # true : après un redémarrage, le serveur reprend seul les graphes sans appel à effet resté sans résultat
 
 # --- Mode Code (docs/web.md, docs/cli.md) : une session liée à un dépôt GitHub ou GitLab, une branche, un environnement. Le
 #     serveur clone, pousse et ouvre la PR ; le jeton n'entre jamais dans le bac à sable de l'agent. Le dossier de travail
@@ -658,6 +661,7 @@ skills:
   index_desc_limit: 200                # description par skill dans l index, 0..=400
   agent_created_scope: all             # all | profile : un skill créé par l agent est actif pour tous les profils, ou seulement pour le sien
   require_evaluation: false            # une version d'un skill de l'agent n'est active qu'après la réussite de ses fixtures (docs/fr/skills.md)
+  model_review: false                   # true : un modèle sans outil relit chaque version et peut la retenir, jamais l'activer
   locked: []                           # skills verrouillés contre l agent (lecture seule pour lui)
   agent_create: true                    # l'agent peut créer un skill (skill_create) : actif par défaut, c'est lui qui apprend
   agent_manage: true                    # l'agent peut améliorer ses skills (skill_manage). Au PLANCHER de l'outil `config`
