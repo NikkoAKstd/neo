@@ -59,6 +59,7 @@ pub mod supervisor;
 mod title;
 mod traces;
 pub(crate) mod turn;
+mod workflow;
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -956,6 +957,7 @@ impl SessionLayer {
             "delegate_task",
             crate::subagents::explore::TOOL_NAME,
             neo_core::fan_out::TOOL,
+            crate::workflow::TOOL,
             "cli_run",
             "process",
             "checkpoint",
@@ -1262,6 +1264,11 @@ impl SessionLayer {
     /// `false`: no local front-end, nothing was sent.
     pub(crate) fn local_send(&self, event: impl FnOnce() -> crate::subagents::LocalEvent) -> bool {
         self.local.get().is_some_and(|to| to.send(event()).is_ok())
+    }
+
+    /// The workflows (`None`: tools off, or `delegation.workflow.enabled: false`).
+    pub fn workflows(&self) -> Option<Arc<crate::workflow::WorkflowService>> {
+        self.subagents.as_ref()?.workflows()
     }
 
     /// The fan-out runs (`None`: tools off, or `delegation.fan_out.enabled: false`).
@@ -1753,6 +1760,9 @@ pub fn register(d: &mut Dispatcher, layer: Arc<SessionLayer>) {
     d.register("fan_out.list", handler(&layer, fan_out::list));
     d.register("fan_out.stop", handler(&layer, fan_out::stop));
     d.register("fan_out.pause", handler(&layer, fan_out::pause));
+    d.register("workflow.list", handler(&layer, workflow::list));
+    d.register("workflow.cancel", handler(&layer, workflow::cancel));
+    d.register("workflow.resume", handler(&layer, workflow::resume));
     d.register("run.list", handler(&layer, runs::list));
     d.register("run.reconcile", handler(&layer, runs::reconcile));
     d.register("run.resume", handler(&layer, runs::resume));

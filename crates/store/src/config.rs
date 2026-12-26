@@ -2433,6 +2433,8 @@ pub struct DelegationSettings {
     pub fallback: bool,
     /// The fan-out: many sub-agents at once, from the `fan_out` tool.
     pub fan_out: FanOutSettings,
+    /// Graphs of dependent tasks, from the `workflow` tool.
+    pub workflow: WorkflowSettings,
 }
 
 impl Default for DelegationSettings {
@@ -2443,6 +2445,7 @@ impl Default for DelegationSettings {
             worktrees: false,
             fallback: false,
             fan_out: FanOutSettings::default(),
+            workflow: WorkflowSettings::default(),
         }
     }
 }
@@ -2459,13 +2462,99 @@ impl DelegationSettings {
                 "delegation.max_rounds must be in 1..=200".into(),
             ));
         }
-        self.fan_out.validate()
+        self.fan_out.validate()?;
+        self.workflow.validate()
     }
 }
 
 /// Allowed values of `delegation.fan_out.concurrency` and `.max_agents` (and `.confirm_above`, from 0).
 pub const FAN_OUT_CONCURRENCY_RANGE: std::ops::RangeInclusive<usize> = 1..=16;
 pub const FAN_OUT_AGENTS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
+
+/// The limits of the `workflow` tool: a graph of tasks, each a sub-agent, checked before the ones
+/// that wait for it start. A call may ask for narrower limits, never wider ones.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkflowSettings {
+    /// `false` (the default): no tool.
+    pub enabled: bool,
+    /// Tasks of one graph, 1..=50.
+    pub max_tasks: usize,
+    /// Tasks of its longest chain, 1..=20.
+    pub max_depth: usize,
+    /// Tasks that may wait for the same one, 1..=20.
+    pub max_fan_out: usize,
+    /// Tasks at work at the same time, 1..=8.
+    pub concurrency: usize,
+    /// New attempts a task may ask for, 0..=5.
+    pub max_retries: u32,
+    /// Tokens of all the agents of one run, 1000..=100000000.
+    pub max_tokens: u64,
+    /// Whole dollars of one run; 0: no limit of its own (the budgets of the server still apply).
+    pub max_cost_usd: u32,
+    /// Seconds one run may work, 10..=86400.
+    pub max_seconds: u64,
+}
+
+impl Default for WorkflowSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_tasks: 20,
+            max_depth: 8,
+            max_fan_out: 8,
+            concurrency: 3,
+            max_retries: 2,
+            max_tokens: 2_000_000,
+            max_cost_usd: 0,
+            max_seconds: 3600,
+        }
+    }
+}
+
+impl WorkflowSettings {
+    fn validate(&self) -> Result<(), ConfigError> {
+        for (ok, why) in [
+            (
+                (1..=50).contains(&self.max_tasks),
+                "delegation.workflow.max_tasks must be in 1..=50",
+            ),
+            (
+                (1..=20).contains(&self.max_depth),
+                "delegation.workflow.max_depth must be in 1..=20",
+            ),
+            (
+                (1..=20).contains(&self.max_fan_out),
+                "delegation.workflow.max_fan_out must be in 1..=20",
+            ),
+            (
+                (1..=8).contains(&self.concurrency),
+                "delegation.workflow.concurrency must be in 1..=8",
+            ),
+            (
+                self.max_retries <= 5,
+                "delegation.workflow.max_retries must be in 0..=5",
+            ),
+            (
+                (1000..=100_000_000).contains(&self.max_tokens),
+                "delegation.workflow.max_tokens must be in 1000..=100000000",
+            ),
+            (
+                self.max_cost_usd <= 10_000,
+                "delegation.workflow.max_cost_usd must be in 0..=10000",
+            ),
+            (
+                (10..=86_400).contains(&self.max_seconds),
+                "delegation.workflow.max_seconds must be in 10..=86400",
+            ),
+        ] {
+            if !ok {
+                return Err(ConfigError::Invalid(why.into()));
+            }
+        }
+        Ok(())
+    }
+}
 
 /// The fan-out: one `fan_out` call spreads work over many sub-agents, at most `concurrency` at once. It
 /// only exists for a session whose user turned it on. All of it at the floor of the `config` tool (cost).

@@ -624,6 +624,8 @@ impl FanOutService {
             first_index: index,
             task_count: self.settings.max_agents.max(index + 1),
             fan_out: Some(self.llm.clone()),
+            max_rounds: None,
+            timeout: None,
         };
         let launched = self
             .registry

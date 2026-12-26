@@ -49,7 +49,7 @@ const DOING: [RegExp, () => string][] = [
   [/^(web_fetch|web_extract|browser)$/, () => tr("lit une page web")],
   [/^computer$/, () => tr("utilise son écran")],
   [/^(image_generate|video_generate)$/, () => tr("dessine")],
-  [/^(delegate_task|fan_out)$/, () => tr("répartit le travail")],
+  [/^(delegate_task|fan_out|workflow)$/, () => tr("répartit le travail")],
   [/^(artifact|artifact_live)$/, () => tr("prépare un artefact")],
   [/^(todo_list|exit_plan_mode)$/, () => tr("fait son plan")],
   [/^(session_search|tool_search|skill_view|skills_list)$/, () => tr("cherche dans ses notes")],

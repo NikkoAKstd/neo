@@ -68,6 +68,7 @@ pub mod uploads;
 pub mod voices;
 pub mod web;
 pub mod webhooks;
+pub mod workflow;
 pub mod ws;
 
 pub use app::{

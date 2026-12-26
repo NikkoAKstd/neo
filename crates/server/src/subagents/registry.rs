@@ -180,6 +180,8 @@ pub struct ChildResult {
     pub input_tokens: u32,
     pub output_tokens: u32,
     pub api_calls: u32,
+    /// Cost of its model calls, in billionths of a dollar.
+    pub cost_nusd: i64,
     pub output_tail: Vec<ToolTail>,
     /// The reply as validated JSON (a schema was asked and the reply fits it).
     pub structured: Option<Value>,
@@ -309,6 +311,9 @@ pub trait DelegationSink: Send + Sync {
 
     /// The state of a fan-out run changed (`run`: see `crate::fan_out`; must not block).
     fn fan_out_update(&self, _parent: &str, _run: &Value) {}
+
+    /// A workflow of `_parent` is over: `_text` is its report, for a new turn.
+    fn workflow_finished(&self, _parent: String, _text: String, _delivery: DeliveryTicket) {}
 
     /// The fan-out run `_run` is over: `_text` is its report, for a new turn of `_parent`.
     fn fan_out_finished(
@@ -490,6 +495,9 @@ pub(crate) struct Group {
     /// The gate of a fan-out's model calls. Its children do not count in `delegation.max_children` and only
     /// their steps are broadcast, not the text they write.
     pub fan_out: Option<Arc<Semaphore>>,
+    /// Narrower limits for these children than the server's (a workflow task).
+    pub max_rounds: Option<usize>,
+    pub timeout: Option<Duration>,
 }
 
 /// Children just started: each handle ends with its child.
@@ -531,6 +539,7 @@ pub struct SubagentRegistry {
     agents_home: OnceLock<std::path::PathBuf>,
     /// The runs of many children (owned by its tool, which the agent owns); absent: switched off.
     fan_out: OnceLock<Weak<crate::fan_out::FanOutService>>,
+    workflows: OnceLock<Weak<crate::workflow::WorkflowService>>,
     /// Where neo runs, as the children are told.
     place: OnceLock<crate::system_prompt::Place>,
 }
@@ -564,6 +573,7 @@ impl SubagentRegistry {
             recovered: tokio::sync::OnceCell::new(),
             agents_home: OnceLock::new(),
             fan_out: OnceLock::new(),
+            workflows: OnceLock::new(),
             place: OnceLock::new(),
         }
     }
@@ -572,6 +582,15 @@ impl SubagentRegistry {
     /// answer nothing and a restart leaves no trace.
     pub fn bind_worktrees(&self, w: Arc<dyn Worktrees>) {
         let _ = self.worktrees.set(w);
+    }
+
+    pub fn bind_workflows(&self, service: &Arc<crate::workflow::WorkflowService>) {
+        let _ = self.workflows.set(Arc::downgrade(service));
+    }
+
+    /// The workflows, when `delegation.workflow.enabled`.
+    pub fn workflows(&self) -> Option<Arc<crate::workflow::WorkflowService>> {
+        self.workflows.get()?.upgrade()
     }
 
     pub fn bind_fan_out(&self, service: &Arc<crate::fan_out::FanOutService>) {
@@ -797,6 +816,8 @@ impl SubagentRegistry {
             first_index: 0,
             task_count: tasks.len(),
             fan_out: None,
+            max_rounds: None,
+            timeout: None,
         };
         let ticket = self.open_delivery(parent);
         let launched = match self.launch(parent, tasks, resume, group).await {
@@ -865,6 +886,36 @@ impl SubagentRegistry {
                 .await,
             ApprovalDecision::Once | ApprovalDecision::Session | ApprovalDecision::Always
         )
+    }
+
+    /// One tool call for `parent` that checks a deliverable (see [`Agent::run_check`]): its cards
+    /// reach the people of the session like a child's.
+    pub(crate) async fn run_check(
+        &self,
+        parent: &str,
+        tool: &str,
+        args: Value,
+        label: &str,
+        cancel: CancellationToken,
+    ) -> Result<neo_core::ToolOutput, String> {
+        let agent = self
+            .bound
+            .get()
+            .and_then(|b| b.agent.upgrade())
+            .ok_or("the server is stopping")?;
+        let interaction = ChildInteraction {
+            inner: self.interaction.clone(),
+            label: label.to_owned(),
+        };
+        // The cards keep the runtime id the clients know.
+        let _hold = self
+            .interaction
+            .registry()
+            .hold(parent)
+            .map_err(|_| "the session is gone".to_owned())?;
+        agent
+            .run_check(parent, tool, args, cancel, &interaction)
+            .await
     }
 
     /// Announces results to come for `parent`: an interrupt of the session cancels the ticket. To be
@@ -1037,6 +1088,8 @@ impl SubagentRegistry {
             first_index,
             task_count,
             fan_out,
+            max_rounds,
+            timeout,
         } = group;
         let mut children = Vec::with_capacity(tasks.len());
         {
@@ -1115,8 +1168,11 @@ impl SubagentRegistry {
                         reasoning_effort: None,
                         ..Default::default()
                     },
-                    timeout: self.child_timeout(),
-                    max_rounds: def.as_ref().and_then(|d| d.max_rounds),
+                    timeout: timeout.map_or(self.child_timeout(), |t| t.min(self.child_timeout())),
+                    max_rounds: [max_rounds, def.as_ref().and_then(|d| d.max_rounds)]
+                        .into_iter()
+                        .flatten()
+                        .min(),
                     fallback_model: (self.fallback.load(Ordering::SeqCst)
                         && !task_worktree
                         && info_model != parent_snap.model)
@@ -1626,6 +1682,7 @@ impl SubagentRegistry {
             input_tokens: total.prompt,
             output_tokens: total.completion,
             api_calls: total.calls,
+            cost_nusd: i64::try_from(total.cost_nusd).unwrap_or(i64::MAX),
             output_tail: acc.output_tail.into(),
             structured,
             structured_error,

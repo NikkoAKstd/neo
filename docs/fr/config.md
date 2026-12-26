@@ -581,6 +581,10 @@ Contrat vérifié le 2026-12-16 par un appel réel : `POST https://openrouter.ai
 | `fan_out.concurrency` | `u8` | `6` | Sous-agents d'une dispersion au travail en même temps (1..16), en plus de `max_children` |
 | `fan_out.max_agents` | `u16` | `60` | Sous-agents d'une dispersion, toutes phases comprises (1..200) ; les éléments en trop ne sont pas traités, et le rapport le dit |
 | `fan_out.confirm_above` | `u16` | `25` | Au-delà de ce nombre d'agents, une carte demande votre accord avant de lancer (0..200 ; `0` : toujours) |
+| `workflow.enabled` | `bool` | `false` | Propose l'outil `workflow` : des [graphes de tâches dépendantes](workflows.md), chacune vérifiée avant la suivante. Plancher de config (coûts) |
+| `workflow.max_tasks`, `max_depth`, `max_fan_out` | `u8` | `20`, `8`, `8` | Taille d'un graphe : tâches, plus longue chaîne, tâches qui en attendent une même (1..50, 1..20, 1..20) |
+| `workflow.concurrency`, `max_retries` | `u8` | `3`, `2` | Tâches au travail à la fois (1..8), nouveaux essais qu'une tâche peut demander (0..5) |
+| `workflow.max_tokens`, `max_cost_usd`, `max_seconds` | `u64` | `2000000`, `0`, `3600` | Ce qu'une exécution peut dépenser : jetons, dollars entiers (0 : aucune limite propre), secondes de travail |
 
 **Mode Matrix** (dispersion en sous-agents, outil `fan_out`). L'agent décompose un travail en phases : un sous-agent par élément (« relis chacun de ces fichiers »), puis au besoin un par trouvaille pour la vérifier, puis un seul pour la synthèse. Seule la synthèse revient dans la conversation ; le détail reste chez les sous-agents. L'outil n'est offert à l'agent que si **vous** l'avez voulu : interrupteur de la session (WebUI : pastille du modèle, sous l'effort ; CLI : `/matrix` ou `/effort`), ou les mots « mode Matrix » dans votre message, pour ce message seulement. Chaque agent est un appel de modèle de plus : le modèle bon marché de `routing.delegation` et le budget quotidien s'y appliquent. Une seule dispersion à la fois par session ; `max_children` ne la limite pas. Ces quatre clés sont au plancher de config (l'agent ne peut pas les changer) et demandent un redémarrage.
 

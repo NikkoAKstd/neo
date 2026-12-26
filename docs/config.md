@@ -564,6 +564,10 @@ Never for a scheduled task or a hidden turn, nor for a conversation served by an
 | `fan_out.concurrency` | `u8` | `6` | Sub-agents of a dispatch working at the same time (1..16), in addition to `max_children` |
 | `fan_out.max_agents` | `u16` | `60` | Sub-agents of a dispatch, all phases included (1..200); the items in excess are not processed, and the report says so |
 | `fan_out.confirm_above` | `u16` | `25` | Beyond this number of agents, a card asks for your approval before starting (0..200; `0`: always) |
+| `workflow.enabled` | `bool` | `false` | Offers the `workflow` tool: [graphs of dependent tasks](workflows.md), each checked before the next one. Configuration floor (costs) |
+| `workflow.max_tasks`, `max_depth`, `max_fan_out` | `u8` | `20`, `8`, `8` | Size of a graph: tasks, longest chain, tasks waiting for one (1..50, 1..20, 1..20) |
+| `workflow.concurrency`, `max_retries` | `u8` | `3`, `2` | Tasks at work at once (1..8), further attempts a task may ask for (0..5) |
+| `workflow.max_tokens`, `max_cost_usd`, `max_seconds` | `u64` | `2000000`, `0`, `3600` | What one run may spend: tokens, whole dollars (0: none of its own), working seconds |
 
 **Matrix mode** (dispatch to sub-agents, `fan_out` tool). The agent breaks work down into phases: one sub-agent per item ("review each of these files"), then one per finding if needed to check it, then a single one for the synthesis. Only the synthesis comes back into the conversation; the details stay with the sub-agents.
 

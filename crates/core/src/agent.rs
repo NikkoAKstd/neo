@@ -3270,6 +3270,56 @@ impl Agent {
         }
     }
 
+    /// One tool call the server makes itself for a session, outside any turn: what checks a
+    /// deliverable (see the server's workflows). It has none of a model's latitude: the session's
+    /// own tools, the hooks of the human, the approval card and the floor, asked to `interaction`.
+    pub async fn run_check(
+        &self,
+        session: &str,
+        name: &str,
+        mut args: Value,
+        cancel: CancellationToken,
+        interaction: &dyn TurnInteraction,
+    ) -> Result<ToolOutput, String> {
+        let snap = self
+            .repo
+            .session(session)
+            .await
+            .map_err(|_| "unknown session".to_owned())?;
+        if let Some(h) = &self.hooks {
+            let view = self.mask_args(args.clone());
+            match h
+                .pre_tool_call(session, self.child, "check", name, &view, &cancel)
+                .await
+            {
+                crate::hooks::PreVerdict::Allow => {}
+                crate::hooks::PreVerdict::Deny(why) => {
+                    return Err(format!("refused by a hook declared in config.yaml: {why}"));
+                }
+                crate::hooks::PreVerdict::Rewrite(new) if new.is_object() => args = new,
+                crate::hooks::PreVerdict::Rewrite(_) => {
+                    return Err("refused by a hook declared in config.yaml".into());
+                }
+            }
+        }
+        // Held until the call ends: the approval gives up when this channel closes.
+        let (events, _events) = mpsc::channel(1);
+        let taint = Mutex::new(crate::taint::Taint::default());
+        let trace = crate::trace::current();
+        let sc = Scope {
+            session,
+            allowed: &snap.tools,
+            extra: &[],
+            cancel: &cancel,
+            events: &events,
+            interaction,
+            taint: &taint,
+            trace: trace.as_ref(),
+        };
+        self.run_nested(sc, "workflow", session, name, args, cancel.clone())
+            .await
+    }
+
     /// Serves one nested request and answers it (nothing when the
     /// requester gave up waiting).
     async fn serve_nested(

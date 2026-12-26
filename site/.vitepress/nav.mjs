@@ -20,6 +20,7 @@ const GROUPS = [
     ["cli", "Command line", "Ligne de commande"],
     ["editors", "Editors", "Éditeurs"],
     ["oracle", "Oracle", "Oracle"],
+    ["workflows", "Workflows", "Workflows"],
     ["runs", "Interrupted turns", "Tours interrompus"],
     ["tracing", "Tracing", "Traçage"],
     ["documents", "Your documents", "Vos documents"],

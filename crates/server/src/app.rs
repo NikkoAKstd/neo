@@ -925,6 +925,14 @@ impl AppState {
                 sub.bind_fan_out(&service);
                 registry.register(Box::new(crate::fan_out::FanOutTool::new(service)));
             }
+            if config.delegation.workflow.enabled {
+                let service = Arc::new(crate::workflow::WorkflowService::new(
+                    sub.clone(),
+                    config.delegation.workflow.clone(),
+                ));
+                sub.bind_workflows(&service);
+                registry.register(Box::new(crate::workflow::WorkflowTool::new(service)));
+            }
             subagents = Some(sub);
             if config.code.enabled {
                 registry.register(Box::new(crate::code::tool::CodeRemoteTool::new(
