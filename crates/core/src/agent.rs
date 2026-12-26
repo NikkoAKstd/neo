@@ -775,6 +775,8 @@ pub struct Agent {
     max_rounds: usize,
     /// Wait and retry a model call the provider rate limited ([`Agent::with_rate_limit_retry`]).
     rate_retry: bool,
+    /// Retries and longest wait of [`Agent::with_rate_limit_retry`].
+    rate_bounds: (u32, u32),
     /// A sub-agent ([`Agent::fork`]): the tools of [`forbidden_for_child`]
     /// are refused by name.
     child: bool,
@@ -1044,13 +1046,14 @@ impl ToolHost for NestedHost {
     }
 }
 
-/// Retries of a model call after a rate limit (HTTP 429), and the longest wait accepted for one.
+/// Retries of a model call after a rate limit (HTTP 429), and the longest wait accepted for one, unless
+/// [`Agent::with_rate_limit_bounds`] says otherwise.
 pub const RATE_LIMIT_RETRIES: u32 = 2;
 pub const RATE_LIMIT_MAX_WAIT_S: u32 = 30;
 
 /// How long to wait before trying again after `e`, or `None` when it is not a rate limit or the
 /// wait is too long. The provider's `Retry-After` wins; else 5 s, then 15 s.
-fn rate_limit_wait(e: &LlmError, attempt: u32) -> Option<u32> {
+fn rate_limit_wait(e: &LlmError, attempt: u32, max_wait_s: u32) -> Option<u32> {
     let wait = match e {
         LlmError::Throttled { retry_after_s } => *retry_after_s,
         LlmError::Status {
@@ -1065,7 +1068,7 @@ fn rate_limit_wait(e: &LlmError, attempt: u32) -> Option<u32> {
         }
         _ => return None,
     };
-    (wait <= RATE_LIMIT_MAX_WAIT_S).then_some(wait.max(1))
+    (wait <= max_wait_s).then_some(wait.max(1))
 }
 
 fn describe(e: &LlmError) -> String {
@@ -1155,6 +1158,7 @@ impl Agent {
             tool_cancel_grace: TOOL_CANCEL_GRACE,
             max_rounds: MAX_TOOL_ROUNDS,
             rate_retry: false,
+            rate_bounds: (RATE_LIMIT_RETRIES, RATE_LIMIT_MAX_WAIT_S),
             child: false,
             dynamic: None,
             llm_gate: None,
@@ -1597,6 +1601,7 @@ impl Agent {
             // Not inherited: a child's in-memory history is sized for the default budget.
             max_rounds: MAX_TOOL_ROUNDS,
             rate_retry: false,
+            rate_bounds: self.rate_bounds,
             child: true,
             dynamic: self.dynamic.clone(),
             llm_gate: None,
@@ -1733,7 +1738,14 @@ impl Agent {
         self
     }
 
-    /// Waits and tries again (up to [`RATE_LIMIT_RETRIES`] times, [`RATE_LIMIT_MAX_WAIT_S`] at most
+    /// How many times a rate limited call is tried again, and the longest wait accepted for one, in
+    /// seconds (`fallback.rate_limit_retries`, `fallback.rate_limit_max_wait_secs`).
+    pub fn with_rate_limit_bounds(mut self, retries: u32, max_wait_s: u32) -> Agent {
+        self.rate_bounds = (retries, max_wait_s);
+        self
+    }
+
+    /// Waits and tries again (up to [`RATE_LIMIT_RETRIES`] times, [`RATE_LIMIT_MAX_WAIT_S`] at most by default
     /// each) when the provider rate limits a model call, telling the host through
     /// [`AgentEvent::RateLimited`]. Off by default; not inherited by the children.
     pub fn with_rate_limit_retry(mut self, on: bool) -> Agent {
@@ -2588,8 +2600,8 @@ impl Agent {
                 r = self.llm.stream_routed(req.clone(), &ctx) => r,
             };
             let wait = match &r {
-                Err(e) if self.rate_retry && attempt < RATE_LIMIT_RETRIES => {
-                    rate_limit_wait(e, attempt)
+                Err(e) if self.rate_retry && attempt < self.rate_bounds.0 => {
+                    rate_limit_wait(e, attempt, self.rate_bounds.1)
                 }
                 _ => None,
             };
@@ -2598,7 +2610,7 @@ impl Agent {
             let ev = AgentEvent::RateLimited {
                 retry_in_s: wait,
                 attempt,
-                max: RATE_LIMIT_RETRIES,
+                max: self.rate_bounds.0,
             };
             if let Sent::Stop = Self::send(events, cancel, ev).await {
                 break None;
@@ -3812,17 +3824,29 @@ mod rate_limit_tests {
     #[test]
     fn the_wait_follows_retry_after_and_is_capped() {
         let throttled = |s| LlmError::Throttled { retry_after_s: s };
-        assert_eq!(rate_limit_wait(&throttled(7), 0), Some(7));
-        assert_eq!(rate_limit_wait(&throttled(0), 0), Some(1));
-        assert_eq!(rate_limit_wait(&throttled(31), 0), None);
+        assert_eq!(
+            rate_limit_wait(&throttled(7), 0, RATE_LIMIT_MAX_WAIT_S),
+            Some(7)
+        );
+        assert_eq!(
+            rate_limit_wait(&throttled(0), 0, RATE_LIMIT_MAX_WAIT_S),
+            Some(1)
+        );
+        assert_eq!(
+            rate_limit_wait(&throttled(31), 0, RATE_LIMIT_MAX_WAIT_S),
+            None
+        );
         let plain = LlmError::Status {
             code: 429,
             class: ErrorClass::RateLimited,
             detail: Default::default(),
         };
-        assert_eq!(rate_limit_wait(&plain, 0), Some(5));
-        assert_eq!(rate_limit_wait(&plain, 1), Some(15));
-        assert_eq!(rate_limit_wait(&LlmError::Truncated, 0), None);
+        assert_eq!(rate_limit_wait(&plain, 0, RATE_LIMIT_MAX_WAIT_S), Some(5));
+        assert_eq!(rate_limit_wait(&plain, 1, RATE_LIMIT_MAX_WAIT_S), Some(15));
+        assert_eq!(
+            rate_limit_wait(&LlmError::Truncated, 0, RATE_LIMIT_MAX_WAIT_S),
+            None
+        );
     }
 
     #[test]

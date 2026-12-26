@@ -20,6 +20,7 @@ function open(args = [], editor = {}) {
     readFile: async (p) => fs.readFileSync(p, "utf8"),
     writeFile: async (p, t) => fs.writeFileSync(p, t),
     permission: async (_s, _c, options) => options[0].optionId,
+    ask: async (_s, q) => (q.choices.length ? q.choices.join(", ") : undefined),
     update: (_s, u) => seen.updates.push(u),
     output: (_t, text) => (seen.output += text),
     log: (t) => (seen.log += t),
@@ -48,6 +49,10 @@ test("files, permission and terminal go through the editor", async () => {
   assert.equal(r.got.outside.code, -32602);
   assert.equal(r.got.above.code, -32602);
   assert.equal(r.got.unknown.code, -32601);
+  // Questions of neo are announced, answered or skipped.
+  assert.equal(r.got.client._meta.neo.ask, true);
+  assert.deepEqual(r.got.answered, { answer: "a, b" });
+  assert.deepEqual(r.got.skipped, { outcome: "cancelled" });
   agent.stop();
 });
 

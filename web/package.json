@@ -2,7 +2,7 @@
   "name": "neo-web",
   "version": "0.1.0",
   "private": true,
-  "description": "Interface web de neo : WebApp et mode CLI (export statique servi par neo-server)",
+  "description": "Interface web de neo : WebApp (export statique servi par neo-server)",
   "scripts": {
     "dev": "next dev",
     "build": "node scripts/build.mjs",

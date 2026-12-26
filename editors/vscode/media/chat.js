@@ -4,7 +4,7 @@
 
   const vscode = acquireVsCodeApi();
   const $ = (id) => document.getElementById(id);
-  const feed = $("feed"), text = $("text"), go = $("go"), slash = $("slash"), pieces = $("pieces");
+  const feed = $("feed"), text = $("text"), go = $("go"), slash = $("slash"), pieces = $("pieces"), usage = $("usage");
   const post = (type, more) => vscode.postMessage({ type, ...more });
 
   let state = { modes: null, configOptions: [], commands: [], image: false, pieces: [] };
@@ -20,6 +20,30 @@
     const e = document.createElement(tag);
     if (cls) e.className = cls;
     if (content !== undefined) e.textContent = content;
+    return e;
+  }
+
+  // Drawn here, in the colour of the text: nothing to load, nothing the policy of the page would refuse.
+  const ICONS = {
+    check: "M3 8.5 6.5 12 13 4.5",
+    cross: "M4 4l8 8M12 4l-8 8",
+    chevron: "M6 3.5 10.5 8 6 12.5",
+    send: "M8 13V3M3.5 7.5 8 3l4.5 4.5",
+    stop: "M4.5 4.5h7v7h-7z",
+    todo: "M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11z",
+    doing: "M8 2.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zM8 6a2 2 0 1 1 0 4 2 2 0 0 1 0-4z",
+    agents: "M2.5 2.5h4v4h-4zM9.5 2.5h4v4h-4zM2.5 9.5h4v4h-4zM9.5 9.5h4v4h-4z",
+  };
+
+  function svg(tag, attributes) {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
+    return e;
+  }
+
+  function icon(name) {
+    const e = svg("svg", { viewBox: "0 0 16 16", class: `icon i-${name}`, "aria-hidden": "true", focusable: "false" });
+    e.append(svg("path", { d: ICONS[name] }));
     return e;
   }
 
@@ -40,24 +64,43 @@
 
   // -------------------------------------------------------------- the feed
 
+  const STARTS = [
+    ["/review", "Review my changes"],
+    ["/init", "Write an AGENTS.md for this folder"],
+    ["/doctor", "Check the setup"],
+  ];
+
+  const matrix = () => (state.configOptions ?? []).find((o) => o.id === "matrix");
+
   function welcome() {
     const w = el("section", "welcome");
-    w.append(el("h2", "", "Neo"), el("p", "", "Ask for a change, a review or an explanation of this folder. Neo asks before it edits a file or runs a command."));
-    const list = el("ul");
-    for (const [what, how] of [["/review", "has your changes reviewed"], ["/init", "writes an AGENTS.md"], ["/doctor", "checks the setup"]]) {
-      const li = el("li");
-      li.append(button(what, "link", () => { text.value = `${what} `; text.focus(); grow(); }), ` ${how}`);
-      list.append(li);
-    }
-    w.append(list);
+    w.append(el("h2", "", "What should neo do here?"), el("p", "", "It reads this folder, and asks before it edits a file or runs a command."));
+    w.append(el("div", "starts"));
     feed.append(w);
+    drawStarts();
+  }
+
+  /** What an empty conversation offers; Matrix mode only when this neo has it. */
+  function drawStarts() {
+    const list = feed.querySelector(".welcome .starts");
+    if (!list) return;
+    const start = (what, how, run) => {
+      const b = button("", "start", run);
+      b.append(el("span", "what", what), el("span", "how", how));
+      return b;
+    };
+    const all = STARTS.map(([what, how]) => start(what, how, () => { text.value = `${what} `; text.focus(); grow(); }));
+    const m = matrix();
+    if (m && m.currentValue !== "on")
+      all.push(start("Matrix mode", "Spread a large job over many agents", () => { post("option", { id: m.id, value: "on" }); text.focus(); }));
+    list.replaceChildren(...all);
   }
 
   function reset() {
     calls = new Map(); outputs = new Map(); early = new Map();
     stream = undefined; plan = undefined;
     feed.replaceChildren();
-    $("usage").textContent = "";
+    usage.textContent = "";
     welcome();
   }
 
@@ -73,7 +116,9 @@
       let node, body;
       if (kind === "thought") {
         node = el("details", "thought");
-        node.append(el("summary", "", "Thinking"), (body = el("div", "raw")));
+        const summary = el("summary");
+        summary.append(icon("chevron"), "Thinking");
+        node.append(summary, (body = el("div", "raw")));
       } else node = body = el("div", kind);
       append(node);
       stream = { kind, body, raw: "" };
@@ -103,15 +148,18 @@
   function problem(m) {
     const node = append(el("div", "problem"));
     node.setAttribute("role", "alert");
-    node.append(el("p", "raw", m.text));
+    node.append(el("div", "text"));
+    node.firstChild.append(neoMarkdown(document, m.text));
     if (m.action) node.append(button(m.action.title, "", () => post("command", { command: m.action.command })));
   }
 
   function showPlan(entries) {
     if (!plan?.isConnected) plan = append(el("ul", "plan"));
-    const mark = { completed: "✓", in_progress: "▸", pending: "○" };
+    const mark = { completed: "check", in_progress: "doing", pending: "todo" };
     plan.replaceChildren(...entries.map((e) => {
-      const li = el("li", e.status, `${mark[e.status] ?? "○"} ${e.content}`);
+      const li = el("li", e.status);
+      li.setAttribute("aria-label", `${e.content}, ${e.status.replace("_", " ")}`);
+      li.append(icon(mark[e.status] ?? "todo"), el("span", "", e.content));
       return li;
     }));
   }
@@ -197,7 +245,7 @@
       const node = el("details", "call");
       const summary = el("summary"), body = el("div", "body");
       const status = el("span", "status"), title = el("span", "title");
-      summary.append(status, title);
+      summary.append(status, title, icon("chevron"));
       node.append(summary, body);
       c = { node, body, status, title };
       calls.set(u.toolCallId, c);
@@ -206,15 +254,102 @@
     if (u.title) c.title.textContent = u.title;
     if (u.status) {
       c.node.dataset.status = u.status;
-      c.status.textContent = { completed: "✓", failed: "✗" }[u.status] ?? "";
+      const mark = { completed: "check", failed: "cross" }[u.status];
+      c.status.replaceChildren(...(mark ? [icon(mark)] : []));
       c.status.setAttribute("aria-label", u.status.replace("_", " "));
     }
-    if (u.content) {
+    const fan = u._meta?.neo?.fanOut;
+    if (fan) {
+      c.node.classList.add("fan");
+      c.body.replaceChildren(dispersion(fan));
+      c.node.open = true;
+    } else if (u.content) {
       c.body.replaceChildren(...content(u.content));
       // A change and a running command are to be seen; a file that was read is not.
       if (u.content.some((x) => x.type !== "content")) c.node.open = true;
     }
     c.node.classList.toggle("empty", !c.body.childElementCount);
+  }
+
+  // -------------------------------------------------------------- the fan-out
+
+  const STATE = { completed: "done", running: "running", queued: "queued" };
+  const CELL = 8, GAP = 2;
+
+  /** One square per agent, as many to a line as the card holds. */
+  function squares(agents) {
+    const across = 24;
+    const lines = Math.max(1, Math.ceil(agents.length / across));
+    const width = across * (CELL + GAP) - GAP, height = lines * (CELL + GAP) - GAP;
+    const box = svg("svg", { class: "squares", width, height, viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" });
+    agents.forEach((a, i) =>
+      box.append(svg("rect", { class: STATE[a] ?? "missed", x: (i % across) * (CELL + GAP), y: Math.floor(i / across) * (CELL + GAP), width: CELL, height: CELL, rx: 2 })),
+    );
+    return box;
+  }
+
+  function spent(seconds, tokens) {
+    const time = seconds < 60 ? `${Math.round(seconds)}s` : `${Math.floor(seconds / 60)}m${String(Math.round(seconds % 60)).padStart(2, "0")}s`;
+    return tokens >= 1000 ? `${time}, ${Math.round(tokens / 1000)}k tokens` : time;
+  }
+
+  function dispersion(fan) {
+    const box = el("div", "phases");
+    let working = 0;
+    for (const p of fan.phases) {
+      const of = (s) => p.agents.filter((a) => a === s).length;
+      const done = of("completed"), missed = p.agents.length - done - of("running") - of("queued");
+      working += of("running");
+      const row = el("div", "phase");
+      const head = el("div", "head");
+      head.append(el("span", "name", p.name), el("span", "count", !p.agents.length ? "to come" : missed ? `${done}/${p.agents.length}, ${missed} failed` : `${done}/${p.agents.length}`));
+      row.append(head);
+      if (p.agents.length) row.append(squares(p.agents));
+      box.append(row);
+    }
+    const state = { running: `${working} working`, paused: "paused", completed: "finished", stopped: "stopped", failed: "failed" }[fan.status] ?? fan.status;
+    box.append(el("div", "foot", `${state}, ${spent(fan.seconds ?? 0, fan.tokens ?? 0)}`));
+    return box;
+  }
+
+  // -------------------------------------------------------------- the questions
+
+  /** A question with free text, one choice or several. */
+  function question(m) {
+    const node = append(el("form", "ask"));
+    node.id = m.id;
+    node.setAttribute("aria-label", "Neo asks");
+    node.append(el("p", "raw title", m.question));
+    const choices = m.choices ?? [];
+    const boxes = choices.map((c) => {
+      const label = el("label", "choice");
+      const input = el("input");
+      input.type = m.multiSelect ? "checkbox" : "radio";
+      input.name = `${m.id}-choice`;
+      input.value = c;
+      label.append(input, el("span", "", c));
+      node.append(label);
+      return input;
+    });
+    const free = el("textarea", "free");
+    free.rows = 2;
+    free.placeholder = choices.length ? "Or write your own answer" : "Your answer";
+    free.setAttribute("aria-label", "Your answer");
+    node.append(free);
+    const answer = () => free.value.trim() || boxes.filter((b) => b.checked).map((b) => b.value).join(", ");
+    const row = node.appendChild(el("div", "row"));
+    const send = el("button", "", "Answer");
+    send.type = "submit";
+    send.disabled = true;
+    row.append(send, button("Skip", "quiet", () => post("reply", { id: m.id })));
+    node.addEventListener("input", () => (send.disabled = !answer()));
+    node.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (answer()) post("reply", { id: m.id, answer: answer() });
+    });
+    free.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); node.requestSubmit(); }
+    });
   }
 
   function ask(m) {
@@ -261,15 +396,34 @@
     return s;
   }
 
+  /** Matrix mode: a switch of its own, not one more list to open. */
+  function toggle(o) {
+    const on = o.currentValue === "on";
+    const b = button("", "toggle", () => post("option", { id: o.id, value: on ? "off" : "on" }));
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-checked", String(on));
+    b.title = o.description ?? o.name;
+    b.append(icon("agents"), el("span", "", o.name.replace(/ mode$/, "")));
+    return b;
+  }
+
   function drawState() {
     const all = [];
     const m = state.modes;
     if (m) all.push(select("Mode", m.currentModeId, m.availableModes.map((x) => [x.id, x.name, x.description]), (value) => post("mode", { value })));
     for (const o of state.configOptions ?? []) {
       if (o.type !== "select") continue;
+      if (o.id === "matrix") {
+        all.push(toggle(o));
+        continue;
+      }
       all.push(select(o.name, o.currentValue, o.options.map((x) => [x.value, o.id === "effort" ? `effort ${x.name}` : x.name, x.description]), (value) => post("option", { id: o.id, value })));
     }
-    $("choices").replaceChildren(...all);
+    const held = document.activeElement?.closest?.("#choices") && document.activeElement.getAttribute("role");
+    // How full the context is flows with the settings: a column of its own would crowd a narrow side bar.
+    $("choices").replaceChildren(...all, usage);
+    if (held === "switch") $("choices").querySelector("[role=switch]")?.focus();
+    drawStarts();
     drawPieces();
   }
 
@@ -290,7 +444,10 @@
 
   function drawBusy() {
     document.body.classList.toggle("busy", busy);
-    go.textContent = busy ? "Stop" : "Send";
+    const label = busy ? "Stop" : "Send";
+    go.replaceChildren(icon(busy ? "stop" : "send"), el("span", "sr", label));
+    go.title = busy ? "Stop (Esc)" : "Send (Enter)";
+    $("working").hidden = !busy;
   }
 
   function grow() {
@@ -324,7 +481,7 @@
       const o = el("div", "option");
       o.setAttribute("role", "option");
       o.setAttribute("aria-selected", String(i === at));
-      o.append(el("b", "", `/${c.name}`), ` ${c.input?.hint ?? ""} `, el("span", "about", c.description));
+      o.append(el("b", "", `/${c.name}`), ` ${c.input?.hint ?? ""}`, el("span", "about", c.description));
       o.addEventListener("mousedown", (e) => { e.preventDefault(); at = i; pickSlash(); });
       return o;
     }));
@@ -386,8 +543,8 @@
       case "focus": return text.focus();
       case "usage": {
         const n = m.size ? `${Math.round((m.used / m.size) * 100)}%` : "";
-        $("usage").textContent = n;
-        $("usage").title = n && `${n} of the context is used`;
+        usage.textContent = n;
+        usage.title = n && `${n} of the context is used`;
         return;
       }
       case "answered": return document.getElementById(m.id)?.remove();
@@ -396,10 +553,12 @@
       if (m.type === "user") user(m);
       else if (m.type === "problem") problem(m);
       else if (m.type === "ask") ask(m);
+      else if (m.type === "question") question(m);
       else if (m.type === "output") output(m);
       else if (m.type === "update") update(m.update);
       else if (m.type === "end") { stream = undefined; plan = undefined; if (m.note) append(el("div", "note", m.note)); }
     });
   });
+  drawBusy();
   post("ready");
 })();

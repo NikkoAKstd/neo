@@ -105,8 +105,8 @@ pub use turn::{auto_title, BackgroundTurn};
 
 /// Sessions kept in memory at once.
 pub const REGISTRY_CAP: usize = 256;
-/// Turns running at once, process-wide.
-pub const MAX_CONCURRENT_TURNS: usize = 2;
+/// Turns running at once, process-wide, unless `tools.max_concurrent_turns` says otherwise.
+pub const MAX_CONCURRENT_TURNS: usize = neo_store::config::DEFAULT_MAX_CONCURRENT_TURNS;
 /// Longest accepted title, in bytes.
 pub const MAX_TITLE_BYTES: usize = 256;
 /// Longest accepted session id, in bytes (stored ids are 22 bytes).
@@ -400,7 +400,7 @@ pub struct SessionLayer {
     /// The sub-agents of the sessions (`None`: no `delegate_task`).
     pub subagents: Option<Arc<crate::subagents::SubagentRegistry>>,
     /// A front-end that runs the turns itself (the terminal): results of sub-agents go there.
-    local: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<crate::subagents::LocalEvent>>,
+    local: std::sync::OnceLock<crate::subagents::LocalSink>,
     /// Names of the tools the agent has registered (`None`: not limited).
     registered_tools: Option<Vec<String>>,
     /// Sessions in plan mode (read-only tools until the user approves a plan); the agent's own set.
@@ -448,7 +448,8 @@ const COLD_START_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl SessionLayer {
     pub fn new(store: Store, config: &Config, agent: Arc<Agent>) -> SessionLayer {
-        SessionLayer::with_limits(store, config, agent, REGISTRY_CAP, MAX_CONCURRENT_TURNS)
+        let turns = config.tools.max_concurrent_turns;
+        SessionLayer::with_limits(store, config, agent, REGISTRY_CAP, turns)
     }
 
     pub fn with_limits(
@@ -1257,13 +1258,15 @@ impl SessionLayer {
 
     /// Sends the results of sub-agents to a front-end that runs the turns itself, instead of starting
     /// turns here. Once.
-    pub fn set_local(&self, to: tokio::sync::mpsc::UnboundedSender<crate::subagents::LocalEvent>) {
+    /// `to` is called at once, on the thread that reports: a report is in its hands before its work
+    /// stops being awaited. It answers whether it took the event.
+    pub fn set_local(&self, to: crate::subagents::LocalSink) {
         let _ = self.local.set(to);
     }
 
     /// `false`: no local front-end, nothing was sent.
     pub(crate) fn local_send(&self, event: impl FnOnce() -> crate::subagents::LocalEvent) -> bool {
-        self.local.get().is_some_and(|to| to.send(event()).is_ok())
+        self.local.get().is_some_and(|to| to(event()))
     }
 
     /// The workflows (`None`: tools off, or `delegation.workflow.enabled: false`).

@@ -263,6 +263,8 @@ fallback:
   on: [rate_limit, server_error, timeout, network]
   cooldown_secs: 30     # un modèle qui vient d'échouer est évité ce temps (0..=600 ; 0 : jamais évité)
   max_switches: 4       # bascules au plus par appel (0..=4 ; 0 : jamais de bascule)
+  rate_limit_retries: 2 # réponse 429 : nombre de nouveaux essais du tour (0..=10)
+  rate_limit_max_wait_secs: 30  # attente la plus longue acceptée avant un essai (1..=600)
 
 # --- Quel modèle sert quel USAGE. Chaque valeur est un ALIAS déclaré dans `models`
 #     (jamais une URL ni un provider libre). null : l'ordre habituel s'applique. Redémarrage
@@ -431,6 +433,7 @@ tools:
   # en cours de conversation (cache de prompt). Redémarrage nécessaire.
   lazy: [artifact_live, cronjob_manage, interview, session_search, send_message, skill_create, skill_manage]
   max_turn_s: 1800                      # 60..=14400 : durée maximale d'un tour, en secondes
+  max_concurrent_turns: 2               # 1..=8 : tours en même temps sur tout le serveur
   envs: true                            # Python (venv) et Node (npm prefix) PAR PROFIL ET PROJET, jamais par session ; l'installation reste tools.packages
   code_state: true                      # execute_code garde variables, imports, fonctions et classes d'un appel au suivant (reset les oublie)
   mcp_code_mode: false                  # Code Mode MCP : un script execute_code appelle les outils MCP de la session via neo_tools.mcp_call("mcp__serveur__outil", **args) ; chaque appel garde sa carte d'approbation (« via execute_code »)
@@ -540,6 +543,9 @@ media:
 delegation:
   max_children: 3                       # simultanés par session, 1..=5
   max_rounds: 50                        # tours d'outils par sous-agent, 1..=200
+  child_timeout_s: 600                  # durée maximale d'un sous-agent (mode Matrix compris), en secondes, 60..=14400 ; plancher de config
+  llm_concurrency: 2                    # appels au modèle des sous-agents en même temps, 1..=16 ; plancher de config
+  explore_rounds: 25                    # tours d'outils d'un explore, 1..=200 (jamais plus que max_rounds) ; plancher de config
   fallback: false                       # un sous-agent sur un modèle moins cher (routing.delegation, model: d'un agent) qui échoue ou boucle est relancé UNE fois sur le modèle du parent ; plancher de config
   worktrees: false                      # un sous-agent peut avoir son worktree git (worktree: true ; carte à chaque appel ; plancher de config)
   # Mode Matrix : l'outil `fan_out` disperse un travail entre beaucoup de sous-agents. Il ne s'offre à l'agent que dans une

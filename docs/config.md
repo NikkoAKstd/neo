@@ -296,6 +296,7 @@ There is no `kind` per vendor, only a generic mechanism.
 | `approval_timeout_s` | `u32` | `300` | Time to answer a card (10..600) |
 | `max_rounds` | `usize` | `50` | Tool rounds at most per turn (1..200) |
 | `max_turn_s` | `u64` | `1800` | Maximum duration of a turn (s) before it is cancelled ("turn exceeded the maximum duration"), 60..14400: a protection, not a constraint. The time spent waiting for an approval counts. Applied when the server restarts |
+| `max_concurrent_turns` | `usize` | `2` | Turns running at once on the whole server (1..8): the chat, the Kanban, scheduled jobs and rooms share these slots, a person's message first. Applied when the server restarts |
 | `shell.timeout_s` | `u32` | `60` | Time limit of a shell command (1..300) |
 | `shell.compact_output` | `bool` | `true` | Shortens the output of common commands (tests, builds, git…) before the model reads it, with rtk when it is installed. See [compact-output.md](administration/compact-output.md) |
 | `code_intel.enabled` | `bool` | `false` | Offers `code_intel`: where a name is defined or used, and syntax errors, from an index of the code. Read-only. See [code-intelligence.md](code-intelligence.md) |
@@ -499,7 +500,7 @@ The table (`crates/core/src/effort_table.rs`) comes from [models.dev](https://mo
 
 `xhigh` and `max` are only sent if you choose them: they do not count in the scale of the last four lines. When the middle or the lowest level can only be `high`, neo sends `none` if the model accepts it (example: `none`, `high`, `xhigh`). Unknown levels: `low` without a choice, otherwise the level requested, capped at `high`. A provider that refuses an effort you did not choose (400 or 422) receives the request without it. Nothing is sent to a model the catalog says has no reasoning.
 
-**Anthropic's API.** The effort goes in `output_config.effort`, only when the levels are known; at `xhigh` and `max`, the answer can reach 64,000 tokens instead of 16,384, because thinking counts in it. Anthropic's OpenAI-compatible address ignores the effort: prefer `kind: anthropic-messages`.
+**Anthropic's API.** The effort goes in `output_config.effort`, only when the levels are known; at `xhigh` and `max`, the answer can reach 64,000 tokens instead of 16,384, because thinking counts in it. A `max_output_tokens` declared on the model (Settings → Models) replaces both values. Anthropic's OpenAI-compatible address ignores the effort: prefer `kind: anthropic-messages`.
 
 **External harnesses.** The level you choose is passed to the program (`--effort` for Claude Code, `model_reasoning_effort` for Codex, `--variant` for OpenCode, `--reasoning-effort` for Copilot). Without a choice, or without known levels, nothing is passed: it keeps its own setting. Codex's `ultra` and `persistent` modes are not offered: they change its way of working, not only the effort; put them in `args` if needed.
 
@@ -554,12 +555,27 @@ Never for a scheduled task or a hidden turn, nor for a conversation served by an
 
 **Secrets of an environment.** They are in the same vault, one per variable, and require `security.redact_tool_output: true`. Rules and limits: [web.md](web.md#code-mode--working-on-a-github-or-gitlab-repository).
 
+### `fallback` — Fallback models and rate limits
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `on` | `[String]` | `[rate_limit, server_error, timeout, network]` | Failures that switch to a model's `fallbacks` (also `auth`, `context_exceeded`). `[]`: never |
+| `cooldown_secs` | `u64` | `30` | A model that just failed is avoided for this long (0..600) |
+| `max_switches` | `usize` | `4` | Switches at most per call (0..4) |
+| `rate_limit_retries` | `u32` | `2` | When the provider answers "too many requests" (429) and no fallback took over, how many times the turn waits and tries again (0..10) |
+| `rate_limit_max_wait_secs` | `u32` | `30` | Longest wait accepted before such a try (1..600): a longer `Retry-After` ends the turn with the error |
+
+Config floor. Applied when the server restarts.
+
 ### `delegation` — Sub-agents
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
 | `max_children` | `u8` | `3` | Sub-agents running in parallel at most (1..5) |
 | `max_rounds` | `usize` | `50` | Tool rounds at most per sub-agent (1..200) |
+| `child_timeout_s` | `u64` | `600` | Longest a sub-agent may run, in seconds (60..14400), Matrix mode's included: beyond that it is stopped. Config floor (cost). Restart required |
+| `llm_concurrency` | `usize` | `2` | Model calls sub-agents make at once, on the whole server (1..16); Matrix mode has its own limit, `fan_out.concurrency`. Time spent waiting counts in `child_timeout_s`. Config floor (cost). Restart required |
+| `explore_rounds` | `usize` | `25` | Tool rounds of one `explore` (1..200), never above `max_rounds`. Config floor (cost). Restart required |
 | `worktrees` | `bool` | `false` | A sub-agent can work in its own Git copy (*worktree*), with a card each time. Configuration floor |
 | `fallback` | `bool` | `false` | A sub-agent on a model **cheaper** than its parent's (`routing.delegation`, a custom agent's `model:`) that **fails** (model error) or **loops** (reaches `max_rounds`) is started again **once** on the parent's model, from the same task. Its tokens count at each model's price (budget and Spending widget); not for a sub-agent with a worktree; never after an interruption or a timeout. Configuration floor (costs) |
 | `fan_out.enabled` | `bool` | `true` | Offers **Matrix mode** (see below). `false`: it disappears from the web interface, the CLI and the tools |

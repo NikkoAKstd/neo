@@ -828,7 +828,7 @@ async fn converse(
             let root = tracing.as_ref().and_then(|t| t.begin_turn(&sid, None));
             let turn = match &report {
                 None => chat.run_events(message, cancel.clone(), &mut on).await,
-                Some(text) => chat.run_report(text, cancel.clone(), &mut on).await,
+                Some(text) => chat.follow(text, cancel.clone(), &mut on).await,
             };
             let problem = match turn {
                 Ok(Ok(TurnOutcome::Completed { .. })) => None,
@@ -848,7 +848,8 @@ async fn converse(
             if problem.is_some() {
                 return problem;
             }
-            report = chat.next_report(cancel).await;
+            // Nothing to show while the sub-agents work.
+            report = chat.wait_report(cancel, &mut |_| {}).await;
             if report.is_none() {
                 break;
             }

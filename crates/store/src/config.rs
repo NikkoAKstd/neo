@@ -721,6 +721,11 @@ pub struct FallbackConfig {
     pub cooldown_secs: u64,
     /// Bascules au plus par appel (0..=4 ; 0 : jamais de bascule).
     pub max_switches: usize,
+    /// Nouveaux essais d'un tour quand le provider répond « trop de requêtes » (429), 0..=10 (défaut 2).
+    pub rate_limit_retries: u32,
+    /// Attente la plus longue acceptée avant un de ces essais, en secondes, 1..=600 (défaut 30) : un
+    /// `Retry-After` plus long arrête le tour avec l'erreur.
+    pub rate_limit_max_wait_secs: u32,
 }
 
 impl Default for FallbackConfig {
@@ -732,6 +737,8 @@ impl Default for FallbackConfig {
                 .collect(),
             cooldown_secs: neo_core::llm::DEFAULT_COOLDOWN.as_secs(),
             max_switches: MAX_FALLBACKS,
+            rate_limit_retries: neo_core::RATE_LIMIT_RETRIES,
+            rate_limit_max_wait_secs: neo_core::RATE_LIMIT_MAX_WAIT_S,
         }
     }
 }
@@ -765,6 +772,16 @@ impl FallbackConfig {
         if self.cooldown_secs > neo_core::llm::MAX_COOLDOWN.as_secs() {
             return Err(ConfigError::Invalid(
                 "fallback.cooldown_secs must be in 0..=600".into(),
+            ));
+        }
+        if self.rate_limit_retries > 10 {
+            return Err(ConfigError::Invalid(
+                "fallback.rate_limit_retries must be in 0..=10".into(),
+            ));
+        }
+        if !(1..=600).contains(&self.rate_limit_max_wait_secs) {
+            return Err(ConfigError::Invalid(
+                "fallback.rate_limit_max_wait_secs must be in 1..=600".into(),
             ));
         }
         if self.max_switches > MAX_FALLBACKS {
@@ -1662,6 +1679,9 @@ pub const SHELL_TIMEOUT_RANGE: std::ops::RangeInclusive<u64> = 1..=300;
 /// Default of `tools.max_rounds` (a sub-agent follows `delegation.max_rounds`).
 pub const DEFAULT_MAX_ROUNDS: usize = 50;
 pub const MAX_ROUNDS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
+/// Default and bounds of `tools.max_concurrent_turns`: turns running at once, process-wide.
+pub const DEFAULT_MAX_CONCURRENT_TURNS: usize = 2;
+pub const MAX_CONCURRENT_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=8;
 /// Default and bounds of `tools.max_turn_s`: the longest a turn may run, in seconds.
 pub const DEFAULT_MAX_TURN_S: u64 = 1800;
 pub const MAX_TURN_S_RANGE: std::ops::RangeInclusive<u64> = 60..=14_400;
@@ -1835,6 +1855,9 @@ pub struct ToolsSettings {
     /// Tool rounds (model replies whose calls are executed) per turn, 1..=200. Default 50. A sub-agent
     /// follows `delegation.max_rounds`.
     pub max_rounds: usize,
+    /// Turns running at once on the whole server, 1..=8 (default 2): the chat, the Kanban, the scheduled
+    /// jobs and the rooms share these slots, a person's message first.
+    pub max_concurrent_turns: usize,
     /// Longest a turn may run before it is cancelled with "turn exceeded the maximum duration",
     /// seconds (60..=14400). Default 1800 (30 min). Time waiting for an approval counts.
     pub max_turn_s: u64,
@@ -1905,6 +1928,7 @@ impl Default for ToolsSettings {
             root_profiles: Vec::new(),
             approval_timeout_s: 300,
             max_rounds: DEFAULT_MAX_ROUNDS,
+            max_concurrent_turns: DEFAULT_MAX_CONCURRENT_TURNS,
             max_turn_s: DEFAULT_MAX_TURN_S,
             shell: ShellToolSettings::default(),
             allow: ToolsAllow::default(),
@@ -2105,6 +2129,9 @@ impl ToolsSettings {
         }
         if !MAX_ROUNDS_RANGE.contains(&self.max_rounds) {
             return bad("tools.max_rounds must be in 1..=200".into());
+        }
+        if !MAX_CONCURRENT_TURNS_RANGE.contains(&self.max_concurrent_turns) {
+            return bad("tools.max_concurrent_turns must be in 1..=8".into());
         }
         if !MAX_TURN_S_RANGE.contains(&self.max_turn_s) {
             return bad("tools.max_turn_s must be in 60..=14400".into());
@@ -2423,6 +2450,14 @@ pub const MAX_CHILDREN_RANGE: std::ops::RangeInclusive<usize> = 1..=5;
 /// Allowed values of `delegation.max_rounds`, and its default.
 pub const CHILD_ROUNDS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
 pub const DEFAULT_CHILD_ROUNDS: usize = 50;
+/// Allowed values of `delegation.child_timeout_s`, and its default: the longest one child may run, in seconds.
+pub const CHILD_TIMEOUT_S_RANGE: std::ops::RangeInclusive<u64> = 60..=14_400;
+pub const DEFAULT_CHILD_TIMEOUT_S: u64 = 600;
+/// Default and bounds of `delegation.llm_concurrency`.
+pub const DEFAULT_CHILD_LLM_CONCURRENCY: usize = 2;
+pub const CHILD_LLM_CONCURRENCY_RANGE: std::ops::RangeInclusive<usize> = 1..=16;
+/// Default of `delegation.explore_rounds`.
+pub const DEFAULT_EXPLORE_ROUNDS: usize = 25;
 
 /// Sub-agent settings. Only the config file changes them: `config.set`
 /// never does.
@@ -2434,6 +2469,15 @@ pub struct DelegationSettings {
     pub max_children: usize,
     /// Tool rounds one child may run in its turn, 1..=200 (default 50).
     pub max_rounds: usize,
+    /// How long one child may run before it is stopped, in seconds, 60..=14400 (default 600): the
+    /// children of `delegate_task`, `explore` and of a fan-out. At the floor of the `config` tool.
+    pub child_timeout_s: u64,
+    /// Model calls the sub-agents of the whole server make at once, 1..=16 (default 2). A fan-out has its
+    /// own limit (`fan_out.concurrency`). At the floor of the `config` tool.
+    pub llm_concurrency: usize,
+    /// Tool rounds of one `explore`, 1..=200 (default 25), never above `max_rounds`. At the floor of the
+    /// `config` tool.
+    pub explore_rounds: usize,
     /// A `delegate_task` task may ask for its own git worktree (`worktree: true`): a branch
     /// `neo/<id>` and a folder `.neo-worktrees/<id>` in the repository the session works in,
     /// created by the tool daemon (no network, no push), with an approval card for the call. A clean
@@ -2456,6 +2500,9 @@ impl Default for DelegationSettings {
         Self {
             max_children: 3,
             max_rounds: DEFAULT_CHILD_ROUNDS,
+            child_timeout_s: DEFAULT_CHILD_TIMEOUT_S,
+            llm_concurrency: DEFAULT_CHILD_LLM_CONCURRENCY,
+            explore_rounds: DEFAULT_EXPLORE_ROUNDS,
             worktrees: false,
             fallback: false,
             fan_out: FanOutSettings::default(),
@@ -2474,6 +2521,21 @@ impl DelegationSettings {
         if !CHILD_ROUNDS_RANGE.contains(&self.max_rounds) {
             return Err(ConfigError::Invalid(
                 "delegation.max_rounds must be in 1..=200".into(),
+            ));
+        }
+        if !CHILD_TIMEOUT_S_RANGE.contains(&self.child_timeout_s) {
+            return Err(ConfigError::Invalid(
+                "delegation.child_timeout_s must be in 60..=14400".into(),
+            ));
+        }
+        if !CHILD_LLM_CONCURRENCY_RANGE.contains(&self.llm_concurrency) {
+            return Err(ConfigError::Invalid(
+                "delegation.llm_concurrency must be in 1..=16".into(),
+            ));
+        }
+        if !CHILD_ROUNDS_RANGE.contains(&self.explore_rounds) {
+            return Err(ConfigError::Invalid(
+                "delegation.explore_rounds must be in 1..=200".into(),
             ));
         }
         self.fan_out.validate()?;

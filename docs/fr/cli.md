@@ -438,7 +438,7 @@ Les outils (`shell_exec`, fichiers, web, `execute_code`) viennent du démon `neo
 ## Écarts et limites
 
 - **Pas de planificateur** : la CLI ne lance ni cron, ni dispatcher Kanban, ni curateur de skills (seul `neo-server` les pilote). Les outils `cronjob_manage` et Kanban écrivent dans la base ; un serveur lancé ensuite les exécute.
-- **Pas de plafond de tours** : le limiteur à 2 tours, la durée maximale d'un tour (30 minutes par défaut, `tools.max_turn_s`) et le watchdog mémoire du serveur ne s'appliquent pas (un seul tour à la fois, interruptible par Ctrl-C).
+- **Pas de plafond de tours** : la limite de tours simultanés (`tools.max_concurrent_turns`), la durée maximale d'un tour (30 minutes par défaut, `tools.max_turn_s`) et le watchdog mémoire du serveur ne s'appliquent pas (un seul tour à la fois, interruptible par Ctrl-C).
 - **Une seule voix par session** : ne pas écrire dans une même session depuis la CLI et l'app en même temps ; il n'y a pas de verrou entre les deux processus. Avec `--server`, la question ne se pose pas : c'est le serveur qui tient la conversation.
 - **Journal** : les lignes de journal du noyau (compression, secours de modèle, audit de `cli_run`) sortent sur stderr, comme le serveur.
 - **Historique de saisie** : les 1000 dernières lignes tapées dans le REPL sont gardées dans `<dossier Neo>/cli_history` (lisible par vous seul, 0600) et reviennent avec la flèche haut à la session suivante. Une ligne qui commence par une espace n'y est pas écrite ; les réponses aux cartes et les secrets n'y vont jamais. Supprimez le fichier pour l'oublier.

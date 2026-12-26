@@ -338,7 +338,7 @@ impl AppState {
                 &config,
                 agent.clone(),
                 interaction,
-                methods::MAX_CONCURRENT_TURNS,
+                config.tools.max_concurrent_turns,
             )
             .with_tools(tools)
             .with_local_tools(local)
@@ -1062,6 +1062,10 @@ impl AppState {
         .with_compaction_observer(crate::context::observer(Logger::stderr()))
         .with_max_tool_rounds(config.tools.max_rounds)
         .with_rate_limit_retry(true)
+        .with_rate_limit_bounds(
+            config.fallback.rate_limit_retries,
+            config.fallback.rate_limit_max_wait_secs,
+        )
         .with_taint(
             config.security.taint_policy(),
             config.security.taint_tools.clone(),
@@ -1343,11 +1347,13 @@ fn delegation_tools(
     place: crate::system_prompt::Place,
     worktrees: Option<Arc<dyn crate::subagents::Worktrees>>,
 ) -> Arc<SubagentRegistry> {
-    let sub = Arc::new(SubagentRegistry::new(
-        interaction,
-        config.delegation.max_children,
-    ));
+    let sub = Arc::new(
+        SubagentRegistry::new(interaction, config.delegation.max_children)
+            .with_llm_concurrency(config.delegation.llm_concurrency),
+    );
+    sub.set_explore_rounds(config.delegation.explore_rounds);
     sub.set_max_rounds(config.delegation.max_rounds);
+    sub.set_child_timeout(Duration::from_secs(config.delegation.child_timeout_s));
     sub.set_fallback(config.delegation.fallback);
     sub.bind_store(store.clone());
     sub.bind_agents(home.to_path_buf());
@@ -1623,6 +1629,7 @@ fn llm_client(config: &Config, home: &Path) -> ModelRouter {
                         .reasoning_levels
                         .map(|l| l.into_iter().map(|s| s.to_ascii_lowercase()).collect()),
                     fast_tier: m.fast_tier,
+                    max_output_tokens: m.max_output_tokens,
                 },
             )
         })
