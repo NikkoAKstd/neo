@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Err, useLoad } from "./common";
 import { Icon } from "../Icon";
@@ -49,7 +49,7 @@ export function BackupPanel() {
           </div>
           {last?.at ? (
             <div className="small">
-              {tr("Dernière sauvegarde")}{" "}{ago(last.at)} : <span className={last.outcome === "error" ? "error" : "t-ok"}>{last.outcome === "ok" ? tr("envoyée ({0} fichiers{1})", last.files, last.commit ? `, ${last.commit}` : "") : last.outcome === "unchanged" ? tr("rien de nouveau") : last.message}</span>
+              {tr("Dernière sauvegarde")}{" "}{ago(last.at)}{colon()}<span className={last.outcome === "error" ? "error" : "t-ok"}>{last.outcome === "ok" ? tr("envoyée ({0} fichiers{1})", last.files, last.commit ? `, ${last.commit}` : "") : last.outcome === "unchanged" ? tr("rien de nouveau") : last.message}</span>
             </div>
           ) : (
             <div className="muted small">{tr("Aucune sauvegarde depuis le démarrage.")}</div>

@@ -146,11 +146,11 @@ function Dialog({ p, onClose }: { p: Pending; onClose: (r: string | boolean | nu
             </label>
           )}
           <div className="card-actions">
-            <button type={p.kind === "prompt" ? "submit" : "button"} className={`btn ${p.kind === "confirm" && p.danger ? "danger" : "primary"}`} disabled={!valid} onClick={p.kind === "confirm" ? submit : undefined}>
-              {p.ok}
-            </button>
             <button type="button" className="btn" onClick={() => onClose(p.kind === "prompt" ? null : false)}>
               {tr("Annuler")}
+            </button>
+            <button type={p.kind === "prompt" ? "submit" : "button"} className={`btn ${p.kind === "confirm" && p.danger ? "danger" : "primary"}`} disabled={!valid} onClick={p.kind === "confirm" ? submit : undefined}>
+              {p.ok}
             </button>
           </div>
         </form>

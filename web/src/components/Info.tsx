@@ -31,9 +31,9 @@ export function Info({ about, children, text }: { about?: string; children: Reac
     const r = btn.current.getBoundingClientRect();
     const [w, h] = [pop.current.offsetWidth, pop.current.offsetHeight];
     const up = r.bottom + h + 14 > window.innerHeight && r.top > h + 14;
-    setPos({ top: up ? r.top - h - 6 : r.bottom + 6, left: Math.max(12, Math.min(window.innerWidth - w - 12, r.left - 12)) });
+    setPos({ top: up ? r.top - h - 6 : r.bottom + 6, left: Math.max(12, Math.min(window.innerWidth - w - 12, r.left - (text ? 0 : 12))) });
     pop.current.focus({ preventScroll: true });
-  }, [open]);
+  }, [open, text]);
 
   useEffect(() => {
     if (!open) return;

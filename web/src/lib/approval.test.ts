@@ -74,8 +74,8 @@ describe("file actions", () => {
 describe("describeApproval", () => {
   it("traduit aussi ce qui suit l'avertissement de contenu extérieur", () => {
     const shown = describeApproval("[untrusted content in context (web_search, web_fetch evil.example, +2 more)] use Calc on your own computer (mbp), with your accounts");
-    expect(shown).toBe("Attention : l'agent a déjà lu du contenu extérieur dans cette conversation (web_search, web_fetch evil.example, +2).\nSe servir de Calc sur votre ordinateur (mbp), avec vos comptes");
-    expect(describeApproval("[untrusted content in context (computer)] rm -rf")).toMatch(/^Attention : .+\nrm -rf$/);
+    expect(shown).toBe("Attention\u00a0: l'agent a déjà lu du contenu extérieur dans cette conversation (web_search, web_fetch evil.example, +2).\nSe servir de Calc sur votre ordinateur (mbp), avec vos comptes");
+    expect(describeApproval("[untrusted content in context (computer)] rm -rf")).toMatch(/^Attention\u00a0: .+\nrm -rf$/);
   });
   it("dit en français ce qui touche à l'ordinateur prêté", () => {
     expect(describeApproval("see the screen of your own computer: every window on it, except the ones neo hides")).toContain("Voir l'écran de votre ordinateur");
@@ -83,7 +83,7 @@ describe("describeApproval", () => {
   });
 
   it("puts the server's description in plain words and real line breaks", () => {
-    expect(describeApproval("Create or replace a file in the session workspace. Content starts with: un\\ndeux")).toBe("Début du contenu : un\ndeux");
+    expect(describeApproval("Create or replace a file in the session workspace. Content starts with: un\\ndeux")).toBe("Début du contenu\u00a0: un\ndeux");
     expect(describeApproval("Something else")).toBe("Something else");
   });
 });

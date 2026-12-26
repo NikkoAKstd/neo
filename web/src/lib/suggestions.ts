@@ -38,7 +38,7 @@ export function buildSuggestions(c: Context, max = 4): Suggestion[] {
   }
   const verb = c.task ? TASK_VERB[c.task.status] : undefined;
   if (c.task && verb) {
-    out.push({ id: "task", kind: "draft", label: `${verb} « ${short(c.task.title, 32)} »`, text: tr("{0} la tâche « {1} »", verb, c.task.title) });
+    out.push({ id: "task", kind: "draft", label: tr("{0} « {1} »", verb, short(c.task.title, 32)), text: tr("{0} la tâche « {1} »", verb, c.task.title) });
   }
   for (const g of GENERIC) {
     if (out.length >= max) break;

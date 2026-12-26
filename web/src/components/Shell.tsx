@@ -1,6 +1,6 @@
 "use client";
 
-import { tr, trn } from "@/lib/i18n";
+import { colon, tr, trn } from "@/lib/i18n";
 import { cronInbox, INBOX_SEEN_EVENT } from "@/lib/cron";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -83,7 +83,7 @@ function Health() {
   if (!h) return null;
   const short = h.level === "bad" ? tr("en échec") : tr("à voir");
   return (
-    <Link href="/settings/?tab=system" data-tour="health" className={`health ${h.level}`} title={h.text} aria-label={h.level === "ok" ? tr("Santé : {0}", h.text) : `${short} : ${h.text}`}>
+    <Link href="/settings/?tab=system" data-tour="health" className={`health ${h.level}`} title={h.text} aria-label={h.level === "ok" ? tr("Santé : {0}", h.text) : `${short}${colon()}${h.text}`}>
       {h.level === "ok" ? <span className="dot" /> : <><Icon name="alert" size={14} />{short}</>}
     </Link>
   );
@@ -209,8 +209,6 @@ function ThemeToggle() {
 }
 
 /** Sur téléphone la barre du bas montre les modes `primary` ; les autres sont sous « Plus ». */
-const PRIMARY_MODES = MODES.filter((m) => m.primary);
-const PRIMARY = PRIMARY_MODES.length;
 const SECONDARY_MODES = MODES.filter((m) => !m.primary);
 
 function Rail() {
@@ -225,10 +223,20 @@ function Rail() {
   }, [more]);
   const [collapsed, setCollapsed] = useState(false);
   const activeIdx = MODES.findIndex((m) => m.match(path));
+  const list = useRef<HTMLUListElement>(null);
+  // Fenêtre basse : la liste défile ; l'écran ouvert y reste visible.
+  useEffect(() => {
+    const ul = list.current;
+    const el = ul?.querySelector<HTMLElement>("[aria-current=page]");
+    if (!ul || !el || ul.scrollHeight <= ul.clientHeight) return;
+    const u = ul.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    if (r.top < u.top) ul.scrollTop += r.top - u.top - 8;
+    else if (r.bottom > u.bottom) ul.scrollTop += r.bottom - u.bottom + 24;
+  }, [activeIdx, collapsed]);
   const active = activeIdx >= 0 ? MODES[activeIdx] : undefined;
   // Position de la pastille qui glisse : rang du mode, plus la hauteur des titres de section placés avant lui.
   const activeGap = active ? MODES.slice(0, activeIdx + 1).filter((m, i) => m.group >= 0 && (i === 0 || MODES[i - 1]!.group !== m.group)).length : 0;
-  const activePrimary = active?.primary ? PRIMARY_MODES.indexOf(active) : active ? PRIMARY : 0;
   const st = useConvState();
   // L'état de l'agent se voit depuis n'importe quel mode : un tour en cours, ou une carte qui attend une réponse.
   const sessions = useLive();
@@ -315,13 +323,12 @@ function Rail() {
         </button>
       </div>
       <ul
+        ref={list}
         className="rail-list"
         style={{
           ["--idx" as string]: Math.max(0, activeIdx),
           ["--gap" as string]: activeGap,
           ["--n" as string]: MODES.length,
-          ["--idx-m" as string]: activePrimary,
-          ["--n-m" as string]: PRIMARY + 1,
         }}
         data-active={activeIdx >= 0}
       >

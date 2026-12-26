@@ -1,7 +1,7 @@
 "use client";
 
 import { copyText } from "@/lib/clipboard";
-import { tr } from "@/lib/i18n";
+import { nbsp, tr } from "@/lib/i18n";
 import { createContext, useContext, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -67,12 +67,23 @@ function MdLink({ href, children }: { href?: string; children?: React.ReactNode 
   );
 }
 
+type MdNode = { type: string; value?: string; children?: MdNode[] };
+
+/** Un « : » ou un « ? » ne passe jamais seul à la ligne ; le code, lui, reste tel quel (ce ne sont pas des nœuds `text`). */
+function remarkNbsp() {
+  const walk = (n: MdNode) => {
+    if (n.type === "text" && n.value) n.value = nbsp(n.value);
+    n.children?.forEach(walk);
+  };
+  return walk;
+}
+
 /** Markdown sans HTML brut (react-markdown l'échappe), liens ouverts dans un nouvel onglet. */
 export function Markdown({ text }: { text: string }) {
   return (
     <div className="md">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkNbsp]}
         components={{
           a: ({ href, children }) => <MdLink href={href}>{children}</MdLink>,
           table: ({ children }) => (

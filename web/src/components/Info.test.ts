@@ -9,7 +9,7 @@ describe("Info", () => {
   it("ne montre pas l'explication d'office, et nomme son bouton", () => {
     const out = html({ about: "Fournisseurs" }, "Une longue explication.");
     expect(out).not.toContain("Une longue explication.");
-    expect(out).toContain('aria-label="En savoir plus : Fournisseurs"');
+    expect(out).toContain('aria-label="En savoir plus\u00a0: Fournisseurs"');
     expect(out).toContain('aria-expanded="false"');
   });
 

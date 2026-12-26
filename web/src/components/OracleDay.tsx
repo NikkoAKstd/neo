@@ -26,8 +26,8 @@ function SourceForm({ title, about, send, onDone, onClose, children }: { title: 
         {children}
         {err && <p className="error small" role="alert">{err}</p>}
         <div className="card-actions">
-          <button type="submit" className="btn primary" disabled={busy}>{busy ? tr("Essai…") : tr("Ajouter")}</button>
           <button type="button" className="btn" onClick={onClose}>{tr("Annuler")}</button>
+          <button type="submit" className="btn primary" disabled={busy}>{busy ? tr("Essai…") : tr("Ajouter")}</button>
         </div>
       </form>
     </CodeDialog>

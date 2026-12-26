@@ -21,6 +21,6 @@ describe("mention", () => {
     const r = applyMention("salut @co ok", 6, 9, agents[0]!);
     expect(r.text).toBe("salut @coder  ok");
     expect(r.caret).toBe(13);
-    expect(mentionText(sessions[0]!)).toBe("« Feuille de route CLI » (conversation s1)");
+    expect(mentionText(sessions[0]!)).toBe("«\u00a0Feuille de route CLI\u00a0» (conversation s1)");
   });
 });

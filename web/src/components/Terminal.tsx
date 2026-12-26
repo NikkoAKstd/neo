@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -71,9 +71,9 @@ function Banner({ model, session, version, profile, approvalMode, reasoningEffor
         <span className="t-dim">{session ? `session ${session}` : tr("pas de session (créée au premier message)")}</span>
       </div>
       <div className="t-banner-status">
-        <span>{tr("Agent:")}{" "}<b>{profile || "default"}</b></span> {G.sep}{" "}
-        <span>{tr("Workspace:")}{" "}<b>{workspace || (cwd ? cwd.split("/").pop() || cwd : "—")}</b></span> {G.sep}{" "}
-        <span>{tr("Effort:")}{" "}<b>{effortLabel(reasoningEffort)}</b></span> {G.sep}{" "}
+        <span>{tr("Agent:")}{" "}<b>{profile || "default"}</b></span>
+        <span>{tr("Workspace:")}{" "}<b>{workspace || (cwd ? cwd.split("/").pop() || cwd : "—")}</b></span>
+        <span>{tr("Effort:")}{" "}<b>{effortLabel(reasoningEffort)}</b></span>
         <span>{tr("Mode:")}{" "}<b>{approvalLabel(approvalMode)}</b></span>
       </div>
       <div>
@@ -288,7 +288,7 @@ export function Terminal() {
         say(`model: ${r.model ?? (st.model || "?")}${r.provider ? ` (${r.provider})` : ""}`, "accent");
         for (const p of r.providers ?? []) {
           const models = (p.models ?? []).slice(0, 12);
-          if (models.length) say(`  ${p.name ?? p.slug} : ${models.join(", ")}`);
+          if (models.length) say(`  ${p.name ?? p.slug}${colon()}${models.join(", ")}`);
         }
         say(tr("Changer : /model <nom>"));
         return;

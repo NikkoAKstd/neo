@@ -12,6 +12,13 @@ import { DiffBlock } from "./TurnSummary";
 
 type Diff = { stat: string; diff: string } | "loading" | "error";
 
+/** « 2 insertion(s)(+), 1 deletion(s)(-) » (le serveur) devient « +2 −1 », comme dans le mode Code. */
+function Stat({ text }: { text: string }) {
+  const m = /^(\d+) \D+ (\d+) /.exec(text);
+  if (!m) return <span className="muted small">{text}</span>;
+  return <span className="code-stat"><span className="add">+{m[1]}</span> <span className="del">−{m[2]}</span></span>;
+}
+
 /**
  * Les fichiers que l'agent a écrits dans cette conversation (les instantanés que le démon garde avant chaque écriture) :
  * pour chacun, le diff avec l'état actuel, « Rétablir » (revient à l'état d'avant l'agent ; le démon garde d'abord
@@ -162,8 +169,8 @@ export function SessionChanges({ onClose, disabled }: { onClose: () => void; dis
                       <code>{f.path}</code>
                       <span className="muted small">
                         {f.writes > 1 ? tr("{0} écritures", f.writes) : tr("1 écriture")}
-                        {ready ? ` · ${ready.stat}` : ""}
-                      </span>
+                        </span>
+                      {ready && <Stat text={ready.stat} />}
                       {d === "loading" && <span className="spinner" aria-hidden="true" />}
                     </button>
                     {ready && <DiffBlock text={ready.diff || tr("(aucun changement lisible)")} />}

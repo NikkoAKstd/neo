@@ -118,12 +118,13 @@ function WatchCard({ w, every, hooks, onEdit, onSession, reload, onError }: {
   return (
     <section className="issue-watch" aria-label={name}>
       <header>
-        <Icon name="repo" size={15} />
-        <strong>{name}</strong>
-        {lab && <span className="tag">{on}</span>}
-        <span className="tag">{w.label}</span>
-        <span className="bar-spacer" />
-        <button type="button" className="btn sm" disabled={busy} onClick={onEdit}>{tr("Modifier")}</button>
+        <div className="iw-name">
+          <Icon name="repo" size={15} />
+          <strong>{name}</strong>
+          {lab && <span className="tag">{on}</span>}
+          <span className="tag">{w.label}</span>
+        </div>
+        <button type="button" className="icon-btn" disabled={busy} aria-label={tr("Modifier")} title={tr("Modifier")} onClick={onEdit}><Icon name="pencil" size={15} /></button>
         <button type="button" className="icon-btn" disabled={busy} aria-label={tr("Ne plus surveiller {0}", name)} title={tr("Ne plus surveiller")} onClick={() => void remove()}><Icon name="trash" size={15} /></button>
       </header>
       <p className="muted small">

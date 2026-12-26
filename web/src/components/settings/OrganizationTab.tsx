@@ -1,6 +1,6 @@
 "use client";
 
-import { intlLocale, tr } from "@/lib/i18n";
+import { colon, intlLocale, tr } from "@/lib/i18n";
 import { Menu } from "../Menu";
 import { useState } from "react";
 import { ConfigPanel } from "./ConfigPanel";
@@ -41,7 +41,7 @@ function DeploymentPanel() {
   return (
     <section className="panel form">
       <div className="card-title">
-        {tr("Mode de déploiement")} : <b>{v ? (v.mode === "enterprise" ? tr("Entreprise") : tr("Personnel")) : "…"}</b>
+        {tr("Mode de déploiement")}{colon()}<b>{v ? (v.mode === "enterprise" ? tr("Entreprise") : tr("Personnel")) : "…"}</b>
         <Info about={tr("Mode de déploiement")}>{tr("Se règle dans les écrans « Identité et SSO », « Plafonds et budgets » et « Audit et conservation » de cet onglet.")}</Info>
       </div>
       <Err text={d.err} />

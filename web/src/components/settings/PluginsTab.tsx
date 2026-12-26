@@ -1,7 +1,7 @@
 "use client";
 
 import { askConfirm } from "../Dialogs";
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { Menu } from "../Menu";
 import { ThemePanel } from "./ConfigPanel";
 import { useCallback, useEffect, useState } from "react";
@@ -27,7 +27,7 @@ function ModDetails({ name, onError }: { name: string; onError: (e: unknown) => 
     <div className="mod-details">
       {(v.panels?.length ?? 0) > 0 && (
         <div className="mod-detail">
-          <b>{tr("Panneau")}{v.panels!.length > 1 ? "x" : ""} : {v.panels!.map((p) => p.title).join(", ")}</b>
+          <b>{tr("Panneau")}{v.panels!.length > 1 ? "x" : ""}{colon()}{v.panels!.map((p) => p.title).join(", ")}</b>
           <span className="muted small">
             {tr("Exécute du code dans votre navigateur ; il lit :")}{" "}{[...new Set(v.panels!.flatMap((p) => p.data))].join(", ") || tr("rien")}. <Info about={name}>{tr("Le code tourne dans un cadre isolé : sans accès à vos jetons de connexion, à vos fichiers ni au réseau.")}</Info>
           </span>

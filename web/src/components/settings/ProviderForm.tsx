@@ -1,7 +1,7 @@
 "use client";
 
 import { askConfirm } from "../Dialogs";
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Err } from "./common";
 import { Icon } from "../Icon";
@@ -157,7 +157,7 @@ export function ProviderForm({ onSaved }: { onSaved: () => void }) {
   const test = (n: string) =>
     run(async () => {
       const r = await testProvider(n);
-      setMsg(`${n} : ${r.detail}`);
+      setMsg(`${n}${colon()}${r.detail}`);
     });
   return (
     <div className="stack-sm">
@@ -337,8 +337,8 @@ export function ProviderList({ counts, onChanged }: { counts: Record<string, num
   const test = (n: string) =>
     run(async () => {
       const r = await testProvider(n);
-      if (r.ok) setMsg(`${n} : ${r.detail}`);
-      else setErr(`${n} : ${r.detail}`);
+      if (r.ok) setMsg(`${n}${colon()}${r.detail}`);
+      else setErr(`${n}${colon()}${r.detail}`);
     });
   const remove = (n: string) =>
     run(async () => {

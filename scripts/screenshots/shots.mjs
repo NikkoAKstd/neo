@@ -711,7 +711,7 @@ export const WEB_SHOTS = [
     await page.waitForTimeout(600);
   } },
   { id: "web/files-git", title: "Fichiers : panneau Git, branches, diff depuis la branche de base et worktrees", path: "/files/", before: ({ context }) => fakeGitSkills(context), viewport: { width: 1280, height: 1000 }, prepare: async ({ page }) => {
-    await page.waitForSelector("text=feature/recherche");
+    await page.waitForSelector(".git-head");
     await page.getByText(/Depuis la branche de base/).click();
     await page.waitForSelector("text=docs/recherche.md");
     await page.waitForTimeout(500);
@@ -748,7 +748,7 @@ export const WEB_SHOTS = [
     await page.waitForTimeout(500);
   } },
   { id: "web/files-git-mobile", title: "Fichiers sur téléphone : panneau Git", path: "/files/", before: ({ context }) => fakeGitSkills(context), mobile: true, viewport: { width: 390, height: 844 }, scale: 2, prepare: async ({ page }) => {
-    await page.waitForSelector("text=feature/recherche");
+    await page.waitForSelector(".git-head");
     await page.getByText(/Dossiers de travail liés/).click();
     await page.getByText(/Dossiers de travail liés/).scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);

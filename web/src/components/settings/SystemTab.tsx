@@ -1,7 +1,7 @@
 "use client";
 
 import { toolsetLabel } from "@/lib/serverText";
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { ThemePanel } from "./ConfigPanel";
 import { UpdatePanel } from "./UpdatePanel";
 import { StudioPanel } from "./StudioPanel";
@@ -51,7 +51,7 @@ export function SystemTab() {
         <ul className="folders">
           {Object.entries(comps).filter(([k]) => k !== "gateway").map(([k, v]) => (
             <li key={k} className="small">
-              {PART[k] ?? k} : <span className={v.status === "ok" ? "t-ok" : "error"}>{v.status === "ok" ? "ok" : v.status === "degraded" ? tr("dégradé") : v.status}</span>
+              {PART[k] ?? k}{colon()}<span className={v.status === "ok" ? "t-ok" : "error"}>{v.status === "ok" ? "ok" : v.status === "degraded" ? tr("dégradé") : v.status}</span>
             </li>
           ))}
         </ul>
