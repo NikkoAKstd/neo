@@ -119,7 +119,7 @@ async fn names_are_found_in_the_folder_and_nowhere_else() {
     let e = call(&t, "code_intel", json!({"action": "rename"}))
         .await
         .unwrap_err();
-    assert!(e.contains("definition, references or diagnostics"), "{e}");
+    assert!(e.contains("definition, references, callers"), "{e}");
 }
 
 #[tokio::test]
@@ -255,6 +255,8 @@ async fn measure_rust_analyzer() {
         ("definition", "reason_of_path"),
         ("definition", "reason_of_path"),
         ("references", "reason_of_path"),
+        ("callers", "reason_of_path"),
+        ("callees", "reason_of_path"),
         ("diagnostics", ""),
     ] {
         let start = Instant::now();

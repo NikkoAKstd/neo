@@ -1,11 +1,13 @@
 # Code intelligence
 
-The `code_intel` tool answers three questions about the code of a folder, next to the search and file tools:
+The `code_intel` tool answers five questions about the code of a folder, next to the search and file tools:
 
 | `action` | answer |
 |---|---|
 | `definition` | where `symbol` is defined, with its signature and the type or module that holds it |
 | `references` | every mention of `symbol`, with the function it is in and whether it is a call; comments and strings are left out |
+| `callers` | the calls of the function `symbol`, each with the function that makes it |
+| `callees` | what the function `symbol` calls that the folder defines |
 | `diagnostics` | where the files under `path` do not parse |
 
 `path` narrows any of them to a folder or a file. The tool only reads: it never asks for approval, and it works
@@ -42,6 +44,8 @@ Built with [tree-sitter](https://tree-sitter.github.io/) on the first call of a 
 brought up to date at every call: only the files whose date or size changed are parsed again.
 
 It knows names, not types: two methods called `new` are one name to it. Check the line before relying on it.
+`callers` and `callees` are that kind of call graph, one step at a time: a call made through a value, a trait or
+inside a macro body can be missed. The language server resolves them (its call hierarchy).
 `diagnostics` does not check types, imports or borrowing: run the compiler and the tests for that.
 
 It looks at the same places as the file tools, and no further:
@@ -97,7 +101,19 @@ cargo test --release -p neo-tools --test intel -- --ignored --nocapture
 
 What a model gains from the tool depends on the model and the task: compare with and without it with a
 [benchmark](benchmarks.md) (`tools.code_intel.enabled` is kept in its isolated runs, and a configuration can
-remove the tool with `without_tools: [code_intel]`).
+remove the tool with `without_tools: [code_intel]`). With the tool enabled in your configuration, run your own
+cases twice, on the same model:
+
+```yaml
+configs:
+  - name: baseline          # without the tool: what the others are compared to
+    model: fast
+    without_tools: [code_intel]
+  - name: code-intel
+    model: fast
+```
+
+The report then gives, for each, the cases passed, the tool calls, the tokens and the duration.
 
 ## Options that were considered
 
@@ -107,7 +123,7 @@ remove the tool with `without_tools: [code_intel]`).
 | `ignore` | Unlicense or MIT | yes | already used by the search of the CLI |
 | rust-analyzer as a program, over LSP | MIT or Apache-2.0 | yes, opt-in | real name resolution; installed by the user, not shipped; the small client is in neo |
 | `ra_ap_*` (rust-analyzer as a library) | MIT or Apache-2.0 | no | unstable API published weekly, long builds, same need to read the toolchain |
-| `lsp-types`, `async-lsp` | MIT; MIT or Apache-2.0 | no | four requests do not justify them |
+| `lsp-types`, `async-lsp` | MIT; MIT or Apache-2.0 | no | a few requests do not justify them |
 | `syn` | MIT or Apache-2.0 | no | Rust only, rejects files that do not parse |
 | stack-graphs | MIT or Apache-2.0 | no | few languages, rules to maintain per language |
 

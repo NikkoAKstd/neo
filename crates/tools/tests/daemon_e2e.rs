@@ -122,7 +122,7 @@ async fn a_tool_turn_goes_through_proxy_daemon_and_files() {
     let e = call(&client, "code_intel", "sess_a", json!({"action": "rename"}))
         .await
         .unwrap_err();
-    assert!(e.contains("definition, references or diagnostics"), "{e}");
+    assert!(e.contains("definition, references, callers"), "{e}");
 
     // Sessions are isolated, escapes fail as tool errors.
     let e = call(

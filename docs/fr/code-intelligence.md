@@ -1,11 +1,13 @@
 # Intelligence de code
 
-L'outil `code_intel` répond à trois questions sur le code d'un dossier, à côté des outils de recherche et de fichiers :
+L'outil `code_intel` répond à cinq questions sur le code d'un dossier, à côté des outils de recherche et de fichiers :
 
 | `action` | réponse |
 |---|---|
 | `definition` | où `symbol` est défini, avec sa signature et le type ou le module qui le contient |
 | `references` | toutes les mentions de `symbol`, avec la fonction où elles sont et si c'est un appel ; commentaires et chaînes exclus |
+| `callers` | les appels de la fonction `symbol`, chacun avec la fonction qui le fait |
+| `callees` | ce que la fonction `symbol` appelle et que le dossier définit |
 | `diagnostics` | où les fichiers sous `path` ne s'analysent pas |
 
 `path` restreint chacune à un dossier ou à un fichier. L'outil ne fait que lire : il ne demande jamais d'approbation et
@@ -43,7 +45,9 @@ jour à chaque appel : seuls les fichiers dont la date ou la taille a changé so
 
 Il connaît des noms, pas des types : deux méthodes appelées `new` sont pour lui un seul nom. Vérifiez la ligne avant de
 vous y fier. `diagnostics` ne vérifie ni les types, ni les imports, ni l'emprunt : lancez le compilateur et les tests
-pour cela.
+pour cela. `callers` et `callees` forment un graphe d'appels de cette sorte, un cran à la fois : un appel fait à travers
+une valeur, un trait ou dans le corps d'une macro peut manquer. Le serveur de langage les résout (sa hiérarchie
+d'appels).
 
 Il regarde les mêmes endroits que les outils de fichiers, et pas plus loin :
 
@@ -99,7 +103,19 @@ cargo test --release -p neo-tools --test intel -- --ignored --nocapture
 
 Ce qu'un modèle y gagne dépend du modèle et de la tâche : comparez avec et sans au moyen d'un
 [banc d'essai](benchmarks.md) (`tools.code_intel.enabled` est gardé dans ses essais isolés, et une configuration peut
-retirer l'outil avec `without_tools: [code_intel]`).
+retirer l'outil avec `without_tools: [code_intel]`). L'outil activé dans votre configuration, passez vos propres cas
+deux fois, avec le même modèle :
+
+```yaml
+configs:
+  - name: baseline          # sans l'outil : ce à quoi les autres sont comparés
+    model: fast
+    without_tools: [code_intel]
+  - name: code-intel
+    model: fast
+```
+
+Le rapport donne alors, pour chacune, les cas réussis, les appels d'outils, les tokens et la durée.
 
 ## Options examinées
 
@@ -109,7 +125,7 @@ retirer l'outil avec `without_tools: [code_intel]`).
 | `ignore` | Unlicense ou MIT | oui | déjà utilisé par la recherche de la CLI |
 | rust-analyzer comme programme, par LSP | MIT ou Apache-2.0 | oui, sur réglage | vraie résolution des noms ; installé par la personne, pas livré ; le petit client est dans neo |
 | `ra_ap_*` (rust-analyzer en bibliothèque) | MIT ou Apache-2.0 | non | API instable publiée chaque semaine, compilations longues, même besoin de lire la toolchain |
-| `lsp-types`, `async-lsp` | MIT ; MIT ou Apache-2.0 | non | quatre requêtes ne les justifient pas |
+| `lsp-types`, `async-lsp` | MIT ; MIT ou Apache-2.0 | non | quelques requêtes ne les justifient pas |
 | `syn` | MIT ou Apache-2.0 | non | Rust seulement, refuse les fichiers qui ne s'analysent pas |
 | stack-graphs | MIT ou Apache-2.0 | non | peu de langages, des règles à maintenir par langage |
 

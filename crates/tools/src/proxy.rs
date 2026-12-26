@@ -751,12 +751,13 @@ pub(crate) fn schema_of(
              index of the source files (Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, \
              C#, Ruby, PHP). Use it for code names instead of search_files: `definition` gives \
              the signature and place; `references` leaves out comments and strings and says \
-             which function each use is in. It matches names, not types: two things with one \
-             name are not told apart. `diagnostics` reports syntax errors; run the compiler or \
+             which function each use is in; `callers` gives the calls of a function, `callees` \
+             what it calls. It matches names, not types: two things with one name are not told \
+             apart. `diagnostics` reports syntax errors; run the compiler or \
              the tests for the rest.",
             json!({
-                "action": {"type": "string", "enum": ["definition", "references", "diagnostics"]},
-                "symbol": {"type": "string", "description": "definition, references: the name alone (`parse_args`, `Config`)."},
+                "action": {"type": "string", "enum": ["definition", "references", "callers", "callees", "diagnostics"]},
+                "symbol": {"type": "string", "description": "All but diagnostics: the name alone (`parse_args`, `Config`)."},
                 "path": {"type": "string", "description": "Folder or file to look in (default: the workspace root)."}
             }),
             json!(["action"]),

@@ -41,22 +41,29 @@ pub struct Location {
 pub enum Query {
     Definitions,
     References,
+    /// Where a function is called, and by which.
+    Callers,
+    /// What a function calls that is defined in the folder.
+    Callees,
     Diagnostics,
 }
 
 impl Query {
     /// The query of the arguments of `code_intel`.
     pub fn of(args: &serde_json::Value) -> Result<(Query, String), String> {
-        let query = match args["action"].as_str() {
-            Some("definition") => Query::Definitions,
-            Some("references") => Query::References,
-            Some("diagnostics") => Query::Diagnostics,
-            _ => {
-                return Err(
-                    "invalid arguments: `action` is definition, references or diagnostics".into(),
-                )
-            }
-        };
+        let query =
+            match args["action"].as_str() {
+                Some("definition") => Query::Definitions,
+                Some("references") => Query::References,
+                Some("callers") => Query::Callers,
+                Some("callees") => Query::Callees,
+                Some("diagnostics") => Query::Diagnostics,
+                _ => return Err(
+                    "invalid arguments: `action` is definition, references, callers, callees or \
+                     diagnostics"
+                        .into(),
+                ),
+            };
         let symbol = args["symbol"].as_str().unwrap_or("").trim();
         if query != Query::Diagnostics && (symbol.is_empty() || symbol.len() > NAME_MAX) {
             return Err(format!(

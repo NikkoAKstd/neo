@@ -251,8 +251,83 @@ impl Index {
         (matching(&|n| n.to_lowercase().contains(&part)), false)
     }
 
+    /// What the definitions called `name` call, among what the folder defines; the last value
+    /// counts the names called that it does not (the language, libraries).
+    pub fn callees(&self, name: &str, sources: &dyn Sources) -> (Vec<Location>, bool, usize) {
+        // Each name called, and the first line it is called at.
+        let mut called: BTreeMap<String, String> = BTreeMap::new();
+        let mut cut = false;
+        for (path, e) in &self.files {
+            let bodies: Vec<(usize, usize)> = e
+                .symbols
+                .iter()
+                .filter(|s| !s.adds && s.name == name)
+                .map(|s| (s.from, s.to))
+                .collect();
+            if bodies.is_empty() {
+                continue;
+            }
+            let Some(bytes) = sources.read(path) else {
+                continue;
+            };
+            let src = String::from_utf8_lossy(&bytes);
+            let Some(tree) = outline::parse(path, &src) else {
+                continue;
+            };
+            each_node(tree.root_node(), |n| {
+                let line = n.start_position().row + 1;
+                if !is_name(n) || !bodies.iter().any(|(a, b)| *a <= line && line <= *b) {
+                    return;
+                }
+                let Some(callee) = src.get(n.byte_range()) else {
+                    return;
+                };
+                if is_call(n) {
+                    called
+                        .entry(callee.to_owned())
+                        .or_insert_with(|| format!("{path}:{line}"));
+                }
+            });
+        }
+        let mut found = Vec::new();
+        let mut elsewhere = 0;
+        for (callee, at) in called {
+            let before = found.len();
+            for (path, e) in &self.files {
+                for s in e.symbols.iter().filter(|s| !s.adds && s.name == callee) {
+                    if found.len() >= SHOWN_MAX {
+                        cut = true;
+                        break;
+                    }
+                    found.push(Location {
+                        path: path.clone(),
+                        line: s.line,
+                        text: s.signature.clone(),
+                        note: Some(format!("called at {at}")),
+                    });
+                }
+            }
+            elsewhere += usize::from(found.len() == before && !cut);
+        }
+        (found, cut, elsewhere)
+    }
+
     /// Every mention of `name`, the calls and the enclosing definition told.
     pub fn references(&self, name: &str, sources: &dyn Sources) -> (Vec<Location>, bool) {
+        self.mentions(name, sources, false)
+    }
+
+    /// The calls of `name`, each with the definition it is made in.
+    pub fn callers(&self, name: &str, sources: &dyn Sources) -> (Vec<Location>, bool) {
+        self.mentions(name, sources, true)
+    }
+
+    fn mentions(
+        &self,
+        name: &str,
+        sources: &dyn Sources,
+        calls_only: bool,
+    ) -> (Vec<Location>, bool) {
         let mentioning: Vec<(&String, &Entry)> = self
             .files
             .iter()
@@ -280,7 +355,7 @@ impl Index {
                     return;
                 }
                 let line = n.start_position().row + 1;
-                if line == last {
+                if line == last || (calls_only && !is_call(n)) {
                     return;
                 }
                 last = line;
@@ -364,6 +439,22 @@ impl Index {
                 let note = format!(
                     "[syntax index: mentions of the name `{name}`, comments and strings left out; same-named \
                      things are not told apart]"
+                );
+                (l, cut, note)
+            }
+            Query::Callers => {
+                let (l, cut) = self.callers(name, sources);
+                let note = format!(
+                    "[syntax index: calls of the name `{name}`; same-named functions are not told \
+                     apart, and calls through a value or a macro body may be missed]"
+                );
+                (l, cut, note)
+            }
+            Query::Callees => {
+                let (l, cut, elsewhere) = self.callees(name, sources);
+                let note = format!(
+                    "[syntax index: what `{name}` calls among what this folder defines, matched by \
+                     name; {elsewhere} other names called are not defined here]"
                 );
                 (l, cut, note)
             }
@@ -516,6 +607,27 @@ mod tests {
                 ("src/main.rs", 6, Some("in main")),
             ]
         );
+    }
+
+    #[test]
+    fn the_calls_of_a_function_go_both_ways() {
+        let p = project();
+        p.put(
+            "src/flow.rs",
+            "fn step() {}\n\nfn run() {\n    step();\n    println!(\"x\");\n    other();\n}\n\nfn twice() {\n    run();\n    let run = 1;\n}\n",
+        );
+        let mut index = Index::default();
+        let a = index.answer(&p, Query::Callers, "run").unwrap();
+        assert_eq!(
+            lines(&a.locations),
+            [("src/flow.rs", 10, Some("call, in twice"))]
+        );
+        let a = index.answer(&p, Query::Callees, "run").unwrap();
+        assert_eq!(
+            lines(&a.locations),
+            [("src/flow.rs", 1, Some("called at src/flow.rs:4"))]
+        );
+        assert!(a.note.contains("2 other names"), "{}", a.note);
     }
 
     #[test]

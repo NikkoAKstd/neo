@@ -348,7 +348,7 @@ impl Lsp {
                 "initializationOptions": self.settings,
                 "capabilities": {
                     "experimental": {"serverStatusNotification": true},
-                    "textDocument": {"diagnostic": {}}
+                    "textDocument": {"diagnostic": {}, "callHierarchy": {}}
                 }
             }),
         )
@@ -447,6 +447,66 @@ impl Lsp {
         None
     }
 
+    /// Who calls `name` (`incoming`), or what it calls, as the server resolves it.
+    async fn calls(
+        &self,
+        conn: &Conn,
+        name: &str,
+        incoming: bool,
+    ) -> Result<(Vec<Location>, usize), String> {
+        let defined = self.symbols(conn, name).await?;
+        let mut places = Vec::new();
+        let mut outside = 0;
+        for d in defined.iter().take(TARGETS_MAX) {
+            let Some((uri, position)) = self.name_position(d, name) else {
+                continue;
+            };
+            let items = conn
+                .ask(
+                    "textDocument/prepareCallHierarchy",
+                    json!({"textDocument": {"uri": uri}, "position": position}),
+                )
+                .await?;
+            for item in items.as_array().into_iter().flatten() {
+                let (method, end) = if incoming {
+                    ("callHierarchy/incomingCalls", "from")
+                } else {
+                    ("callHierarchy/outgoingCalls", "to")
+                };
+                let calls = conn.ask(method, json!({"item": item})).await?;
+                for call in calls.as_array().into_iter().flatten() {
+                    let other = &call[end];
+                    let other_name: String = other["name"]
+                        .as_str()
+                        .unwrap_or("?")
+                        .chars()
+                        .take(super::NAME_MAX)
+                        .collect();
+                    // A caller is shown where it calls, a callee where it is defined.
+                    let (at, note): (Vec<Value>, String) = if incoming {
+                        let at = call["fromRanges"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|r| json!({"uri": other["uri"], "range": r}))
+                            .collect();
+                        (at, format!("call, in {other_name}"))
+                    } else {
+                        let at =
+                            vec![json!({"uri": other["uri"], "range": other["selectionRange"]})];
+                        (at, format!("called by {name}"))
+                    };
+                    let (found, left) = self.places(&at, Some(&note));
+                    places.extend(found);
+                    outside += left;
+                }
+            }
+        }
+        places.sort();
+        places.dedup();
+        Ok((places, outside))
+    }
+
     async fn diagnostics(&self, conn: &Conn, path: &str) -> Result<Vec<Location>, String> {
         let real = self.root.join(path);
         if path.is_empty() || !real.is_file() {
@@ -495,7 +555,7 @@ impl Backend for Lsp {
         let _ = tokio::time::timeout(LOAD_PATIENCE, status.wait_for(|s| s.loaded)).await;
         let partial = status.borrow().partial;
         // Uses across the project would be missing without a word.
-        if partial && query == Query::References {
+        if partial && matches!(query, Query::References | Query::Callers) {
             return Err(PARTIAL.into());
         }
         let (locations, outside) = match query {
@@ -521,6 +581,8 @@ impl Backend for Lsp {
                 }
                 self.places(&found, None)
             }
+            Query::Callers => self.calls(&conn, name, true).await?,
+            Query::Callees => self.calls(&conn, name, false).await?,
             Query::Diagnostics => (self.diagnostics(&conn, name).await?, 0),
         };
         let mut note = "[language server".to_owned();
@@ -610,6 +672,21 @@ while True:
         send({"jsonrpc": "2.0", "id": i, "result": {"kind": "full", "items": [
             {"range": {"start": {"line": 1, "character": 0}}, "severity": 1, "message": "type mismatch " + os.environ.get("NEO_TEST_SECRET", "unseen")},
         ]}})
+    elif method == "textDocument/prepareCallHierarchy":
+        assert m["params"]["position"] == {"line": 1, "character": 7}, m
+        send({"jsonrpc": "2.0", "id": i, "result": [{"name": "total", "uri": root + "lib.rs"}]})
+    elif method == "callHierarchy/incomingCalls":
+        at = {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 1}}
+        send({"jsonrpc": "2.0", "id": i, "result": [
+            {"from": {"name": "sum", "uri": root + "lib.rs"}, "fromRanges": [at]},
+            {"from": {"name": "hidden", "uri": root + ".env"}, "fromRanges": [at]},
+        ]})
+    elif method == "callHierarchy/outgoingCalls":
+        at = {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}
+        send({"jsonrpc": "2.0", "id": i, "result": [
+            {"to": {"name": "add", "uri": root + "lib.rs", "selectionRange": at}},
+            {"to": {"name": "push", "uri": "file:///usr/lib/other.rs", "selectionRange": at}},
+        ]})
     else:
         send({"jsonrpc": "2.0", "id": i, "result": None})
 "#;
@@ -658,6 +735,15 @@ while True:
         let a = lsp.query(Query::References, "total").await.unwrap();
         assert_eq!(a.locations.len(), 1, "{a:?}");
         assert_eq!(a.locations[0].text, "pub fn total() {}");
+        let a = lsp.query(Query::Callers, "total").await.unwrap();
+        assert_eq!(a.locations.len(), 1, "{a:?}");
+        assert_eq!(a.locations[0].note.as_deref(), Some("call, in sum"));
+        assert_eq!(a.locations[0].line, 3);
+        assert!(a.note.contains("1 results outside"), "{}", a.note);
+        let a = lsp.query(Query::Callees, "total").await.unwrap();
+        assert_eq!(a.locations.len(), 1, "{a:?}");
+        assert_eq!(a.locations[0].note.as_deref(), Some("called by total"));
+        assert_eq!(a.locations[0].line, 1);
         let a = lsp.query(Query::Diagnostics, "lib.rs").await.unwrap();
         assert_eq!(a.locations[0].text, "type mismatch unseen");
         assert_eq!(a.locations[0].note.as_deref(), Some("error"));
