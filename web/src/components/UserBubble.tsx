@@ -1,12 +1,14 @@
 "use client";
 
 import { splitAttachments } from "@/lib/attach";
+import { splitDemo } from "@/lib/demo";
 import { tr } from "@/lib/i18n";
 import { Icon } from "./Icon";
 
 /** La bulle de la personne : son texte, celui de la commande appelée (replié), puis ses pièces jointes en pastilles (jamais les lignes techniques). */
 export function UserBubble({ text }: { text: string }) {
-  const { body, items, command } = splitAttachments(text);
+  const { body: said, items, command } = splitAttachments(text);
+  const { body, demo } = splitDemo(said);
   return (
     <div className="bubble">
       {body}
@@ -14,6 +16,12 @@ export function UserBubble({ text }: { text: string }) {
         <details className="bubble-command">
           <summary>{tr("Texte de /{0}", command.name)}</summary>
           {command.text}
+        </details>
+      )}
+      {demo && (
+        <details className="bubble-command">
+          <summary>{demo.label}</summary>
+          {demo.text}
         </details>
       )}
       {items.length > 0 && (

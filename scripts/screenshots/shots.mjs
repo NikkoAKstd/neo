@@ -93,6 +93,29 @@ const askForTotal = async (page) => {
   }
 };
 
+/** La personne montre une tâche dans un tableur vide : deux titres en gras, puis un texte qui ressemble à un mot de passe. */
+const showTask = async (page) => {
+  await page.locator("[data-tour=plus-menu]").first().click();
+  await page.getByText("Montrer une tâche").click();
+  await page.locator(".screen-apps .btn").first().click({ timeout: 30_000 });
+  await page.waitForSelector(".screen-view.mine img", { timeout: 60_000 });
+  await page.waitForTimeout(4000); // le tableur finit de s'ouvrir
+  const on = async (x, y, clickCount = 1) => {
+    const b = await page.locator(".screen-view").boundingBox();
+    await page.mouse.click(b.x + (b.width * x) / 1280, b.y + (b.height * y) / 800, { clickCount });
+    await page.waitForTimeout(700);
+  };
+  await on(160, 300);
+  for (const word of ["Produit", "Ventes", "Tr0ub4dor&3"]) {
+    await page.keyboard.type(word, { delay: 30 });
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(700);
+  }
+  await on(400, 400);
+  await page.getByRole("button", { name: "J'ai fini" }).click();
+  await page.waitForSelector(".demo-steps li");
+};
+
 const tab = (name) => async ({ page }) => {
   await page.getByRole("tab", { name }).click().catch(() => page.getByText(name, { exact: true }).first().click());
 };
@@ -467,6 +490,14 @@ export const WEB_SHOTS = [
     await page.getByRole("button", { name: "Prendre la main" }).click();
     await page.waitForSelector(".screen-type");
   }, settleMs: 1500 },
+  { id: "web/computer-demo", screen: true, needs: "/usr/bin/soffice", title: "L'écran de l'agent : les gestes que la personne vient de montrer, à relire avant d'en faire un skill", path: "/", viewport: { width: 1440, height: 1000 }, rail: "collapsed", prepare: async ({ page }) => {
+    await showTask(page);
+    await page.locator(".demo-goal textarea").fill("Préparer l'en-tête du tableau des ventes du mois");
+  }, settleMs: 800, after: async ({ page }) => {
+    await page.getByRole("button", { name: "Abandonner" }).click();
+    await page.getByRole("button", { name: "Fermer l'écran" }).click();
+    await page.waitForSelector(".screen-apps");
+  } },
   { id: "web/code", code: true, title: "Code : les sessions en cours, et le choix de l'environnement, du dépôt et de la branche au-dessus de la saisie", path: "/code/", waitFor: ".code-picks", prepare: async ({ page }) => {
     await pickRepo(page, "atelier/boutique");
     await page.locator("textarea").first().fill("Affiche le total du panier TTC");

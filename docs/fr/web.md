@@ -55,7 +55,7 @@ Captures générées par [`scripts/screenshots`](../../scripts/screenshots/READM
 
 **Sur téléphone.** Les conversations sont en 16 px, le reste en 14 px environ, jamais sous 13 px, et tout ce qui se touche fait au moins 44 px de haut. La densité (Réglages › Apparence) agit aussi sur le téléphone : 15 px en *compacte*, 17 px en *confortable*.
 
-**Écran de l'agent.** Quand l'agent se sert d'un programme à fenêtres, le volet *Écran de l'agent* le montre en direct, à côté de la conversation. Vous pouvez **prendre la main**, faire un geste vous-même, puis la rendre. Installation et règles : [un écran pour l'agent](computer-use.md).
+**Écran de l'agent.** Quand l'agent se sert d'un programme à fenêtres, le volet *Écran de l'agent* le montre en direct, à côté de la conversation. Vous pouvez **prendre la main**, faire un geste vous-même, puis la rendre. Installation et règles : [un écran pour l'agent](computer-use.md). Vous pouvez aussi lui [montrer une tâche](computer-use.md#montrer-une-tâche), dont il fait un skill.
 
 **Raisonnement du modèle.** Certains modèles publient leur réflexion avant de répondre. Par défaut elle est **masquée** : pendant l'attente, vous voyez seulement « Réflexion… 12 s ». Réglages › Apparence › *Raisonnement du modèle* permet de la garder *repliée* (une ligne à ouvrir) ou *affichée* ; la palette (Ctrl K, « raisonnement ») aussi. Le choix est retenu dans le navigateur ; le défaut de tout le monde se règle dans la [configuration](config.md#interface--ce-que-linterface-web-montre).
 

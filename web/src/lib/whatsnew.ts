@@ -6,6 +6,7 @@ import { tr } from "@/lib/i18n";
 export type News = { id: string; title: string; what: string; href: string; tour: string };
 
 export const NEWS: News[] = [
+  { id: "show-task", title: tr("Montrez, neo apprend"), what: tr("Faites une tâche vous-même sur le bureau isolé : neo en fait un skill. Bouton +, si votre serveur a ce bureau."), href: "/", tour: "plus-menu" },
   { id: "office", title: tr("Le bureau"), what: tr("Vos agents en pixel art à bord d'un vaisseau : branchés quand ils travaillent, débranchés quand ils sont libres."), href: "/today/", tour: "office" },
   { id: "search-all", title: tr("Une seule recherche, partout"), what: tr("Conversations, documents, tâches, mémoire et artefacts, avec le passage trouvé."), href: "/today/", tour: "search" },
   { id: "offline", title: tr("Relisez sans réseau"), what: tr("Vos 20 dernières conversations, gardées sur cet appareil si vous le voulez."), href: "/settings/?tab=appearance", tour: "offline" },

@@ -266,6 +266,78 @@ async fn the_person_takes_the_mouse_and_the_agent_waits() {
     assert_eq!(seen.last().unwrap()["op"], "screenshot");
 }
 
+#[tokio::test]
+async fn the_person_shows_a_task() {
+    let desk = Arc::new(Desk::default());
+    let srv = start_with_runner(vec![], on, desk.clone()).await;
+    let mut c = connect(&srv).await;
+    let (rt, _) = create(&mut c).await;
+    let ask = |more: Value| {
+        let mut v = json!({"session_id": rt});
+        v.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        v
+    };
+    let r = call(&mut c, 20, "computer.apps", json!({})).await;
+    assert_eq!(r["result"]["apps"][0]["id"], "calc", "{r}");
+    let r = call(&mut c, 21, "computer.demo", ask(json!({"op": "list"}))).await;
+    assert!(r["error"].is_object(), "nothing was shown: {r}");
+
+    let r = call(&mut c, 22, "computer.demo", ask(json!({"op": "start"}))).await;
+    assert_eq!(r["result"]["demo"], 0, "{r}");
+    let r = call(&mut c, 23, "computer.open", ask(json!({"app": "calc"}))).await;
+    assert!(r["error"].is_null(), "{r}");
+    for (i, a) in [
+        json!({"action": "click", "x": 3, "y": 4}),
+        json!({"action": "type", "text": "Tr0ub4dor&3"}),
+        json!({"action": "key", "keys": "Enter"}),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = call(
+            &mut c,
+            24 + i as i64,
+            "computer.input",
+            ask(json!({"action": a})),
+        )
+        .await;
+        assert_eq!(r["result"]["message"], "done", "{r}");
+    }
+    let f = call(&mut c, 30, "computer.frame", ask(json!({}))).await;
+    assert_eq!(
+        (&f["result"]["demo"], &f["result"]["mine"]),
+        (&json!(4), &json!(true))
+    );
+
+    let r = call(&mut c, 31, "computer.demo", ask(json!({"op": "list"}))).await;
+    let steps = r["result"]["steps"].as_array().unwrap();
+    assert_eq!((steps.len(), &steps[2]["secret"]), (4, &json!(true)), "{r}");
+    assert_eq!(steps[1]["title"], "sales", "the hidden characters are gone");
+
+    let kept = json!([{"n": 0}, {"n": 1}, {"n": 2, "hide": true}]);
+    let tell = json!({"op": "tell", "goal": "Sign in", "steps": kept});
+    let r = call(&mut c, 32, "computer.demo", ask(tell.clone())).await;
+    let told = r["result"]["text"].as_str().unwrap();
+    assert!(
+        told.starts_with("Sign in\n\n[DEMONSTRATION: 3 steps"),
+        "{told}"
+    );
+    assert!(
+        told.contains("1. open calc") && told.contains("skill_create"),
+        "{told}"
+    );
+    assert!(
+        !told.contains("Tr0ub4dor") && !told.contains("press Enter"),
+        "{told}"
+    );
+
+    call(&mut c, 33, "computer.demo", ask(json!({"op": "forget"}))).await;
+    let r = call(&mut c, 34, "computer.demo", ask(tell)).await;
+    assert!(r["error"].is_object(), "{r}");
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_server_and_the_real_daemon_agree() {

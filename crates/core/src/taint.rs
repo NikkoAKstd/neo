@@ -69,6 +69,9 @@ const HANDED_SOURCE: &str = "oracle_mail";
 /// How the answers of an interview start: someone without an account wrote them.
 pub const INTERVIEW_MARK: &str = "[INTERVIEW ANSWERS";
 const INTERVIEW_SOURCE: &str = "interview";
+/// How a task shown on the isolated desktop starts: it names windows and shows what was in them.
+pub const DEMO_MARK: &str = "[DEMONSTRATION";
+const DEMO_SOURCE: &str = "computer";
 
 /// Distinct sources kept (the first ones; the card shows fewer).
 const MAX_SOURCES: usize = 8;
@@ -133,6 +136,8 @@ impl Taint {
                 taint.note(HANDED_SOURCE, &Value::Null);
             } else if m.role == "user" && m.content.contains(INTERVIEW_MARK) {
                 taint.note(INTERVIEW_SOURCE, &Value::Null);
+            } else if m.role == "user" && m.content.contains(DEMO_MARK) {
+                taint.note(DEMO_SOURCE, &Value::Null);
             } else if m.role == "tool" && !m.interrupted {
                 let Some(id) = &m.tool_call_id else { continue };
                 if let Some((_, name, args)) = calls.iter().find(|(i, _, _)| i == id) {
