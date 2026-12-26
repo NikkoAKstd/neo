@@ -1,3 +1,4 @@
+{{- if not .Values.storage.existingClaim }}
 # Les données de neo (config.yaml, base, mémoires, coffre chiffré). `helm uninstall` les GARDE (resource-policy) : les
 # supprimer est un geste à part (`kubectl delete pvc`).
 apiVersion: v1
@@ -15,6 +16,7 @@ spec:
   resources:
     requests:
       storage: {{ .Values.storage.size }}
+{{- end }}
 {{- if eq .Values.variant "tailscale" }}
 ---
 # L'état de Tailscale (la clé du nœud) : un volume à part, que seul le conteneur tailscale monte.

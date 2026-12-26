@@ -213,7 +213,20 @@ fn main() {
     };
     block_on(neo_tools::daemon::run(config));
 
+    /// Stops on `SIGTERM`. Without a handler the kernel already does it, except for the first process of a container,
+    /// which would ignore the signal and make Kubernetes wait out its whole grace period.
+    fn stop_on_sigterm() {
+        extern "C" fn stop(_: libc::c_int) {
+            // SAFETY: `_exit` is async-signal-safe.
+            unsafe { libc::_exit(0) }
+        }
+        let handler: extern "C" fn(libc::c_int) = stop;
+        // SAFETY: the handler only calls `_exit`; programs started later get the default action back at `exec`.
+        unsafe { libc::signal(libc::SIGTERM, handler as libc::sighandler_t) };
+    }
+
     fn block_on(f: impl std::future::Future<Output = Result<(), String>>) {
+        stop_on_sigterm();
         let runtime = match tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

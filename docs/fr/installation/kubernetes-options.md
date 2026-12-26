@@ -14,7 +14,7 @@ Cette page complète les deux modes d'installation sur Kubernetes : [accès par 
 
 Le déploiement est un chart [Helm](https://helm.sh), `deploy/helm/neo`, publié avec chaque version stable sous `oci://ghcr.io/nikkoakstd/charts/neo`. Ses réglages sont listés dans [`values.yaml`](../../../deploy/helm/neo/values.yaml) ; une installation par espace de noms.
 
-> Aucune de ces options n'a tourné sur un vrai cluster. Chaque section dit ce qui a été vérifié.
+> Ces options ont été essayées sur un cluster [K3s](https://k3s.io) à un nœud (Kubernetes 1.37), à une chose près : ce nœud n'avait pas de cgroup v2 utilisable, donc pas le confinement des commandes. Chaque section dit ce qui a été vérifié.
 
 ## Comment ça s'assemble
 
@@ -139,10 +139,10 @@ demandez à l'agent d'exécuter `id` : `uid=10002`, réseau absent.
 
 **Limites actuelles.** Les espaces de travail sont dans un `emptyDir` : ils disparaissent avec le pod (le dépôt de l'agent
 sur `/data` reste). Le démon ne sert qu'un seul profil d'agent, sans les démons dédiés par profil du VPS. Les serveurs MCP
-**stdio** sont l'objet de la section suivante. Comme pour le reste de ce dossier, **rien de ce chapitre n'a tourné sur un
-vrai cluster** : seuls ont été exécutés le contrôle de l'uid du pair (test d'intégration et essai sur une vraie socket), la
-validation des manifestes contre les schémas, et la syntaxe de l'entrypoint. Le remontage du cgroup, la création des espaces
-de noms et l'admission Pod Security sont à vérifier sur votre cluster avant de lui confier quoi que ce soit.
+**stdio** sont l'objet de la section suivante. **Essayé sur K3s** : le démarrage du conteneur et l'abandon
+de ses droits, les outils de fichiers depuis une conversation, `/data` hors d'atteinte, l'admission Pod Security et le refus
+des commandes sur un nœud sans cgroup v2. **Pas essayé** : l'exécution d'une commande (remontage du cgroup, création des
+espaces de noms) ; vérifiez-la sur votre cluster avec l'essai `id` ci-dessus avant de lui confier quoi que ce soit.
 
 ## Serveurs MCP stdio
 
@@ -183,9 +183,10 @@ Un serveur qui a besoin d'autre chose (Go, Java...) demande une image dérivée 
 **Mêmes exigences que les outils** : espace de noms `privileged` (posé par vous), nœuds en cgroup v2 ; en plus, un
 noyau qui fournit `iptables` (nf_tables ou legacy) et le droit `NET_ADMIN` pour l'initContainer. **Contrôler** :
 `kubectl -n neo logs deploy/neo -c mcp` ne doit pas dire « no MCP server can start (mcp_cgroup_failed) » ;
-`-c net-guard` (initContainer, `--previous` n'est pas nécessaire) affiche les deux lignes « net-guard: … ». Même réserve que
-plus haut : le garde et la vérification de l'uid ont été exécutés pour de vrai (règles posées dans un espace de noms réseau
-jetable, connexions refusées pour l'uid 10003 et acceptées pour 10001), pas le démon MCP dans un conteneur.
+`-c net-guard` (initContainer, `--previous` n'est pas nécessaire) affiche les deux lignes « net-guard: … ». **Essayé
+sur K3s** : le démarrage du démon, et la garde (depuis l'uid 10003, le serveur, le proxy, les services du cluster, son API et
+les métadonnées du fournisseur sont refusés). **Pas essayé** : l'exécution d'un serveur stdio, faute de cgroup v2 sur ce
+nœud.
 
 ## Harnais externes (Claude Code, Codex...)
 
@@ -195,7 +196,7 @@ Sans rien de plus, un harnais externe est lancé par le serveur, sous son uid, e
 2. sur un volume initialisé, ajoutez `engines: {sandbox: true, socket: /run/neo-engine/engine.sock}` à `config.yaml` (et `allow_operators: true` pour les opérateurs) ;
 3. **épinglez la version de la CLI** : `engine.npmPackages: "@anthropic-ai/claude-code@X.Y.Z"` (sans numéro, chaque démarrage du pod prend la dernière publiée).
 
-Le chart ne propose pas de dossiers supplémentaires aux harnais : chaque session n'a que son espace privé. Comme `tools` et `mcp`, le conteneur démarre en root avec `CAP_SYS_ADMIN` pour déléguer le cgroup, puis abandonne tout. **Pas vérifié sur un cluster** (voir [le modèle de menaces des harnais](../contributing/security/threat-model-engine.md)).
+Le chart ne propose pas de dossiers supplémentaires aux harnais : chaque session n'a que son espace privé. Comme `tools` et `mcp`, le conteneur démarre en root avec `CAP_SYS_ADMIN` pour déléguer le cgroup, puis abandonne tout. **Essayé sur K3s** : l'installation des paquets de la CLI, la garde et le démarrage du démon ; pas l'exécution d'un harnais, faute de cgroup v2 sur ce nœud (voir [le modèle de menaces des harnais](../contributing/security/threat-model-engine.md)).
 
 ## Haute disponibilité (PostgreSQL)
 
@@ -204,10 +205,10 @@ Par défaut le déploiement tourne avec **un seul pod** (`replicas: 1`, stratég
 actif et un standby qui prend le relais en quelques secondes :
 
 1. créez le Secret `neo-postgres` : `kubectl -n neo create secret generic neo-postgres --from-literal=url='postgres://…?sslmode=require'` ;
-2. mettez `postgresHa: {enabled: true}` dans `values.yaml`, puis `helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml` ;
-3. sur un volume initialisé, ajoutez `database: {url_env: NEO_DATABASE_URL}` à `config.yaml`.
+2. mettez `postgresHa: {enabled: true}` dans `values.yaml`, avec une StorageClass qui permet **ReadWriteMany** (`storage.className` : NFS, EFS, Azure Files...) ;
+3. `helm install`. **Une installation existante** passe d'abord ses données sur un nouveau volume et dans PostgreSQL : [les étapes](../high-availability.md#sur-kubernetes).
 
-Le volume de données passe en **ReadWriteMany** (StorageClass NFS, EFS, Azure Files...), les sondes suivent le rôle du
-pod (seul l'actif est prêt) et un `PodDisruptionBudget` garde un pod pendant les maintenances. Préférez la variante
-Ingress. Une installation existante se copie avec `neo db copy-to-postgres`. Détails, délais de bascule et limites :
+Un seul pod est prêt, l'actif : c'est normal. Une mise à jour se termine par un passage de main que vous déclenchez
+([mettre à jour](../high-availability.md#mettre-à-jour)). Préférez la variante Ingress. Essayé sur K3s avec PostgreSQL 16 :
+installation, passage depuis SQLite, mise à jour, éviction et bascule. Détails, délais de bascule et limites :
 [`high-availability.md`](../high-availability.md).

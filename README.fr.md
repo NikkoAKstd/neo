@@ -110,7 +110,7 @@ curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | s
 
 Ouvrez ensuite `https://<votre-serveur>.<votre-tailnet>.ts.net/` depuis un appareil du même réseau. Prérequis, vérifications et retour en arrière : [la page complète](docs/fr/installation/vps-linux.md).
 
-Kubernetes et Docker Sandboxes sont plus récents : les manifestes n'ont jamais été déployés sur un vrai cluster, et le kit n'a pas encore été lancé avec `sbx` sur un Mac. Chaque page dit ce qui a été essayé.
+Kubernetes et Docker Sandboxes sont plus récents : le chart a été essayé sur un cluster K3s à un nœud, et le kit n'a pas encore été lancé avec `sbx` sur un Mac. Chaque page dit ce qui a été essayé.
 
 > **Vous veniez de Hermes-rust ?** C'est le même programme, sous un nouveau nom. L'installateur reprend vos données, vos services et vos réglages ; la commande et le détail sont dans [`docs/fr/migration.md`](docs/fr/migration.md#de-hermes-rust-à-neo-10).
 

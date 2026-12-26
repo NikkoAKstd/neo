@@ -8,7 +8,16 @@ Recommended:
   kubectl label namespace {{ .Release.Namespace }} pod-security.kubernetes.io/enforce=restricted --overwrite
 {{- end }}
 
+{{ if .Values.postgresHa.enabled -}}
+  kubectl -n {{ .Release.Namespace }} wait --for=condition=Available deploy/neo
+
+Only the active pod is ready; the other one waits. After an upgrade, hand over to the new version by deleting the pod
+that is still ready:
+  kubectl -n {{ .Release.Namespace }} get pods
+  kubectl -n {{ .Release.Namespace }} delete pod <the ready one>
+{{- else -}}
   kubectl -n {{ .Release.Namespace }} rollout status deploy/neo
+{{- end }}
 {{ if eq .Values.variant "tailscale" -}}
 Then open https://{{ .Values.tailscale.hostname }}.<your-tailnet>.ts.net
 {{- else -}}

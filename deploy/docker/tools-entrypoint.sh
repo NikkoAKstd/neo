@@ -40,6 +40,9 @@ if [ "$(id -u)" != 0 ]; then
     exit 1
 fi
 
+# Le dossier de travail de l'image, /data, est celui du serveur : le démon ne peut pas le lire et refuserait de démarrer.
+cd /
+
 # Confinement des commandes : cgroup v2 délégué. Sans lui le démon sert les outils de fichiers mais refuse shell_exec
 # (jamais de commande hors cgroup).
 if [ -f "$CG/cgroup.controllers" ]; then
@@ -52,10 +55,18 @@ else
     echo "neo-tools-entrypoint: pas de cgroup v2 sur ce nœud : shell_exec et execute_code seront refusés" >&2
 fi
 
+# Abandonne tout : uid du démon, aucune capacité, no_new_privs.
+drop() {
+    setpriv --reuid "$RUN_UID" --regid "$SERVER_UID" --clear-groups \
+        --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs -- "$@"
+}
+
 mkdir -p "$WORK"
 chown "$RUN_UID:$SERVER_UID" "$RUN" "$WORK"
-chmod 0770 "$RUN"
-chmod 0700 "$WORK"
+# Par le propriétaire : le root du conteneur n'a ni CAP_FOWNER ni CAP_DAC_OVERRIDE, il ne peut plus rien sur un dossier qu'il
+# vient de donner (ni sur ceux d'avant un redémarrage du conteneur).
+drop chmod 0770 "$RUN"
+drop chmod 0700 "$WORK"
 export HOME="$WORK"
 
 if [ "$ROLE" = mcp ]; then
@@ -78,9 +89,8 @@ if [ "$ROLE" = engine ]; then
         --peer-uid "$SERVER_UID" --max-live 1 "$@"
 fi
 
-mkdir -p "$WORK/workspaces"
-chown "$RUN_UID:$SERVER_UID" "$WORK/workspaces"
-chmod 0700 "$WORK/workspaces"
+drop mkdir -p "$WORK/workspaces"
+drop chmod 0700 "$WORK/workspaces"
 
 # Réseau des commandes : `deny` (aucun réseau) par défaut, ou `allowlist` avec des --network-allow en arguments. JAMAIS
 # `open` ici : les commandes partagent l'interface loopback du pod, donc le serveur (127.0.0.1:9119), qui prend pour

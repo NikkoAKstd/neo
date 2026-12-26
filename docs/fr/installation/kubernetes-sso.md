@@ -4,7 +4,7 @@
 
 Un `Ingress` HTTPS mène à `oauth2-proxy`, un programme qui gère la connexion et tourne dans le même pod que neo. Lui seul peut joindre le serveur.
 
-> **À savoir.** L'image a été construite et lancée, et le chart Helm validé contre les schémas de Kubernetes 1.30. Ce déploiement n'a **jamais tourné sur un vrai cluster** : regardez de près la première connexion. Pour essayer le parcours SSO sur votre poste avant : [banc d'essai local](../../../deploy/local-sso/README.md).
+> **À savoir.** Cette page a été suivie pas à pas sur un cluster [K3s](https://k3s.io) à un nœud (Kubernetes 1.37, Traefik, Dex comme fournisseur d'identité) : installation, connexion, refus, mise à jour et retour arrière. Votre Ingress et votre fournisseur peuvent se comporter autrement : regardez de près la première connexion. Pour essayer le parcours SSO sur votre poste avant : [banc d'essai local](../../../deploy/local-sso/README.md).
 
 ## Ce qu'il vous faut
 
@@ -59,7 +59,7 @@ Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, 
 
    ```bash
    helm install neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml
-   ```yaml
+   ```
 
    Depuis un clone du dépôt, remplacez l’adresse et `--version` par `deploy/helm/neo`.
 
@@ -147,7 +147,7 @@ Chaque personne lance ensuite, sur sa machine :
 
 ```bash
 neo --server https://<hôte>
-```yaml
+```
 
 Son navigateur s'ouvre sur la page de connexion de l'entreprise, puis lui dit de revenir au terminal. Les commandes suivantes ne demandent plus rien pendant 12 heures. Détail : [serveur distant](../cli.md#serveur-distant--neo---server).
 
