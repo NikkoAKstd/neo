@@ -2859,6 +2859,9 @@ pub struct SkillsSettings {
     /// comme avant) ou `profile` (seulement le profil de la session qui l'a créé ; les autres l'ont
     /// éteint jusqu'à ce qu'une personne l'active). Au plancher de l'outil `config`.
     pub agent_created_scope: String,
+    /// A version of an agent skill becomes active only once its fixtures
+    /// (`<data>/skill-evals/<name>.yaml`) have passed. Default `false`.
+    pub require_evaluation: bool,
     /// Relecture en arrière-plan : tous les N tours d'outils d'une conversation, un second appel
     /// du modèle relit la conversation et décide s'il faut créer ou affiner un skill (0..=200,
     /// défaut 10 ; 0 = jamais). Sans effet si `agent_create` est faux.
@@ -2887,6 +2890,7 @@ impl Default for SkillsSettings {
             agent_create_approval: false,
             agent_created_enabled: true,
             agent_created_scope: "all".into(),
+            require_evaluation: false,
             creation_nudge_interval: 6,
             template_vars: true,
             bundled: Default::default(),

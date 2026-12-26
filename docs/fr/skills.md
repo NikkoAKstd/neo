@@ -63,7 +63,7 @@ Vous pouvez aussi demander à l'agent d'écrire le skill pour vous.
 
 ### Ce que l'agent écrit de lui-même
 
-Par défaut, l'agent apprend de son travail : il écrit ses propres skills, dans `skills/agent/`, sans demander, et ils sont actifs tout de suite. Une relecture tous les dix appels d'outils décide s'il faut en créer un ou en améliorer un. Il ne touche jamais à un skill écrit par une personne sans carte d'approbation, et chacun passe par la même analyse qu'un skill installé.
+Par défaut, l'agent apprend de son travail : il écrit ses propres skills, dans `skills/agent/`, sans demander, et ils sont actifs tout de suite quand [les contrôles](#la-vie-dun-skill-de-lagent) ne trouvent rien. Une relecture tous les dix appels d'outils décide s'il faut en créer un ou en améliorer un. Il ne touche jamais à un skill écrit par une personne sans carte d'approbation, et chacun passe par la même analyse qu'un skill installé.
 
 Pour approuver chaque skill, avec son texte entier sur la carte, et l'activer vous-même (`config.yaml`) :
 
@@ -73,6 +73,47 @@ skills:
   agent_created_enabled: false
   creation_nudge_interval: 0     # aucune relecture automatique
 ```
+
+### La vie d'un skill de l'agent
+
+Un skill écrit par l'agent est un texte non fiable qui atteint la consigne des sessions suivantes. Chaque **version** (le contenu de ses fichiers) a un état, et seules les versions `active` sont servies. Un skill qui n'est pas actif n'est dans aucun index et ne peut pas être chargé, quel que soit son interrupteur.
+
+| État | Signification | Peut devenir |
+|---|---|---|
+| `proposed` | retenu, en attente d'une personne | reviewed, evaluated, active, revoked |
+| `reviewed` | une personne l'a lu ; ses cas d'essai restent à réussir | evaluated, active, revoked |
+| `evaluated` | ses cas d'essai ont réussi ; une personne décide | active, revoked |
+| `active` | servi aux agents qui l'ont activé | deprecated, revoked |
+| `deprecated` | retiré du service | active, revoked |
+| `revoked` | refusé pour de bon : l'agent ne peut ni le lire ni le changer, et les mêmes consignes sous un autre nom sont retenues | — |
+
+**Les contrôles.** Chaque nouvelle version est analysée avant d'être écrite. Elle est retenue quand l'analyse trouve une commande suspecte, un secret ou un identifiant, une injection de consignes, une demande de contourner les approbations ou d'agir sans vous le dire, un en-tête qui réclame des outils ou des droits, ou deux fois le même skill (mêmes consignes, même description ou texte presque identique). Rien dans un skill n'accorde quoi que ce soit : outils, droits et approbations viennent seulement de la configuration.
+
+**Promotion.** Une version sans constat devient active tout de suite (`skills.agent_created_enabled: true`, par défaut). Avec `false`, elle vous attend. Une modification est une nouvelle version, jugée à nouveau ; une décision ne se reporte jamais sur un autre contenu. Quand vous retirez ou révoquez un skill, vous seul pouvez le remettre.
+
+**Votre part.** Dans *Réglages › Skills*, un skill retenu porte une étiquette. **Revue et historique**, dans son menu, montre ce que les contrôles ont trouvé, qui a écrit chaque version et chaque décision, et permet d'activer, de marquer comme relu, de retirer, de révoquer, d'évaluer ou de revenir à la version approuvée précédente (les trois dernières sont gardées dans `skills/.approved/`). Allumer l'interrupteur d'un skill retenu ne l'accepte que si rien de bloquant n'a été trouvé. Seul un administrateur décide.
+
+![Réglages : la revue d'un skill de l'agent](../assets/screenshots/web/settings-skill-review.png)
+
+Les skills antérieurs à ce cycle de vie restent actifs. Les skills écrits par des personnes, les skills fournis et ceux du hub n'en font pas partie.
+
+#### Les cas d'essai
+
+Écrivez `skill-evals/<nom>.yaml` à côté du dossier `skills/`, là où l'agent ne peut pas écrire :
+
+```yaml
+cases:
+  - name: retour arrière
+    prompt: Comment annuler une version publiée ?
+    expect: [git revert]        # doivent tous figurer dans la réponse (casse ignorée)
+    forbid: [push --force]      # aucun ne doit y figurer
+```
+
+**Évaluer** envoie chaque demande au modèle du créneau `skills` du routage, avec le skill et **aucun outil**, puis compare la réponse aux listes. La comparaison est déterministe ; la réponse du modèle ne l'est pas : attendez peu de mots, et des mots stables. Avec `skills.require_evaluation: true`, aucune version ne devient active sans une évaluation réussie.
+
+Les contrôles sont des motifs et des comparaisons de mots : ils attrapent l'évident, pas deux skills qui se contredisent avec d'autres mots, ni une consigne nuisible tournée avec soin. Lisez ce que vous acceptez.
+
+Clients de l'API REST : `GET /api/skills/lifecycle`, `GET /api/skills/lifecycle/detail?name=`, `POST /api/skills/lifecycle/{decide,evaluate,rollback}`.
 
 ### Bien écrire un skill
 

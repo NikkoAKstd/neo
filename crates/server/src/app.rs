@@ -422,6 +422,7 @@ impl AppState {
         if let Some(c) = code {
             let _ = sessions.code.set(c);
         }
+        let _ = sessions.skill_agent.set(agent.clone());
         // The background reviews. Always built (an interval of 0 only turns the AUTOMATIC trigger
         // off: a person can still ask for one with `session.learn`); each checks its own gates.
         let _ = sessions

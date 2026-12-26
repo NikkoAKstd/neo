@@ -341,6 +341,24 @@ export const fakeMcp = (oauth = false, approveAfter = Infinity, base = "https://
   } }));
 };
 
+/** Un skill de l'agent que les contrôles retiennent : la liste, son état et son histoire (données fictives). */
+async function fakeSkillReview(context) {
+  const at = Date.UTC(2026, 10, 3, 9, 40);
+  const checks = [{ id: "curl_pipe_shell", blocking: true, file: "SKILL.md", line: 8, message: "downloads a script and runs it directly" }];
+  const record = { name: "installer-outils", state: "proposed", version: 2, hash: "b".repeat(64), creator: "agent", model: "demo-rapide", checks, updated_at: at };
+  const history = [
+    { version: 2, hash: "b".repeat(64), from: null, to: "proposed", actor: "agent", reason: "the checks found: curl_pipe_shell", at, details: {} },
+    { version: 1, hash: "a".repeat(64), from: null, to: "active", actor: "agent", reason: "new version", at: at - 86_400_000, details: {} },
+  ];
+  const skills = [
+    { name: "installer-outils", description: "Installer les outils d'un dépôt avant de lancer ses tests", category: "agent", enabled: false, provenance: "agent" },
+    { name: "revue-de-code", description: "Relire une pull request : lire le diff, lancer les tests", category: "agent", enabled: true, provenance: "agent" },
+  ];
+  await context.route("**/api/skills", (route) => route.fulfill({ json: skills }));
+  await context.route("**/api/skills/lifecycle", (route) => route.fulfill({ json: [record, { ...record, name: "revue-de-code", state: "active", version: 1, checks: [] }] }));
+  await context.route("**/api/skills/lifecycle/detail?**", (route) => route.fulfill({ json: { record, history, fixtures: { cases: 2 } } }));
+}
+
 /** Faux serveur pour le panneau Git de Fichiers et les panneaux Skills (propositions, mises à jour, analyse). */
 export const fakeGitSkills = async (target) => {
   const json = (route, body) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -825,6 +843,14 @@ export const WEB_SHOTS = [
     await page.evaluate(() => document.activeElement?.blur());
     await page.locator(".card-title", { hasText: "Commandes personnalisées" }).evaluate((el) => el.closest("section").scrollIntoView({ block: "start" }));
   }, settleMs: 700 },
+  { id: "web/settings-skill-review", title: "Réglages : revue d'un skill écrit par l'agent, retenu par les contrôles (constats, décisions, historique)", path: "/settings/", before: ({ context }) => fakeSkillReview(context), viewport: { width: 1280, height: 900 }, prepare: async ({ page }) => {
+    await page.getByRole("tab", { name: "Skills" }).click();
+    await page.getByRole("button", { name: "Actions du skill installer-outils" }).click();
+    await page.getByRole("menuitem", { name: "Revue et historique" }).click();
+    await page.getByText("Historique", { exact: true }).click();
+    await page.getByRole("region", { name: "Revue du skill installer-outils" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+  } },
   { id: "web/settings-skills-proposals", title: "Réglages : propositions du curateur et mises à jour du hub", path: "/settings/", before: ({ context }) => fakeGitSkills(context), viewport: { width: 1280, height: 1100 }, prepare: async ({ page }) => {
     await page.getByRole("tab", { name: "Skills" }).click();
     await page.waitForSelector("text=Ajouter une étape de lecture des tests");

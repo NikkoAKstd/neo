@@ -58,6 +58,8 @@ pub(crate) fn scan_all(
 
 pub struct Extensions {
     store: Store,
+    /// Trust lifecycle of the skills the agent writes: the held ones are not served.
+    lifecycle: crate::skill_lifecycle::Lifecycle,
     skills_enabled: bool,
     /// `skills.agent_create` : l'agent peut proposer un skill.
     agent_create: bool,
@@ -169,6 +171,12 @@ impl Extensions {
         }
         let memory_mgr = build_memory_manager(config, home, memory.as_ref());
         Extensions {
+            lifecycle: crate::skill_lifecycle::Lifecycle::new(
+                store.clone(),
+                root.join("skills"),
+                config.skills.agent_created_enabled,
+                config.skills.require_evaluation,
+            ),
             store,
             skills_enabled: config.skills.enabled,
             agent_create: config.skills.agent_create,
@@ -356,6 +364,19 @@ impl Extensions {
     pub async fn refresh_overrides(&self) {
         if let Ok(map) = self.store.extension_overrides_scoped(ExtKind::Skill).await {
             *self.overrides.lock().unwrap_or_else(|p| p.into_inner()) = map;
+        }
+        self.lifecycle.refresh().await;
+    }
+
+    pub fn lifecycle(&self) -> &crate::skill_lifecycle::Lifecycle {
+        &self.lifecycle
+    }
+
+    /// At start: the held skills are known before any session is served, and the skills written
+    /// or changed while the server was down are judged.
+    pub async fn init_lifecycle(&self) {
+        if self.skills_enabled {
+            self.lifecycle.sync(&self.catalog()).await;
         }
     }
 

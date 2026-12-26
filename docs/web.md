@@ -577,7 +577,7 @@ All the settings of `config.yaml`, in thirteen themes (administrators only). Eac
 
 ### Skills
 
-Install a skill, propose the curator's changes (approve, refuse, restore, with the diff), update those of the hub, scan one before installing it: [Skills, memory and MCP servers](skills.md). The **custom commands** are in the same tab: a repeated instruction becomes `/name` ([format](cli.md#custom-commands)); everyone can call them, administrators write them.
+Install a skill, propose the curator's changes (approve, refuse, restore, with the diff), update those of the hub, scan one before installing it: [Skills, memory and MCP servers](skills.md). A skill the agent wrote and that is [held for review](skills.md#the-life-of-an-agents-skill) has a badge there. The **custom commands** are in the same tab: a repeated instruction becomes `/name` ([format](cli.md#custom-commands)); everyone can call them, administrators write them.
 
 ![Settings: the curator's proposals and the hub's updates](assets/screenshots/web/settings-skills-proposals.png)
 

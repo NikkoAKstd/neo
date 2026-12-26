@@ -357,6 +357,8 @@ pub struct SessionLayer {
     /// Gouvernance (métriques des tours, audit), posée par `AppState`.
     pub governance: std::sync::OnceLock<Arc<crate::governance::Governance>>,
     /// The skill review (`skills.creation_nudge_interval`): set once the agent exists.
+    /// Runs the fixtures of the skills being evaluated.
+    pub skill_agent: std::sync::OnceLock<Arc<Agent>>,
     pub skill_review: std::sync::OnceLock<Arc<crate::skill_review::SkillReviewer>>,
     /// The memory review (`memory.review_interval`): same machinery, one tool, counted in turns.
     pub memory_review: std::sync::OnceLock<Arc<crate::skill_review::SkillReviewer>>,
@@ -494,6 +496,7 @@ impl SessionLayer {
             push: std::sync::OnceLock::new(),
             governance: std::sync::OnceLock::new(),
             skill_review: std::sync::OnceLock::new(),
+            skill_agent: std::sync::OnceLock::new(),
             computers: std::sync::OnceLock::new(),
             memory_review: std::sync::OnceLock::new(),
             oracle: std::sync::OnceLock::new(),

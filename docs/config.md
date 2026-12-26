@@ -592,6 +592,7 @@ The tool is only offered to the agent if **you** wanted it: the session's switch
 | `disabled` | `Vec<String>` | `[]` | Names of skills disabled by default (the app wins, through SQLite) |
 | `index_max_bytes` | `u32` | `8192` | Budget of the skills index in the prompt (1024..32768) |
 | `locked` | `[String]` | `[]` | Skills the interface cannot delete |
+| `require_evaluation` | `bool` | `false` | A skill the agent writes or changes is served only once its [test cases](skills.md#test-cases) pass |
 
 Skills are in `skills/` of the data folder (cannot be changed). Creation by the agent: see [what the agent writes by itself](skills.md#what-the-agent-writes-by-itself). Hub and automatic sorting: see the [full example](examples/config.example.yaml).
 

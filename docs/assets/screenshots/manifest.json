@@ -568,6 +568,13 @@
       "theme": "dark",
       "viewport": "1280x900"
     },
+    "web/settings-skill-review": {
+      "file": "web/settings-skill-review.png",
+      "title": "Réglages : revue d'un skill écrit par l'agent, retenu par les contrôles (constats, décisions, historique)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x900"
+    },
     "web/settings-skills-proposals": {
       "file": "web/settings-skills-proposals.png",
       "title": "Réglages : propositions du curateur et mises à jour du hub",

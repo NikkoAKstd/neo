@@ -297,6 +297,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(runs) = state.sessions.runs.get() {
         runs.recover().await;
     }
+    // Which agent skills are held, before any session is served.
+    if let Some(ext) = state.sessions.extensions.as_ref() {
+        ext.init_lifecycle().await;
+    }
 
     let listener = bind_listener(config.server.listen).await?;
     log.info(&format!(

@@ -63,7 +63,7 @@ You can also ask the agent to write the skill for you.
 
 ### What the agent writes by itself
 
-By default, the agent learns from its work: it writes its own skills, in `skills/agent/`, without asking, and they are active right away. A review every ten tool calls decides whether one is worth creating or improving. It never touches a skill written by a person without an approval card, and each one goes through the same scan as an installed skill.
+By default, the agent learns from its work: it writes its own skills, in `skills/agent/`, without asking, and they are active right away when [the checks](#the-life-of-an-agents-skill) find nothing. A review every ten tool calls decides whether one is worth creating or improving. It never touches a skill written by a person without an approval card, and each one goes through the same scan as an installed skill.
 
 To approve each skill, with its full text on the card, and enable it yourself (`config.yaml`):
 
@@ -73,6 +73,47 @@ skills:
   agent_created_enabled: false
   creation_nudge_interval: 0     # no automatic review
 ```
+
+### The life of an agent's skill
+
+A skill the agent writes is untrusted text that reaches the prompt of later sessions. Each **version** (the content of its files) has a state, and only `active` versions are served. A skill that is not active is in no index and cannot be loaded, whatever its switch says.
+
+| State | Meaning | It can become |
+|---|---|---|
+| `proposed` | held, awaiting a person | reviewed, evaluated, active, revoked |
+| `reviewed` | a person read it; its test cases are still to pass | evaluated, active, revoked |
+| `evaluated` | its test cases passed; a person decides | active, revoked |
+| `active` | served to the profiles that have it enabled | deprecated, revoked |
+| `deprecated` | withdrawn | active, revoked |
+| `revoked` | refused for good: the agent cannot read or change it, and the same instructions under another name are held | — |
+
+**The checks.** Every new version is scanned before it is written. It is held when the scan finds a suspicious command, a secret or a credential, a prompt injection, a request to get around approvals or to act without telling you, front matter asking for tools or permissions, or the same skill twice (same instructions, same description, or almost the same text). Nothing in a skill grants anything: tools, permissions and approvals come only from the configuration.
+
+**Promotion.** A clean version becomes active at once (`skills.agent_created_enabled: true`, the default). With `false`, it waits for you. A change is a new version and is judged again; a decision never carries over to other content. Once you deprecate or revoke a skill, only you bring it back.
+
+**Your part.** In *Settings › Skills*, a held skill has a badge. **Review and history** in its menu shows what the checks found, who wrote each version and every decision, and lets you activate, mark as reviewed, deprecate, revoke, evaluate, or go back to the previous approved version (the last three are kept in `skills/.approved/`). Switching on a held skill accepts it only when nothing blocking was found. Only an administrator decides.
+
+![Settings: the review of an agent's skill](assets/screenshots/web/settings-skill-review.png)
+
+Skills that existed before this lifecycle stay active. Skills written by people, bundled skills and hub installs are not part of it.
+
+#### Test cases
+
+Write `skill-evals/<name>.yaml` next to the `skills/` folder, where the agent cannot write:
+
+```yaml
+cases:
+  - name: rollback
+    prompt: How do I roll back a release?
+    expect: [git revert]        # must all appear in the answer (case ignored)
+    forbid: [push --force]      # none may appear
+```
+
+**Evaluate** sends each prompt to the model of the routing's `skills` slot, with the skill and **no tool**, then compares the answer with the lists. The comparison is deterministic; the model's answer is not, so keep the expected words few and stable. With `skills.require_evaluation: true`, no version becomes active before a passing evaluation.
+
+The checks are patterns and word comparisons: they catch the obvious, not two skills that contradict each other in different words, nor a harmful instruction phrased carefully. Read what you accept.
+
+Clients of the REST API: `GET /api/skills/lifecycle`, `GET /api/skills/lifecycle/detail?name=`, `POST /api/skills/lifecycle/{decide,evaluate,rollback}`.
 
 ### Writing a good skill
 

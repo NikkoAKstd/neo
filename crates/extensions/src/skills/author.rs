@@ -60,6 +60,18 @@ pub trait SkillAuthor: Send + Sync {
     async fn registered(&self, name: &str) -> Result<(), String>;
     /// Échec après `reserve` : retire la note.
     async fn release(&self, name: &str);
+    /// Called before the skill is written, with the exact `SKILL.md`: records this version in the
+    /// trust lifecycle. Returns why it is held for a person, if it is.
+    async fn propose(
+        &self,
+        _session_id: &str,
+        _name: &str,
+        _skill_md: &str,
+    ) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    /// The write failed after `propose`: forgets the record.
+    async fn discard(&self, _name: &str) {}
     /// Une carte d'approbation (contenu complet) avant chaque création. Défaut : oui.
     fn needs_card(&self) -> bool {
         true
@@ -272,6 +284,20 @@ impl Tool for SkillCreateTool {
         if !enabled {
             self.author.reserve(&d.name).await?;
         }
+        // Recorded before the file exists, so that a held version is never served.
+        let held = match self
+            .author
+            .propose(&ctx.session_id, &d.name, &d.skill_md())
+            .await
+        {
+            Ok(held) => held,
+            Err(e) => {
+                if !enabled {
+                    self.author.release(&d.name).await;
+                }
+                return Err(format!("the skill was not created: {e}"));
+            }
+        };
         let written = write_skill(&category_dir, &dir, &d);
         let result = match written {
             Ok(()) => match self.author.registered(&d.name).await {
@@ -286,10 +312,24 @@ impl Tool for SkillCreateTool {
         };
         if let Err(e) = result {
             let _ = fs::remove_dir_all(&dir);
+            self.author.discard(&d.name).await;
             if !enabled {
                 self.author.release(&d.name).await;
             }
             return Err(format!("the skill was not created: {e}"));
+        }
+        if let Some(why) = held {
+            return Ok(output(json!({
+                "success": true,
+                "name": d.name,
+                "category": AGENT_CATEGORY,
+                "enabled": false,
+                "state": "proposed",
+                "message": format!(
+                    "Skill saved but HELD for a person to review ({why}). No session sees it until \
+                     they accept it (Settings > Skills)."
+                )
+            })));
         }
         Ok(output(json!({
             "success": true,

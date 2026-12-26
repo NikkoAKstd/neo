@@ -10,6 +10,7 @@ pub(crate) mod frontmatter;
 pub mod fsutil;
 pub mod guard;
 mod index;
+pub mod lifecycle;
 pub mod manage;
 pub mod preprocess;
 pub mod sync;

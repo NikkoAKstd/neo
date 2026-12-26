@@ -47,6 +47,8 @@ const ADMIN_WRITE: &[&str] = &[
     "/api/dashboard/",
     "/api/skills/hub",
     "/api/skills/delete",
+    // Accepting, revoking or evaluating a version of an agent skill; reading stays open.
+    "/api/skills/lifecycle",
     "/api/commands",
     "/api/profiles",
     "/api/tools/toolsets",

@@ -630,6 +630,7 @@ skills:
   index_max_bytes: 8192                 # index dans le prompt, 1024..=32768
   index_desc_limit: 200                # description par skill dans l index, 0..=400
   agent_created_scope: all             # all | profile : un skill créé par l agent est actif pour tous les profils, ou seulement pour le sien
+  require_evaluation: false            # une version d'un skill de l'agent n'est active qu'après la réussite de ses fixtures (docs/fr/skills.md)
   locked: []                           # skills verrouillés contre l agent (lecture seule pour lui)
   agent_create: true                    # l'agent peut créer un skill (skill_create) : actif par défaut, c'est lui qui apprend
   agent_manage: true                    # l'agent peut améliorer ses skills (skill_manage). Au PLANCHER de l'outil `config`

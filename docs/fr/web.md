@@ -295,7 +295,7 @@ La page d'un projet a une zone **Documents** : glissez-y des PDF ou des notes, l
 
 ![Réglages : une commande personnalisée](../assets/screenshots/web/settings-commands.png)
 
-**Skills (Réglages → Skills).** Propositions du curateur (approuver, refuser, restaurer, avec le diff), mises à jour du hub (chercher, tout mettre à jour), analyse de sécurité d'un skill du hub et sources du hub. **Fichiers → Git** : changement de branche, diff depuis la branche de base, annulation d'un fichier et liste des worktrees liés. **Réglages → Modèles** : « Recharger config.yaml ».
+**Skills (Réglages → Skills).** Propositions du curateur (approuver, refuser, restaurer, avec le diff), mises à jour du hub (chercher, tout mettre à jour), analyse de sécurité d'un skill du hub et sources du hub. Un skill de l'agent [retenu pour revue](skills.md#la-vie-dun-skill-de-lagent) y porte une étiquette. **Fichiers → Git** : changement de branche, diff depuis la branche de base, annulation d'un fichier et liste des worktrees liés. **Réglages → Modèles** : « Recharger config.yaml ».
 
 ![Réglages : propositions du curateur et mises à jour du hub](../assets/screenshots/web/settings-skills-proposals.png)
 

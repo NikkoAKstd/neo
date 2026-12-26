@@ -180,10 +180,11 @@ pub(super) async fn toggle(
     uri: Uri,
     req: Request<Body>,
 ) -> Response {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
-    match toggle_inner(&app, uri.query(), req).await {
+    let who = match authenticate(&app, &headers).await {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+    match toggle_inner(&app, &who.login, uri.query(), req).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => e.into_response(),
     }
@@ -198,6 +199,7 @@ pub(super) fn too_large() -> RestError {
 
 async fn toggle_inner(
     app: &AppState,
+    login: &str,
     query: Option<&str>,
     req: Request<Body>,
 ) -> Result<Value, RestError> {
@@ -218,6 +220,10 @@ async fn toggle_inner(
     let scope = session_profile(app, profile.as_deref())?.or(query_scope);
     if let Some(ext) = extensions(app) {
         // An unknown name is accepted and stores nothing (recorded: upstream answers `ok`).
+        // Switching on a held agent skill accepts it.
+        if enabled && ext.lifecycle().is_held(&name) {
+            super::skill_lifecycle::accept_by_switch(app, ext, &name, login).await?;
+        }
         ext.set_skill_enabled(&name, enabled, scope.as_deref())
             .await
             .map_err(|_| RestError::internal())?;

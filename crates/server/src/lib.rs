@@ -53,6 +53,7 @@ pub mod routes_auth;
 pub mod runs;
 pub mod runtime;
 pub mod secrets;
+pub mod skill_lifecycle;
 pub mod skill_review;
 pub mod skills_hub;
 pub mod stats;

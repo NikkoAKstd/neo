@@ -607,6 +607,7 @@ Un sous-agent **interrompu** (redémarrage du serveur compris), **en échec** ou
 | `disabled` | `Vec<String>` | `[]` | Noms de skills désactivés par défaut (l'app prime via SQLite) |
 | `index_max_bytes` | `u32` | `8192` | Budget index skills dans le prompt (1024..32768) |
 | `locked` | `[String]` | `[]` | Skills que l'interface ne peut pas supprimer |
+| `require_evaluation` | `bool` | `false` | Un skill écrit ou modifié par l'agent n'est servi qu'après la réussite de ses [cas d'essai](skills.md#les-cas-dessai) |
 
 Les skills sont dans `skills/` du dossier de données (non réglable). Création par l'agent, hub et tri automatique : voir l'[exemple complet](../examples/config.example.yaml).
 
