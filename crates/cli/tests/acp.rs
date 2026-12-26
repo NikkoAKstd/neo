@@ -196,6 +196,8 @@ impl Editor {
             "terminal/wait_for_exit" => Ok(json!({"exitCode": 3, "signal": null})),
             "terminal/output" => Ok(json!({"output": "from the editor\n", "truncated": false})),
             "terminal/kill" | "terminal/release" => Ok(json!({})),
+            "_neo/ask" if p["multiSelect"] == true => Ok(json!({"answer": "a, b"})),
+            "_neo/ask" => Ok(json!({"outcome": "cancelled"})),
             other => Err(format!("unexpected {other}")),
         })
     }
@@ -464,4 +466,28 @@ async fn an_image_needs_a_model_that_sees() {
     );
     let kept = neo_server::uploads::images_dir(&e.engine.config.data_dir);
     assert_eq!(std::fs::read_dir(kept).unwrap().count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_editor_that_takes_questions_gets_them_and_others_only_single_choices() {
+    let ask = json!({"questions": [
+        {"question": "Which ones?", "choices": ["a", "b"], "multi_select": true},
+    ]});
+    let script = || vec![call("q1", "clarify", ask.clone()), text("noted")];
+    let caps = json!({"_meta": {"neo": {"ask": true}}});
+    let mut e = editor(script(), caps, |_| ()).await;
+    let sid = e.open().await;
+    e.say(&sid, "ask me").await.unwrap();
+    let asked = e.seen.iter().find(|v| v["method"] == "_neo/ask").unwrap();
+    assert_eq!(asked["params"]["choices"], json!(["a", "b"]));
+    assert_eq!(e.updates("tool_call")[0]["title"], "Ask: Which ones?");
+    assert!(e.fake.requests()[1].to_string().contains("a, b"));
+    // Without the tools of the daemon, there is no Matrix mode to offer.
+    let known = e.updates("available_commands_update");
+    assert!(!known[0]["availableCommands"].to_string().contains("matrix"));
+
+    let mut e = editor(script(), all_caps(), |_| ()).await;
+    let sid = e.open().await;
+    e.say(&sid, "ask me").await.unwrap();
+    assert!(!e.seen.iter().any(|v| v["method"] == "_neo/ask"));
 }

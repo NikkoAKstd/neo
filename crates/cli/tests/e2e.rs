@@ -1672,6 +1672,81 @@ async fn a_fan_out_is_followed_to_its_report_before_the_prompt_comes_back() {
     assert!(!e.engine.store().session_fan_out(&id).await.unwrap());
 }
 
+/// Writes one request of the editor on the agent's standard input.
+async fn send(tx: &mut tokio::io::DuplexStream, id: u64, method: &str, params: Value) {
+    use tokio::io::AsyncWriteExt;
+    let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+    tx.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+}
+
+/// Matrix mode from an editor: the switch, the progress as a tool call, then the answer in the same prompt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_shows_a_fan_out_and_answers_with_its_report() {
+    let e = env_on(FakeLlm::start_routed(fan_out_script()), true, false, &[]).await;
+    let (mut tx, rx) = tokio::io::duplex(1 << 16);
+    let (engine, term, out, err) = (e.engine.clone(), e.term.clone(), e.out.sink(), e.err.sink());
+    tokio::spawn(async move {
+        let client = neo_cli::acp::Client::new(out, Default::default());
+        let input = tokio::io::BufReader::new(rx);
+        neo_cli::acp::serve(engine, term, input, client, err, Default::default()).await
+    });
+    send(&mut tx, 1, "initialize", json!({"protocolVersion": 1})).await;
+    wait_line(&e.out, |v| v["id"] == 1).await;
+    send(
+        &mut tx,
+        2,
+        "session/new",
+        json!({"cwd": "/work", "mcpServers": []}),
+    )
+    .await;
+    let new = wait_line(&e.out, |v| v["id"] == 2).await;
+    let sid = new["result"]["sessionId"].as_str().unwrap().to_owned();
+    assert!(new["result"]["configOptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["id"] == "matrix" && o["currentValue"] == "off"));
+    let on = json!({"sessionId": sid, "configId": "matrix", "value": "on"});
+    send(&mut tx, 3, "session/set_config_option", on).await;
+    wait_line(&e.out, |v| v["id"] == 3).await;
+    assert!(e
+        .engine
+        .store()
+        .session_fan_out(&neo_store::SessionId(sid.clone()))
+        .await
+        .unwrap());
+
+    let go = json!({"sessionId": sid, "prompt": [{"type": "text", "text": "go"}]});
+    send(&mut tx, 4, "session/prompt", go).await;
+    let done = wait_line(&e.out, |v| v["id"] == 4).await;
+    assert_eq!(done["result"]["stopReason"], "end_turn");
+    let updates: Vec<Value> = lines_of(&e.out)
+        .into_iter()
+        .filter(|v| v["method"] == "session/update")
+        .map(|v| v["params"]["update"].clone())
+        .collect();
+    let fan: Vec<&Value> = updates
+        .iter()
+        .filter(|u| !u["_meta"]["neo"]["fanOut"].is_null())
+        .collect();
+    assert_eq!(fan[0]["sessionUpdate"], "tool_call");
+    assert!(fan[0]["title"].as_str().unwrap().ends_with(": Audit"));
+    let last = fan.last().unwrap();
+    assert_eq!(last["status"], "completed");
+    assert_eq!(
+        last["_meta"]["neo"]["fanOut"]["phases"][0]["agents"],
+        json!(["completed", "completed"])
+    );
+    let answer: String = updates
+        .iter()
+        .filter(|u| u["sessionUpdate"] == "agent_message_chunk")
+        .filter_map(|u| u["content"]["text"].as_str())
+        .collect();
+    // The answer to the report is its own paragraph, and the call that started it is named.
+    assert!(answer.ends_with("Launched.\n\nRepair two."), "{answer}");
+    assert!(updates.iter().any(|u| u["title"] == "Start Matrix"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_interrupted_fan_out_stops_and_keeps_what_was_done() {
     let mut script = fan_out_script();

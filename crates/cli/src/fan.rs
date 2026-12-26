@@ -117,6 +117,27 @@ impl Run {
         out
     }
 
+    /// The run in plain lines (an editor): each phase with what is done of it, then what it spent.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .phases
+            .iter()
+            .map(|(name, agents)| {
+                let done = agents.iter().filter(|a| **a == Agent::Done).count();
+                match agents.len() {
+                    0 => format!("{name}: to come"),
+                    n => format!("{name}: {done} of {n} done"),
+                }
+            })
+            .collect();
+        out.push(format!(
+            "{} working, {}",
+            self.count(Agent::Running),
+            self.spent()
+        ));
+        out
+    }
+
     /// The line left on screen once the run is over.
     pub fn summary(&self, st: Style) -> String {
         let (done, total) = (self.count(Agent::Done), self.total());

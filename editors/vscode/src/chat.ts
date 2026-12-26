@@ -17,11 +17,14 @@ interface Piece {
 }
 
 interface Ask {
-  resolve: (option: string | undefined) => void;
+  /** The option picked on a card, or the text of an answer. */
+  resolve: (answer: string | undefined) => void;
   diff: string | undefined;
 }
 
 const AUTH_REQUIRED = -32000;
+/** A turn longer than this, ended out of sight, is announced. */
+const WORTH_TELLING_MS = 30_000;
 /** Characters of a file or a selection sent as text; past it the agent is given the path. */
 const PIECE_MAX = 100_000;
 
@@ -85,6 +88,11 @@ export class Chat implements vscode.WebviewViewProvider, vscode.Disposable {
       this.post(m);
       return;
     }
+    // A fan-out tells where it stands many times: the panel only needs the last one of each.
+    if (kind === "tool_call_update" && m.update._meta?.neo?.fanOut) {
+      const id = m.update.toolCallId;
+      this.feed = this.feed.filter((f) => !(f.update?.sessionUpdate === kind && f.update.toolCallId === id));
+    }
     this.feed.push(structuredClone(m));
     this.post(m);
   }
@@ -117,6 +125,8 @@ export class Chat implements vscode.WebviewViewProvider, vscode.Disposable {
         return this.stop();
       case "answer":
         return this.answer(m.id, m.option);
+      case "reply":
+        return this.answer(m.id, m.answer);
       case "drop":
         this.pieces.splice(m.index, 1);
         return this.showState();
@@ -197,6 +207,7 @@ export class Chat implements vscode.WebviewViewProvider, vscode.Disposable {
         readFile: files.read,
         writeFile: files.write,
         permission: (s, call, options) => this.permission(s, call, options),
+        ask: (s, q) => this.question(s, q),
         update: (s, u) => this.update(s, u),
         output: (terminal, text) => this.keep({ type: "output", terminal, text }),
         log: (t) => this.log.appendLine(t),
@@ -302,6 +313,7 @@ export class Chat implements vscode.WebviewViewProvider, vscode.Disposable {
     this.pieces = [];
     this.keep({ type: "user", text, pieces: pieces.map((p) => p.label), images: images.map((i) => i.url) });
     this.showState();
+    const since = Date.now();
     try {
       const sessionId = await this.open();
       const prompt: Json[] = text.trim() ? [{ type: "text", text }] : [];
@@ -318,6 +330,7 @@ export class Chat implements vscode.WebviewViewProvider, vscode.Disposable {
         refusal: "The model refused.",
       };
       this.keep({ type: "end", note: why[r.stopReason] });
+      if (r.stopReason === "end_turn" && Date.now() - since > WORTH_TELLING_MS) void this.finished();
     } catch (e) {
       // What went wrong with the process or the opening is already shown.
       if (e instanceof RpcError && e.code !== AUTH_REQUIRED && this.session) this.problem(message(e));
@@ -356,6 +369,23 @@ export class Chat implements vscode.WebviewViewProvider, vscode.Disposable {
     if (pick === "Show") return this.focus();
     const option = options.find((o) => o.name === pick);
     if (option) this.answer(id, option.optionId);
+  }
+
+  private async question(session: string, q: Json): Promise<string | undefined> {
+    if (session !== this.session) return undefined;
+    const id = `ask-${++this.nextAsk}`;
+    const picked = new Promise<string | undefined>((resolve) => this.asks.set(id, { resolve, diff: undefined }));
+    this.keep({ type: "question", id, question: q.question, choices: q.choices, multiSelect: q.multiSelect });
+    if (!this.view?.visible) {
+      void vscode.window.showWarningMessage(`Neo asks: ${q.question}`, "Show").then((p) => (p ? this.focus() : undefined));
+    }
+    return picked;
+  }
+
+  /** The end of a long turn, when the panel is not on screen. */
+  private async finished(): Promise<void> {
+    if (this.view?.visible) return;
+    if ((await vscode.window.showInformationMessage("Neo has finished.", "Show")) === "Show") await this.focus();
   }
 
   private answer(id: string, option: string | undefined): void {
@@ -414,19 +444,48 @@ export class Chat implements vscode.WebviewViewProvider, vscode.Disposable {
   async history(): Promise<void> {
     try {
       const agent = await this.running();
-      const { sessions } = await agent.request("session/list", { cwd: this.folder });
-      const rows = (sessions as Json[]).map((s) => ({
-        label: s.title || "Untitled",
-        description: s.updatedAt ? new Date(s.updatedAt).toLocaleString() : "",
-        id: s.sessionId as string,
-      }));
-      const placeHolder = rows.length ? "Open a conversation of this folder" : "No conversation in this folder yet";
-      const pick = await vscode.window.showQuickPick(rows, { placeHolder, matchOnDescription: true });
-      if (!pick) return;
-      await this.focus();
-      await this.close();
-      if (this.view) this.view.description = pick.label;
-      await this.open(pick.id).catch(() => undefined);
+      const remove = { iconPath: new vscode.ThemeIcon("trash"), tooltip: "Delete this conversation" };
+      const list = async () => {
+        const { sessions } = await agent.request("session/list", { cwd: this.folder });
+        return (sessions as Json[]).map((s) => ({
+          label: s.title || "Untitled",
+          description: s.updatedAt ? new Date(s.updatedAt).toLocaleString() : "",
+          id: s.sessionId as string,
+          buttons: [remove],
+        }));
+      };
+      const picker = vscode.window.createQuickPick<Awaited<ReturnType<typeof list>>[number]>();
+      const show = async () => {
+        picker.items = await list();
+        picker.placeholder = picker.items.length ? "Open a conversation of this folder" : "No conversation in this folder yet";
+      };
+      picker.matchOnDescription = true;
+      // The confirmation of a deletion hides it for a moment.
+      let asking = false;
+      picker.onDidHide(() => (asking ? undefined : picker.dispose()));
+      picker.onDidTriggerItemButton(async ({ item }) => {
+        // Gone from the terminal and the web interface too: asked first.
+        asking = true;
+        const sure = await vscode.window.showWarningMessage(`Delete “${item.label}”? It is deleted everywhere in neo.`, { modal: true }, "Delete");
+        if (sure === "Delete") {
+          await agent.request("session/delete", { sessionId: item.id }).catch((e) => void vscode.window.showErrorMessage(`Neo: ${message(e)}`));
+          if (item.id === this.session) this.clear();
+        }
+        await show();
+        picker.show();
+        asking = false;
+      });
+      picker.onDidAccept(async () => {
+        const pick = picker.selectedItems[0];
+        picker.hide();
+        if (!pick) return;
+        await this.focus();
+        await this.close();
+        if (this.view) this.view.description = pick.label;
+        await this.open(pick.id).catch(() => undefined);
+      });
+      await show();
+      picker.show();
     } catch (e) {
       void vscode.window.showErrorMessage(`Neo: ${message(e)}`);
     }

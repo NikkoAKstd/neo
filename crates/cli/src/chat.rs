@@ -138,7 +138,8 @@ impl Chat {
     /// `delegate_task`), in front of the person, instead of the engine behind their back.
     pub fn listen(&mut self) {
         let (tx, rx) = mpsc::unbounded_channel();
-        self.engine.state.sessions.set_local(tx);
+        let sink = Box::new(move |ev| tx.send(ev).is_ok());
+        self.engine.state.sessions.set_local(sink);
         self.reports = Some(rx);
     }
 
@@ -306,16 +307,54 @@ impl Chat {
     /// Waits for the next report of the session's sub-agents, showing where they stand; `None`: nothing
     /// left to wait for.
     async fn next_report(&mut self, cancel: &CancellationToken) -> Option<String> {
+        let st = crate::ui::Style::new(self.opts.color);
+        let shown = !self.opts.quiet && !self.opts.output.is_json();
+        let color = self.opts.color;
+        let err = self.err.clone();
+        let mut ticker = None;
+        let mut titles: Vec<String> = Vec::new();
+        self.wait_report(cancel, &mut |w| match w {
+            Waiting::Started => {
+                if shown && color && ticker.is_none() {
+                    let t = crate::status::Ticker::start();
+                    t.show("waiting for the sub-agents (Ctrl-C stops them)");
+                    ticker = Some(t);
+                }
+            }
+            Waiting::Run(v) if shown => {
+                let run = crate::fan::Run::read(v);
+                if run.over() {
+                    crate::status::clear();
+                    put(&err, &format!("{}\n", run.summary(st)));
+                } else if let Some(t) = &ticker {
+                    t.scene(Box::new(move |age, width| run.scene(st, age, width)));
+                } else if !color && !titles.contains(&run.title) {
+                    // No drawing here (a file, a pipe): one line when it starts.
+                    put(
+                        &err,
+                        &format!("  {}: {}\n", neo_core::fan_out::NAME, run.title),
+                    );
+                    titles.push(run.title);
+                }
+            }
+            Waiting::Run(_) => {}
+        })
+        .await
+    }
+
+    /// The next report of the session's sub-agents, `watch` told what happens meanwhile; `None`: nothing
+    /// left to wait for. Cancelling stops the sub-agents, whose last words still come.
+    pub(crate) async fn wait_report(
+        &mut self,
+        cancel: &CancellationToken,
+        watch: &mut (dyn FnMut(Waiting) + Send),
+    ) -> Option<String> {
         /// An interrupted work reports what it has within this time, or not at all.
         const LAST_WORDS: Duration = Duration::from_secs(10);
         let rx = self.reports.as_mut()?;
         let layer = self.engine.state.sessions.clone();
         let subagents = layer.subagents.clone()?;
         let sid = self.session.id.0.clone();
-        let st = crate::ui::Style::new(self.opts.color);
-        let shown = !self.opts.quiet && !self.opts.output.is_json();
-        let mut ticker = None;
-        let mut titles: Vec<String> = Vec::new();
         let mut stopped_at = None;
         loop {
             // First what already arrived: a report is sent before its work stops being awaited.
@@ -324,11 +363,7 @@ impl Chat {
                 Ok(ev) => ev,
                 Err(_) if !awaited => return None,
                 Err(_) => {
-                    if shown && self.opts.color && ticker.is_none() {
-                        let t = crate::status::Ticker::start();
-                        t.show("waiting for the sub-agents (Ctrl-C stops them)");
-                        ticker = Some(t);
-                    }
+                    watch(Waiting::Started);
                     tokio::select! {
                         ev = rx.recv() => match ev {
                             Some(ev) => ev,
@@ -350,23 +385,7 @@ impl Chat {
                 }
             };
             match event {
-                LocalEvent::Run(v) if shown => {
-                    let run = crate::fan::Run::read(&v);
-                    if run.over() {
-                        crate::status::clear();
-                        put(&self.err, &format!("{}\n", run.summary(st)));
-                    } else if let Some(t) = &ticker {
-                        t.scene(Box::new(move |age, width| run.scene(st, age, width)));
-                    } else if !self.opts.color && !titles.contains(&run.title) {
-                        // No drawing here (a file, a pipe): one line when it starts.
-                        put(
-                            &self.err,
-                            &format!("  {}: {}\n", neo_core::fan_out::NAME, run.title),
-                        );
-                        titles.push(run.title);
-                    }
-                }
-                LocalEvent::Run(_) => {}
+                LocalEvent::Run { run, .. } => watch(Waiting::Run(&run)),
                 LocalEvent::Report { parent, text } if parent == sid => return Some(text),
                 // Another session (left meanwhile): it will find it when it is resumed.
                 LocalEvent::Report { parent, text } => {
@@ -376,7 +395,22 @@ impl Chat {
         }
     }
 
-    async fn keep_hidden(&self, text: &str) -> Result<()> {
+    /// Takes the reports from `rx` (a front-end that routes them itself, see the editor's).
+    pub(crate) fn listen_on(&mut self, rx: mpsc::UnboundedReceiver<LocalEvent>) {
+        self.reports = Some(rx);
+    }
+
+    /// The turn that reads a report of sub-agents: nobody typed it, the history does not show it.
+    pub(crate) async fn follow(
+        &mut self,
+        report: &str,
+        cancel: CancellationToken,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<std::result::Result<TurnOutcome, neo_core::AgentError>> {
+        self.run_message(report, true, cancel, on_event).await
+    }
+
+    pub(crate) async fn keep_hidden(&self, text: &str) -> Result<()> {
         append(self.engine.store(), &self.id(), text.to_owned(), true).await
     }
 
@@ -582,8 +616,16 @@ impl Chat {
     }
 }
 
+/// What happens while the reports of sub-agents are awaited.
+pub(crate) enum Waiting<'a> {
+    /// Nothing has arrived yet: the wait begins (told again at each turn of it).
+    Started,
+    /// Where a fan-out run stands.
+    Run(&'a serde_json::Value),
+}
+
 /// A message of the user side, kept in the session. `hidden`: nobody typed it.
-async fn append(
+pub(crate) async fn append(
     store: &neo_store::Store,
     id: &SessionId,
     content: String,
