@@ -80,7 +80,9 @@ Each session created remembers its **owner** (the login that opened it), in both
 
 - the list of sessions, full-text search and the agent's `session_search` tool only show the login's own conversations;
 - resuming, reading, changing, exporting or deleting someone else's session is refused (403 in REST, an error over WebSocket), and the refusal is **audited**;
-- administrators see everything;
+- the copy of a conversation (*Branch*) belongs to the same person as the original;
+- a phone is only notified of its owner's conversations. A device subscribed before this rule receives nothing until its owner opens Settings › Appearance once on it;
+- administrators see everything, but are not notified of other people's conversations;
 - a session without an owner (created before the update, by a scheduled task, the Kanban board or Oracle) stays visible to everyone.
 
 To reassign the sessions of a colleague who leaves: Settings › Organization, or `POST /api/users/{login}/transfer?to={other login}`.
@@ -173,7 +175,7 @@ Do not confuse this with `backup` (private Git repository), which backs up the c
 ## Personal data (GDPR)
 
 - **Access / portability**: `GET /api/users/{login}/export` (the login itself, or an administrator) returns a JSON document with the login's profile, its sessions and their messages, its consumption, and what the agents remember about the person (`memory`).
-- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its consumption, its record and its `USER.md`. The team's `MEMORY.md` is not searched: check there that nothing names the person. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
+- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its consumption, its record, its `USER.md` and its phones' subscriptions. The team's `MEMORY.md` is not searched: check there that nothing names the person. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
 - **Minimization**: the retention of conversations (`retention.sessions_days`) and of the audit log can be set.
 
 Settings › Organization offers the same actions (exporting, erasing).

@@ -94,16 +94,20 @@ pub(super) async fn web_subscribe(
     headers: HeaderMap,
     Json(b): Json<SubscribeBody>,
 ) -> Response {
-    if let Err(e) = authenticate(&app, &headers).await {
-        return e.into_response();
-    }
+    let who = match authenticate(&app, &headers).await {
+        Ok(w) => w,
+        Err(e) => return e.into_response(),
+    };
     let Some(push) = app.sessions.push.get() else {
         return RestError::not_found("Push is not available").into_response();
     };
-    match push
-        .web()
-        .subscribe(&b.endpoint, &b.keys.p256dh, &b.keys.auth, &b.lang)
-    {
+    match push.web().subscribe(
+        &b.endpoint,
+        &b.keys.p256dh,
+        &b.keys.auth,
+        &b.lang,
+        &who.login,
+    ) {
         Ok(()) => Json(json!({"ok": true, "devices": push.web().count()})).into_response(),
         Err(WebPushError::Invalid) => RestError::bad_request(
             "this subscription does not come from a known browser push service",

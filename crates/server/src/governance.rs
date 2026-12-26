@@ -382,6 +382,13 @@ impl Governance {
         listed.min(by_group)
     }
 
+    /// Ce login a-t-il encore accès (ni désactivé, ni retiré par l'IdP) ? Sans compter de requête : pour ce que le
+    /// serveur envoie de lui-même.
+    pub async fn may_enter(&self, login: &str) -> bool {
+        let c = self.cached(login).await;
+        !c.disabled && (!self.scim_required() || c.provisioned || self.declared_admin(login))
+    }
+
     /// Un login authentifié peut-il passer ? (désactivé, limite de requêtes). Note aussi sa visite.
     pub async fn admit(&self, login: &str) -> Result<(), Denied> {
         let c = self.cached(login).await;

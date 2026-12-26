@@ -427,6 +427,9 @@ impl AppState {
         let db_path = config.data_dir.join(DB_FILE);
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
+        if let Some(p) = sessions.push.get() {
+            p.web().set_governance(governance.clone());
+        }
         let curator = extensions.clone().map(|e| {
             Arc::new(crate::curator::Curator::new(
                 e,

@@ -53,10 +53,17 @@ async function registration(): Promise<ServiceWorkerRegistration | undefined> {
   return navigator.serviceWorker.getRegistration("/");
 }
 
+const announce = (sub: PushSubscription) =>
+  apiJson("/api/push/web/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...sub.toJSON(), lang: locale() }) });
+
 export async function currentState(): Promise<PushState> {
   let subscribed = false;
   try {
-    if ("serviceWorker" in navigator) subscribed = !!(await (await registration())?.pushManager.getSubscription());
+    const sub = "serviceWorker" in navigator ? await (await registration())?.pushManager.getSubscription() : null;
+    subscribed = !!sub;
+    // Le serveur retient à qui est l'appareil : à redire si une autre personne s'y est connectée, ou s'il s'est abonné
+    // avant que le serveur ne le retienne.
+    if (sub && Notification.permission === "granted") await announce(sub).catch(() => undefined);
   } catch {
     /* pas de service worker utilisable */
   }
@@ -78,7 +85,7 @@ export async function enable(): Promise<void> {
   const sub =
     (await reg.pushManager.getSubscription()) ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(public_key) as BufferSource }));
-  await apiJson("/api/push/web/subscribe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...sub.toJSON(), lang: locale() }) });
+  await announce(sub);
 }
 
 export async function disable(): Promise<void> {

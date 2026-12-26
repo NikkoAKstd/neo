@@ -369,6 +369,12 @@ pub(super) async fn purge_user(
             return RestError::internal().into_response();
         }
     }
+    // Their phones: nothing more is sent to them.
+    if let Some(p) = app.sessions.push.get() {
+        if p.web().forget_person(&login).is_err() {
+            return RestError::internal().into_response();
+        }
+    }
     match app.store.purge_user(&login).await {
         Ok(n) => {
             app.governance.forget(&login);

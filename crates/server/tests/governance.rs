@@ -125,6 +125,54 @@ async fn enterprise_mode_isolates_sessions_per_login() {
     let _ = alice.close(None).await;
 }
 
+/// A copy without an owner could be opened by everyone.
+#[tokio::test]
+async fn the_copy_of_a_conversation_belongs_to_the_same_person() {
+    let srv = enterprise().await;
+    let mut alice = connect_as(&srv, LOGIN).await;
+    let (rt, stored) = create(&mut alice).await;
+    srv.state
+        .store
+        .append_message(
+            &neo_store::SessionId(stored.clone()),
+            neo_store::NewMessage {
+                role: neo_store::Role::User,
+                content: "between us".into(),
+                tool_calls_json: None,
+                tool_call_id: None,
+                interrupted: false,
+                display_kind: None,
+            },
+        )
+        .await
+        .unwrap();
+    let r = call(&mut alice, 2, "session.branch", json!({"session_id": rt})).await;
+    let copy = r["result"]["stored_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let r = call(
+        &mut alice,
+        5,
+        "session.mutate",
+        json!({"session_id": stored, "operation": "branch", "payload": {}}),
+    )
+    .await;
+    let other = r["result"]["branched_session_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{r}"))
+        .to_owned();
+
+    assert!(listed(&mut alice, 3).await.contains(&copy));
+    let mut bob = connect_as(&srv, BOB).await;
+    let seen = listed(&mut bob, 4).await;
+    for id in [copy, other] {
+        assert!(!seen.contains(&id), "{seen:?}");
+        let (st, _) = rest(&srv, BOB, "GET", &format!("/api/sessions/{id}/messages")).await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+}
+
 #[tokio::test]
 async fn enterprise_roles_metrics_audit_and_disabled_logins() {
     let srv = enterprise().await;
@@ -361,4 +409,27 @@ async fn another_logins_workspace_is_out_of_reach_of_the_file_routes() {
     .await;
     assert_eq!(st, StatusCode::OK, "{body}");
     let _ = alice.close(None).await;
+}
+
+#[tokio::test]
+async fn a_phone_is_told_of_its_owners_conversations_only_where_each_sees_their_own() {
+    use neo_server::push::web::Audience;
+    let srv = enterprise().await;
+    let mut alice = connect_as(&srv, LOGIN).await;
+    let (_, stored) = create(&mut alice).await;
+    let layer = &srv.state.sessions;
+    assert_eq!(
+        layer.push_audience(&stored).await,
+        Audience::Person(LOGIN.into())
+    );
+    // A session of the server (scheduled task, board) can be opened by everyone.
+    assert_eq!(layer.push_audience("nobody-s").await, Audience::Known);
+
+    let srv = start_with(vec![], |_| {}).await;
+    let mut c = connect(&srv).await;
+    let (_, stored) = create(&mut c).await;
+    assert_eq!(
+        srv.state.sessions.push_audience(&stored).await,
+        Audience::Everyone
+    );
 }
