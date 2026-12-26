@@ -194,3 +194,97 @@ pub async fn resume(
     watcher.abort();
     Ok(end?.exit_code())
 }
+
+/// `neo sessions workflows`: the graphs of a conversation and the state of their tasks.
+pub async fn workflows(
+    store: &Store,
+    runs: &Runs,
+    session: &SessionRecord,
+    out: &Sink,
+) -> Result<u8> {
+    let all = neo_server::workflow::listed(store, &runs.owners(), &session.id).await;
+    if all.is_empty() {
+        put(out, "no workflow in this conversation\n");
+        return Ok(0);
+    }
+    let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_owned();
+    for run in all.iter().rev() {
+        put(
+            out,
+            &format!(
+                "{}  {}  {}\n",
+                text(&run["run_id"]),
+                text(&run["status"]),
+                text(&run["title"])
+            ),
+        );
+        for t in run["tasks"].as_array().into_iter().flatten() {
+            let after: Vec<String> = t["needs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(&text)
+                .collect();
+            let after = if after.is_empty() {
+                String::new()
+            } else {
+                format!("  (after {})", after.join(", "))
+            };
+            let why = t["error"]
+                .as_str()
+                .map_or(String::new(), |e| format!("  {e}"));
+            put(
+                out,
+                &format!(
+                    "  {:<20} {}{}{after}{why}\n",
+                    text(&t["id"]),
+                    text(&t["status"]),
+                    if t["verified"] == true {
+                        ", checked"
+                    } else {
+                        ""
+                    },
+                ),
+            );
+        }
+    }
+    if let Some(last) = all
+        .first()
+        .filter(|r| r["status"] != "completed" && r["status"] != "running")
+    {
+        put(
+            out,
+            &format!(
+                "\nGo on: neo sessions resume {} --workflow {}\n",
+                short(&session.id.0),
+                text(&last["run_id"])
+            ),
+        );
+    }
+    Ok(0)
+}
+
+/// Resumes a workflow in this terminal and follows it to its report.
+pub async fn resume_workflow(
+    engine: Arc<Engine>,
+    term: Arc<dyn Terminal>,
+    out: Sink,
+    err: Sink,
+    opts: ChatOpts,
+    session: SessionRecord,
+    run: &str,
+) -> Result<u8> {
+    let layer = engine.state.sessions.clone();
+    let service = layer.workflows().ok_or_else(|| {
+        CliError("workflows are off (delegation.workflow.enabled, with the tools on)".into())
+    })?;
+    let id = session.id.0.clone();
+    let mut chat = Chat::resume(engine, term, out, err, opts, session);
+    chat.listen();
+    service.resume(&id, run, None).await.map_err(CliError)?;
+    let cancel = CancellationToken::new();
+    let watcher = tokio::spawn(crate::chat::watch_ctrl_c(cancel.clone()));
+    let end = chat.follow_reports(cancel).await;
+    watcher.abort();
+    Ok(end?.exit_code())
+}

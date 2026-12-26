@@ -79,7 +79,26 @@ Un graphe est contrôlé avant de démarrer : aucun cycle, et au plus `max_tasks
 
 ## Reprise
 
-Le graphe et l'état de chaque tâche sont enregistrés avec la conversation (les 50 dernières exécutions). `resume` (action de `workflow`, ou `workflow.resume`) ne relance que ce qui n'est pas terminé ; des `limits` peuvent être redonnées. **Rien ne repart tout seul** : après un redémarrage du serveur, une exécution reste `interrupted` tant que personne ne la reprend. Une tâche qui travaillait repart de son propre historique quand c'est possible, et sait qu'un appel sans résultat a pu avoir lieu ou non.
+Le graphe et l'état de chaque tâche sont enregistrés avec la conversation (les 50 dernières exécutions). `resume` (action de `workflow`, ou `workflow.resume`) ne relance que ce qui n'est pas terminé ; des `limits` peuvent être redonnées. Une tâche qui travaillait repart de son propre historique quand c'est possible, et sait qu'un appel sans résultat a pu avoir lieu ou non.
+
+Après un redémarrage, une exécution est `interrupted` : celle d'un serveur arrêté, ou d'un terminal ou d'un éditeur `neo` disparu (une exécution qu'un autre processus vivant mène lui est laissée). **Rien ne repart tout seul**, sauf si `delegation.workflow.auto_resume` vaut `true` (`false` par défaut). Le serveur reprend alors, à son démarrage, les exécutions qu'il peut reprendre sans personne :
+
+- aucune tâche au travail n'avait un appel à effet (autre chose que lire) resté sans résultat ;
+- une tâche avec `worktree: true` repart de zéro : elle ne doit avoir fait aucun appel à effet ;
+- la conversation existe encore et n'est pas archivée.
+
+Les autres vous attendent. Les accords restent ce qu'ils sont : sans personne, une carte expire et vaut un refus. Une vérification `command` peut s'exécuter une seconde fois.
+
+Dans la WebUI, le dernier graphe inachevé d'une conversation s'affiche au-dessus de la saisie : chaque tâche et ce qu'elle attend, avec **Reprendre** ou **Arrêter**.
+
+![Un graphe coupé en route, dans le chat web](../assets/screenshots/web/chat-workflow.png)
+
+En terminal :
+
+```
+neo sessions workflows <ID>
+neo sessions resume <ID> --workflow <RUN>
+```
 
 ## Droits
 
@@ -98,4 +117,4 @@ Le tableau Kanban garde ses tâches, ses dépendances et ses workers ; un workfl
 
 ## API
 
-JSON-RPC, sur une session ouverte : `workflow.list {session_id}`, `workflow.cancel {session_id, run_id}`, `workflow.resume {session_id, run_id, limits?}`. La WebUI montre les cartes des sous-agents ; elle n'a pas encore de vue du graphe.
+JSON-RPC, sur une session ouverte : `workflow.list {session_id}`, `workflow.cancel {session_id, run_id}`, `workflow.resume {session_id, run_id, limits?}`. La WebUI montre les cartes des sous-agents et le graphe.

@@ -3717,4 +3717,10 @@ export const EN: Record<string, string> = {
   "Il a eu lieu": "It happened",
   "Il n'a pas eu lieu": "It did not happen",
   "Reprise refusée : {0}": "Resume refused: {0}",
+  "Graphe de sous-agents": "Subagent graph",
+  "vérifié": "verified",
+  "{0} essais": "{0} attempts",
+  "après {0}": "after {0}",
+  "pas lancé": "not started",
+  "annulé": "cancelled",
 };

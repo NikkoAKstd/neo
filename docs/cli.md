@@ -93,6 +93,7 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo sessions runs <ID>` | the last turns and their calls; which one was [cut off](runs.md) |
 | `neo sessions reconcile <ID> <CALL> --done` \| `--not-done` | says whether a call of unknown outcome took effect |
 | `neo sessions resume <ID>` \| `abandon <ID>` | goes on with the turn that was cut off, or gives it up |
+| `neo sessions workflows <ID>` \| `resume <ID> --workflow <RUN>` | the [graphs of sub-agents](workflows.md#resuming) of the conversation and their tasks, or resumes one |
 | `neo sessions rename <ID> <title…>` | renames |
 | `neo sessions delete <ID> [-y]` | deletes (asks for confirmation without `-y`); also deletes the tools' workspace, on a best-effort basis |
 | `neo config path` / `show` | path and content of `config.yaml` (secrets live in `.env`) |

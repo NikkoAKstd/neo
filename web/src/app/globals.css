@@ -470,6 +470,13 @@ select.input { appearance: none; padding-right: 30px; background-image: var(--ch
 .run-steps li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 30px; }
 .run-steps li.unknown .muted { color: var(--warn); font-weight: 600; }
 .run-step-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.card.workflow .card-title .muted { margin-left: auto; font-weight: 400; }
+.workflow-stages, .workflow-stages ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.workflow-stages > li + li { border-top: 1px solid var(--line); padding-top: 6px; }
+.workflow-task { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.workflow-task.running code { color: var(--accent); }
+.workflow-task.failed .muted:first-of-type { color: var(--warn); font-weight: 600; }
+.workflow-error { flex-basis: 100%; color: var(--warn); overflow-wrap: anywhere; }
 .clarify-q { display: grid; gap: 8px; }
 
 /* Composer */

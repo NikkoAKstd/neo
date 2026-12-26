@@ -23,6 +23,7 @@ import { fmtDuration } from "@/lib/duration";
 import { useSuggestions } from "@/lib/useSuggestions";
 import { useDraft } from "@/lib/useDraft";
 import { QueueBar } from "./QueueBar";
+import { WorkflowPanel } from "./Workflows";
 import { RunRecovery } from "./RunRecovery";
 import { TurnSummary } from "./TurnSummary";
 import { FindBar } from "./FindBar";
@@ -1347,6 +1348,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
             <TurnSummary changes={turnChanges} disabled={st.running} onUndo={() => conv.undo().then(() => undefined, fail)} onOpenFiles={() => { setReview(false); setFiles(true); }} onReview={() => { setFiles(false); setReview(true); }} />
           )}
           {st.interrupted && !st.running && <RunRecovery run={st.interrupted} />}
+          {st.workflow && <WorkflowPanel run={st.workflow} />}
           {st.cards.length > 0 && (
             <div className="status" role="status">
               <Mascot state="waiting" width={46} className="status-mascot" />

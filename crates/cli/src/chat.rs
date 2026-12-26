@@ -308,6 +308,13 @@ impl Chat {
         self.reports_after(end, cancel).await
     }
 
+    /// The turns that follow work already in the background (a workflow resumed from the command
+    /// line).
+    pub(crate) async fn follow_reports(&mut self, cancel: CancellationToken) -> Result<TurnEnd> {
+        self.reports_after(TurnEnd::Completed { usage: None }, cancel)
+            .await
+    }
+
     async fn reports_after(
         &mut self,
         mut end: TurnEnd,

@@ -742,25 +742,29 @@ async fn sessions(action: SessionsAction, term: Arc<dyn Terminal>, out: Sink) ->
             let rec = find(&store, &session).await?;
             crate::turns::reconcile(&runs, &rec, step, done, note, &out).await
         }
+        SessionsAction::Workflows { session } => {
+            let (store, runs) = journal(&home)?;
+            let rec = find(&store, &session).await?;
+            crate::turns::workflows(&store, &runs, &rec, &out).await
+        }
         SessionsAction::Abandon { session } => {
             let (store, runs) = journal(&home)?;
             let rec = find(&store, &session).await?;
             crate::turns::abandon(&runs, &rec, &out).await
         }
-        SessionsAction::Resume { session } => {
+        SessionsAction::Resume { session, workflow } => {
             let (engine, _) = Engine::open(&home, term.clone()).await?;
             let engine = Arc::new(engine);
             let rec = engine.resolve_session(&session).await?;
             let opts = chat_opts(&ChatArgs::default());
-            let code = crate::turns::resume(
-                engine.clone(),
-                term,
-                out,
-                crate::render::stderr_sink(),
-                opts,
-                rec,
-            )
-            .await;
+            let err = crate::render::stderr_sink();
+            let code = match &workflow {
+                Some(run) => {
+                    crate::turns::resume_workflow(engine.clone(), term, out, err, opts, rec, run)
+                        .await
+                }
+                None => crate::turns::resume(engine.clone(), term, out, err, opts, rec).await,
+            };
             engine.shutdown().await;
             code
         }
@@ -1029,7 +1033,8 @@ pub async fn sessions_store(action: SessionsAction, store: &Store, out: Sink) ->
         | SessionsAction::Runs { .. }
         | SessionsAction::Reconcile { .. }
         | SessionsAction::Resume { .. }
-        | SessionsAction::Abandon { .. } => {
+        | SessionsAction::Abandon { .. }
+        | SessionsAction::Workflows { .. } => {
             Err(CliError("internal: this command is handled above".into()))
         }
     }

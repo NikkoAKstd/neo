@@ -586,6 +586,7 @@ Config floor. Applied when the server restarts.
 | `workflow.max_tasks`, `max_depth`, `max_fan_out` | `u8` | `20`, `8`, `8` | Size of a graph: tasks, longest chain, tasks waiting for one (1..50, 1..20, 1..20) |
 | `workflow.concurrency`, `max_retries` | `u8` | `3`, `2` | Tasks at work at once (1..8), further attempts a task may ask for (0..5) |
 | `workflow.max_tokens`, `max_cost_usd`, `max_seconds` | `u64` | `2000000`, `0`, `3600` | What one run may spend: tokens, whole dollars (0: none of its own), working seconds |
+| `workflow.auto_resume` | `bool` | `false` | At the start of the server, resume the runs it was cut in when nothing forbids it ([workflows](workflows.md#resuming)) |
 
 **Matrix mode** (dispatch to sub-agents, `fan_out` tool). The agent breaks work down into phases: one sub-agent per item ("review each of these files"), then one per finding if needed to check it, then a single one for the synthesis. Only the synthesis comes back into the conversation; the details stay with the sub-agents.
 

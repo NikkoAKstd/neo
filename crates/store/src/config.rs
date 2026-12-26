@@ -2572,6 +2572,9 @@ pub struct WorkflowSettings {
     pub max_cost_usd: u32,
     /// Seconds one run may work, 10..=86400.
     pub max_seconds: u64,
+    /// At the start of the server, resume the runs the previous one was cut in, when no task that was
+    /// at work had a call with an effect left without its result. `false`: someone asks.
+    pub auto_resume: bool,
 }
 
 impl Default for WorkflowSettings {
@@ -2586,6 +2589,7 @@ impl Default for WorkflowSettings {
             max_tokens: 2_000_000,
             max_cost_usd: 0,
             max_seconds: 3600,
+            auto_resume: false,
         }
     }
 }

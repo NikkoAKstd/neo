@@ -79,7 +79,26 @@ A graph is checked before it starts: no cycle, and at most `max_tasks` tasks, `m
 
 ## Resuming
 
-The graph and the state of each task are saved with the conversation (the 50 latest runs). `resume` (`workflow` action, or `workflow.resume`) runs again only what did not complete; `limits` may be given again. **Nothing resumes by itself**: after a server restart a run is `interrupted` until someone asks. A task that was at work goes on from its own history when it can, and is told that a call without a result may or may not have taken effect.
+The graph and the state of each task are saved with the conversation (the 50 latest runs). `resume` (`workflow` action, or `workflow.resume`) runs again only what did not complete; `limits` may be given again. A task that was at work goes on from its own history when it can, and is told that a call without a result may or may not have taken effect.
+
+After a restart a run is `interrupted`: the one of a server that stopped, or of a `neo` terminal or editor that is gone (a run another live process works on is left to it). **Nothing resumes by itself** unless `delegation.workflow.auto_resume` is `true` (default `false`). With it, the server resumes at its start the runs it can resume without a person:
+
+- no task that was at work had a call with an effect (anything but reading) left without its result;
+- a task with `worktree: true` starts over, so it must not have made any call with an effect at all;
+- the conversation still exists and is not archived.
+
+The others wait for you. Approvals stay what they are: with nobody there, a card expires and counts as a refusal. A `command` check may run a second time.
+
+In the web interface, the last unfinished graph of a conversation shows above the message box: each task and what it waits for, with **Resume** or **Stop**.
+
+![A graph cut on the way, in the web chat](assets/screenshots/web/chat-workflow.png)
+
+In a terminal:
+
+```
+neo sessions workflows <ID>
+neo sessions resume <ID> --workflow <RUN>
+```
 
 ## Permissions
 
@@ -98,4 +117,4 @@ The Kanban board keeps its own tasks, parents and workers; a workflow does not c
 
 ## API
 
-JSON-RPC, on a live session: `workflow.list {session_id}`, `workflow.cancel {session_id, run_id}`, `workflow.resume {session_id, run_id, limits?}`. The web interface shows the cards of the sub-agents; it has no view of the graph yet.
+JSON-RPC, on a live session: `workflow.list {session_id}`, `workflow.cancel {session_id, run_id}`, `workflow.resume {session_id, run_id, limits?}`. The web interface shows the cards of the sub-agents and the graph.

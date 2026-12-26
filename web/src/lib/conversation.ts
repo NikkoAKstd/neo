@@ -1,4 +1,5 @@
 import { interruptedRun, type InterruptedRun } from "./interrupted";
+import { readWorkflow, type Workflow } from "./workflows";
 import { addDelta, mergeCompare, readCompare, type Compare } from "./compare";
 import { fanActive, readRun, type FanRun } from "./fanOut";
 import { tr } from "@/lib/i18n";
@@ -125,6 +126,8 @@ export type ConvState = {
   compare?: Compare | null;
   /** Le dernier tour, coupé avant la fin, tant que la personne n'en a rien fait (voir interrupted.ts). */
   interrupted?: InterruptedRun | null;
+  /** Le dernier graphe de sous-agents, tant qu'il reste quelque chose à en faire ou qu'on ne l'a pas fermé. */
+  workflow?: Workflow | null;
   /** Mode d'approbation : "manual" | "smart" | "off" | "bypass". Modifiable via /model ou config.set. */
   approvalMode?: string;
   /** Niveau d'effort de raisonnement : "" (automatique) | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max". Modifiable. */
@@ -618,6 +621,9 @@ export class Conversation {
       }),
       this.gw.onEvent((e) => {
         this.set(reduceEvent(this.state, e));
+        // Aucun événement ne dit qu'un graphe a bougé : l'outil qui le lance et le tour qui le rapporte le disent.
+        const launched = e.type === "tool.complete" && obj(e.payload).name === "workflow";
+        if (e.session_id === this.state.liveId && (launched || (e.type === "message.complete" && this.state.workflow))) void this.refreshWorkflow();
         // Une réponse gardée (ici ou dans un autre onglet) est entrée dans la conversation : on la relit.
         if (e.type === "compare.kept" && e.session_id === this.state.liveId) void this.rejoin();
       }),
@@ -746,6 +752,7 @@ export class Conversation {
     this.set({ ...state, cards });
     void this.loadFan(nav);
     void this.loadCompare(nav);
+    void this.loadWorkflow(nav);
     return true;
   }
 
@@ -754,6 +761,45 @@ export class Conversation {
     const r = await this.call<{ runs?: unknown[] }>("fan_out.list").catch(() => null);
     const run = readRun(r?.runs?.[0]);
     if (nav === this.nav && run && fanActive(run) && !this.state.fanRun) this.set({ ...this.state, fanRun: run });
+  }
+
+  /** Un graphe inachevé (en cours, coupé, en échec) réapparaît ; un graphe fini, non. */
+  private async loadWorkflow(nav: number): Promise<void> {
+    const r = await this.call<{ runs?: unknown[] }>("workflow.list").catch(() => null);
+    const run = readWorkflow(r?.runs?.[0]);
+    if (nav === this.nav && run && run.status !== "completed") this.set({ ...this.state, workflow: run });
+  }
+
+  /** L'état du dernier graphe : après son lancement, et tant qu'il tourne. */
+  async refreshWorkflow(): Promise<void> {
+    const { liveId } = this.state;
+    if (!liveId) return;
+    const r = await this.gw.call<{ runs?: unknown[] }>("workflow.list", { session_id: liveId }).catch(() => null);
+    const run = readWorkflow(r?.runs?.[0]);
+    if (run && this.state.liveId === liveId) this.set({ ...this.state, workflow: run });
+  }
+
+  async cancelWorkflow(): Promise<void> {
+    const { liveId, workflow } = this.state;
+    if (!liveId || !workflow) return;
+    await this.gw.call("workflow.cancel", { session_id: liveId, run_id: workflow.run_id }).catch((e) => this.note(rpcMessage(e), "error"));
+    await this.refreshWorkflow();
+  }
+
+  /** Ce qui n'a pas abouti repart, avec les mêmes demandes d'accord. */
+  async resumeWorkflow(): Promise<void> {
+    const { liveId, workflow } = this.state;
+    if (!liveId || !workflow) return;
+    try {
+      await this.gw.call("workflow.resume", { session_id: liveId, run_id: workflow.run_id });
+    } catch (e) {
+      this.note(tr("Reprise refusée : {0}", rpcMessage(e)), "error");
+    }
+    await this.refreshWorkflow();
+  }
+
+  closeWorkflow(): void {
+    this.set({ ...this.state, workflow: null });
   }
 
   /** Une comparaison en attente réapparaît (page rechargée, autre onglet). */

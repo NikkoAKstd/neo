@@ -91,13 +91,27 @@ impl Store {
         .await
     }
 
-    /// The runs a previous server left at work: nothing is at work on them any more.
-    pub async fn workflow_interrupt_running(&self) -> Result<usize> {
+    /// The runs written as at work, of every session.
+    pub async fn workflow_running(&self) -> Result<Vec<WorkflowRow>> {
+        self.read(move |conn| {
+            let mut st = conn.prepare(&format!(
+                "{SELECT} WHERE status = 'running' ORDER BY created_at, id"
+            ))?;
+            let rows = st.query_map([], row)?;
+            Ok(rows.collect::<crate::sql::Result<Vec<_>>>()?)
+        })
+        .await
+    }
+
+    /// Nothing is at work on this run any more. `false`: it was not written as at work.
+    pub async fn workflow_interrupt(&self, id: &str) -> Result<bool> {
+        let id = id.to_owned();
         self.write(move |conn| {
             Ok(conn.execute(
-                "UPDATE workflow_runs SET status = 'interrupted', updated_at = ?1 WHERE status = 'running'",
-                params![now_ms()],
-            )?)
+                "UPDATE workflow_runs SET status = 'interrupted', updated_at = ?1 \
+                 WHERE id = ?2 AND status = 'running'",
+                params![now_ms(), id],
+            )? == 1)
         })
         .await
     }

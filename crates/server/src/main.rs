@@ -297,6 +297,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(runs) = state.sessions.runs.get() {
         runs.recover().await;
     }
+    // Same for the workflows; `delegation.workflow.auto_resume` may take some up again.
+    if let Some(workflows) = state.sessions.workflows() {
+        workflows.recover().await;
+    }
     // Which agent skills are held, before any session is served.
     if let Some(ext) = state.sessions.extensions.as_ref() {
         ext.init_lifecycle().await;

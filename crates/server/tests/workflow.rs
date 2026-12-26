@@ -425,3 +425,81 @@ async fn a_refused_graph_starts_nothing() {
     assert!(srv.subagents().list(&stored).is_empty());
     assert!(latest(&mut c, &rt).await.is_null());
 }
+
+fn on_and_alone(cfg: &mut neo_store::config::Config) {
+    on(cfg);
+    cfg.delegation.workflow.auto_resume = true;
+}
+
+/// Starts the graph of `agent` (the script of its only task), stops the server while it works, and
+/// starts another one, which recovers as `neo-server` does. Returns it and the runs it resumed.
+async fn cut_and_restarted(agent: Vec<Scripted>, hang: Option<&str>) -> (Srv, String, usize) {
+    let routes: Routes = vec![
+        ("The long work", agent),
+        parent(json!({"title": "Alone", "tasks": [{"id": "a", "goal": "The long work"}]})),
+    ];
+    let srv = start_with(routes, on_and_alone).await;
+    if let Some(tool) = hang {
+        srv.daemon
+            .runner
+            .hang
+            .lock()
+            .unwrap()
+            .insert(tool.to_owned());
+    }
+    let mut c = connect(&srv).await;
+    let (rt, stored, _, _) = launch(&mut c).await;
+    if hang.is_some() {
+        // The write of the agent asks, like any other.
+        let card = read_until(&mut c, is_card).await.pop().unwrap();
+        answer(&mut c, &rt, &card, "once").await;
+    }
+    eventually("the task is at work", || match hang {
+        Some(tool) => srv
+            .daemon
+            .runner
+            .execs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, t, _)| t == tool),
+        None => !srv.fake.requests_for("The long work").is_empty(),
+    })
+    .await;
+    srv.state.shutdown.cancel();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+
+    let routes: Routes = vec![
+        ("The long work", vec![text("finished")]),
+        ("go", vec![text("Reported.")]),
+    ];
+    let srv = start_in(srv._dir, routes, on_and_alone).await;
+    let workflows = srv.state.sessions.workflows().expect("workflows are on");
+    let resumed = workflows.recover().await;
+    (srv, stored, resumed)
+}
+
+#[tokio::test]
+async fn a_cut_graph_goes_on_by_itself_when_no_effect_was_in_doubt() {
+    let (srv, _, resumed) = cut_and_restarted(vec![Scripted::Hang("…".into())], None).await;
+    assert_eq!(resumed, 1);
+    let text = report(&srv, 1).await;
+    assert!(text.contains("completed"), "{text}");
+}
+
+#[tokio::test]
+async fn a_cut_graph_waits_for_a_person_when_a_write_was_going_on() {
+    let writes = vec![tool_call(
+        "w1",
+        "write_file",
+        json!({"path": "a.txt", "content": "x"}),
+    )];
+    let (srv, stored, resumed) = cut_and_restarted(writes, Some("write_file")).await;
+    assert_eq!(resumed, 0);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(srv.fake.requests().is_empty(), "nothing starts on its own");
+    let mut c = connect(&srv).await;
+    let r = call(&mut c, 3, "session.resume", json!({"session_id": stored})).await;
+    let rt = r["result"]["session_id"].as_str().unwrap().to_owned();
+    assert_eq!(latest(&mut c, &rt).await["status"], "interrupted");
+}

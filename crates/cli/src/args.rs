@@ -556,7 +556,14 @@ pub enum SessionsAction {
         note: Option<String>,
     },
     /// Go on with the turn that was cut off, in this terminal. Nothing already done is run again.
-    Resume { session: String },
+    Resume {
+        session: String,
+        /// Resume this workflow instead of the turn (its id, as `neo sessions workflows` shows it).
+        #[arg(long, value_name = "RUN")]
+        workflow: Option<String>,
+    },
+    /// The workflows of a session and the state of their tasks.
+    Workflows { session: String },
     /// Give up the turn that was cut off.
     Abandon { session: String },
     /// Delete a session and its messages.

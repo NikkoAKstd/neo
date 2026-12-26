@@ -63,6 +63,21 @@ fn out(r: &Ran) -> String {
     )
 }
 
+async fn latest_session(home: &Path) -> String {
+    let store = neo_store::Store::open(&home.join(neo_server::DB_FILE)).unwrap();
+    let page = store
+        .session_page(neo_store::SessionQuery {
+            limit: 1,
+            offset: 0,
+            min_messages: 0,
+            archived: neo_store::ArchivedFilter::Include,
+            order: neo_store::SessionOrder::Recent,
+        })
+        .await
+        .unwrap();
+    page.rows[0].id.0.clone()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_killed_turn_is_settled_and_resumed_from_the_command_line() {
     let fake = FakeLlm::start(vec![
@@ -100,21 +115,7 @@ async fn a_killed_turn_is_settled_and_resumed_from_the_command_line() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let store = neo_store::Store::open(&home.path().join(neo_server::DB_FILE)).unwrap();
-    let session = store
-        .session_page(neo_store::SessionQuery {
-            limit: 1,
-            offset: 0,
-            min_messages: 0,
-            archived: neo_store::ArchivedFilter::Include,
-            order: neo_store::SessionOrder::Recent,
-        })
-        .await
-        .unwrap()
-        .rows[0]
-        .id
-        .0
-        .clone();
+    let session = latest_session(home.path()).await;
 
     // While the process lives, its turn is going on: nobody takes it over.
     let seen = neo(home.path(), &["sessions", "runs", &session]).await;
@@ -145,4 +146,84 @@ async fn a_killed_turn_is_settled_and_resumed_from_the_command_line() {
     assert!(resumed.status.success(), "{}", out(&resumed));
     assert!(out(&resumed).contains("finished"), "{}", out(&resumed));
     assert_eq!(*runner.writes.lock().unwrap(), 1, "the call ran twice");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_killed_workflow_is_seen_and_resumed_from_the_command_line() {
+    let fake = FakeLlm::start_routed(vec![
+        (
+            "The long work",
+            vec![
+                Scripted::Hang("…".into()),
+                Scripted::Text(vec!["all done".into()]),
+            ],
+        ),
+        (
+            "go",
+            vec![
+                Scripted::ToolCalls(vec![ScriptedToolCall {
+                    id: "w".into(),
+                    name: "workflow".into(),
+                    args_json:
+                        json!({"title": "Long", "tasks": [{"id": "a", "goal": "The long work"}]})
+                            .to_string(),
+                }]),
+                Scripted::Text(vec!["Dispatched.".into()]),
+                Scripted::Text(vec!["Reported.".into()]),
+            ],
+        ),
+    ]);
+    let home = tempfile::tempdir().unwrap();
+    let sockets = tempfile::Builder::new().prefix("hd").tempdir().unwrap();
+    let socket: PathBuf = sockets.path().join("t.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    tokio::spawn(serve(
+        listener,
+        Arc::new(Runner::default()),
+        ServerCaps::default(),
+    ));
+    let mut config = Config::default_for(home.path());
+    config.llm.base_url = format!("{}/v1", fake.base_url);
+    config.llm.model = "fake-model".into();
+    config.tools.enabled = true;
+    config.tools.socket = socket;
+    config.delegation.workflow.enabled = true;
+    // Nobody answers the card of the graph in a pipe.
+    config.tools.allow.always = vec!["workflow:run".into()];
+    config.save_atomic(home.path()).unwrap();
+
+    let mut child = command(home.path(), &["chat", "--yolo", "-q", "go"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let begun = Instant::now();
+    while fake.requests_for("The long work").is_empty() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(60),
+            "no agent started"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let session = latest_session(home.path()).await;
+    let seen = neo(home.path(), &["sessions", "workflows", &session]).await;
+    let text = out(&seen);
+    assert!(text.contains("interrupted"), "{text}");
+    let run = text
+        .split_whitespace()
+        .find(|w| w.starts_with("wf_"))
+        .unwrap()
+        .to_owned();
+
+    let resumed = neo(
+        home.path(),
+        &["sessions", "resume", &session, "--workflow", &run],
+    )
+    .await;
+    assert!(resumed.status.success(), "{}", out(&resumed));
+    let after = neo(home.path(), &["sessions", "workflows", &session]).await;
+    assert!(out(&after).contains("completed"), "{}", out(&after));
 }

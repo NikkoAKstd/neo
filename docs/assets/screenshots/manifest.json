@@ -379,6 +379,13 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/chat-workflow": {
+      "file": "web/chat-workflow.png",
+      "title": "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
     "web/chat-approval-rule": {
       "file": "web/chat-approval-rule.png",
       "title": "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander",

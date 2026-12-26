@@ -187,6 +187,32 @@ const fakeInterrupted = () => async ({ context }) => {
   });
 };
 
+/** Un graphe de sous-agents coupé en route, tel que `workflow.list` le rend (données fictives). */
+const fakeWorkflow = () => async ({ context }) => {
+  const task = (id, needs, status, extra = {}) => ({ id, needs, status, attempts: status === "pending" ? 0 : 1, verified: false, error: null, ...extra });
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    const asked = new Set();
+    ws.onMessage((m) => {
+      try { const q = JSON.parse(String(m)); if (q.method === "workflow.list") asked.add(q.id); } catch { /* pas du JSON */ }
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (!asked.delete(r.id)) return ws.send(m);
+      ws.send(JSON.stringify({ jsonrpc: r.jsonrpc, id: r.id, result: { runs: [
+        { run_id: "demo", title: "Préparer la version 2.0", status: "interrupted", seconds: 214, tokens: 48200, note: null, tasks: [
+          task("inventaire", [], "completed", { verified: true }),
+          task("changelog", ["inventaire"], "completed"),
+          task("tests", ["inventaire"], "interrupted"),
+          task("annonce", ["changelog", "tests"], "pending"),
+        ] },
+      ] } }));
+    });
+  });
+};
+
 /** Un bureau au travail : la démo n'a ni outils ni tours longs, la liste des tours en cours est donc écrite ici. */
 const fakeOffice = () => async ({ context }) => {
   const at = Date.now() / 1000;
@@ -750,6 +776,7 @@ export const WEB_SHOTS = [
       await page.waitForSelector(".changes-list .diff");
     }, settleMs: 600 },
   { id: "web/chat-interrupted", title: "Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire", path: "/", waitFor: ".run-recovery", before: fakeInterrupted(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/chat-workflow", title: "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre", path: "/", waitFor: ".card.workflow", before: fakeWorkflow(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-approval-rule", title: "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander", path: "/", waitFor: ".approval-rule", before: fakeApproval(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-interview", title: "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer", path: "/", waitFor: ".interview-card", before: fakeInterview(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/interview-mobile", title: "La page d'une interview, sur téléphone : répondre à l'agent sans compte", path: INTERVIEW_LINK, waitFor: ".interview", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeInterviewPage(),

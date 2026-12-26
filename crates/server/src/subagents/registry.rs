@@ -805,6 +805,12 @@ impl SubagentRegistry {
         })
     }
 
+    /// What the stored history of agent `id` did with an effect. `None`: it cannot be read.
+    pub(crate) async fn effects(&self, id: &str) -> Option<super::journal::Effects> {
+        let lines = self.tasks_store().await?.subagent_history(id).await.ok()?;
+        Some(super::journal::effects(&lines))
+    }
+
     /// One child that starts from `prior` and is told `follow_up` (`spec` is its own settings).
     pub async fn spawn_resumed(
         self: &Arc<Self>,

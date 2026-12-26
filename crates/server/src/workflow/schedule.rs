@@ -111,6 +111,9 @@ pub struct State {
     pub seconds: f64,
     /// Why it stopped before its end.
     pub note: Option<String>,
+    /// The `neo` process at work on it, when it is not the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
 }
 
 /// How one attempt ended.

@@ -69,46 +69,100 @@ pub struct RunContext {
 
 /// A process that runs turns of its own: its lock says it is still there.
 struct Process {
+    /// `<folder>-<random>`: the data folder it locks in, then the process.
     id: String,
-    folder: PathBuf,
+    path: PathBuf,
     /// Held locked as long as this process lives.
     _lock: File,
+}
+
+/// The mark of this data folder, written once. It tells a lock that is gone from a lock that was
+/// never here (another machine on the same database).
+fn folder_mark(folder: &Path, make: bool) -> Option<String> {
+    let path = folder.join("folder");
+    let read = || {
+        std::fs::read_to_string(&path)
+            .ok()
+            .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    if let Some(mark) = read() {
+        return Some(mark);
+    }
+    if !make {
+        return None;
+    }
+    // Written aside and linked: nobody reads half a mark, and the first to come wins.
+    let aside = folder.join(format!("folder.{}", new_run_id()));
+    std::fs::write(&aside, new_run_id()).ok()?;
+    let _ = std::fs::hard_link(&aside, &path);
+    let _ = std::fs::remove_file(&aside);
+    read()
 }
 
 impl Process {
     fn new(data_dir: &Path) -> io::Result<Process> {
         let folder = data_dir.join(PROCESSES);
         std::fs::create_dir_all(&folder)?;
-        let id = new_run_id();
-        let lock = File::options()
-            .write(true)
-            .create_new(true)
-            .open(folder.join(&id))?;
+        let mark = folder_mark(&folder, true).ok_or_else(|| io::Error::other("no folder mark"))?;
+        let id = format!("{mark}-{}", new_run_id());
+        let path = folder.join(&id);
+        let lock = File::options().write(true).create_new(true).open(&path)?;
         lock.try_lock().map_err(|e| match e {
             TryLockError::Error(e) => e,
             TryLockError::WouldBlock => io::Error::from(io::ErrorKind::WouldBlock),
         })?;
         Ok(Process {
             id,
-            folder,
+            path,
             _lock: lock,
         })
     }
 }
 
-/// Whether the process `id` of `data_dir` is gone. Unknown (no file: another machine sharing the
-/// database, or another data folder) counts as still there.
+/// Whether the process `id` of `data_dir` is gone. Unknown (another data folder, or another machine
+/// sharing the database) counts as still there.
 fn gone(data_dir: &Path, id: &str) -> bool {
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return false;
-    }
-    let Ok(file) = File::options()
-        .write(true)
-        .open(data_dir.join(PROCESSES).join(id))
-    else {
+    let folder = data_dir.join(PROCESSES);
+    let Some((mark, process)) = id.split_once('-') else {
         return false;
     };
-    file.try_lock().is_ok()
+    if folder_mark(&folder, false).as_deref() != Some(mark)
+        || process.is_empty()
+        || !process.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return false;
+    }
+    match File::options().write(true).open(folder.join(id)) {
+        Ok(file) => file.try_lock().is_ok(),
+        // It removed its lock on its way out.
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// Which `neo` process wrote what, and whether it is still there. Shared by the run journal and the
+/// workflows.
+#[derive(Default)]
+pub struct Owners {
+    /// The data folder, where the locks of the processes are.
+    data_dir: OnceLock<PathBuf>,
+    /// This process, when it is not the server.
+    process: OnceLock<Process>,
+}
+
+impl Owners {
+    /// What to write beside something of this process; `None`: the server.
+    pub fn mine(&self) -> Option<String> {
+        self.process.get().map(|p| p.id.clone())
+    }
+
+    /// Whether what `process` wrote may be taken for cut short (`None`: the server wrote it, which
+    /// only the server itself may say, at its start).
+    pub fn is_gone(&self, process: Option<&str>) -> bool {
+        match process {
+            None => self.process.get().is_none(),
+            Some(id) => self.data_dir.get().is_some_and(|d| gone(d, id)),
+        }
+    }
 }
 
 /// How a turn ended.
@@ -165,9 +219,7 @@ pub struct Runs {
     /// Resumes claimed whose turn has not begun.
     claimed: Mutex<HashMap<String, Guarded>>,
     log: Logger,
-    /// The data folder, where the locks of other processes are.
-    data_dir: OnceLock<PathBuf>,
-    process: OnceLock<Process>,
+    owners: Arc<Owners>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -244,14 +296,17 @@ impl Runs {
             active: Mutex::new(HashMap::new()),
             claimed: Mutex::new(HashMap::new()),
             log,
-            data_dir: OnceLock::new(),
-            process: OnceLock::new(),
+            owners: Arc::default(),
         })
     }
 
     /// Where the processes that run turns leave their locks.
     pub fn in_folder(&self, data_dir: &Path) {
-        let _ = self.data_dir.set(data_dir.to_owned());
+        let _ = self.owners.data_dir.set(data_dir.to_owned());
+    }
+
+    pub fn owners(&self) -> Arc<Owners> {
+        self.owners.clone()
     }
 
     /// This process runs turns of its own (the terminal, an editor): the runs it writes are its own,
@@ -259,12 +314,12 @@ impl Runs {
     /// server's, which only its next start looks at.
     pub fn own(&self, data_dir: &Path) {
         self.in_folder(data_dir);
-        if self.process.get().is_some() {
+        if self.owners.process.get().is_some() {
             return;
         }
         match Process::new(data_dir) {
             Ok(p) => {
-                let _ = self.process.set(p);
+                let _ = self.owners.process.set(p);
             }
             Err(e) => self
                 .log
@@ -283,7 +338,7 @@ impl Runs {
         let guarded = lock(&self.claimed).remove(session).unwrap_or_default();
         let id = new_run_id();
         let context = RunContext {
-            process: self.process.get().map(|p| p.id.clone()),
+            process: self.owners.mine(),
             ..context.clone()
         };
         let written = self
@@ -401,7 +456,7 @@ impl Runs {
             let context: RunContext = serde_json::from_str(&run.context).unwrap_or_default();
             let ours = match &context.process {
                 None => servers,
-                Some(id) => self.data_dir.get().is_some_and(|d| gone(d, id)),
+                Some(id) => self.owners.is_gone(Some(id)),
             };
             if !ours {
                 continue;
@@ -418,7 +473,7 @@ impl Runs {
                     continue;
                 }
             }
-            if let (Some(id), Some(dir)) = (&context.process, self.data_dir.get()) {
+            if let (Some(id), Some(dir)) = (&context.process, self.owners.data_dir.get()) {
                 let _ = std::fs::remove_file(dir.join(PROCESSES).join(id));
             }
         }
@@ -705,15 +760,10 @@ impl Runs {
     }
 }
 
-impl Drop for Runs {
+impl Drop for Process {
     fn drop(&mut self) {
-        // A clean exit leaves no lock behind. A turn still open keeps it: the file is what says, to
-        // whoever looks next, that its process is gone.
-        if lock(&self.active).is_empty() {
-            if let Some(p) = self.process.get() {
-                let _ = std::fs::remove_file(p.folder.join(&p.id));
-            }
-        }
+        // A clean exit leaves no lock behind: in its own folder, a missing lock says it is gone.
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 

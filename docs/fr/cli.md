@@ -87,6 +87,7 @@ Quand un tour échoue sur une panne **passagère** (réseau coupé, délai dépa
 | `neo sessions runs <ID>` | les derniers tours et leurs appels ; lequel a été [coupé](runs.md) |
 | `neo sessions reconcile <ID> <APPEL> --done` \| `--not-done` | dit si un appel au résultat inconnu a eu un effet |
 | `neo sessions resume <ID>` \| `abandon <ID>` | reprend le tour coupé, ou l'abandonne |
+| `neo sessions workflows <ID>` \| `resume <ID> --workflow <RUN>` | les [graphes de sous-agents](workflows.md#reprise) de la conversation et leurs tâches, ou la reprise de l'un d'eux |
 | `neo sessions rename <ID> <titre…>` | renomme |
 | `neo sessions delete <ID> [-y]` | supprime (demande confirmation sans `-y`) ; supprime aussi l'espace de travail des outils, au mieux |
 | `neo config path` / `show` | chemin et contenu de `config.yaml` (les secrets vivent dans `.env`) |

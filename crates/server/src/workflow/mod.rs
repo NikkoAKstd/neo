@@ -8,14 +8,16 @@
 //! approval cards, and none of them may delegate further.
 //!
 //! The state of each task is saved as it moves. A run cut by a restart, cancelled or failed is taken
-//! up again only when someone asks (`resume`): what completed stays, the rest runs again.
+//! up again when someone asks (`resume`): what completed stays, the rest runs again. With
+//! `delegation.workflow.auto_resume`, the server also resumes by itself, at its start, the runs where
+//! no task that was at work had a call with an effect left without its result.
 
 pub mod check;
 pub mod schedule;
 pub mod spec;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures::stream::{FuturesUnordered, StreamExt};
@@ -26,6 +28,7 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
+use crate::runs::Owners;
 use crate::subagents::{
     cut, random_hex, DeliveryTicket, Group, SubagentRegistry, SubagentStatus, TaskSpec,
     MAX_CONTEXT_BYTES,
@@ -75,7 +78,9 @@ pub struct WorkflowService {
     llm: Arc<Semaphore>,
     /// The run at work of each session.
     active: Mutex<HashMap<String, Arc<Run>>>,
-    recovered: tokio::sync::OnceCell<()>,
+    recovered: tokio::sync::OnceCell<Vec<(SessionId, String)>>,
+    /// Which processes are still there; unset: this is the server.
+    owners: OnceLock<Arc<Owners>>,
 }
 
 impl WorkflowService {
@@ -86,22 +91,97 @@ impl WorkflowService {
             settings,
             active: Mutex::default(),
             recovered: tokio::sync::OnceCell::new(),
+            owners: OnceLock::new(),
         }
+    }
+
+    pub fn set_owners(&self, owners: Arc<Owners>) {
+        let _ = self.owners.set(owners);
+    }
+
+    fn is_gone(&self, process: Option<&str>) -> bool {
+        self.owners.get().is_none_or(|o| o.is_gone(process))
     }
 
     fn active(&self) -> MutexGuard<'_, HashMap<String, Arc<Run>>> {
         self.active.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// The store, after the one-time note that the runs of the previous process were interrupted.
+    /// The store, after the one-time note that the runs of a process that is gone were interrupted.
     async fn store(&self) -> Result<&Store, String> {
         let store = self.registry.store().ok_or("workflows need a database")?;
         self.recovered
-            .get_or_init(|| async {
-                let _ = store.workflow_interrupt_running().await;
-            })
+            .get_or_init(|| self.interrupt_gone(store, None))
             .await;
         Ok(store)
+    }
+
+    async fn interrupt_gone(
+        &self,
+        store: &Store,
+        session: Option<&str>,
+    ) -> Vec<(SessionId, String)> {
+        let here: Vec<String> = self.active().values().map(|r| r.id.clone()).collect();
+        interrupt_gone(store, |p| self.is_gone(p), session, &here).await
+    }
+
+    /// At the start of the server: notes the runs the previous one left, and, when the settings ask
+    /// for it, resumes those that nothing forbids. Returns the runs resumed.
+    pub async fn recover(self: &Arc<Self>) -> usize {
+        let Some(store) = self.registry.store() else {
+            return 0;
+        };
+        let noted = self
+            .recovered
+            .get_or_init(|| self.interrupt_gone(store, None))
+            .await
+            .clone();
+        if !self.settings.auto_resume {
+            return 0;
+        }
+        let mut resumed = 0;
+        for (session, id) in noted {
+            // An archived or deleted conversation is left alone.
+            if !store.get_session(&session).await.is_ok_and(|s| !s.archived) {
+                continue;
+            }
+            if !self.safe_alone(&session, &id).await {
+                continue;
+            }
+            if self.resume(&session.0, &id, None).await.is_ok() {
+                resumed += 1;
+            }
+        }
+        resumed
+    }
+
+    /// Whether a run cut by a restart may go on without a person: no task that was at work has a
+    /// call with an effect whose result is unknown (nor, in a worktree it starts over, any at all).
+    async fn safe_alone(&self, session: &SessionId, id: &str) -> bool {
+        let Some(store) = self.registry.store() else {
+            return false;
+        };
+        let Ok(Some(row)) = store.workflow_get(session, id).await else {
+            return false;
+        };
+        let Ok((spec, state)) = parse_row(&row) else {
+            return false;
+        };
+        for (task, t) in spec.tasks.iter().zip(&state.tasks) {
+            let Some(agent) = &t.subagent_id else {
+                continue;
+            };
+            if t.status != TaskStatus::Running {
+                continue;
+            }
+            let Some(effects) = self.registry.effects(agent).await else {
+                return false;
+            };
+            if effects.lost || (task.worktree && effects.any) {
+                return false;
+            }
+        }
+        true
     }
 
     /// Starts a graph in the background; its report goes to `parent` when it is over.
@@ -153,9 +233,10 @@ impl WorkflowService {
         parent: &str,
         spec: Spec,
         limits: Limits,
-        state: State,
+        mut state: State,
     ) -> Result<String, String> {
         self.store().await?;
+        state.process = self.owners.get().and_then(|o| o.mine());
         if self.registry.stopping() {
             return Err("subagents are unavailable right now".into());
         }
@@ -210,6 +291,10 @@ impl WorkflowService {
         let Ok(store) = self.store().await else {
             return Vec::new();
         };
+        // A terminal or an editor may have gone in the middle of a run since this process started.
+        if self.owners.get().is_some_and(|o| o.mine().is_none()) {
+            self.interrupt_gone(store, Some(parent)).await;
+        }
         let live = self.active().get(parent).cloned();
         store
             .workflow_list(&SessionId(parent.to_owned()))
@@ -647,6 +732,48 @@ fn parse_row(row: &WorkflowRow) -> Result<(Spec, State), String> {
     Ok((spec, state))
 }
 
+/// Notes as interrupted the runs written at work whose process `gone` says is gone, but those of
+/// `here`; those it noted.
+async fn interrupt_gone(
+    store: &Store,
+    gone: impl Fn(Option<&str>) -> bool,
+    session: Option<&str>,
+    here: &[String],
+) -> Vec<(SessionId, String)> {
+    let mut noted = Vec::new();
+    for row in store.workflow_running().await.unwrap_or_default() {
+        if session.is_some_and(|s| s != row.session.0) || here.contains(&row.id) {
+            continue;
+        }
+        let Ok((_, state)) = parse_row(&row) else {
+            continue;
+        };
+        if gone(state.process.as_deref())
+            && store.workflow_interrupt(&row.id).await.unwrap_or(false)
+        {
+            noted.push((row.session, row.id));
+        }
+    }
+    noted
+}
+
+/// The runs of a session as the clients read them, newest first, without the engine: what a `neo`
+/// process that is gone left at work is noted as interrupted first.
+pub async fn listed(store: &Store, owners: &Owners, session: &SessionId) -> Vec<Value> {
+    let theirs = |p: Option<&str>| p.is_some() && owners.is_gone(p);
+    interrupt_gone(store, theirs, Some(&session.0), &[]).await;
+    store
+        .workflow_list(session)
+        .await
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|row| {
+            let (spec, state) = parse_row(row).ok()?;
+            Some(snapshot(&row.id, &spec, &state))
+        })
+        .collect()
+}
+
 /// A run as the model and the clients read it.
 fn snapshot(id: &str, spec: &Spec, state: &State) -> Value {
     let tasks: Vec<Value> = spec
@@ -654,10 +781,15 @@ fn snapshot(id: &str, spec: &Spec, state: &State) -> Value {
         .iter()
         .zip(&state.tasks)
         .map(|(task, t)| {
+            // Nobody is at work on a task of a run that was cut.
+            let status = match (state.status, t.status) {
+                (RunStatus::Interrupted, TaskStatus::Running) => "interrupted",
+                _ => t.status.as_str(),
+            };
             json!({
                 "id": task.id,
                 "needs": task.needs,
-                "status": t.status.as_str(),
+                "status": status,
                 "attempts": t.attempts,
                 "verified": t.status == TaskStatus::Completed && task.verified(),
                 "checks": t.checks,

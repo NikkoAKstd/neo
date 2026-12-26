@@ -357,6 +357,10 @@ impl AppState {
             .with_supervisor(supervisor.clone()),
         );
         if let Some(runs) = journal.runs {
+            // The workflows tell a process that is gone from one at work the same way.
+            if let Some(workflows) = sessions.workflows() {
+                workflows.set_owners(runs.owners());
+            }
             let _ = sessions.runs.set(runs);
         }
         if let Some(tracing) = journal.tracing {
