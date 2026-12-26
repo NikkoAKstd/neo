@@ -313,6 +313,7 @@ Host folders (`tools.roots`): [host-folders.md](administration/host-folders.md).
 | `deny` | `[String]` | `[]` | Commands always refused, without a card (patterns with `*`, 64 at most) |
 | `allow` | `[String]` | `[]` | Commands always accepted (exact text or pattern), after the floor |
 | `cron_mode` | `String` | `card` | For tasks with nobody in front of the screen: `card`, `smart`, `deny` (recommended) or `approve` |
+| `suggest_rules` | `bool` | `true` | When someone keeps accepting the same command, suggest that they [stop being asked](web.md#approvals). `false`: the rules already accepted no longer apply either |
 
 ### `web` — Web tools
 

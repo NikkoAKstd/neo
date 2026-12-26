@@ -116,6 +116,17 @@ Typing `/` at the beginning of a message opens the list of the interface's comma
 
 For a file, the card shows what will be written (the content, or the lines removed and added); for a command, the command. It recalls what "For the session" and "Always" cover, and the time left before the automatic refusal. In the half second when a card appears, clicks and keys are ignored: a double click on the previous one does not approve the next.
 
+**Stop asking for what you always accept.** After you accept the same command three times, the next card suggests a rule: *Accept and stop asking for* `cargo test …`. Nothing changes until you press it. The rule is narrow:
+
+- it only covers your own conversations, with that agent, in that folder;
+- `…` stands for other names (a test, a package, a file of the folder), and only for common development tools (`cargo test`, `git diff`, `pytest`, `ls`…); any other command is covered to the letter;
+- an option the rule does not show always asks, and so does a command that is dangerous, chained, redirected, or that installs packages;
+- it never applies to a scheduled task, nor once the conversation has read outside content (web, e-mail).
+
+A refusal starts the count again. Your rules, with how often each one was used, are at the bottom of Settings › **Agents**, where you can remove them. `approvals.suggest_rules: false` turns all this off ([config.md](config.md)).
+
+![Chat: after three times, the card suggests to stop asking](assets/screenshots/web/chat-approval-rule.png)
+
 When a conversation you are not looking at is waiting for an approval or an answer, a **banner** says so on every page, along with a badge on the Chat entry, the title of the browser's tab and, if the page is hidden, a notification if you turned them on. For an agent of a **room**, the banner names the room.
 
 *Stop asking for approval in this conversation* (menu "…") turns the cards off; a *No confirmation* badge reminds you.

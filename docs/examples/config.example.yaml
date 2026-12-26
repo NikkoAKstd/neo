@@ -320,6 +320,8 @@ approvals:
                         #   (smart : sans carte ce qui n'a aucun motif dangereux, carte pour le reste ;
                         #    s'applique aussi à execute_code : approve l'accepte, deny le refuse)
                         # conseillé sans humain : deny
+  suggest_rules: true   # après trois accords pour la même commande, la carte propose de ne plus demander
+                        #   (false : jamais, et les règles déjà acceptées ne servent plus)
 
 # --- Outils fichiers/shell/web, via le démon (neo-tools.service). ---
 tools:

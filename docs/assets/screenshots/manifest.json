@@ -358,6 +358,13 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/chat-approval-rule": {
+      "file": "web/chat-approval-rule.png",
+      "title": "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
     "web/today-en": {
       "file": "web/today-en.png",
       "title": "Today in English: the page is prerendered in the visitor's language (browser in English, or Settings › Appearance › Language)",

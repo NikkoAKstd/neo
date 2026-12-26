@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeApproval, fileAction, fileChange, keyChoice, remaining, riskOf, waitLabel } from "./approval";
+import { describeApproval, fileAction, fileChange, keyChoice, remaining, riskOf, rulePlace, waitLabel } from "./approval";
 
 describe("riskOf", () => {
   it("flags destructive commands", () => {
@@ -85,6 +85,14 @@ describe("describeApproval", () => {
   it("puts the server's description in plain words and real line breaks", () => {
     expect(describeApproval("Create or replace a file in the session workspace. Content starts with: un\\ndeux")).toBe("Début du contenu : un\ndeux");
     expect(describeApproval("Something else")).toBe("Something else");
+  });
+});
+
+describe("rulePlace", () => {
+  it("only says where a rule holds when it is not the workspace", () => {
+    expect(rulePlace("Run this shell command in the session workspace")).toBe("");
+    expect(rulePlace("Run this shell command in the host folder `neo`")).toBe("dossier neo");
+    expect(rulePlace("Start this shell command in the BACKGROUND (it keeps running after this call) in the session workspace")).toBe("en arrière-plan");
   });
 });
 

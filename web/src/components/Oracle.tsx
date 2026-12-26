@@ -322,6 +322,9 @@ function SettingsPanel({ status, onSaved, onClose }: { status: OracleStatus; onS
       </div>
       <p className="muted small">{tr("Fuseau :")}{" "}{s.timezone || tr("celui du serveur")} <Info about={tr("Brief du matin")}>{tr("Une heure vide désactive le brief ou la passe de nuit.")}</Info></p>
       <OracleDay sources={status.sources} onSaved={onSaved} />
+      {status.sources.mail && (
+        <Toggle label={tr("Préparer des brouillons")} help={tr("Oracle dépose ses réponses dans les brouillons de votre boîte. Il n'envoie jamais rien : vous relisez et vous envoyez. Une nouvelle conversation s'ouvre.")} on={s.mail_drafts} onChange={(v) => save({ mail_drafts: v })} />
+      )}
       <div className="oracle-row">
         <button type="button" className="btn" onClick={() => void act(oracleBrief(), tr("Brief lancé."))}>
           <Icon name="sun" size={14} />{" "}{tr("Brief maintenant")}

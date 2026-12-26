@@ -475,6 +475,7 @@ impl SessionLayer {
         interaction: Arc<ServerInteraction>,
         max_turns: usize,
     ) -> SessionLayer {
+        interaction.set_store(store.clone());
         // Racines et réseau du global (les approbations globales sont posées par
         // `ServerInteraction::set_policy`) ; la vue des racines lit les politiques des sessions.
         interaction

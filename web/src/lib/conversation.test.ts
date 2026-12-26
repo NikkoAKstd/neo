@@ -139,6 +139,11 @@ describe("cardOf", () => {
       }),
     ).toMatchObject({ kind: "approval", id: "srq-9", requestId: "r1", command: "chmod 777 x", timeoutS: 300 });
   });
+  it("keeps the rule a card suggests, and only a whole one", () => {
+    const card = (rule: unknown) => cardOf({ id: "srq-9", method: "approval", params: { command: "cargo test a", choices: ["once", "deny"], rule } });
+    expect(card({ command: "cargo test …", times: 3 })).toMatchObject({ rule: { command: "cargo test …", times: 3 } });
+    for (const bad of [undefined, "x", {}, { command: "cargo test …" }]) expect(card(bad)).not.toHaveProperty("rule");
+  });
   it("reads a clarify request", () => {
     const c = cardOf({
       id: "srq-2",

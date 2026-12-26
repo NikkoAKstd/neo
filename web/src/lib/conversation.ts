@@ -49,6 +49,8 @@ export type ApprovalCard = {
   description: string;
   choices: string[];
   timeoutS?: number;
+  /** La règle que neo propose, quand la personne accepte toujours la même chose (réponse `rule`). */
+  rule?: { command: string; times: number };
   /** Secondes depuis lesquelles la demande était déjà ouverte quand on a rejoint la conversation. */
   openForS?: number;
 };
@@ -453,6 +455,7 @@ export function cardOf(req: ServerRequest): Card | null {
   const p = req.params;
   if (req.method === "approval") {
     const choices = Array.isArray(p.choices) ? p.choices.filter((c): c is string => typeof c === "string") : [];
+    const rule = obj(p.rule);
     return {
       kind: "approval",
       id: req.id,
@@ -461,6 +464,7 @@ export function cardOf(req: ServerRequest): Card | null {
       description: str(p.description),
       choices: choices.length ? choices : ["once", "deny"],
       timeoutS: typeof p.timeout_s === "number" ? p.timeout_s : undefined,
+      ...(str(rule.command) && typeof rule.times === "number" ? { rule: { command: str(rule.command), times: rule.times } } : {}),
     };
   }
   if (req.method === "clarify") {
@@ -999,7 +1003,7 @@ export class Conversation {
     return learnSummary(r);
   }
 
-  /** Réponse à une carte d'approbation (`once` | `session` | `always` | `deny`). */
+  /** Réponse à une carte d'approbation (`once` | `session` | `always` | `deny`, ou `rule` : accepter et ne plus demander). */
   async approve(card: ApprovalCard, choice: string): Promise<void> {
     this.set({ ...this.state, cards: this.state.cards.filter((c) => c.id !== card.id) });
     if (!this.state.liveId) return;

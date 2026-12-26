@@ -151,6 +151,7 @@ impl EffectivePolicy {
                 allow: Vec::new(),
                 cron_mode: CronMode::Deny,
                 packages: PackagesMode::Deny,
+                no_rules: true,
             },
             roots: Vec::new(),
             roots_restricted: true,

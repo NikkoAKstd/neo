@@ -79,7 +79,13 @@ Whoever knows this address can read the calendar: neo keeps it in the vault and 
 
 **A mailbox** is read over IMAP, with TLS (port 993, or `server:port`). Gmail, iCloud, Yahoo and Fastmail require an **app password**, created in the account's security settings. **Microsoft** accounts (Outlook.com, Microsoft 365) no longer accept a password for IMAP: they do not work here. Only the inbox is read.
 
-**Read-only, in the code**: the mailbox is opened with `EXAMINE` and messages are read with `BODY.PEEK`. No command that sends, moves, deletes or marks as read exists. A calendar address only allows reading.
+**Read-only, in the code**: the mailbox is opened with `EXAMINE` and messages are read with `BODY.PEEK`. No command that sends, moves, deletes or marks as read exists. A calendar address only allows reading. The only thing Oracle can write is a draft, if you allow it:
+
+**Drafts.** With **Prepare drafts** (off by default, shown once a mailbox is added), Oracle can put an answer in the Drafts folder of the mailbox: ask for it ("answer Lea that Thursday suits me"), or find a few ready after the morning brief. **It never sends anything**: neo has no way to send an e-mail. You read the draft in your usual mail program, change it and send it yourself.
+
+- An answer goes to whoever wrote the message (its reply address): the model gives the number of the message, not the address. During the brief, which nobody is watching, it cannot write to anyone else.
+- The draft is plain text, without attachment nor hidden recipient; 30 a day at most.
+- The Drafts folder is looked for when you turn the setting on; a mailbox without one refuses it.
 
 **What others write to you is not an instruction.** A message can try to give the agent orders:
 
@@ -107,6 +113,7 @@ Offered **only** to Oracle's sessions (frozen when they are created) and refused
 | `oracle_notes` | reads, replaces or adds to the notes |
 | `oracle_agenda` | the appointments of one or more days; offered when a calendar is added |
 | `oracle_mail` | recent messages with an excerpt, or a full message; offered when a mailbox is added |
+| `oracle_draft` | puts a draft in the mailbox (`uid`: the message it answers; or `to` and `subject`); never sends; offered with **Prepare drafts** |
 
 The night pass only has `oracle_overview`, `oracle_work` and `oracle_notes`.
 
@@ -125,7 +132,7 @@ The night pass only has `oracle_overview`, `oracle_work` and `oracle_notes`.
 | `POST` | `/api/oracle/work/{id}/close` | closes a piece of work |
 | `PUT` | `/api/oracle/notes` | replaces the notes (`{"text": "…"}`) |
 
-Settings (`PUT /api/oracle/settings`, every key optional): `enabled`, `profile`, `work_profile`, `ask_first`, `continue_sessions`, `archive_done`, `daily_reset`, `brief_time` and `night_time` (`HH:MM` or empty), `timezone` (IANA; empty: the server's), `max_rounds` (1 to 50). Changing `profile` or `work_profile` starts a new conversation.
+Settings (`PUT /api/oracle/settings`, every key optional): `enabled`, `profile`, `work_profile`, `ask_first`, `continue_sessions`, `archive_done`, `daily_reset`, `brief_time` and `night_time` (`HH:MM` or empty), `timezone` (IANA; empty: the server's), `max_rounds` (1 to 50), `mail_drafts`. Changing `profile`, `work_profile` or `mail_drafts` starts a new conversation.
 
 ## In the terminal: `neo oracle`
 
