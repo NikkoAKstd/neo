@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 async-trait = "0.1.92"
 bytes = "1"
-neo-core = { version = "1.13.0", path = "../core", package = "neo-core" }
+neo-core = { version = "1.16.0-rc.9", path = "../core", package = "neo-core" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "3.1.0"
 regex = "1"
