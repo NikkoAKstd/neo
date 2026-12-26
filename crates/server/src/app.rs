@@ -232,7 +232,8 @@ impl AppState {
         let home = config.data_dir.clone();
         let secrets = crate::secrets::Secrets::install(config.clone(), &home);
         let models = Arc::new(ModelsLive::detached(&config));
-        AppState::with_secrets(store, config, agent, watchdog, secrets, models)
+        // An agent built by the caller has no run journal.
+        AppState::with_secrets(store, config, agent, watchdog, secrets, models, None)
     }
 
     fn with_secrets(
@@ -242,6 +243,7 @@ impl AppState {
         watchdog: Watchdog,
         secrets: Arc<crate::secrets::Secrets>,
         models: Arc<ModelsLive>,
+        runs: Option<Arc<crate::runs::Runs>>,
     ) -> AppState {
         let interaction = Arc::new(ServerInteraction::new(SessionRegistry::new(
             methods::REGISTRY_CAP,
@@ -262,6 +264,7 @@ impl AppState {
             Arc::default(),
             secrets,
             models,
+            runs,
         )
     }
 
@@ -282,6 +285,7 @@ impl AppState {
         link: Arc<crate::agent_tools::AgentLink>,
         secrets: Arc<crate::secrets::Secrets>,
         models: Arc<ModelsLive>,
+        runs: Option<Arc<crate::runs::Runs>>,
     ) -> AppState {
         let auth = Arc::new(AuthState {
             codes: CodeStore::new(),
@@ -348,6 +352,9 @@ impl AppState {
             .with_watchdog(watchdog.clone())
             .with_supervisor(supervisor.clone()),
         );
+        if let Some(runs) = runs {
+            let _ = sessions.runs.set(runs);
+        }
         if let Some(sub) = &subagents {
             let sink: Arc<dyn DelegationSink> =
                 Arc::new(ParentDelivery::new(Arc::downgrade(&sessions)));
@@ -524,6 +531,8 @@ impl AppState {
             config: config.clone(),
         }))
         .with_compaction_observer(crate::context::observer(Logger::stderr()));
+        let runs = crate::runs::Runs::new(store.clone(), Logger::stderr());
+        agent = agent.with_run_journal(runs.clone());
         if config.security.redact_tool_output {
             agent = agent
                 .with_output_redactor(secrets.redact_fn())
@@ -534,7 +543,15 @@ impl AppState {
                     vec!["session_search".to_owned()],
                 );
         }
-        AppState::with_secrets(store, config, Arc::new(agent), watchdog, secrets, models)
+        AppState::with_secrets(
+            store,
+            config,
+            Arc::new(agent),
+            watchdog,
+            secrets,
+            models,
+            Some(runs),
+        )
     }
 
     /// Like [`AppState::build`] with the tools offered to the model: the
@@ -1130,7 +1147,8 @@ impl AppState {
                 config.clone(),
             )));
         }
-        let agent = Arc::new(agent);
+        let runs = crate::runs::Runs::new(store.clone(), Logger::stderr());
+        let agent = Arc::new(agent.with_run_journal(runs.clone()));
         AppState::assemble(
             store,
             config,
@@ -1147,6 +1165,7 @@ impl AppState {
             link,
             secrets,
             models,
+            Some(runs),
         )
     }
 }

@@ -48,6 +48,7 @@ pub mod queue;
 mod registry;
 mod rollback;
 pub mod rooms;
+mod runs;
 mod session;
 mod shared;
 mod side;
@@ -56,7 +57,7 @@ pub mod slash;
 mod subagent;
 pub mod supervisor;
 mod title;
-mod turn;
+pub(crate) mod turn;
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -362,6 +363,9 @@ pub struct SessionLayer {
     pub memory_review: std::sync::OnceLock<Arc<crate::skill_review::SkillReviewer>>,
     /// Oracle, the assistant that runs Neo (see `crate::oracle`): set once the state is assembled.
     pub oracle: std::sync::OnceLock<Arc<crate::oracle::Oracle>>,
+    /// The durable runs of the turns (see `crate::runs`); unset on a layer whose agent has no
+    /// journal.
+    pub runs: std::sync::OnceLock<Arc<crate::runs::Runs>>,
     /// The code mode (`None`: `code.enabled: false`, or tools off).
     pub code: std::sync::OnceLock<Arc<crate::code::CodeMode>>,
     /// What the server is doing for the Group Chat rooms (hermex).
@@ -493,6 +497,7 @@ impl SessionLayer {
             computers: std::sync::OnceLock::new(),
             memory_review: std::sync::OnceLock::new(),
             oracle: std::sync::OnceLock::new(),
+            runs: std::sync::OnceLock::new(),
             code: std::sync::OnceLock::new(),
             rooms: rooms::RoomRuntime::with_limits(&config.rooms),
             store,
@@ -1752,6 +1757,10 @@ pub fn register(d: &mut Dispatcher, layer: Arc<SessionLayer>) {
     d.register("fan_out.list", handler(&layer, fan_out::list));
     d.register("fan_out.stop", handler(&layer, fan_out::stop));
     d.register("fan_out.pause", handler(&layer, fan_out::pause));
+    d.register("run.list", handler(&layer, runs::list));
+    d.register("run.reconcile", handler(&layer, runs::reconcile));
+    d.register("run.resume", handler(&layer, runs::resume));
+    d.register("run.abandon", handler(&layer, runs::abandon));
     d.register("code.status", handler(&layer, code::status));
     d.register("code.repos", handler(&layer, code::repos));
     d.register("code.branches", handler(&layer, code::branches));

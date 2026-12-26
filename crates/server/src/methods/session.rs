@@ -509,6 +509,12 @@ pub(super) async fn resume(
         "status": status,
         "resumed": rec.id.0,
     });
+    // A turn a previous stop cut short, for a client that offers to go on with it.
+    if !running {
+        if let Some(cut) = super::runs::waiting(layer.as_ref(), &rec.id.0).await {
+            out["interrupted_run"] = cut;
+        }
+    }
     if let Some(text) = layer.prompt_queue.pending(&rec.id.0) {
         // The accepted next-turn prompt, for a client that reconnects while it still waits.
         out["queued"] = json!({ "user": text });

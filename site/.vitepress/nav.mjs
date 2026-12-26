@@ -20,6 +20,7 @@ const GROUPS = [
     ["cli", "Command line", "Ligne de commande"],
     ["editors", "Editors", "Éditeurs"],
     ["oracle", "Oracle", "Oracle"],
+    ["runs", "Interrupted turns", "Tours interrompus"],
     ["documents", "Your documents", "Vos documents"],
     ["computer-use", "A screen for the agent", "Un écran pour l'agent"],
     ["skills", "Skills, MCP and memory", "Skills, MCP et mémoire"],

@@ -292,6 +292,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Fail closed at startup if the OS random source is unusable.
     state.ws = neo_server::ws::WsConfig::try_new(neo_server::auth::os_random)?;
     let shutdown = state.shutdown.clone();
+    // The turns a previous server was cut off in, before anything can start one (cron, Kanban, a
+    // client): their missing results are written, nothing is run again.
+    if let Some(runs) = state.sessions.runs.get() {
+        runs.recover().await;
+    }
 
     let listener = bind_listener(config.server.listen).await?;
     log.info(&format!(

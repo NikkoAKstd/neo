@@ -50,6 +50,7 @@ pub mod roles;
 pub mod room_triggers;
 pub mod roots;
 pub mod routes_auth;
+pub mod runs;
 pub mod runtime;
 pub mod secrets;
 pub mod skill_review;

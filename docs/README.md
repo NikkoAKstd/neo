@@ -27,6 +27,7 @@ Going further on Kubernetes: [tools, MCP, backups, high availability](installati
 | [Giving access to another agent](mcp-serve.md) | Claude Code, Cursor or Codex read your conversations, your memory and your documents |
 | [A screen for the agent](computer-use.md) | it uses a spreadsheet or any windowed program, on an isolated desktop or on your computer |
 | [Oracle](oracle.md) | a single assistant that hands out the work |
+| [Interrupted turns](runs.md) | what happens to a turn when the server stops, and how to go on |
 | [Asking your documents](documents.md) | PDFs and notes in a project, answers that cite the page |
 | [Inbound webhooks](webhooks.md) | an alert, a form or a deployment starts a task |
 | [Skills, MCP and memory](skills.md) | teach the agent your procedures, connect your services |

@@ -618,6 +618,24 @@ pub async fn run(spec: TurnSpec) {
     if !hidden && interaction.is_none() && engine.is_none() {
         smart_resume(&layer, &stored, user_row_id).await;
     }
+    // Written down before anything acts, so that a stop in the middle is known for what it is. An
+    // external harness runs its own tool loop: nothing of it can be journaled.
+    let journal = if engine.is_none() {
+        layer.runs.get().cloned()
+    } else {
+        None
+    };
+    if let Some(runs) = &journal {
+        begin_run(
+            &layer,
+            runs,
+            &session.stored_id,
+            user_row_id,
+            interaction.is_none(),
+        )
+        .await;
+    }
+
     // An external harness keeps its own tool loop and permissions, outside Neo's approvals and sandbox. Under
     // the server's uid it reads everything the server reads: only an administrator's session may run one (an
     // operator would otherwise reach, through it, what the REST API refuses him). Ownerless sessions are the
@@ -758,6 +776,17 @@ pub async fn run(spec: TurnSpec) {
         rows.push(id);
     }
 
+    if let Some(runs) = &journal {
+        let how = match &terminal {
+            Terminal::Complete { .. } => crate::runs::RunEnd::Completed,
+            Terminal::Error(_) => crate::runs::RunEnd::Failed,
+            // The server stopping is not the person giving up: such a run can be resumed.
+            _ if layer.supervisor.turn_token().is_cancelled() => crate::runs::RunEnd::Interrupted,
+            _ => crate::runs::RunEnd::Cancelled,
+        };
+        runs.end(&session.stored_id, how).await;
+    }
+
     if matches!(terminal, Terminal::Error(_)) {
         layer.notify_webhook(
             "turn.failed",
@@ -854,6 +883,27 @@ pub async fn run(spec: TurnSpec) {
         },
     )
     .await;
+}
+
+/// Opens the run of a turn (see `crate::runs`).
+async fn begin_run(
+    layer: &SessionLayer,
+    runs: &crate::runs::Runs,
+    session: &str,
+    user_row_id: i64,
+    resumable: bool,
+) {
+    let stored = SessionId(session.to_owned());
+    let Ok(rec) = layer.store.get_session(&stored).await else {
+        return;
+    };
+    let context = crate::runs::RunContext {
+        owner: layer.store.session_owner(&stored).await.ok().flatten(),
+        profile: rec.profile,
+        model: rec.model,
+        plan_mode: layer.plan_modes.is_on(session),
+    };
+    runs.begin(session, user_row_id, resumable, &context).await;
 }
 
 /// Content of the closing row of a tool turn interrupted after a `tool` row

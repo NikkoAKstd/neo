@@ -244,6 +244,18 @@ pub(super) async fn start_turn_without_client(
     hidden: bool,
     background: Option<super::turn::BackgroundTurn>,
 ) -> Background {
+    start_turn(layer, stored, text, hidden, background, Box::pin(async {})).await
+}
+
+/// [`start_turn_without_client`], the turn waiting for `response_sent` before its first event.
+pub(super) async fn start_turn(
+    layer: &Arc<SessionLayer>,
+    stored: &str,
+    text: &str,
+    hidden: bool,
+    background: Option<super::turn::BackgroundTurn>,
+    response_sent: futures::future::BoxFuture<'static, ()>,
+) -> Background {
     if layer.watchdog.over_limit() {
         layer.log_watchdog_refusal();
         return Background::Gone;
@@ -293,7 +305,7 @@ pub(super) async fn start_turn_without_client(
         user_row_id,
         hidden,
         guard,
-        response_sent: Box::pin(async {}),
+        response_sent,
         background,
     };
     permit.send(Box::pin(turn::run(spec)));

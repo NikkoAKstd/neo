@@ -89,6 +89,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (98, include_str!("../migrations/0098_fan_out_runs.sql")),
     (99, include_str!("../migrations/0099_approval_rules.sql")),
     (100, include_str!("../migrations/0100_live_interviews.sql")),
+    (101, include_str!("../migrations/0101_agent_runs.sql")),
 ];
 
 /// The PostgreSQL schema: a baseline equal to SQLite migrations 1..=76, then one twin per later
@@ -184,6 +185,10 @@ const PG_MIGRATIONS: &[(u32, &str)] = &[
     (
         100,
         include_str!("../migrations/postgres/0100_live_interviews.sql"),
+    ),
+    (
+        101,
+        include_str!("../migrations/postgres/0101_agent_runs.sql"),
     ),
 ];
 
@@ -415,6 +420,37 @@ mod tests {
             one("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'iris%'"),
             0
         );
+    }
+
+    #[test]
+    fn migration_101_adds_the_run_journal_to_a_database_with_conversations() {
+        let mut lite = rusqlite::Connection::open_in_memory().unwrap();
+        for (version, sql) in MIGRATIONS.iter().filter(|(v, _)| *v <= 100) {
+            let tx = lite.transaction().unwrap();
+            tx.execute_batch(sql).unwrap();
+            tx.pragma_update(None, "user_version", *version).unwrap();
+            tx.commit().unwrap();
+        }
+        let mut conn = Connection::from(lite);
+        conn.execute_batch(
+            "INSERT INTO sessions (id, model, system_prompt, tools_json, created_at, updated_at) \
+             VALUES ('s', 'm', '', '[]', 1, 1)",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO agent_runs (id, session_id, status, resumable, context, user_row_id, created_at, updated_at) \
+             VALUES ('r', 's', 'running', 1, '{}', 1, 1, 1); \
+             INSERT INTO agent_run_steps (run_id, seq, call_id, tool, replay_safe, status, created_at) \
+             VALUES ('r', 1, 'c', 'shell_exec', 0, 'pending', 1); \
+             PRAGMA foreign_keys = ON; DELETE FROM sessions WHERE id = 's';",
+        )
+        .unwrap();
+        // The journal goes with its conversation.
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM agent_run_steps", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
     }
 
     #[test]

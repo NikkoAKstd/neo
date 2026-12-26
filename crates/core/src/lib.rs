@@ -11,6 +11,7 @@ mod events;
 pub mod fan_out;
 pub mod hooks;
 mod interaction;
+pub mod journal;
 pub mod llm;
 pub mod mcp_builtin;
 pub mod media;

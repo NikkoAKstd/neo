@@ -107,6 +107,7 @@ pub(crate) const WS_READ: &[&str] = &[
     "subagent.result",
     "subagent.tasks",
     "fan_out.list",
+    "run.list",
     "compare.get",
     "code.sessions",
     "code.state",

@@ -20,6 +20,7 @@ pub use compaction::{
 use crate::ephemeral::{SessionSteering, SteerInbox};
 use crate::events::AgentEvent;
 use crate::interaction::{ApprovalDecision, NoInteraction, TurnInteraction};
+use crate::journal::{CallIntent, CallOutcome, RunJournal};
 use crate::llm::{
     ChatMessage, ChatRequest, ErrorClass, FallbackEvent, LlmChunk, LlmError, LlmProvider,
     Reasoning, RouteCtx, RoutePolicy,
@@ -822,6 +823,8 @@ pub struct Agent {
     budget_policy: Option<Arc<dyn crate::budget::BudgetPolicy>>,
     /// `routing.auto`: the model of a turn chosen by difficulty; shared with the children.
     turn_router: Option<Arc<dyn TurnRouter>>,
+    /// What each call was about to do and did (see [`crate::journal`]); the primary agent only.
+    journal: Option<Arc<dyn RunJournal>>,
 }
 
 enum Sent {
@@ -935,6 +938,8 @@ struct CallEnd {
     content: String,
     /// The `tool` message is marked interrupted.
     interrupted: bool,
+    /// The tool answered with an error (or the call was refused).
+    error: bool,
     /// The turn must stop after persisting this call.
     stop: bool,
     /// What the call shows to the model besides `content` ([`Tool::take_images`]).
@@ -1158,6 +1163,7 @@ impl Agent {
             redactor_known_only: None,
             plan_model: None,
             turn_router: None,
+            journal: None,
             hooks: None,
             turn_context: None,
             taint_policy: crate::taint::TaintPolicy::default(),
@@ -1598,6 +1604,7 @@ impl Agent {
             redactor_known_only: self.redactor_known_only.clone(),
             plan_model: self.plan_model.clone(),
             turn_router: self.turn_router.clone(),
+            journal: None,
             hooks: self.hooks.clone(),
             turn_context: None,
             taint_policy: self.taint_policy,
@@ -1730,6 +1737,17 @@ impl Agent {
 
     pub fn tools(&self) -> &ToolRegistry {
         self.tools.as_ref()
+    }
+
+    /// Writes down what each call of a turn is about to do and did (see [`crate::journal`]).
+    /// Not inherited by the children ([`Agent::fork`]).
+    pub fn with_run_journal(mut self, journal: Arc<dyn RunJournal>) -> Agent {
+        self.journal = Some(journal);
+        self
+    }
+
+    fn run_journal(&self) -> Option<&Arc<dyn RunJournal>> {
+        self.journal.as_ref().filter(|_| !self.child)
     }
 
     /// Forgets the `session` / `always` approvals remembered for `session`
@@ -2320,6 +2338,18 @@ impl Agent {
                 .await?;
             rows_len += 1;
             st.last_assistant = Some(row);
+            // Written down before anything runs. When it cannot be, `dispatched` finds no step
+            // and nothing with an effect runs.
+            if let Some(j) = self.run_journal() {
+                let intents: Vec<CallIntent> = calls
+                    .iter()
+                    .map(|c| CallIntent {
+                        call_id: c.id.clone(),
+                        name: c.name.clone(),
+                    })
+                    .collect();
+                let _ = j.intent(session, &intents).await;
+            }
             if let Some(first) = calls.first() {
                 reasoning.notes = sent_notes;
                 thoughts.insert(first.id.clone(), reasoning);
@@ -2342,6 +2372,7 @@ impl Agent {
                     CallEnd {
                         content: NOT_RUN_CALL.into(),
                         interrupted: true,
+                        error: true,
                         stop: true,
                         images: Vec::new(),
                     }
@@ -2420,6 +2451,16 @@ impl Agent {
                 )
                 .await?;
                 rows_len += 1;
+                if let Some(j) = self.run_journal() {
+                    let outcome = if end.interrupted {
+                        CallOutcome::Interrupted
+                    } else if end.error {
+                        CallOutcome::Failed
+                    } else {
+                        CallOutcome::Succeeded
+                    };
+                    j.settled(session, &call.id, outcome).await;
+                }
                 messages.push(tool_message(call.id, &content));
             }
             if stopped {
@@ -2850,6 +2891,7 @@ impl Agent {
         CallEnd {
             content,
             interrupted,
+            error,
             stop,
             images: images.unwrap_or_default(),
         }
@@ -3005,6 +3047,11 @@ impl Agent {
                 }
             }
         }
+        if let Some(j) = self.run_journal() {
+            if let Err(e) = j.permits(session, &call.name, &args).await {
+                return Exec::Done(Err(format!("error: not run: {e}")));
+            }
+        }
         match self.authorize(sc, tool, &schema, &args, None).await {
             Ok(()) => {}
             Err(Refusal::Error(e)) => return Exec::Done(Err(format!("error: {e}"))),
@@ -3026,6 +3073,13 @@ impl Agent {
             tool_id: call.id.clone(),
             chunk: prefix(&self.mask(&call.name, chunk), MAX_PROGRESS_CHUNK_BYTES).to_string(),
         };
+        // The last thing before the effect: once this returns, a crash leaves the call known as
+        // started. No journal, no call.
+        if let Some(j) = self.run_journal() {
+            if let Err(e) = j.dispatched(session, &call.id, &call.name, &args).await {
+                return Exec::Done(Err(format!("error: not run: {e}")));
+            }
+        }
         let fut = tool.call(ctx, args);
         tokio::pin!(fut);
         // The nested call being served (dropped with its approval card when
@@ -3156,6 +3210,10 @@ impl Agent {
         }
         let args = tool.prepare_args(session, args);
         let args_for_taint = args.clone();
+        // The outer call is the journaled step; a call that must not run again is refused here too.
+        if let Some(j) = self.run_journal() {
+            j.permits(session, name, &args).await?;
+        }
         match self.authorize(sc, tool, &schema, &args, Some(via)).await {
             Ok(()) => {}
             Err(Refusal::Error(e)) => return Err(e),

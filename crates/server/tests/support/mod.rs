@@ -34,6 +34,8 @@ pub struct Runner {
     pub execs: Mutex<Vec<(String, String, Value)>>,
     /// Scripted answers by tool name: `(ok, content)`, used before the built-in ones.
     pub scripted: Mutex<std::collections::HashMap<String, (bool, String)>>,
+    /// Tools that are started (they are in `execs`) and never answer.
+    pub hang: Mutex<std::collections::HashSet<String>>,
     /// Real folders behind host roots (`@name[/rel]`): a `shell_exec` whose `cwd` names one of
     /// them really runs there (`sh -c`, output then the `[exit code N]` footer the daemon adds).
     pub host_dirs: Mutex<std::collections::HashMap<String, PathBuf>>,
@@ -83,6 +85,9 @@ impl ToolRunner for Runner {
             call.tool.clone(),
             call.args.clone(),
         ));
+        if self.hang.lock().unwrap().contains(&call.tool) {
+            std::future::pending::<()>().await;
+        }
         if call.tool == "shell_exec" {
             if let Some(out) = self.run_in_host_dir(&call.args) {
                 return Ok(out);
