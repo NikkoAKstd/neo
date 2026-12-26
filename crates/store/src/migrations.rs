@@ -90,6 +90,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (99, include_str!("../migrations/0099_approval_rules.sql")),
     (100, include_str!("../migrations/0100_live_interviews.sql")),
     (101, include_str!("../migrations/0101_agent_runs.sql")),
+    (102, include_str!("../migrations/0102_trace_spans.sql")),
 ];
 
 /// The PostgreSQL schema: a baseline equal to SQLite migrations 1..=76, then one twin per later
@@ -189,6 +190,10 @@ const PG_MIGRATIONS: &[(u32, &str)] = &[
     (
         101,
         include_str!("../migrations/postgres/0101_agent_runs.sql"),
+    ),
+    (
+        102,
+        include_str!("../migrations/postgres/0102_trace_spans.sql"),
     ),
 ];
 

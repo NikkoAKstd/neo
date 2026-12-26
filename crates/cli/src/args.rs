@@ -508,6 +508,16 @@ pub enum SessionsAction {
         #[arg(required = true, num_args = 1..)]
         title: Vec<String>,
     },
+    /// The traces of a session: model calls, tools, approvals and sub-agents of its turns, with their
+    /// durations. No message, argument or result is recorded.
+    Trace {
+        session: String,
+        /// A trace (its id or the first characters of it); without it, the list of traces.
+        trace: Option<String>,
+        /// The trace as an OTLP/JSON document, ready to post to a collector.
+        #[arg(long, requires = "trace")]
+        otlp: bool,
+    },
     /// Delete a session and its messages.
     Delete {
         session: String,

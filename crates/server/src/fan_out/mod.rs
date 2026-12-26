@@ -412,7 +412,9 @@ impl FanOutService {
     fn work(self: &Arc<Self>, run: Arc<Run>) {
         let ticket = self.registry.open_delivery(&run.parent);
         let me = self.clone();
-        tokio::spawn(async move {
+        // Its agents are traced under the call that started the run.
+        let trace = neo_core::trace::current();
+        tokio::spawn(neo_core::trace::within(trace, async move {
             // Taken back with only its report left to deliver.
             if run.over() {
                 if !me.report(&run, ticket) {
@@ -445,7 +447,7 @@ impl FanOutService {
                 return me.registry.delivery_done(&run.parent, &ticket);
             }
             me.finish(&run, ticket).await;
-        });
+        }));
     }
 
     /// Plays the phases in order. A phase already open when the run was taken back keeps its agents: only

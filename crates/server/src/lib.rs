@@ -61,6 +61,7 @@ pub mod studio;
 pub mod subagents;
 pub mod system_prompt;
 pub mod telemetry;
+pub mod tracing;
 pub mod updater;
 pub mod uploads;
 pub mod voices;

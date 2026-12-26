@@ -165,13 +165,17 @@ lieu du bouton d'installation. `neo update` refuse aussi dans une image ou un sa
 | `check_interval_h` | `u32` | `168` | Heures entre deux vérifications (1..=720) |
 | `idle_min` | `u32` | `10` | Minutes d'inactivité avant l'installation (5..=1440) |
 
-### `telemetry` — Export OpenTelemetry
+### `telemetry` — Traces et export OpenTelemetry
 
-Sans `otlp_endpoint`, rien ne sort. Avec, chaque tour terminé part vers votre collecteur (OTLP/HTTP JSON, `POST <otlp_endpoint>/v1/traces`) : un span `neo.turn` (modèle `gen_ai.request.model`, jetons `gen_ai.usage.*`, issue `neo.outcome` = `ok` / `error` / `interrupted`, session) et un span fils `tool <nom>` par appel d'outil, avec leur durée. **Aucun contenu** (message, argument, résultat) n'est exporté. L'envoi ne ralentit jamais un tour (file bornée ; un span de trop est abandonné) ; un échec est compté dans le journal, sans le corps de la réponse. Plancher de config : l'agent ne peut pas rediriger l'export.
+Chaque tour est tracé : appels modèle, outils, approbations, nouvelles tentatives, sous-agents. Les traces restent dans la base locale ; sans `otlp_endpoint`, rien ne sort. Ce qui est enregistré, comment le lire et les limites : [tracing.md](tracing.md). Plancher de config : l'agent ne peut pas changer ces réglages.
 
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
-| `otlp_endpoint` | `String?` | `null` | Base du collecteur (`https://collector:4318`) ; `http://` seulement vers le loopback |
+| `traces` | `bool` | `true` | Garder les traces dans la base locale |
+| `sample_percent` | `u32` | `100` | Part des tours tracés (0..=100) ; `0` coupe le traçage |
+| `retention_days` | `u32` | `7` | Les spans locaux plus anciens sont supprimés (1..=365) |
+| `max_spans_per_trace` | `u32` | `1000` | Spans d'un tour au plus (10..=10000) |
+| `otlp_endpoint` | `String?` | `null` | Base d'un collecteur (`https://collector:4318`), pour exporter les spans ; `http://` seulement vers le loopback |
 | `headers` | `Map` | `{}` | En-têtes envoyés au collecteur (jeton, locataire) ; `${NAME}` est remplacé par un secret |
 | `service_name` | `String` | `neo` | Attribut `service.name` |
 | `timeout_s` | `u32` | `5` | Délai d'un envoi (1..=60) |

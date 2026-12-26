@@ -28,6 +28,7 @@ Pour aller plus loin sur Kubernetes : [outils, MCP, sauvegardes, haute disponibi
 | [Un écran pour l'agent](computer-use.md) | il se sert d'un tableur ou d'un logiciel à fenêtres, sur un bureau isolé ou sur votre ordinateur |
 | [Oracle](oracle.md) | un seul assistant qui répartit le travail |
 | [Tours interrompus](runs.md) | ce que devient un tour quand le serveur s'arrête, et comment reprendre |
+| [Traçage](tracing.md) | suivre une demande à travers les appels modèle, les outils et les sous-agents |
 | [Interroger vos documents](documents.md) | des PDF et des notes dans un projet, des réponses qui citent la page |
 | [Webhooks entrants](webhooks.md) | une alerte, un formulaire ou un déploiement déclenche une tâche |
 | [Skills, MCP et mémoire](skills.md) | apprendre à l'agent vos procédures, brancher vos services |

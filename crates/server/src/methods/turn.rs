@@ -29,6 +29,7 @@ use std::time::Instant;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use neo_core::trace::SpanStatus;
 use neo_core::{AgentEvent, TurnInteraction, TurnOutcome};
 use neo_store::{NewMessage, Role, SessionId};
 use serde_json::{json, Value};
@@ -128,8 +129,8 @@ struct Collected {
     streamed: String,
     /// Tool calls the turn completed (the skill review counts them).
     tool_calls: u32,
-    /// The same calls with their duration, for the telemetry export.
-    tool_spans: Vec<crate::telemetry::ToolSpan>,
+    /// Those that answered with an error (metrics).
+    tool_errors: u32,
 }
 
 /// A `tool.start` not yet followed by its `tool.complete`.
@@ -154,7 +155,7 @@ struct Collector<'a> {
     /// The turn's cancel token (an interrupted call says so).
     cancel: &'a CancellationToken,
     tool_calls: u32,
-    tool_spans: Vec<crate::telemetry::ToolSpan>,
+    tool_errors: u32,
 }
 
 impl Collector<'_> {
@@ -193,22 +194,9 @@ impl Collector<'_> {
                 });
                 self.show_tool();
             }
-            AgentEvent::ToolComplete {
-                tool_id,
-                name,
-                duration_s,
-                error,
-                ..
-            } => {
+            AgentEvent::ToolComplete { tool_id, error, .. } => {
                 self.tool_calls = self.tool_calls.saturating_add(1);
-                if self.tool_spans.len() < 200 {
-                    self.tool_spans.push(crate::telemetry::ToolSpan {
-                        name: name.clone(),
-                        end_ns: crate::telemetry::now_ns(),
-                        duration_s: *duration_s,
-                        error: *error,
-                    });
-                }
+                self.tool_errors = self.tool_errors.saturating_add(u32::from(*error));
                 self.open_tools.retain(|t| t.tool_id != *tool_id);
                 self.show_tool();
                 if let Some(p) = self.em.layer.push.get() {
@@ -319,7 +307,7 @@ async fn collect(
         card_tools: Vec::new(),
         cancel,
         tool_calls: 0,
-        tool_spans: Vec::new(),
+        tool_errors: 0,
     };
     loop {
         tokio::select! {
@@ -353,7 +341,7 @@ async fn collect(
         terminal: c.terminal,
         streamed: c.mapper.text().to_owned(),
         tool_calls: c.tool_calls,
-        tool_spans: c.tool_spans,
+        tool_errors: c.tool_errors,
     }
 }
 
@@ -625,8 +613,9 @@ pub async fn run(spec: TurnSpec) {
     } else {
         None
     };
+    let mut run_id = None;
     if let Some(runs) = &journal {
-        begin_run(
+        run_id = begin_run(
             &layer,
             runs,
             &session.stored_id,
@@ -635,7 +624,11 @@ pub async fn run(spec: TurnSpec) {
         )
         .await;
     }
-
+    // The trace of the turn carries the id of its run.
+    let root = layer
+        .tracing
+        .get()
+        .and_then(|t| t.begin_turn(&session.stored_id, run_id.as_deref()));
     // An external harness keeps its own tool loop and permissions, outside Neo's approvals and sandbox. Under
     // the server's uid it reads everything the server reads: only an administrator's session may run one (an
     // operator would otherwise reach, through it, what the REST API refuses him). Ownerless sessions are the
@@ -837,31 +830,45 @@ pub async fn run(spec: TurnSpec) {
             Terminal::Error(_) => ("error", None),
             _ => ("interrupted", None),
         };
-        let errors = collected.tool_spans.iter().filter(|t| t.error).count();
         g.metrics.turn(
             outcome,
             started.elapsed().as_secs_f64(),
             usage,
-            collected.tool_spans.len(),
-            errors,
+            collected.tool_calls as usize,
+            collected.tool_errors as usize,
         );
     }
 
-    if let Some(t) = layer.telemetry.get() {
-        let (outcome, usage) = match &terminal {
-            Terminal::Complete { usage, .. } => ("ok", *usage),
-            Terminal::Error(_) => ("error", None),
-            _ => ("interrupted", None),
+    if let Some(mut root) = root {
+        let model = layer
+            .store
+            .get_session(&stored)
+            .await
+            .map_or_else(|_| layer.model.to_string(), |r| r.model);
+        root.set("gen_ai.request.model", model.as_str());
+        let status = match &terminal {
+            Terminal::Complete { usage, .. } => {
+                if let Some((input, output)) = usage {
+                    root.set("gen_ai.usage.input_tokens", *input);
+                    root.set("gen_ai.usage.output_tokens", *output);
+                }
+                root.set("neo.outcome", "ok");
+                SpanStatus::Ok
+            }
+            Terminal::Error(_) => {
+                root.set("neo.outcome", "error");
+                SpanStatus::Error
+            }
+            _ => {
+                root.set("neo.outcome", "interrupted");
+                SpanStatus::Cancelled
+            }
         };
-        t.turn(crate::telemetry::TurnSpan {
-            session: session.stored_id.clone(),
-            model: layer.model.to_string(),
-            end_ns: crate::telemetry::now_ns(),
-            duration_s: started.elapsed().as_secs_f64(),
-            outcome,
-            usage,
-            tools: collected.tool_spans,
-        });
+        root.set("neo.tool_calls", collected.tool_calls);
+        if let Some(t) = layer.tracing.get() {
+            t.end_turn(&session.stored_id);
+        }
+        root.end(status);
     }
 
     // Idle again BEFORE the client learns the turn is over.
@@ -892,18 +899,16 @@ async fn begin_run(
     session: &str,
     user_row_id: i64,
     resumable: bool,
-) {
+) -> Option<String> {
     let stored = SessionId(session.to_owned());
-    let Ok(rec) = layer.store.get_session(&stored).await else {
-        return;
-    };
+    let rec = layer.store.get_session(&stored).await.ok()?;
     let context = crate::runs::RunContext {
         owner: layer.store.session_owner(&stored).await.ok().flatten(),
         profile: rec.profile,
         model: rec.model,
         plan_mode: layer.plan_modes.is_on(session),
     };
-    runs.begin(session, user_row_id, resumable, &context).await;
+    runs.begin(session, user_row_id, resumable, &context).await
 }
 
 /// Content of the closing row of a tool turn interrupted after a `tool` row

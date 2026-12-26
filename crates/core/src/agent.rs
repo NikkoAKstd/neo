@@ -30,6 +30,7 @@ use crate::tool::{
     forbidden_for_child, forbidden_nested, usable_extra, DynamicTools, FrozenTool, Tool, ToolCtx,
     ToolHost, ToolOutput, ToolRegistry, LAZY_BRIDGE,
 };
+use crate::trace::{self, SpanKind, SpanStatus, TraceScope, TraceSource};
 
 /// Appends to the description of `tool_search` the lazy tools this session has: the model looks for
 /// what it knows to exist.
@@ -825,6 +826,10 @@ pub struct Agent {
     turn_router: Option<Arc<dyn TurnRouter>>,
     /// What each call was about to do and did (see [`crate::journal`]); the primary agent only.
     journal: Option<Arc<dyn RunJournal>>,
+    /// Where the spans of a turn go (see [`crate::trace`]); not inherited by a sub-agent, which is
+    /// given the scope of the call that started it.
+    trace_source: Option<Arc<dyn TraceSource>>,
+    trace_scope: Option<TraceScope>,
 }
 
 enum Sent {
@@ -868,6 +873,7 @@ struct CallAcc {
 /// What one turn has persisted and consumed so far.
 #[derive(Default)]
 struct TurnState {
+    trace: Option<TraceScope>,
     rows: Vec<i64>,
     /// Last assistant row with tool calls.
     last_assistant: Option<i64>,
@@ -976,6 +982,8 @@ struct Scope<'a> {
     interaction: &'a dyn TurnInteraction,
     /// Untrusted content the context has read so far (see [`crate::taint`]).
     taint: &'a Mutex<crate::taint::Taint>,
+    /// Where the spans of this call hang.
+    trace: Option<&'a TraceScope>,
 }
 
 /// Why a call is not run.
@@ -1164,6 +1172,8 @@ impl Agent {
             plan_model: None,
             turn_router: None,
             journal: None,
+            trace_source: None,
+            trace_scope: None,
             hooks: None,
             turn_context: None,
             taint_policy: crate::taint::TaintPolicy::default(),
@@ -1605,6 +1615,8 @@ impl Agent {
             plan_model: self.plan_model.clone(),
             turn_router: self.turn_router.clone(),
             journal: None,
+            trace_source: None,
+            trace_scope: None,
             hooks: self.hooks.clone(),
             turn_context: None,
             taint_policy: self.taint_policy,
@@ -1744,6 +1756,24 @@ impl Agent {
     pub fn with_run_journal(mut self, journal: Arc<dyn RunJournal>) -> Agent {
         self.journal = Some(journal);
         self
+    }
+
+    /// Traces the turns of this agent (see [`crate::trace`]).
+    pub fn with_trace_source(mut self, source: Arc<dyn TraceSource>) -> Agent {
+        self.trace_source = Some(source);
+        self
+    }
+
+    /// Traces the turns of this agent (a sub-agent) under `scope`.
+    pub fn with_trace_scope(mut self, scope: TraceScope) -> Agent {
+        self.trace_scope = Some(scope);
+        self
+    }
+
+    fn turn_trace(&self, session: &str) -> Option<TraceScope> {
+        self.trace_scope
+            .clone()
+            .or_else(|| self.trace_source.as_ref().and_then(|s| s.scope(session)))
     }
 
     fn run_journal(&self) -> Option<&Arc<dyn RunJournal>> {
@@ -1923,6 +1953,7 @@ impl Agent {
         interaction: &dyn TurnInteraction,
         mut st: TurnState,
     ) -> Result<TurnOutcome, AgentError> {
+        st.trace = self.turn_trace(session);
         let mut snap = self.repo.session(session).await?;
         let history = self.repo.history(session).await?;
         if history.last().map(|m| m.role.as_str()) != Some("user") {
@@ -2178,10 +2209,21 @@ impl Agent {
                     &tool_defs,
                 );
                 if est >= threshold && auto_done < crate::context::MAX_AUTO_PER_TURN {
-                    match self
+                    let span = st
+                        .trace
+                        .as_ref()
+                        .map(|t| t.start(SpanKind::Compaction, "compaction"));
+                    let compressed = self
                         .auto_compress(session, cfg, threshold, &cancel, &events)
-                        .await
-                    {
+                        .await;
+                    if let Some(span) = span {
+                        span.end(match compressed {
+                            compaction::Auto::Stop => SpanStatus::Cancelled,
+                            compaction::Auto::Skipped => SpanStatus::Error,
+                            compaction::Auto::Compressed => SpanStatus::Ok,
+                        });
+                    }
+                    match compressed {
                         compaction::Auto::Stop => {
                             return Ok(Self::interrupted(&events, st, None));
                         }
@@ -2416,6 +2458,7 @@ impl Agent {
                         events: &events,
                         interaction,
                         taint: &taint,
+                        trace: st.trace.as_ref(),
                     };
                     self.run_call(sc, &call, refused).await
                 };
@@ -2524,6 +2567,15 @@ impl Agent {
         };
         let allowed = self.allowed_models(session);
         let req_model = req.model.clone();
+        // Dropped on an early return: recorded as cancelled.
+        let mut span = st
+            .trace
+            .as_ref()
+            .map(|t| t.start(SpanKind::Model, &format!("chat {req_model}")));
+        if let Some(s) = &mut span {
+            s.set("gen_ai.request.model", req_model.as_str());
+            s.set("neo.round", round as u64);
+        }
         let mut attempt = 0u32;
         let opened = loop {
             let ctx = RouteCtx {
@@ -2551,18 +2603,35 @@ impl Agent {
             if let Sent::Stop = Self::send(events, cancel, ev).await {
                 break None;
             }
+            let retry = span.as_ref().map(|s| {
+                let mut r = s.scope().start(SpanKind::Retry, "rate limit wait");
+                r.set("neo.attempt", attempt);
+                r
+            });
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break None,
                 _ = tokio::time::sleep(Duration::from_secs(u64::from(wait))) => {}
             }
+            if let Some(r) = retry {
+                r.end(SpanStatus::Ok);
+            }
         };
+        if let Some(s) = &mut span {
+            if attempt > 0 {
+                s.set("neo.retries", attempt);
+            }
+        }
         let noted: Vec<FallbackEvent> = switches
             .lock()
             .map(|mut v| std::mem::take(&mut *v))
             .unwrap_or_default();
         for e in noted {
             if let FallbackEvent::Switched { from, to, reason } = e {
+                if let Some(s) = &mut span {
+                    s.set("neo.fallback.from", from.as_str());
+                    s.set("gen_ai.response.model", to.as_str());
+                }
                 let ev = AgentEvent::ModelFallback {
                     from,
                     to,
@@ -2585,6 +2654,9 @@ impl Agent {
             }
             Some(Ok(s)) => s,
             Some(Err(e)) => {
+                if let Some(span) = span {
+                    span.end(SpanStatus::Error);
+                }
                 let err = self
                     .fail(events, cancel, session, String::new(), e, &mut st)
                     .await;
@@ -2614,6 +2686,9 @@ impl Agent {
                 Some(Ok(LlmChunk::ContentDelta(d))) => {
                     if text.len() + d.len() > MAX_ASSISTANT_TEXT_BYTES {
                         drop(stream);
+                        if let Some(span) = span {
+                            span.end(SpanStatus::Error);
+                        }
                         if let Err(r) = self.persist_partial(session, text, &mut st).await {
                             return (Round::End(Err(r.into())), st);
                         }
@@ -2677,10 +2752,19 @@ impl Agent {
                     u.last_prompt = prompt;
                     st.usage_reported = true;
                     st.fresh_usage = Some((prompt, completion, cost_nusd, cached));
+                    if let Some(s) = &mut span {
+                        s.set("gen_ai.usage.input_tokens", prompt);
+                        s.set("gen_ai.usage.output_tokens", completion);
+                        s.set("gen_ai.usage.cache_read.input_tokens", cached);
+                        s.set("neo.cost_nusd", cost_nusd);
+                    }
                 }
                 Some(Ok(LlmChunk::Finish(_))) => {}
                 Some(Err(e)) => {
                     drop(stream);
+                    if let Some(span) = span {
+                        span.end(SpanStatus::Error);
+                    }
                     let err = self.fail(events, cancel, session, text, e, &mut st).await;
                     return (Round::End(Err(err)), st);
                 }
@@ -2698,6 +2782,9 @@ impl Agent {
             }
         }
 
+        if let Some(span) = span {
+            span.end(SpanStatus::Ok);
+        }
         let mut budget = MAX_ROUND_ARGS_BYTES;
         let calls = acc
             .into_iter()
@@ -2806,12 +2893,32 @@ impl Agent {
         let started = Instant::now();
         // One resolution per call (none for a refused one).
         let found = refused.is_none().then(|| self.find(sc.extra, &call.name));
+        let mut span = sc
+            .trace
+            .map(|t| t.start(SpanKind::Tool, &format!("tool {}", call.name)));
+        if let Some(s) = &mut span {
+            s.set("gen_ai.tool.name", call.name.as_str());
+            s.set("gen_ai.tool.call.id", call.id.as_str());
+            s.set(
+                "neo.tool.read_only",
+                crate::journal::replay_safe(&call.name),
+            );
+        }
+        // Approvals, nested calls and sub-agents of this call hang under it.
+        let inner = span.as_ref().map(|s| s.scope());
+        let sc = Scope {
+            trace: inner.as_ref(),
+            ..sc
+        };
         let mut rewrote = false;
         let exec = match Self::send(events, cancel, start).await {
             Sent::Stop => Exec::Stopped(None),
             Sent::Ok => match (refused, &found) {
                 (Some(r), _) => Exec::Done(Err(r)),
-                (None, Some(f)) => self.execute(sc, call, parsed, f, &mut rewrote).await,
+                (None, Some(f)) => {
+                    let run = self.execute(sc, call, parsed, f, &mut rewrote);
+                    trace::within(inner.clone(), run).await
+                }
                 (None, None) => unreachable!("resolved when not refused"),
             },
         };
@@ -2866,6 +2973,15 @@ impl Agent {
             {
                 h.plan_approved(sc.session);
             }
+        }
+        if let Some(span) = span {
+            span.end(if interrupted {
+                SpanStatus::Cancelled
+            } else if error {
+                SpanStatus::Error
+            } else {
+                SpanStatus::Ok
+            });
         }
         let complete = AgentEvent::ToolComplete {
             tool_id: call.id.clone(),
@@ -2950,12 +3066,28 @@ impl Agent {
         if let Some(h) = &self.hooks {
             h.notification(sc.session, self.child, "approval");
         }
+        // Its duration is the wait for the person. Stopped while asking: cancelled.
+        let mut span = sc
+            .trace
+            .map(|t| t.start(SpanKind::Approval, &format!("approval {}", tool.name())));
         let decision = tokio::select! {
             biased;
             _ = sc.cancel.cancelled() => return Err(Refusal::Stopped),
             _ = sc.events.closed() => return Err(Refusal::Stopped),
             d = sc.interaction.approve(sc.session, &spec, sc.cancel) => d,
         };
+        if let Some(mut s) = span.take() {
+            let (word, status) = match &decision {
+                ApprovalDecision::Once => ("once", SpanStatus::Ok),
+                ApprovalDecision::Session => ("session", SpanStatus::Ok),
+                ApprovalDecision::Always => ("always", SpanStatus::Ok),
+                ApprovalDecision::Deny => ("deny", SpanStatus::Error),
+                ApprovalDecision::Expired => ("expired", SpanStatus::Error),
+                ApprovalDecision::Refused(_) => ("refused", SpanStatus::Error),
+            };
+            s.set("neo.approval.decision", word);
+            s.end(status);
+        }
         if sc.cancel.is_cancelled() {
             return Err(Refusal::Stopped);
         }
@@ -3228,6 +3360,12 @@ impl Agent {
             progress: ptx,
             host: None,
         };
+        let span = sc.trace.map(|t| {
+            let mut s = t.start(SpanKind::Tool, &format!("tool {name}"));
+            s.set("gen_ai.tool.name", name);
+            s.set("neo.tool.via", via);
+            s
+        });
         let fut = tool.call(ctx, args);
         tokio::pin!(fut);
         // The nested progress is not shown: drained so the tool never stalls.
@@ -3238,6 +3376,13 @@ impl Agent {
                 Some(_) = prx.recv() => {}
             }
         };
+        if let Some(span) = span {
+            span.end(if r.is_ok() {
+                SpanStatus::Ok
+            } else {
+                SpanStatus::Error
+            });
+        }
         let cap = tool.max_output_bytes();
         match r {
             Ok(out) => {

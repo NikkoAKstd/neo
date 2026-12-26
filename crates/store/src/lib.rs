@@ -61,6 +61,8 @@ mod skills_state;
 pub mod sql;
 mod subagent_tasks;
 mod todos;
+mod trace_spans;
+pub use trace_spans::{SpanRow, TraceSummary};
 mod upstream_import;
 mod usage;
 

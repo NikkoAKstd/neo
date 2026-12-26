@@ -22,8 +22,12 @@ auth:
 server:
   listen: 127.0.0.1:9119
 
-# --- Export OpenTelemetry (OTLP/HTTP JSON) : un span par tour et par appel d'outil, sans aucun contenu. ---
+# --- Traces d'un tour (modèle, outils, approbations, sous-agents), sans aucun contenu ; voir docs/fr/tracing.md. ---
 telemetry:
+  traces: true                           # gardées dans la base locale
+  sample_percent: 100                    # part des tours tracés ; 0 : aucun
+  retention_days: 7                      # 1..=365
+  max_spans_per_trace: 1000              # 10..=10000
   otlp_endpoint: null                    # https://collector:4318 (http:// seulement vers le loopback) ; null : rien ne sort
   headers: {}                            # { authorization: "Bearer ${OTEL_TOKEN}" } (${VAR} = secret)
   service_name: neo

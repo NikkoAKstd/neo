@@ -83,6 +83,7 @@ Quand un tour échoue sur une panne **passagère** (réseau coupé, délai dépa
 | `neo update [--check] [--tag vX.Y.Z] [--force] [--download-only] [-- args d'install.sh]` | cherche, télécharge, vérifie (`.sha256`, puis `SHA256SUMS`) et installe la dernière release GitHub (`deploy/get.sh`, embarqué dans le binaire). Linux : `sudo ./install.sh update`, donc depuis un compte avec sudo (l'enveloppeur l'exécute sous VOTRE compte, pas sous `neo`) ; macOS : remplace `neo` et `neo-server` dans `~/.local`. Dépôt privé : `GH_TOKEN` ou `gh auth login` |
 | `neo sessions list [-n N] [--all]` | sessions récentes, à l'heure de la machine (runs cron et travaux du tableau exclus, comme dans la WebUI ; `--all` : archivées comprises) |
 | `neo sessions show <ID> [-n N]` | derniers messages d'une session |
+| `neo sessions trace <ID> [TRACE] [--otlp]` | les [traces](tracing.md) d'une session, ou l'une d'elles en arbre |
 | `neo sessions rename <ID> <titre…>` | renomme |
 | `neo sessions delete <ID> [-y]` | supprime (demande confirmation sans `-y`) ; supprime aussi l'espace de travail des outils, au mieux |
 | `neo config path` / `show` | chemin et contenu de `config.yaml` (les secrets vivent dans `.env`) |

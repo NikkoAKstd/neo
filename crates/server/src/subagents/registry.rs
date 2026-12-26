@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures::FutureExt;
+use neo_core::trace::{SpanKind, SpanStatus};
 use neo_core::{
     Agent, AgentEvent, ApprovalDecision, ApprovalSpec, EphemeralRepo, NewHistoryMessage, Question,
     SessionRepo, SessionSnapshot, SteerInbox, TurnInteraction, TurnOutcome, SUBAGENT_TOOLS,
@@ -1094,6 +1095,7 @@ impl SubagentRegistry {
                 let task_worktree = task.worktree;
                 let info_model = info.model.clone();
                 children.push(ChildRun {
+                    trace: neo_core::trace::current(),
                     gate: fan_out.clone().unwrap_or_else(|| self.gate.clone()),
                     resume: resume.take(),
                     settings: serde_json::json!({"toolsets": task.toolsets, "agent": task.agent}),
@@ -1373,6 +1375,12 @@ impl SubagentRegistry {
         };
         log(format!("start: {}", prefix(&c.info.goal, 200)));
         self.emit(&c.info, SubagentEventKind::Start);
+        let mut span = c.trace.as_ref().map(|t| {
+            let mut s = t.start(SpanKind::Subagent, &format!("subagent {}", c.info.number));
+            s.set("neo.subagent.id", id.0.as_str());
+            s.set("gen_ai.request.model", c.info.model.as_str());
+            s
+        });
 
         let rounds = {
             let base = self.max_rounds.load(Ordering::SeqCst);
@@ -1451,11 +1459,14 @@ impl SubagentRegistry {
                     break;
                 }
             }
-            let child = agent
+            let mut child = agent
                 .fork(repo)
                 .with_max_tool_rounds(rounds)
                 .with_llm_gate(c.gate.clone())
                 .with_steering(c.inbox.clone());
+            if let Some(s) = &span {
+                child = child.with_trace_scope(s.scope());
+            }
             let interaction = ChildInteraction {
                 inner: self.interaction.clone(),
                 label: format!("sous-agent {}", c.info.number),
@@ -1575,7 +1586,18 @@ impl SubagentRegistry {
         });
         let (structured, structured_error) = match (&c.schema, status) {
             (Some(sc), SubagentStatus::Completed) => {
-                match super::structured::resolve(sc, &acc.reply) {
+                let check = span
+                    .as_ref()
+                    .map(|s| s.scope().start(SpanKind::Validation, "output schema"));
+                let resolved = super::structured::resolve(sc, &acc.reply);
+                if let Some(check) = check {
+                    check.end(if resolved.is_ok() {
+                        SpanStatus::Ok
+                    } else {
+                        SpanStatus::Error
+                    });
+                }
+                match resolved {
                     Ok(v) => (Some(v), None),
                     Err(e) => (None, Some(e)),
                 }
@@ -1583,6 +1605,18 @@ impl SubagentRegistry {
             (Some(_), _) => (None, Some("the subagent did not complete".to_owned())),
             (None, _) => (None, None),
         };
+        if let Some(mut span) = span.take() {
+            span.set("neo.outcome", status.as_str());
+            span.set("neo.retried", fell_back);
+            span.set("gen_ai.usage.input_tokens", total.prompt);
+            span.set("gen_ai.usage.output_tokens", total.completion);
+            span.set("neo.cost_nusd", total.cost_nusd);
+            span.end(match status {
+                SubagentStatus::Completed => SpanStatus::Ok,
+                SubagentStatus::Interrupted => SpanStatus::Cancelled,
+                _ => SpanStatus::Error,
+            });
+        }
         let result = ChildResult {
             id: id.clone(),
             goal: c.info.goal.clone(),
@@ -1727,6 +1761,8 @@ fn args_preview(args: &Value) -> String {
 /// What a child task owns.
 struct ChildRun {
     gate: Arc<Semaphore>,
+    /// The span of the call that started it (`None`: not traced).
+    trace: Option<neo_core::trace::TraceScope>,
     /// Earlier messages and what the resumed child is told (`continue` of an unfinished task).
     resume: Option<(Vec<NewHistoryMessage>, String)>,
     /// What a later resume needs to know about this task.

@@ -233,7 +233,15 @@ impl AppState {
         let secrets = crate::secrets::Secrets::install(config.clone(), &home);
         let models = Arc::new(ModelsLive::detached(&config));
         // An agent built by the caller has no run journal.
-        AppState::with_secrets(store, config, agent, watchdog, secrets, models, None)
+        AppState::with_secrets(
+            store,
+            config,
+            agent,
+            watchdog,
+            secrets,
+            models,
+            Journal::default(),
+        )
     }
 
     fn with_secrets(
@@ -243,7 +251,7 @@ impl AppState {
         watchdog: Watchdog,
         secrets: Arc<crate::secrets::Secrets>,
         models: Arc<ModelsLive>,
-        runs: Option<Arc<crate::runs::Runs>>,
+        journal: Journal,
     ) -> AppState {
         let interaction = Arc::new(ServerInteraction::new(SessionRegistry::new(
             methods::REGISTRY_CAP,
@@ -264,7 +272,7 @@ impl AppState {
             Arc::default(),
             secrets,
             models,
-            runs,
+            journal,
         )
     }
 
@@ -285,7 +293,7 @@ impl AppState {
         link: Arc<crate::agent_tools::AgentLink>,
         secrets: Arc<crate::secrets::Secrets>,
         models: Arc<ModelsLive>,
-        runs: Option<Arc<crate::runs::Runs>>,
+        journal: Journal,
     ) -> AppState {
         let auth = Arc::new(AuthState {
             codes: CodeStore::new(),
@@ -342,18 +350,17 @@ impl AppState {
             .with_webhooks(webhooks)
             .with_push(crate::push::PushService::new(&config.data_dir))
             .with_models_live(models.clone())
-            .with_telemetry(crate::telemetry::Telemetry::start(
-                &config,
-                config.data_dir.clone(),
-            ))
             .with_registered_tools(agent.tools().names())
             .with_plan_modes(agent.plan_modes().clone())
             .with_budgets(agent.budgets().clone())
             .with_watchdog(watchdog.clone())
             .with_supervisor(supervisor.clone()),
         );
-        if let Some(runs) = runs {
+        if let Some(runs) = journal.runs {
             let _ = sessions.runs.set(runs);
+        }
+        if let Some(tracing) = journal.tracing {
+            let _ = sessions.tracing.set(tracing);
         }
         if let Some(sub) = &subagents {
             let sink: Arc<dyn DelegationSink> =
@@ -521,7 +528,7 @@ impl AppState {
     ) -> AppState {
         let secrets = crate::secrets::Secrets::install(config.clone(), home);
         let models = Arc::new(ModelsLive::new(&config, home));
-        let mut agent = Agent::new(
+        let agent = Agent::new(
             models.provider().expect("a router"),
             Arc::new(store.clone()),
             ToolRegistry::new(),
@@ -531,8 +538,7 @@ impl AppState {
             config: config.clone(),
         }))
         .with_compaction_observer(crate::context::observer(Logger::stderr()));
-        let runs = crate::runs::Runs::new(store.clone(), Logger::stderr());
-        agent = agent.with_run_journal(runs.clone());
+        let (journal, mut agent) = Journal::attach(&store, &config, agent);
         if config.security.redact_tool_output {
             agent = agent
                 .with_output_redactor(secrets.redact_fn())
@@ -550,7 +556,7 @@ impl AppState {
             watchdog,
             secrets,
             models,
-            Some(runs),
+            journal,
         )
     }
 
@@ -1147,8 +1153,8 @@ impl AppState {
                 config.clone(),
             )));
         }
-        let runs = crate::runs::Runs::new(store.clone(), Logger::stderr());
-        let agent = Arc::new(agent.with_run_journal(runs.clone()));
+        let (journal, agent) = Journal::attach(&store, &config, agent);
+        let agent = Arc::new(agent);
         AppState::assemble(
             store,
             config,
@@ -1165,7 +1171,33 @@ impl AppState {
             link,
             secrets,
             models,
-            Some(runs),
+            journal,
+        )
+    }
+}
+
+/// What records the turns of an agent: its durable runs and its traces.
+#[derive(Default)]
+struct Journal {
+    runs: Option<Arc<crate::runs::Runs>>,
+    tracing: Option<Arc<crate::tracing::Tracing>>,
+}
+
+impl Journal {
+    fn attach(store: &Store, config: &Config, agent: Agent) -> (Journal, Agent) {
+        let runs = crate::runs::Runs::new(store.clone(), Logger::stderr());
+        let export = crate::telemetry::Telemetry::start(config, config.data_dir.clone());
+        let tracing = crate::tracing::Tracing::new(store.clone(), config, export);
+        let mut agent = agent.with_run_journal(runs.clone());
+        if let Some(t) = &tracing {
+            agent = agent.with_trace_source(t.clone());
+        }
+        (
+            Journal {
+                runs: Some(runs),
+                tracing,
+            },
+            agent,
         )
     }
 }

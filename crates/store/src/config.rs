@@ -1557,6 +1557,14 @@ pub struct TelemetrySettings {
     pub service_name: String,
     /// Délai d'un envoi, en secondes (1..=60).
     pub timeout_s: u32,
+    /// Garder les traces des tours dans la base locale (`trace.list`, `neo sessions trace`).
+    pub traces: bool,
+    /// Part des tours tracés, en pour cent (0..=100).
+    pub sample_percent: u32,
+    /// Âge, en jours, au-delà duquel les traces locales sont supprimées (1..=365).
+    pub retention_days: u32,
+    /// Spans d'une trace au plus (10..=10000) ; au-delà ils ne sont pas enregistrés.
+    pub max_spans_per_trace: u32,
 }
 
 impl Default for TelemetrySettings {
@@ -1566,6 +1574,10 @@ impl Default for TelemetrySettings {
             headers: BTreeMap::new(),
             service_name: "neo".to_owned(),
             timeout_s: 5,
+            traces: true,
+            sample_percent: 100,
+            retention_days: 7,
+            max_spans_per_trace: 1000,
         }
     }
 }
@@ -1573,6 +1585,15 @@ impl Default for TelemetrySettings {
 impl TelemetrySettings {
     fn validate(&self) -> Result<(), ConfigError> {
         let bad = |m: &str| Err(ConfigError::Invalid(format!("telemetry: {m}")));
+        if self.sample_percent > 100 {
+            return bad("sample_percent must be between 0 and 100");
+        }
+        if !(1..=365).contains(&self.retention_days) {
+            return bad("retention_days must be between 1 and 365");
+        }
+        if !(10..=10_000).contains(&self.max_spans_per_trace) {
+            return bad("max_spans_per_trace must be between 10 and 10000");
+        }
         if let Some(u) = &self.otlp_endpoint {
             let loopback = |rest: &str| {
                 let host = rest.split(['/', ':']).next().unwrap_or("");

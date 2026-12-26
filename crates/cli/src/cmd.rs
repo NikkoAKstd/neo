@@ -744,8 +744,117 @@ async fn find(store: &Store, spec: &str) -> Result<neo_store::SessionRecord> {
     }
 }
 
+/// `neo sessions trace`: the traces of a session, or one of them as a tree.
+async fn trace_of(
+    store: &Store,
+    session: &str,
+    trace: Option<&str>,
+    otlp: bool,
+    out: Sink,
+) -> Result<u8> {
+    let rec = find(store, session).await?;
+    let traces = store.trace_list(&rec.id, 200).await.map_err(cli_err)?;
+    let st = crate::ui::Style::stdout();
+    let Some(wanted) = trace else {
+        if traces.is_empty() {
+            put(&out, &format!("{}\n", st.dim("no trace")));
+        }
+        for t in &traces {
+            put(
+                &out,
+                &format!(
+                    "{}  {}  {:>3} spans  {}  {}\n",
+                    t.trace_id,
+                    st.dim(&fmt_ms(t.start_us / 1000)),
+                    t.spans,
+                    t.duration_us
+                        .map_or_else(|| "-".into(), |d| format!("{:.1}s", d as f64 / 1e6)),
+                    t.status.as_deref().unwrap_or("running"),
+                ),
+            );
+        }
+        return Ok(0);
+    };
+    let hits: Vec<_> = traces
+        .iter()
+        .filter(|t| t.trace_id.starts_with(wanted))
+        .collect();
+    let [one] = hits.as_slice() else {
+        return Err(CliError(format!(
+            "{} traces start with {wanted:?}",
+            hits.len()
+        )));
+    };
+    let spans = store
+        .trace_get(&rec.id, &one.trace_id)
+        .await
+        .map_err(cli_err)?;
+    if otlp {
+        let doc = neo_server::telemetry::document_of_rows("neo", &spans);
+        put(&out, &format!("{doc}\n"));
+        return Ok(0);
+    }
+    for (depth, s) in trace_tree(&spans) {
+        let status = if s.status == "ok" {
+            String::new()
+        } else {
+            format!("  {}", s.status)
+        };
+        put(
+            &out,
+            &format!(
+                "{}{}  {}{status}\n",
+                "  ".repeat(depth),
+                s.name,
+                st.dim(&format!("{:.2}s", s.duration_us as f64 / 1e6)),
+            ),
+        );
+    }
+    Ok(0)
+}
+
+/// The spans in tree order with their depth. A span whose parent was not recorded is a root.
+fn trace_tree(spans: &[neo_store::SpanRow]) -> Vec<(usize, &neo_store::SpanRow)> {
+    let known: std::collections::HashSet<&str> = spans.iter().map(|s| s.span_id.as_str()).collect();
+    let parent = |s: &neo_store::SpanRow| {
+        s.parent_id
+            .clone()
+            .filter(|p| known.contains(p.as_str()))
+            .unwrap_or_default()
+    };
+    let mut children: std::collections::HashMap<String, Vec<&neo_store::SpanRow>> =
+        Default::default();
+    for s in spans {
+        children.entry(parent(s)).or_default().push(s);
+    }
+    let mut out = Vec::new();
+    let mut stack: Vec<(usize, &neo_store::SpanRow)> = children
+        .get("")
+        .into_iter()
+        .flatten()
+        .rev()
+        .map(|s| (0, *s))
+        .collect();
+    while let Some((depth, s)) = stack.pop() {
+        // Each span once, whatever its ids say.
+        if out.len() >= spans.len() {
+            break;
+        }
+        out.push((depth, s));
+        for c in children.get(&s.span_id).into_iter().flatten().rev() {
+            stack.push((depth + 1, *c));
+        }
+    }
+    out
+}
+
 pub async fn sessions_store(action: SessionsAction, store: &Store, out: Sink) -> Result<u8> {
     match action {
+        SessionsAction::Trace {
+            session,
+            trace,
+            otlp,
+        } => trace_of(store, &session, trace.as_deref(), otlp, out).await,
         SessionsAction::List { limit, all } => {
             let page = store
                 .session_page_filtered(

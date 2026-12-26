@@ -151,13 +151,17 @@ With `auto_install`, the version is installed when the server is **idle** (no tu
 | `check_interval_h` | `u32` | `168` | Hours between two checks (1..=720) |
 | `idle_min` | `u32` | `10` | Minutes of inactivity before installing (5..=1440) |
 
-### `telemetry` — OpenTelemetry export
+### `telemetry` — Traces and OpenTelemetry export
 
-Without `otlp_endpoint`, nothing goes out. With it, each finished turn is sent to your collector (OTLP/HTTP JSON, `POST <otlp_endpoint>/v1/traces`): one span `neo.turn` (model `gen_ai.request.model`, tokens `gen_ai.usage.*`, outcome `neo.outcome` = `ok` / `error` / `interrupted`, session) and one child span `tool <name>` per tool call, with their duration. **No content** (message, argument, result) is exported. Sending never slows a turn down (bounded queue; an extra span is dropped); a failure is counted in the log, without the body of the response. Configuration floor: the agent cannot redirect the export.
+Each turn is traced: model calls, tools, approvals, retries, sub-agents. The traces stay in the local database; without `otlp_endpoint`, nothing goes out. What is recorded, how to read it and the limits: [tracing.md](tracing.md). Configuration floor: the agent cannot change these settings.
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
-| `otlp_endpoint` | `String?` | `null` | Base of the collector (`https://collector:4318`); `http://` only to loopback |
+| `traces` | `bool` | `true` | Keep the traces in the local database |
+| `sample_percent` | `u32` | `100` | Share of the turns traced (0..=100); `0` turns tracing off |
+| `retention_days` | `u32` | `7` | Local spans older than this are removed (1..=365) |
+| `max_spans_per_trace` | `u32` | `1000` | Spans of one turn at most (10..=10000) |
+| `otlp_endpoint` | `String?` | `null` | Base of a collector (`https://collector:4318`), to export the spans; `http://` only to loopback |
 | `headers` | `Map` | `{}` | Headers sent to the collector (token, tenant); `${NAME}` is replaced with a secret |
 | `service_name` | `String` | `neo` | Attribute `service.name` |
 | `timeout_s` | `u32` | `5` | Time limit for a send (1..=60) |

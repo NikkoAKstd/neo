@@ -89,6 +89,7 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo update [--check] [--tag vX.Y.Z] [--force] [--download-only] [-- install.sh args]` | finds, downloads, verifies (`.sha256`, then `SHA256SUMS`) and installs the latest GitHub release (`deploy/get.sh`, embedded in the binary). Linux: `sudo ./install.sh update`, so from an account with sudo (the wrapper runs it under YOUR account, not under `neo`); macOS: replaces `neo` and `neo-server` in `~/.local`. Private repository: `GH_TOKEN` or `gh auth login` |
 | `neo sessions list [-n N] [--all]` | recent sessions, in the machine's time (cron runs and board work excluded, as in the web interface; `--all`: archived ones included) |
 | `neo sessions show <ID> [-n N]` | a session's latest messages |
+| `neo sessions trace <ID> [TRACE] [--otlp]` | the [traces](tracing.md) of a session, or one of them as a tree |
 | `neo sessions rename <ID> <title…>` | renames |
 | `neo sessions delete <ID> [-y]` | deletes (asks for confirmation without `-y`); also deletes the tools' workspace, on a best-effort basis |
 | `neo config path` / `show` | path and content of `config.yaml` (secrets live in `.env`) |

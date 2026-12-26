@@ -30,6 +30,7 @@ pub mod site_policy;
 pub mod taint;
 pub mod tokens;
 mod tool;
+pub mod trace;
 mod vision_table;
 
 pub use agent::{

@@ -57,6 +57,7 @@ pub mod slash;
 mod subagent;
 pub mod supervisor;
 mod title;
+mod traces;
 pub(crate) mod turn;
 
 use std::future::Future;
@@ -353,8 +354,6 @@ pub struct SessionLayer {
     pub automations: std::sync::OnceLock<crate::automations::Automations>,
     /// Notifications push de hermex (rien n'est envoyé sans `HERMEX_PUSH_RELAY_URL`).
     pub push: std::sync::OnceLock<Arc<crate::push::PushService>>,
-    /// OpenTelemetry export (`telemetry.otlp_endpoint`), when configured.
-    pub telemetry: std::sync::OnceLock<Arc<crate::telemetry::Telemetry>>,
     /// Gouvernance (métriques des tours, audit), posée par `AppState`.
     pub governance: std::sync::OnceLock<Arc<crate::governance::Governance>>,
     /// The skill review (`skills.creation_nudge_interval`): set once the agent exists.
@@ -366,6 +365,8 @@ pub struct SessionLayer {
     /// The durable runs of the turns (see `crate::runs`); unset on a layer whose agent has no
     /// journal.
     pub runs: std::sync::OnceLock<Arc<crate::runs::Runs>>,
+    /// The traces of the turns (see `crate::tracing`); unset when nothing would receive them.
+    pub tracing: std::sync::OnceLock<Arc<crate::tracing::Tracing>>,
     /// The code mode (`None`: `code.enabled: false`, or tools off).
     pub code: std::sync::OnceLock<Arc<crate::code::CodeMode>>,
     /// What the server is doing for the Group Chat rooms (hermex).
@@ -491,13 +492,13 @@ impl SessionLayer {
             webhooks: std::sync::OnceLock::new(),
             automations: std::sync::OnceLock::new(),
             push: std::sync::OnceLock::new(),
-            telemetry: std::sync::OnceLock::new(),
             governance: std::sync::OnceLock::new(),
             skill_review: std::sync::OnceLock::new(),
             computers: std::sync::OnceLock::new(),
             memory_review: std::sync::OnceLock::new(),
             oracle: std::sync::OnceLock::new(),
             runs: std::sync::OnceLock::new(),
+            tracing: std::sync::OnceLock::new(),
             code: std::sync::OnceLock::new(),
             rooms: rooms::RoomRuntime::with_limits(&config.rooms),
             store,
@@ -839,14 +840,6 @@ impl SessionLayer {
         self.models_live
             .get()
             .map_or_else(|| Arc::new(self.root_config.clone()), |m| m.config())
-    }
-
-    /// Plugs the OpenTelemetry export.
-    pub fn with_telemetry(self, t: Option<Arc<crate::telemetry::Telemetry>>) -> SessionLayer {
-        if let Some(t) = t {
-            let _ = self.telemetry.set(t);
-        }
-        self
     }
 
     /// Plugs the push notifications.
@@ -1761,6 +1754,8 @@ pub fn register(d: &mut Dispatcher, layer: Arc<SessionLayer>) {
     d.register("run.reconcile", handler(&layer, runs::reconcile));
     d.register("run.resume", handler(&layer, runs::resume));
     d.register("run.abandon", handler(&layer, runs::abandon));
+    d.register("trace.list", handler(&layer, traces::list));
+    d.register("trace.get", handler(&layer, traces::get));
     d.register("code.status", handler(&layer, code::status));
     d.register("code.repos", handler(&layer, code::repos));
     d.register("code.branches", handler(&layer, code::branches));
