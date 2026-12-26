@@ -113,6 +113,8 @@ pub struct Local {
 /// What `code_intel` keeps between calls on the folders of a person's machine.
 struct Code {
     language_server: bool,
+    /// The language server runs as the person, not confined.
+    unsandboxed: bool,
     indexes: intel::Cache,
     /// One server per folder, started by its first query.
     servers: Mutex<HashMap<PathBuf, Arc<Lsp>>>,
@@ -151,10 +153,12 @@ impl Local {
     }
 
     /// Also offer `code_intel`, with a language server (rust-analyzer) if `language_server`: it may run code
-    /// of the folder, so only when the person asked for it. Call it before the engine is built.
-    pub fn allow_code_intel(&self, language_server: bool) {
+    /// of the folder, so only when the person asked for it. It is confined unless `unsandboxed`. Call it
+    /// before the engine is built.
+    pub fn allow_code_intel(&self, language_server: bool, unsandboxed: bool) {
         let _ = self.code.set(Code {
             language_server,
+            unsandboxed,
             indexes: Default::default(),
             servers: Default::default(),
         });
@@ -457,7 +461,12 @@ impl Local {
             if let Some(s) = servers.get(&root) {
                 return Ok(s.clone());
             }
-            let s = Arc::new(Lsp::rust_analyzer(&root)?);
+            let server = Lsp::rust_analyzer(&root)?;
+            let s = Arc::new(if code.unsandboxed {
+                server
+            } else {
+                server.confined()
+            });
             servers.insert(root.clone(), s.clone());
             Ok::<_, String>(s)
         });

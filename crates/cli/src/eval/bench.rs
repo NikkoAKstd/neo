@@ -3,8 +3,9 @@
 //!
 //! A run that is not `external` sees nothing of yours: a new database (no memory, skill, session or schedule
 //! of yours), a configuration rebuilt from the models and delegation settings alone, the provider keys lent in
-//! memory, file tools kept to the folder of the fixtures, no connector, no web. Commands run on this machine
-//! without isolation, so they are off until `--allow-commands`.
+//! memory, file tools kept to the folder of the fixtures, no connector, no web. Commands run on this machine,
+//! so they are off until `--allow-commands`; they are then confined to the folders of the run, without
+//! network ([`neo_tools::sandbox`]), unless `--no-sandbox`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ use neo_core::{
 use neo_store::config::Config;
 use neo_store::{SessionId, Spent};
 use neo_tools::local::{disk::Disk, Exit, Host, Local, Ran, ReadError, Run};
+use neo_tools::sandbox::Sandbox;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -196,11 +198,14 @@ fn digest(parts: impl IntoIterator<Item = Vec<u8>>) -> String {
 struct Bounded {
     disk: Disk,
     home: PathBuf,
+    /// A temporary folder of its own for confined commands: the shared one is not theirs.
+    tmp: Option<PathBuf>,
     commands: bool,
 }
 
 impl Bounded {
-    fn new(home: PathBuf, commands: bool) -> Bounded {
+    /// `confine`: the folders the commands are kept to, without network; `None`: they run as you.
+    fn new(home: PathBuf, commands: bool, confine: Option<[&Path; 2]>) -> Bounded {
         const KEPT: [&str; 8] = [
             "PATH",
             "LANG",
@@ -215,8 +220,12 @@ impl Bounded {
             .filter_map(|(k, _)| k.into_string().ok())
             .filter(|k| !KEPT.contains(&k.as_str()))
             .collect();
+        let tmp = confine.map(|[_, tmp]| tmp.to_owned());
+        let confine =
+            confine.map(|[work, tmp]| Arc::new(Sandbox::new().write(work).write(tmp).write(&home)));
         Bounded {
-            disk: Disk { hidden },
+            disk: Disk { hidden, confine },
+            tmp,
             home,
             commands,
         }
@@ -251,6 +260,12 @@ impl Host for Bounded {
             return Err("commands are off in this benchmark (--allow-commands)".into());
         }
         let mut exports = format!("export HOME={}\n", quoted(&self.home.to_string_lossy()));
+        if let Some(tmp) = &self.tmp {
+            exports.push_str(&format!(
+                "export TMPDIR={}\n",
+                quoted(&tmp.to_string_lossy())
+            ));
+        }
         // The toolchains of Rust live in the home, and hold no secret.
         if let Some(h) =
             std::env::var_os("HOME").filter(|_| std::env::var_os("RUSTUP_HOME").is_none())
@@ -514,12 +529,13 @@ impl Bench<'_> {
             .prefix("neo-bench-")
             .tempdir()
             .map_err(io)?;
-        let (home, work, empty) = (
+        let (home, work, empty, tmp) = (
             scratch.path().join("data"),
             scratch.path().join("work"),
             scratch.path().join("home"),
+            scratch.path().join("tmp"),
         );
-        for d in [&home, &work, &empty] {
+        for d in [&home, &work, &empty, &tmp] {
             std::fs::create_dir(d).map_err(io)?;
         }
         for (path, content) in start {
@@ -529,7 +545,8 @@ impl Bench<'_> {
             }
             std::fs::write(to, content).map_err(io)?;
         }
-        let host = Arc::new(Bounded::new(empty, self.opts.allow_commands));
+        let confine = (!self.opts.no_sandbox).then_some([work.as_path(), tmp.as_path()]);
+        let host = Arc::new(Bounded::new(empty, self.opts.allow_commands, confine));
         let mut lent = None;
         let mut local = None;
         let engine = if case.external {
@@ -1169,10 +1186,18 @@ pub(super) async fn run(
     let wants_commands = cases.iter().any(|c| !c.expect.commands.is_empty());
     if wants_commands && !opts.allow_commands {
         return Err(CliError(
-            "this benchmark checks its results with commands, which run on this machine without \
-             isolation: read them, then add --allow-commands"
+            "this benchmark checks its results with commands, which run on this machine: read \
+             them, then add --allow-commands"
                 .into(),
         ));
+    }
+    if opts.allow_commands && !opts.no_sandbox {
+        Sandbox::check().map_err(|why| {
+            CliError(format!(
+                "commands cannot be isolated here: {why}. Add --no-sandbox to run them as you, \
+                 with your files and your network"
+            ))
+        })?;
     }
     // Everything that can be refused is, before the first paid call.
     let base = Path::new(path).parent().unwrap_or(Path::new("."));
@@ -1267,6 +1292,7 @@ pub(super) async fn run(
             "date": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             "repeat": opts.repeat,
             "allow_commands": opts.allow_commands,
+            "sandbox": opts.allow_commands && !opts.no_sandbox,
             "allow_external": opts.allow_external,
         },
         "configs": configs,

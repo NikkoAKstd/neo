@@ -1396,6 +1396,7 @@ async fn eval_runs_each_case_in_a_fresh_session_and_reports_pass_and_fail() {
         against: None,
         repeat: 1,
         allow_commands: false,
+        no_sandbox: false,
         allow_external: false,
         out_dir: None,
     };
@@ -1452,6 +1453,7 @@ async fn eval_follows_a_conversation_and_compares_with_an_earlier_run() {
                 against: against.map(|p| p.display().to_string()),
                 repeat: 1,
                 allow_commands: false,
+                no_sandbox: false,
                 allow_external: false,
                 out_dir: None,
             },
@@ -1525,6 +1527,7 @@ async fn eval_compares_models_on_the_same_cases() {
                 against: None,
                 repeat: 1,
                 allow_commands: false,
+                no_sandbox: false,
                 allow_external: false,
                 out_dir: None,
             },
@@ -2053,6 +2056,7 @@ fn bench_opts() -> neo_cli::eval::EvalOpts {
         against: None,
         repeat: 1,
         allow_commands: false,
+        no_sandbox: false,
         allow_external: false,
         out_dir: None,
     }
@@ -2193,6 +2197,45 @@ async fn a_benchmark_asks_before_commands_and_external_cases() {
     assert_eq!(code, Ok(0), "{report}");
     assert_eq!(report["skipped"], json!(["mail"]));
     assert_eq!(report["cases"].as_array().unwrap().len(), 1);
+}
+
+/// The commands of a benchmark are kept to the folders of the run; `--no-sandbox` runs them as you.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_benchmark_command_is_kept_to_its_folder() {
+    if let Err(why) = neo_tools::sandbox::Sandbox::check() {
+        eprintln!("skipped: {why}");
+        return;
+    }
+    let e = env(vec![text("hello"), text("hello")], false, false, &[]).await;
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret");
+    std::fs::write(&secret, "s3cret").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            "format: 2\nbenchmark: c\nversion: 1\ncases:\n  - {{name: run, message: Say hello., expect: {{commands: [{{run: 'echo ok > \"$TMPDIR/t\" && cat {}'}}]}}}}\n",
+            secret.display()
+        ),
+    )
+    .unwrap();
+
+    let mut opts = bench_opts();
+    opts.allow_commands = true;
+    let (_, report) = bench(&e, &path, opts).await;
+    let run = &report["cases"][0]["runs"][0];
+    assert_eq!(run["passed"], false, "{report}");
+    assert!(!report.to_string().contains("s3cret"), "{report}");
+    assert_eq!(report["environment"]["sandbox"], true);
+
+    let mut opts = bench_opts();
+    opts.allow_commands = true;
+    opts.no_sandbox = true;
+    let (code, report) = bench(&e, &path, opts).await;
+    assert_eq!(code, Ok(0), "{report}");
+    assert_eq!(report["environment"]["sandbox"], false);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

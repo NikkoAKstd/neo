@@ -76,7 +76,9 @@ A case that is not `external` sees nothing of yours:
 - a configuration rebuilt from your providers, models, routing, delegation and compression settings only: no connector, messaging, hook, telemetry export or web search;
 - the keys of the model providers are lent in memory, not copied to disk;
 - file tools stay in the folder of the run; a write is approved and counted;
-- **commands are off.** `--allow-commands` turns on `shell_exec` and the `commands` validators. They then run **on this machine, as you, without isolation** (with an empty home and without your environment variables, but they can read your files and use the network). Read a benchmark before running it, and run one you do not trust in a container or a virtual machine.
+- **commands are off.** `--allow-commands` turns on `shell_exec` and the `commands` validators. They run on this machine, **confined** (Linux): no network, not even a server of your machine; they read the system and the toolchains of your `PATH`, write only in the folders of the run (working folder, empty home, its own `TMPDIR`), and cannot read your files, neo's data or the memory of other processes. Where that cannot be done (macOS, a kernel without Landlock or without user namespaces), the benchmark is refused rather than run unconfined. `--no-sandbox` runs the commands **as you**, with your files and your network: read a benchmark before doing that.
+
+  What confinement does not stop: connecting to a Unix socket by its path (a container engine's, for instance, if your account may use it), using processor, memory and disk, and reading what lies under `/etc`, `/opt` and the toolchain folders. For a benchmark you do not trust at all, use a virtual machine. A case that downloads dependencies needs `--no-sandbox`, or dependencies vendored in its files.
 
 Sign-ins that are not keys (a provider you connected with OAuth) and models served by an [external harness](config.md#external-harnesses) are not available in an isolated run.
 

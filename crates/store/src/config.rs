@@ -1794,6 +1794,8 @@ pub struct CodeIntelSettings {
     /// Dans l'éditeur (outils sur la machine), demander d'abord à rust-analyzer. Il peut exécuter du code du dépôt
     /// (toolchain, configuration de cargo) : à n'activer que sur des dépôts de confiance.
     pub language_server: bool,
+    /// Lancer ce serveur avec vos droits. Par défaut il est confiné (Linux) : dossier en lecture seule, sans réseau.
+    pub language_server_unsandboxed: bool,
 }
 
 /// Instantanés avant écriture et outil `checkpoint`. Désactivés par défaut.

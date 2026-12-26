@@ -16,6 +16,7 @@ tools:
   code_intel:
     enabled: true
     language_server: false   # editor only, see below
+    language_server_unsandboxed: false
 ```
 
 The agent cannot turn it on itself: everything under `tools.` is protected from its `config` tool.
@@ -55,7 +56,10 @@ Nothing leaves the machine.
 ## The language server
 
 Turn `language_server` on **only for repositories you trust**: rust-analyzer runs cargo and the toolchain the
-folder names, and a repository can make them run its own programs. neo lowers the risk without removing it:
+folder names, and a repository can make them run its own programs. So it is **confined** (Linux): it reads the
+folder, the system and the toolchains, writes only a temporary folder of its own, and has no network. Where that
+cannot be done, it is not started and the index answers; `language_server_unsandboxed: true` runs it as you
+instead. neo also lowers what it runs:
 
 - build scripts, procedural macros, `cargo check` and cache priming are off;
 - cargo is offline (`CARGO_NET_OFFLINE`), so run `cargo fetch` once for references across crates;

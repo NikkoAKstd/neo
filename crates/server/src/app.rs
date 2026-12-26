@@ -971,7 +971,8 @@ impl AppState {
         if let Some(local) = &local {
             registry.register(Box::new(ClarifyTool::new(interaction.clone())));
             if config.tools.code_intel.enabled {
-                local.allow_code_intel(config.tools.code_intel.language_server);
+                let code = &config.tools.code_intel;
+                local.allow_code_intel(code.language_server, code.language_server_unsandboxed);
             }
             for t in local.tools() {
                 registry.register(t);

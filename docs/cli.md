@@ -118,7 +118,7 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo commit [INSTRUCTION] [-a] [-y] [--print] [-m MODEL] [-p PROFILE] [--server ADDRESS]` | writes the [commit message](#commit-message-neo-commit) from the staged changes, shows it, and only commits with your agreement |
 | `neo logout <ADDRESS>` | forgets the sign-in kept for a [remote server](#remote-server--neo---server) behind an SSO |
 | `neo completion bash\|zsh\|fish` | writes the [shell completion](#shell-completion-neo-completion) script |
-| `neo eval FILE.yaml [-m MODELS] [--json] [--yolo] [--keep] [--only TEXT]` (benchmarks: `--repeat`, `--allow-commands`, `--allow-external`, `--out`) | runs [test cases](#test-cases--neo-eval): one message per case, in a fresh session, then checks on the answer and the tools called; code 0 if everything passes, 1 otherwise |
+| `neo eval FILE.yaml [-m MODELS] [--json] [--yolo] [--keep] [--only TEXT]` (benchmarks: `--repeat`, `--allow-commands`, `--no-sandbox`, `--allow-external`, `--out`) | runs [test cases](#test-cases--neo-eval): one message per case, in a fresh session, then checks on the answer and the tools called; code 0 if everything passes, 1 otherwise |
 | `neo agents new <name>` | creates `<data folder>/agents/<name>.md` from a commented template (never overwrites) |
 | `neo acp` | [Agent Client Protocol](#editors-neo-acp) server on stdin/stdout, for Zed and JetBrains |
 | `neo mcp serve [--only GROUPS] [--write] [-p PROFILE] [--server ADDRESS]` | lets [another agent](mcp-serve.md) (Claude Code, Cursor, Codex…) read your conversations, memory, documents and tasks; with `--write`, add a task or a memory, with your agreement each time |

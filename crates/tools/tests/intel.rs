@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 
 fn tools(folder: &Path, language_server: bool) -> Vec<Box<dyn Tool>> {
     let local = Local::new(Arc::new(Disk::default()), 60, FilePolicy::default());
-    local.allow_code_intel(language_server);
+    local.allow_code_intel(language_server, false);
     local.open("s", folder).unwrap();
     local.tools()
 }

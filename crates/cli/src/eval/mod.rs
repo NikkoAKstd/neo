@@ -236,6 +236,7 @@ pub struct EvalOpts {
     /// The next four need `format: 2`.
     pub repeat: u32,
     pub allow_commands: bool,
+    pub no_sandbox: bool,
     pub allow_external: bool,
     /// Where `results.json` and `summary.md` are written.
     pub out_dir: Option<String>,
@@ -629,7 +630,12 @@ pub async fn run(
     if file.format == Some(2) {
         return bench::run(path, &file, &opts, &engine, &term, &out).await;
     }
-    if opts.repeat > 1 || opts.allow_commands || opts.allow_external || opts.out_dir.is_some() {
+    if opts.repeat > 1
+        || opts.allow_commands
+        || opts.no_sandbox
+        || opts.allow_external
+        || opts.out_dir.is_some()
+    {
         return Err(CliError(
             "--repeat, --allow-commands, --allow-external and --out need a benchmark (`format: 2`)"
                 .into(),

@@ -87,6 +87,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             against,
             repeat,
             allow_commands,
+            no_sandbox,
             allow_external,
             out_dir,
         }) => {
@@ -103,6 +104,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
                     against,
                     repeat,
                     allow_commands,
+                    no_sandbox,
                     allow_external,
                     out_dir,
                 },
@@ -183,7 +185,13 @@ async fn acp(args: AcpArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Re
         std::iter::once(p.api_key_env.clone()).chain(more)
     });
     let hidden = keys.chain([config.llm.api_key_env.clone()]).collect();
-    let client = crate::acp::Client::new(crate::render::stdout_sink(), Disk { hidden });
+    let client = crate::acp::Client::new(
+        crate::render::stdout_sink(),
+        Disk {
+            hidden,
+            confine: None,
+        },
+    );
     let editor = || {
         Tools::Local(Local::new(
             client.clone(),

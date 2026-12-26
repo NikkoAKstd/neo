@@ -287,9 +287,13 @@ pub enum Command {
         /// Benchmark: run each case this many times, to see what varies (1 to 20).
         #[arg(long, value_name = "N", default_value_t = 1)]
         repeat: u32,
-        /// Benchmark: let the agent and the validators run commands, on this machine, without isolation.
+        /// Benchmark: let the agent and the validators run commands on this machine. They are kept to
+        /// the case's folder, without network (Linux).
         #[arg(long)]
         allow_commands: bool,
+        /// Benchmark: run those commands as you, with your files and network, instead of isolated.
+        #[arg(long, requires = "allow_commands")]
+        no_sandbox: bool,
         /// Benchmark: also run the cases marked `external`, on your real setup and data.
         #[arg(long)]
         allow_external: bool,

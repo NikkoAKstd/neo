@@ -2,8 +2,9 @@
 //!
 //! **It can run code of the repository it reads** (a toolchain file, a cargo configuration), so it is only used
 //! where a person turned it on. It is started with build scripts, procedural macros and `cargo check` off, cargo
-//! offline, and an environment without the variables that may hold keys. Only places inside the folder are
-//! returned.
+//! offline, and an environment without the variables that may hold keys. It is also confined (the folder read
+//! only, no network, see [`crate::sandbox`]) unless the person asked for the opposite. Only places inside the
+//! folder are returned.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -98,6 +99,8 @@ struct Conn {
     status: watch::Receiver<Status>,
     gone: watch::Receiver<bool>,
     child: Mutex<Child>,
+    /// Where a confined server may write; goes when the server goes.
+    _scratch: Option<tempfile::TempDir>,
 }
 
 async fn write(stdin: &tokio::sync::Mutex<ChildStdin>, message: &Value) -> Result<(), String> {
@@ -177,6 +180,7 @@ pub struct Lsp {
     settings: Value,
     /// Canonical.
     root: PathBuf,
+    confined: bool,
     conn: tokio::sync::Mutex<Option<Arc<Conn>>>,
 }
 
@@ -188,8 +192,16 @@ impl Lsp {
             args,
             settings,
             root: root.to_owned(),
+            confined: false,
             conn: Default::default(),
         }
+    }
+
+    /// The server is kept to the folder, read only, without network: it cannot be started where that
+    /// cannot be done.
+    pub fn confined(mut self) -> Lsp {
+        self.confined = true;
+        self
     }
 
     /// rust-analyzer for the folder, if the folder is a Rust project and the program is installed.
@@ -231,6 +243,28 @@ impl Lsp {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
+        let scratch = if self.confined {
+            let dir = tempfile::Builder::new()
+                .prefix("neo-lsp-")
+                .tempdir()
+                .map_err(|e| format!("it cannot be started: {e}"))?;
+            command
+                .env("TMPDIR", dir.path())
+                .env("CARGO_TARGET_DIR", dir.path().join("target"));
+            crate::sandbox::Sandbox::new()
+                .read(&self.root)
+                .write(dir.path())
+                .apply(command.as_std_mut())
+                .map_err(|why| {
+                    format!(
+                        "it cannot be confined here ({why}); \
+                         `tools.code_intel.language_server_unsandboxed` runs it as you"
+                    )
+                })?;
+            Some(dir)
+        } else {
+            None
+        };
         let mut child = command
             .spawn()
             .map_err(|e| format!("it cannot be started: {e}"))?;
@@ -257,6 +291,7 @@ impl Lsp {
             status,
             gone,
             child: Mutex::new(child),
+            _scratch: scratch,
         };
         // What the server sends: answers, its progress, and questions it must not be left waiting on.
         let settings = self.settings.clone();
