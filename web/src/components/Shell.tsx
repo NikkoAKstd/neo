@@ -524,7 +524,7 @@ const badge = (n: number) => (n > 99 ? "99+" : String(n));
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? "/";
   // La page d'un lien partagé se lit sans compte, celle des copies de l'appareil sans réseau : ni menu, ni connexion au serveur.
-  if (path.startsWith("/share") || path.startsWith("/offline")) return <>{children}</>;
+  if (path.startsWith("/share") || path.startsWith("/interview") || path.startsWith("/offline")) return <>{children}</>;
   return (
     <ConversationProvider>
       <Attention />

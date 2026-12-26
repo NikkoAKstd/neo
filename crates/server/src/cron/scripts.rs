@@ -105,6 +105,21 @@ pub fn load(data_dir: &Path, name: &str) -> Result<Script, String> {
     })
 }
 
+/// `name#hash` as stored with what uses it: the script as it is NOW, which must be the file whose
+/// content the approval card showed.
+pub fn load_pinned(data_dir: &Path, pinned: &str) -> Result<Script, String> {
+    let (name, hash) = pinned.split_once('#').unwrap_or((pinned, ""));
+    let sc = load(data_dir, name)?;
+    if sc.hash != hash {
+        return Err(format!(
+            "script `{name}` changed since it was approved (approved {hash}\u{2026}, now {}\u{2026}): it was not run; \
+             ask again to approve the new content",
+            sc.hash
+        ));
+    }
+    Ok(sc)
+}
+
 impl Script {
     /// What the approval card shows: name, hash, size and the first lines.
     pub fn card(&self) -> String {

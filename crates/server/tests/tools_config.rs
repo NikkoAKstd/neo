@@ -816,8 +816,9 @@ async fn build_with_tools_takes_the_watchdog() {
 
 // ------------------------------------------------------------ restart
 
-const ALL_TOOLS: [&str; 21] = [
+const ALL_TOOLS: [&str; 23] = [
     "artifact",
+    "artifact_live",
     "clarify",
     "config",
     "cronjob_manage",
@@ -826,6 +827,7 @@ const ALL_TOOLS: [&str; 21] = [
     "exit_plan_mode",
     "explore",
     "fan_out",
+    "interview",
     "list_dir",
     "patch_file",
     "read_file",

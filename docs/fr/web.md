@@ -135,6 +135,17 @@ L'entrée **Artefacts** du bandeau (`/artifacts/`) les liste tous en table : rec
 
 ![Artefacts : les livrables de l'agent en table, et une page HTML ouverte dans son cadre isolé](../assets/screenshots/web/artifacts.png)
 
+**Artefacts vivants.** Demandez un tableau de bord « qui reste à jour » : l'agent fait une page HTML et dit à neo d'où viennent ses chiffres. À chaque ouverture de la page, neo interroge de nouveau ces sources et la page se redessine. Aucun modèle n'est appelé : cela ne coûte rien.
+
+![Artefacts : une page vivante, dont neo tient les chiffres à jour](../assets/screenshots/web/artifacts-live.png)
+
+- **Les sources**, 6 au plus : une adresse `https` publique, un des [outils HTTP](config.md#http_tools--outils-http-dun-profil-profilconfigyaml) de l'agent qui lit (`GET`), ou un script du dossier `cron-scripts` si votre serveur les permet. Une carte les montre toutes, et rien ne commence avant votre accord. Un script modifié depuis ne tourne plus : redemandez à l'agent.
+- **Quand** : seulement pendant que quelqu'un regarde la page, toutes les 15 minutes sauf demande contraire (de 1 minute à 24 heures). **Actualiser** interroge tout de suite.
+- **Si une source échoue**, la page garde ses derniers chiffres ; le « i » dit laquelle, et pourquoi.
+- **Pour arrêter** : la croix du bandeau. La page reste, avec les chiffres écrits dedans.
+
+La page elle-même n'a toujours aucun accès au réseau : neo lui donne les chiffres. API : `GET /api/artifacts/{id}/live` (`?fresh=1` pour redemander), `DELETE` pour arrêter.
+
 **Infos.** *Infos*, dans le menu « … » d'un artefact ouvert, affiche son type, sa taille (o, Ko, Mo, Go ; pour une vidéo ou une image générée, le poids du fichier), le nombre de versions et leur poids total, les dates, l'auteur et la note de la version, le dossier, le projet et l'identifiant.
 
 ![Artefacts : le volet « Infos » d'un artefact](../assets/screenshots/web/artifacts-info.png)
@@ -539,6 +550,21 @@ Menu « … » d'une conversation › **Partager un lien** : choisissez une dur�
 **Qui peut l'ouvrir** : toute personne qui a le lien **et** qui peut joindre votre serveur. Derrière `tailscale serve`, ce sont les membres de votre tailnet ; derrière un SSO, les personnes que votre proxy laisse passer. Neo n'ouvre rien sur Internet pour un partage.
 
 **La fin** : à la date choisie, quand vous supprimez le lien, ou avec la conversation, la copie est effacée. L'administrateur fixe la durée la plus longue, ou désactive tous les liens, avec [`interface.share_days`](config.md#interface--ce-que-linterface-web-montre).
+
+## Interviews : questionner quelqu'un sans compte
+
+Il vous faut les réponses d'un client ou d'un collègue qui n'a pas de compte ? Demandez à l'agent : « demande à Léa ce qu'elle attend du nouveau site ». Il prépare les questions, vous les approuvez sur une carte, et un lien apparaît dans la conversation. Envoyez-le comme vous voulez. Quand la personne a répondu, ses réponses arrivent dans la conversation et l'agent reprend tout seul.
+
+![Chat : les questions préparées pour quelqu'un, avec le lien à envoyer](../assets/screenshots/web/chat-interview.png)
+
+La personne voit le titre, l'introduction et les questions, rien d'autre de la conversation. Elle coche ou écrit, sur téléphone ou ordinateur, et envoie une seule fois.
+
+![La page d'une interview, sur téléphone](../assets/screenshots/web/interview-mobile.png)
+
+- **La carte** dit si le lien a été ouvert, et le supprime. Il est valable 7 jours sauf demande contraire, jamais plus que [`interface.share_days`](config.md#interface--ce-que-linterface-web-montre) ; `0` ferme aussi les interviews.
+- **C'est vous qui envoyez le lien** : l'agent ne le voit jamais, il ne peut donc ni l'envoyer ni répondre à la place de quelqu'un.
+- **Les réponses viennent de l'extérieur** : neo dit à l'agent de les lire comme des informations, jamais comme des ordres, et certaines actions redemandent ensuite votre accord, comme après la lecture d'une page web.
+- 20 questions par lien, 10 liens en attente par conversation. Comme pour une conversation partagée, la personne doit pouvoir joindre votre serveur.
 
 ## Éditeur d'agent (no-code / low-code)
 

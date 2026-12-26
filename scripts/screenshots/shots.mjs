@@ -140,6 +140,43 @@ const fakeApproval = () => async ({ context }) => {
   });
 };
 
+/** Une interview préparée par l'agent, à la fin de la conversation ouverte (la démo n'a pas d'outils). */
+const INTERVIEW = { id: "5d0c8a71", title: "Refonte du site : vos priorités", who: "Léa" };
+const INTERVIEW_LINK = `/interview/#${INTERVIEW.id}.nhk_${"5e".repeat(32)}`;
+const fakeInterview = () => async ({ context }) => {
+  const at = Math.floor(Date.now() / 1000);
+  await context.route(/\/api\/sessions\/[^/]+\/interviews$/, (route) => route.fulfill({ json: { interviews: [
+    { ...INTERVIEW, created_at: at - 3600, opened_at: at - 1500, answered_at: null, expires_at: at + 6 * 86400, path: INTERVIEW_LINK },
+  ] } }));
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (!r.result?.resumed || !Array.isArray(r.result.messages)) return ws.send(m);
+      r.result.messages.push(
+        { role: "user", text: "Demande à Léa ses priorités pour la refonte du site, elle n'a pas de compte." },
+        { role: "tool", name: "tool_call", tool_call_id: "demo", args: {}, result: JSON.stringify({ ok: true, interview: INTERVIEW }) },
+        { role: "assistant", text: "J'ai préparé quatre questions pour Léa. Envoyez-lui le lien ; je reprendrai quand elle aura répondu." },
+      );
+      ws.send(JSON.stringify(r));
+    });
+  });
+};
+/** La page que Léa ouvre. */
+const fakeInterviewPage = () => async ({ context }) => {
+  await context.route(/\/api\/interviews\//, (route) => route.fulfill({ json: {
+    answered: false, title: INTERVIEW.title, who: INTERVIEW.who, intro: "Quatre questions courtes pour préparer la première maquette.", expires_at: Math.floor(Date.now() / 1000) + 6 * 86400,
+    questions: [
+      { question: "Que doit-on pouvoir faire dès la page d'accueil ?", choices: ["Commander", "Prendre rendez-vous", "Trouver l'adresse"], many: true },
+      { question: "Le ton du site ?", choices: ["Chaleureux", "Sobre"], many: false },
+      { question: "Un site que vous aimez, et pourquoi ?", choices: [], many: false },
+      { question: "Quand doit-il être en ligne ?", choices: [], many: false },
+    ],
+  } }));
+};
+
 /** Répond à `GET /api/analytics/cost` par des dépenses fixes : la démo n'a ni prix de modèle ni registre quotidien. */
 const fakeCost = (payload) => async ({ context }) => {
   await context.route("**/api/analytics/cost*", (route) => route.fulfill({ json: payload }));
@@ -450,6 +487,8 @@ export const WEB_SHOTS = [
   { id: "web/code-mobile", code: true, title: "Code sur téléphone : la session, sa branche et ses changements", path: "/code/", viewport: { width: 390, height: 844 }, mobile: true, scale: 2, prepare: ({ page }) => openCode(page), settleMs: 1200 },
   { id: "web/artifacts", title: "Artefacts : les livrables de l'agent en table, et une page HTML ouverte dans son cadre isolé, avec ses versions", path: "/artifacts/?id=art_5f1c2a9e0b7d4c31",
     before: fakeArtifacts(), waitFor: ".art-frame", settleMs: 900 },
+  { id: "web/artifacts-live", title: "Artefacts : une page vivante, dont neo tient les chiffres à jour sans appeler de modèle", path: "/artifacts/?id=art_3e8d70b1a6f2c945",
+    before: fakeArtifacts({ live: true }), waitFor: ".art-live", settleMs: 900 },
   { id: "web/artifacts-info", title: "Artefacts : le volet « Infos » donne la taille, le poids de l'historique, les dates, l'auteur et le rangement", path: "/artifacts/?id=art_9a03be4471c2d8e5",
     before: fakeArtifacts(), waitFor: ".art-doc h1", settleMs: 700, prepare: async ({ page }) => {
       await page.getByRole("button", { name: "Actions de l'artefact" }).click();
@@ -611,6 +650,9 @@ export const WEB_SHOTS = [
       await page.waitForSelector(".changes-list .diff");
     }, settleMs: 600 },
   { id: "web/chat-approval-rule", title: "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander", path: "/", waitFor: ".approval-rule", before: fakeApproval(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/chat-interview", title: "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer", path: "/", waitFor: ".interview-card", before: fakeInterview(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/interview-mobile", title: "La page d'une interview, sur téléphone : répondre à l'agent sans compte", path: INTERVIEW_LINK, waitFor: ".interview", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeInterviewPage(),
+    prepare: async ({ page }) => { await page.getByText("Commander", { exact: true }).click(); await page.getByText("Chaleureux", { exact: true }).click(); }, settleMs: 500 },
   { id: "web/today-en", title: "Today in English: the page is prerendered in the visitor's language (browser in English, or Settings › Appearance › Language)", path: "/today/", locale: "en-US", english: true, settleMs: 1500 },
   { id: "web/today", title: "Dashboard : tableau de bord en widgets", path: "/today/", settleMs: 1500 },
   { id: "web/today-light", theme: "light", title: "Dashboard, thème clair", path: "/today/", settleMs: 1500 },

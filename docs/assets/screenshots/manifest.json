@@ -183,6 +183,13 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/artifacts-live": {
+      "file": "web/artifacts-live.png",
+      "title": "Artefacts : une page vivante, dont neo tient les chiffres à jour sans appeler de modèle",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
     "web/artifacts-info": {
       "file": "web/artifacts-info.png",
       "title": "Artefacts : le volet « Infos » donne la taille, le poids de l'historique, les dates, l'auteur et le rangement",
@@ -364,6 +371,20 @@
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
+    },
+    "web/chat-interview": {
+      "file": "web/chat-interview.png",
+      "title": "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/interview-mobile": {
+      "file": "web/interview-mobile.png",
+      "title": "La page d'une interview, sur téléphone : répondre à l'agent sans compte",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
     },
     "web/today-en": {
       "file": "web/today-en.png",

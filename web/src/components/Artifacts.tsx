@@ -43,6 +43,7 @@ import { mayLeave, useUnsaved } from "@/lib/useUnsaved";
 import { errorText } from "@/lib/rpc";
 import { useConv, useConvState } from "@/lib/useConversation";
 import { useNavParams, useUrlSelection } from "@/lib/urlSelection";
+import { LiveFrame } from "./ArtifactLive";
 import { Icon, type IconName } from "./Icon";
 import { Menu } from "./Menu";
 import { useDialogs } from "./Dialogs";
@@ -148,15 +149,16 @@ export function ArtifactRender({ artifact, content, source, onSize, current, onO
       </div>
     );
   }
+  // Une ancienne version garde ses propres chiffres : seule la page courante est tenue à jour.
+  if (artifact.kind === "html") return <LiveFrame id={current === false ? undefined : artifact.id} title={artifact.title} content={content} />;
   return (
     <iframe
       className={`art-frame ${artifact.kind}`}
       title={tr("Aperçu : {0}", artifact.title)}
-      // Pas de allow-same-origin : la page n'atteint ni l'application ni son jeton ; la politique du document
-      // (sandboxDoc) lui coupe en plus tout accès réseau.
+      // Même cadre isolé que pour une page HTML (voir LiveFrame).
       sandbox="allow-scripts allow-modals allow-popups-to-escape-sandbox"
       referrerPolicy="no-referrer"
-      srcDoc={sandboxDoc(content, artifact.kind === "svg" ? "svg" : "html")}
+      srcDoc={sandboxDoc(content, "svg")}
     />
   );
 }

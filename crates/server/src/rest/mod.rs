@@ -11,6 +11,7 @@ mod agent_import;
 mod ai_edit;
 mod analytics;
 mod approval_rules;
+mod artifact_live;
 mod artifacts;
 pub(crate) mod audio;
 mod automations;
@@ -447,6 +448,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/artifacts/{id}/versions", get(artifacts::versions))
         .route(
+            "/api/artifacts/{id}/live",
+            get(artifact_live::get).delete(artifact_live::delete),
+        )
+        .route(
             "/api/artifacts/{id}/image-service",
             post(ai_edit::image_service)
                 .layer(axum::extract::DefaultBodyLimit::max(ai_edit::MAX_BODY)),
@@ -478,6 +483,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/sessions/{id}/messages", get(sessions::messages))
         .route("/api/sessions/import", post(session_import::import))
         .route("/api/sessions/{id}/export", get(sessions::export))
+        .route("/api/sessions/{id}/interviews", get(crate::interview::list))
+        .route(
+            "/api/sessions/{id}/interviews/{interview}",
+            axum::routing::delete(crate::interview::remove),
+        )
         .route(
             "/api/sessions/{id}/shares",
             get(shares::list).post(shares::create),

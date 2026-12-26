@@ -358,6 +358,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.sessions.clone(),
         shutdown.clone(),
     ));
+    // Answers to interviews that came in while the server stopped.
+    tasks.spawn(neo_server::interview::deliver_waiting(
+        state.sessions.clone(),
+    ));
     // Code mode: folders of the sessions that ended.
     if let Some(code) = state.sessions.code.get() {
         let registry = state.sessions.registry.clone();

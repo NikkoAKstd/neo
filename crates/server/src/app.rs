@@ -1666,6 +1666,8 @@ pub(crate) fn unlogged_router(state: AppState) -> Router {
         .merge(crate::rest::hooks::public_routes())
         // Liens de lecture d'une conversation : le secret du lien, pas une identité (voir `rest::shares`).
         .merge(crate::rest::shares::public_routes())
+        // Les questions de l'agent à quelqu'un sans compte : de même (voir `interview`).
+        .merge(crate::interview::public_routes())
         .route("/auth/native/authorize", get(routes_auth::authorize))
         .merge(routes_auth::token_routes())
         .merge(rest::routes().layer(axum::middleware::from_fn_with_state(

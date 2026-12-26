@@ -1896,8 +1896,10 @@ pub const MAX_LAZY_TOOLS: usize = 64;
 pub const MAX_SECRETS_PASSTHROUGH: usize = 32;
 /// Outils cachés par défaut : leur description pèse environ 3 000 tokens à chaque appel, pour des outils
 /// dont la plupart des tours ne se servent pas. Pas `artifact` ni les outils de fichiers, trop courants.
-pub const DEFAULT_LAZY_TOOLS: [&str; 5] = [
+pub const DEFAULT_LAZY_TOOLS: [&str; 7] = [
+    "artifact_live",
     "cronjob_manage",
+    "interview",
     "session_search",
     "send_message",
     "skill_create",

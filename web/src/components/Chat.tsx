@@ -55,6 +55,8 @@ import { draftKey } from "@/lib/drafts";
 import { isCronReport, type Item } from "@/lib/conversation";
 import { onTheirComputer } from "@/lib/screen";
 import { codeNotice } from "@/lib/code";
+import { interviewAnswers, interviewResult, isInterviewCall } from "@/lib/interviews";
+import { InterviewCard } from "./InterviewCard";
 import { speak } from "@/lib/audio";
 import { canTalk, voiceConfig } from "@/lib/voiceTalk";
 import { errorText } from "@/lib/rpc";
@@ -256,7 +258,7 @@ function ReasoningBlock({ text, streaming, answering, live }: { text: string; st
 }
 
 /** Ce que la personne a écrit dans cette conversation (sans pièces jointes ni rapports de tâches), du plus ancien au plus récent. */
-const sentMessages = (items: Item[]): string[] => items.flatMap((i) => (i.kind === "user" && !isCronReport(i.text) && !codeNotice(i.text) ? [splitAttachments(i.text).body] : [])).filter((t) => t.trim() !== "");
+const sentMessages = (items: Item[]): string[] => items.flatMap((i) => (i.kind === "user" && !isCronReport(i.text) && !codeNotice(i.text) && !interviewAnswers(i.text) ? [splitAttachments(i.text).body] : [])).filter((t) => t.trim() !== "");
 
 const toolFailedRaw = (r: unknown): boolean => !!r && typeof (r as { error?: unknown }).error === "string" && (r as { error: string }).error !== "";
 
@@ -316,9 +318,10 @@ function routeLabel(r: { tier: string; effort?: string; fallback?: boolean }): s
   return r.effort ? tr("{0} · effort {1}", tier, tr(ROUTE_EFFORTS[r.effort] ?? r.effort)) : tier;
 }
 
-function ItemView({ item, reasoning, fresh, step, onBranch, pinned, onPin, onEdit, onRegenerate, plan }: { item: Item; reasoning: Reasoning; fresh?: boolean; step?: boolean; onBranch?: () => void; pinned?: boolean; onPin?: () => void; onEdit?: () => void; onRegenerate?: () => void; plan?: { steps: Step[]; latest: boolean } }) {
+function ItemView({ item, reasoning, fresh, step, session, onBranch, pinned, onPin, onEdit, onRegenerate, plan }: { session?: string; item: Item; reasoning: Reasoning; fresh?: boolean; step?: boolean; onBranch?: () => void; pinned?: boolean; onPin?: () => void; onEdit?: () => void; onRegenerate?: () => void; plan?: { steps: Step[]; latest: boolean } }) {
   const enter = fresh ? " enter" : "";
   const notice = item.kind === "user" ? codeNotice(item.text) : null;
+  const answers = item.kind === "user" ? interviewAnswers(item.text) : null;
   switch (item.kind) {
     case "user":
       // Le rapport d'une tâche planifiée (livraison `new` / `origin`) est stocké comme un message `user`,
@@ -337,6 +340,15 @@ function ItemView({ item, reasoning, fresh, step, onBranch, pinned, onPin, onEdi
           <details className={`pr-notice${enter}`} data-item={item.id}>
             <summary><Icon name="branch" size={13} /> {notice}</summary>
             <p>{item.text}</p>
+          </details>
+        );
+      }
+      // Les réponses d'une interview, posées par le serveur.
+      if (answers) {
+        return (
+          <details className={`pr-notice${enter}`} data-item={item.id} open>
+            <summary><Icon name="check" size={13} /> {answers.label}</summary>
+            <Markdown text={answers.body} />
           </details>
         );
       }
@@ -373,6 +385,10 @@ function ItemView({ item, reasoning, fresh, step, onBranch, pinned, onPin, onEdi
       if (item.name === ARTIFACT_TOOL || (ARTIFACT_TOOLS.includes(item.name) && parseToolResult(item.result))) {
         const card = <ArtifactCard args={item.args} result={item.result} running={item.status === "running"} />;
         return fresh ? <div className="enter">{card}</div> : card;
+      }
+      if (isInterviewCall(item.name) && session) {
+        const made = interviewResult(item.result);
+        if (made) return <InterviewCard session={session} {...made} />;
       }
       return fresh ? <div className="enter"><ToolView tool={item} /></div> : <ToolView tool={item} />;
     case "note":
@@ -1286,6 +1302,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
           )}
           {blocks.map((b, i) =>
             b.kind === "tools" ? <ToolGroup key={b.id} tools={b.tools} /> : <ItemView
+              session={st.storedId ?? undefined}
               key={b.item.id}
               item={b.item}
               reasoning={reasoning}
@@ -1301,7 +1318,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                     }
                   : undefined
               }
-              onEdit={b.item.kind === "user" && b.item.id === lastUser?.id && !st.running && live && !isCronReport(b.item.text) && !codeNotice(b.item.text) ? () => void editLast() : undefined}
+              onEdit={b.item.kind === "user" && b.item.id === lastUser?.id && !st.running && live && !isCronReport(b.item.text) && !codeNotice(b.item.text) && !interviewAnswers(b.item.text) ? () => void editLast() : undefined}
               onRegenerate={b.item.kind === "assistant" && b.item.id === lastAssistantId && !st.running && live && lastUserText ? regenerate : undefined}
               onBranch={
                 b.item.kind === "assistant" && answerRank.has(b.item.id) && !st.running

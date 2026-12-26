@@ -36,7 +36,7 @@ fn need<'a>(args: &'a Value, k: &str) -> Result<&'a str, String> {
     s(args, k).ok_or_else(|| format!("`{k}` is required for this action"))
 }
 
-fn failure(e: StoreError) -> String {
+pub(super) fn failure(e: StoreError) -> String {
     match e {
         StoreError::TooLarge { size, max } => {
             format!("the content is too large ({size} bytes, max {max})")
@@ -125,7 +125,7 @@ fn summary(a: &Artifact) -> Value {
 
 impl ArtifactTool {
     /// L'artefact, s'il appartient à cette conversation (ou au même profil et au même propriétaire).
-    async fn owned(&self, session: &str, id: &str) -> Result<Artifact, String> {
+    pub(super) async fn owned(&self, session: &str, id: &str) -> Result<Artifact, String> {
         if !neo_store::valid_artifact_id(id) {
             return Err("no artifact with this id".into());
         }
