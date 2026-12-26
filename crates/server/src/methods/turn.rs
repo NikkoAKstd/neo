@@ -907,6 +907,7 @@ async fn begin_run(
         profile: rec.profile,
         model: rec.model,
         plan_mode: layer.plan_modes.is_on(session),
+        process: None,
     };
     runs.begin(session, user_row_id, resumable, &context).await
 }

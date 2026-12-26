@@ -530,6 +530,31 @@ pub enum SessionsAction {
         #[arg(long, requires = "trace")]
         otlp: bool,
     },
+    /// The last turns of a session and their tool calls; which one was cut off and waits.
+    Runs { session: String },
+    /// Say whether a call of unknown outcome took effect, after checking.
+    Reconcile {
+        session: String,
+        /// The number of the call, as `neo sessions runs` shows it.
+        step: i64,
+        /// It did happen: it will not be run again.
+        #[arg(
+            long,
+            required_unless_present = "not_done",
+            conflicts_with = "not_done"
+        )]
+        done: bool,
+        /// It did not happen: it may be run again.
+        #[arg(long)]
+        not_done: bool,
+        /// What you saw, for the agent.
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// Go on with the turn that was cut off, in this terminal. Nothing already done is run again.
+    Resume { session: String },
+    /// Give up the turn that was cut off.
+    Abandon { session: String },
     /// Delete a session and its messages.
     Delete {
         session: String,

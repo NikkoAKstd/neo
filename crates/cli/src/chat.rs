@@ -8,6 +8,7 @@ use neo_core::{AgentEvent, TurnOutcome};
 use neo_extensions::commands::{self, Command};
 use neo_extensions::skills::preprocess::SlashCommand;
 use neo_server::methods::{auto_title, slash};
+use neo_server::runs::{RunContext, RunEnd};
 use neo_server::subagents::LocalEvent;
 use neo_store::{NewMessage, Role, SessionId, SessionRecord};
 use tokio::sync::mpsc;
@@ -143,7 +144,7 @@ impl Chat {
         self.reports = Some(rx);
     }
 
-    fn id(&self) -> SessionId {
+    pub(crate) fn id(&self) -> SessionId {
         self.session.id.clone()
     }
 
@@ -292,7 +293,26 @@ impl Chat {
     /// A turn, then, for as long as sub-agents it started are at work, one more turn for each of their
     /// reports. Cancelling stops them too; what they had done is kept in the conversation.
     pub async fn turn(&mut self, text: &str, cancel: CancellationToken) -> Result<TurnEnd> {
-        let mut end = self.send_with(text, cancel.clone()).await?;
+        let end = self.send_with(text, cancel.clone()).await?;
+        self.reports_after(end, cancel).await
+    }
+
+    /// The turn that goes on with one cut off: `prompt` is what the run journal knows, not something
+    /// the person typed.
+    pub(crate) async fn resume_turn(
+        &mut self,
+        prompt: &str,
+        cancel: CancellationToken,
+    ) -> Result<TurnEnd> {
+        let end = self.render(prompt, true, cancel.clone()).await?;
+        self.reports_after(end, cancel).await
+    }
+
+    async fn reports_after(
+        &mut self,
+        mut end: TurnEnd,
+        cancel: CancellationToken,
+    ) -> Result<TurnEnd> {
         while let Some(report) = self.next_report(&cancel).await {
             if cancel.is_cancelled() {
                 self.keep_hidden(&report).await?;
@@ -411,7 +431,8 @@ impl Chat {
     }
 
     pub(crate) async fn keep_hidden(&self, text: &str) -> Result<()> {
-        append(self.engine.store(), &self.id(), text.to_owned(), true).await
+        append(self.engine.store(), &self.id(), text.to_owned(), true).await?;
+        Ok(())
     }
 
     /// Un tour avec un jeton d'annulation donné.
@@ -555,9 +576,16 @@ impl Chat {
             self.expand(text).await
         };
         let text = expanded.unwrap_or_else(|| text.to_owned());
-        if !text.is_empty() {
-            append(&store, &rec.id, text.clone(), hidden).await?;
-        }
+        // The row this turn answers: the one just written, or, on a retry, the last one of the person.
+        let asked = if text.is_empty() {
+            let (rows, _) = store.last_messages(&rec.id, 100).await.map_err(cli_err)?;
+            rows.iter()
+                .rev()
+                .find(|m| m.role == Role::User)
+                .map_or(0, |m| m.id)
+        } else {
+            append(&store, &rec.id, text.clone(), hidden).await?
+        };
 
         // A code session works in a clone made before its first turn (or again after a pause).
         if let Some(code) = layer.code.get() {
@@ -572,6 +600,20 @@ impl Chat {
             }
         }
 
+        // Written down before anything acts, as on the server, so that a crash or a closed terminal in
+        // the middle is known for what it is.
+        let journal = layer.runs.get();
+        if let Some(runs) = journal {
+            let context = RunContext {
+                owner: store.session_owner(&rec.id).await.ok().flatten(),
+                profile: rec.profile.clone(),
+                model: rec.model.clone(),
+                plan_mode: layer.plan_modes.is_on(&rec.id.0),
+                process: None,
+            };
+            runs.begin(&rec.id.0, asked, true, &context).await;
+        }
+
         let (tx, mut rx) = mpsc::channel::<AgentEvent>(EVENT_BUFFER);
         let interaction = layer.interaction.clone();
         let run = layer
@@ -583,6 +625,14 @@ impl Chat {
             }
         };
         let (result, ()) = tokio::join!(run, drain);
+        if let Some(runs) = journal {
+            let how = match &result {
+                Ok(TurnOutcome::Completed { .. }) => RunEnd::Completed,
+                Ok(TurnOutcome::Interrupted { .. }) => RunEnd::Cancelled,
+                Err(_) => RunEnd::Failed,
+            };
+            runs.end(&rec.id.0, how).await;
+        }
 
         self.stopped_by = layer.budgets.hit(&rec.id.0);
         // Le titre vient du premier message, comme sur le serveur.
@@ -630,7 +680,7 @@ pub(crate) async fn append(
     id: &SessionId,
     content: String,
     hidden: bool,
-) -> Result<()> {
+) -> Result<i64> {
     let message = NewMessage {
         role: Role::User,
         content,
@@ -639,8 +689,8 @@ pub(crate) async fn append(
         interrupted: false,
         display_kind: hidden.then(|| "hidden".to_owned()),
     };
-    store.append_message(id, message).await.map_err(cli_err)?;
-    Ok(())
+    let row = store.append_message(id, message).await.map_err(cli_err)?;
+    Ok(row.id)
 }
 
 /// Ctrl-C while sub-agents work: a fan-out ends with what it has, a delegation just ends.

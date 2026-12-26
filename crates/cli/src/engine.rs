@@ -100,6 +100,11 @@ impl Engine {
         let mcp = connect_mcp(&config, DAEMON_WAIT).await;
         let state =
             AppState::build_with_local(store, config.clone(), home, tools, mcp, local).await;
+        // The turns run here are this process's own, and those of one that died are closed now.
+        if let Some(runs) = state.sessions.runs.get() {
+            runs.own(&config.data_dir);
+            runs.recover_gone(None).await;
+        }
         let timeout = Duration::from_secs(config.tools.approval_timeout_s.clamp(
             *neo_store::config::APPROVAL_TIMEOUT_RANGE.start(),
             *neo_store::config::APPROVAL_TIMEOUT_RANGE.end(),

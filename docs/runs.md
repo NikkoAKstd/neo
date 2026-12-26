@@ -4,7 +4,7 @@ A long turn can be cut off by a restart, an update or a crash. neo writes down e
 
 ## What is recorded
 
-For every turn of an agent on the server:
+For every turn of an agent, on the server or run by `neo` in the terminal or in an editor:
 
 - its state: `running`, `completed`, `failed`, `cancelled` (you stopped it), `interrupted` (the server stopped it), `needs_reconciliation`, `resumed`, `abandoned` or `superseded` (the conversation went on without it);
 - for every tool call: the tool, its state and a SHA-256 digest of its arguments. The arguments and results stay in the conversation, as before; **no secret and no payload is copied into the run journal**.
@@ -27,7 +27,20 @@ Before anything else starts, the server looks at the turns that were still runni
 
 ## Going on
 
-These are JSON-RPC methods of the WebSocket API. `session.resume` returns an `interrupted_run` object when a turn waits for you.
+In the web interface, a conversation whose last turn was cut off shows a card with its calls: say what happened to the unknown ones, then **Resume** or **Give up**.
+
+![A turn cut off by a restart: what is known of its calls, and what you can do](assets/screenshots/web/chat-interrupted.png)
+
+In a terminal (`neo --resume` and `neo --continue` say when a turn waits):
+
+| Command | Effect |
+|---|---|
+| `neo sessions runs <ID>` | the last turns of the conversation and their calls |
+| `neo sessions reconcile <ID> <CALL> --done` or `--not-done` (`--note` optional) | you say whether an unknown call took effect |
+| `neo sessions resume <ID>` | the agent goes on, in this terminal |
+| `neo sessions abandon <ID>` | nothing will be resumed |
+
+The same, as JSON-RPC methods of the WebSocket API. `session.resume` returns an `interrupted_run` object when a turn waits for you.
 
 | Method | Parameters | Effect |
 |---|---|---|
@@ -45,6 +58,10 @@ Resuming is an ordinary turn of the same conversation:
 - a call that you reported as done is refused if the agent asks for it again with the same arguments; a call that had succeeded before the cut is refused the first time, with an explanation;
 - it is refused if the conversation changed since the run stopped.
 
+## The terminal and the editor
+
+A turn run by `neo` itself is written like one of the server. While its process lives, nobody takes it over: it holds a lock in `run-owners/` of the data folder. Once the process is gone (closed terminal, crash, kill), the next `neo` command, or the server, closes the run as cut off. With a database shared by several machines, a turn is only closed by the machine that ran it.
+
 Scheduled and Kanban turns are recorded too but are not resumed by hand: their own scheduler decides to run them again.
 
 ## Guarantees and limits
@@ -53,7 +70,7 @@ Scheduled and Kanban turns are recorded too but are not resumed by hand: their o
 - The tool daemon is a separate process: a command may still be running there after the server is gone.
 - The refusal of repeated calls compares tool and arguments. The same effect obtained another way (another command, another path spelling) is not detected.
 - A tool that answers "error" may have partly acted; it is recorded as `failed`, as the model saw it.
-- Not recorded: `neo` in the terminal without a server, and models served by an external harness (`engine-*`), which run their own tool loop.
+- Not recorded: models served by an external harness (`engine-*`), which run their own tool loop.
 - Sub-agents are covered by their parent's call (`delegate_task`, `fan_out`); they keep [their own records](cli.md).
 - The last 50 runs of each conversation are kept, and they are deleted with it.
 

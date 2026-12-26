@@ -41,6 +41,7 @@ pub mod stream_in;
 pub mod studio;
 pub mod talk;
 pub mod term;
+pub mod turns;
 pub mod ui;
 pub mod update;
 pub mod util;

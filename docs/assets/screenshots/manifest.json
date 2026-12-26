@@ -372,6 +372,13 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/chat-interrupted": {
+      "file": "web/chat-interrupted.png",
+      "title": "Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
     "web/chat-approval-rule": {
       "file": "web/chat-approval-rule.png",
       "title": "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander",

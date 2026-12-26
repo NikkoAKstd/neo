@@ -90,6 +90,9 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo sessions list [-n N] [--all]` | recent sessions, in the machine's time (cron runs and board work excluded, as in the web interface; `--all`: archived ones included) |
 | `neo sessions show <ID> [-n N]` | a session's latest messages |
 | `neo sessions trace <ID> [TRACE] [--otlp]` | the [traces](tracing.md) of a session, or one of them as a tree |
+| `neo sessions runs <ID>` | the last turns and their calls; which one was [cut off](runs.md) |
+| `neo sessions reconcile <ID> <CALL> --done` \| `--not-done` | says whether a call of unknown outcome took effect |
+| `neo sessions resume <ID>` \| `abandon <ID>` | goes on with the turn that was cut off, or gives it up |
 | `neo sessions rename <ID> <title…>` | renames |
 | `neo sessions delete <ID> [-y]` | deletes (asks for confirmation without `-y`); also deletes the tools' workspace, on a best-effort basis |
 | `neo config path` / `show` | path and content of `config.yaml` (secrets live in `.env`) |

@@ -418,6 +418,13 @@ pub async fn run_chat(
     } else {
         Chat::start(engine.clone(), term, out, err.clone(), opts).await?
     };
+    if (args.resume.is_some() || args.continue_last) && !args.quiet {
+        if let Some(runs) = engine.state.sessions.runs.get() {
+            if let Some(line) = crate::turns::notice(runs, &chat.id().0).await {
+                put(&err, &format!("{line}\n"));
+            }
+        }
+    }
     let query = if args.retry {
         Some(retry_text(&chat).await?)
     } else {
@@ -711,6 +718,44 @@ async fn sessions(action: SessionsAction, term: Arc<dyn Terminal>, out: Sink) ->
             put(&out, &format!("deleted {}\n", rec.id.0));
             Ok(0)
         }
+        SessionsAction::Runs { session } => {
+            let (store, runs) = journal(&home)?;
+            let rec = find(&store, &session).await?;
+            crate::turns::list(&runs, &rec, &out).await
+        }
+        SessionsAction::Reconcile {
+            session,
+            step,
+            done,
+            not_done: _,
+            note,
+        } => {
+            let (store, runs) = journal(&home)?;
+            let rec = find(&store, &session).await?;
+            crate::turns::reconcile(&runs, &rec, step, done, note, &out).await
+        }
+        SessionsAction::Abandon { session } => {
+            let (store, runs) = journal(&home)?;
+            let rec = find(&store, &session).await?;
+            crate::turns::abandon(&runs, &rec, &out).await
+        }
+        SessionsAction::Resume { session } => {
+            let (engine, _) = Engine::open(&home, term.clone()).await?;
+            let engine = Arc::new(engine);
+            let rec = engine.resolve_session(&session).await?;
+            let opts = chat_opts(&ChatArgs::default());
+            let code = crate::turns::resume(
+                engine.clone(),
+                term,
+                out,
+                crate::render::stderr_sink(),
+                opts,
+                rec,
+            )
+            .await;
+            engine.shutdown().await;
+            code
+        }
         other => {
             // Lecture et renommage : la base suffit, pas besoin des démons.
             let (config, _) = neo_store::config::Config::load(&home)
@@ -750,6 +795,14 @@ async fn find(store: &Store, spec: &str) -> Result<neo_store::SessionRecord> {
             many.len()
         ))),
     }
+}
+
+/// The database and the journal of its turns, without the daemons.
+fn journal(home: &std::path::Path) -> Result<(Store, Arc<neo_server::runs::Runs>)> {
+    let config = neo_store::config::Config::load(home).map_err(cli_err)?;
+    let store = Store::open_configured(&config, home, neo_server::DB_FILE).map_err(cli_err)?;
+    let runs = crate::turns::journal(&store, &config.data_dir);
+    Ok((store, runs))
 }
 
 /// `neo sessions trace`: the traces of a session, or one of them as a tree.
@@ -964,6 +1017,12 @@ pub async fn sessions_store(action: SessionsAction, store: &Store, out: Sink) ->
             put(&out, &format!("{}  {title}\n", rec.id.0));
             Ok(0)
         }
-        SessionsAction::Delete { .. } => Err(CliError("internal: delete needs the engine".into())),
+        SessionsAction::Delete { .. }
+        | SessionsAction::Runs { .. }
+        | SessionsAction::Reconcile { .. }
+        | SessionsAction::Resume { .. }
+        | SessionsAction::Abandon { .. } => {
+            Err(CliError("internal: this command is handled above".into()))
+        }
     }
 }

@@ -170,6 +170,23 @@ const fakeApproval = () => async ({ context }) => {
   });
 };
 
+/** Le dernier tour coupé par un redémarrage, tel que `session.resume` le rend (données fictives). */
+const fakeInterrupted = () => async ({ context }) => {
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (!r.result?.resumed) return ws.send(m);
+      const step = (n, tool, status, read_only = false) => ({ step: n, call_id: `c${n}`, tool, status, read_only, note: null });
+      ws.send(JSON.stringify({ ...r, result: { ...r.result, interrupted_run: { run_id: "demo", status: "needs_reconciliation", resumable: true, steps: [
+        step(1, "read_file", "succeeded", true), step(2, "shell_exec", "unknown_outcome"), step(3, "write_file", "not_run"),
+      ] } } }));
+    });
+  });
+};
+
 /** Un bureau au travail : la démo n'a ni outils ni tours longs, la liste des tours en cours est donc écrite ici. */
 const fakeOffice = () => async ({ context }) => {
   const at = Date.now() / 1000;
@@ -732,6 +749,7 @@ export const WEB_SHOTS = [
       await page.locator(".changes-list .tsum-file", { hasText: "src/lock.rs" }).click();
       await page.waitForSelector(".changes-list .diff");
     }, settleMs: 600 },
+  { id: "web/chat-interrupted", title: "Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire", path: "/", waitFor: ".run-recovery", before: fakeInterrupted(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-approval-rule", title: "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander", path: "/", waitFor: ".approval-rule", before: fakeApproval(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-interview", title: "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer", path: "/", waitFor: ".interview-card", before: fakeInterview(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/interview-mobile", title: "La page d'une interview, sur téléphone : répondre à l'agent sans compte", path: INTERVIEW_LINK, waitFor: ".interview", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeInterviewPage(),

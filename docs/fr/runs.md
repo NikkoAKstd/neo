@@ -4,7 +4,7 @@ Un long tour peut être coupé par un redémarrage, une mise à jour ou une pann
 
 ## Ce qui est enregistré
 
-Pour chaque tour d'un agent sur le serveur :
+Pour chaque tour d'un agent, sur le serveur ou mené par `neo` dans le terminal ou dans un éditeur :
 
 - son état : `running`, `completed`, `failed`, `cancelled` (vous l'avez arrêté), `interrupted` (le serveur l'a arrêté), `needs_reconciliation`, `resumed`, `abandoned` ou `superseded` (la conversation a continué sans lui) ;
 - pour chaque appel d'outil : l'outil, son état et une empreinte SHA-256 de ses arguments. Les arguments et les résultats restent dans la conversation, comme avant ; **aucun secret ni aucune donnée n'est copié dans le journal d'exécution**.
@@ -27,7 +27,20 @@ Avant que quoi que ce soit ne démarre, le serveur examine les tours encore en c
 
 ## Reprendre
 
-Ce sont des méthodes JSON-RPC de l'API WebSocket. `session.resume` renvoie un objet `interrupted_run` quand un tour vous attend.
+Dans l'interface web, une conversation dont le dernier tour a été coupé montre une carte avec ses appels : dites ce qu'il en est des appels inconnus, puis **Reprendre** ou **Abandonner**.
+
+![Un tour coupé par un redémarrage : ce qu'on sait de ses appels, et ce qu'on peut en faire](../assets/screenshots/web/chat-interrupted.png)
+
+Dans un terminal (`neo --resume` et `neo --continue` signalent qu'un tour attend) :
+
+| Commande | Effet |
+|---|---|
+| `neo sessions runs <ID>` | les derniers tours de la conversation et leurs appels |
+| `neo sessions reconcile <ID> <APPEL> --done` ou `--not-done` (`--note` facultative) | vous dites si un appel inconnu a eu un effet |
+| `neo sessions resume <ID>` | l'agent reprend, dans ce terminal |
+| `neo sessions abandon <ID>` | rien ne sera repris |
+
+La même chose, en méthodes JSON-RPC de l'API WebSocket. `session.resume` renvoie un objet `interrupted_run` quand un tour vous attend.
 
 | Méthode | Paramètres | Effet |
 |---|---|---|
@@ -45,6 +58,10 @@ La reprise est un tour ordinaire de la même conversation :
 - un appel que vous avez déclaré fait est refusé si l'agent le redemande avec les mêmes arguments ; un appel qui avait réussi avant la coupure est refusé la première fois, avec une explication ;
 - elle est refusée si la conversation a changé depuis l'arrêt du run.
 
+## Le terminal et l'éditeur
+
+Un tour mené par `neo` lui-même est écrit comme un tour du serveur. Tant que son processus vit, personne ne le reprend à sa place : il tient un verrou dans `run-owners/` du dossier de données. Une fois le processus disparu (terminal fermé, plantage, `kill`), la commande `neo` suivante, ou le serveur, ferme le run comme interrompu. Avec une base partagée par plusieurs machines, un tour n'est fermé que par la machine qui le menait.
+
 Les tours planifiés et Kanban sont enregistrés aussi, mais ne se reprennent pas à la main : leur propre planificateur décide de les relancer.
 
 ## Garanties et limites
@@ -53,7 +70,7 @@ Les tours planifiés et Kanban sont enregistrés aussi, mais ne se reprennent pa
 - Le démon des outils est un processus séparé : une commande peut encore y tourner après la disparition du serveur.
 - Le refus des appels répétés compare l'outil et les arguments. Le même effet obtenu autrement (autre commande, autre écriture d'un chemin) n'est pas détecté.
 - Un outil qui répond « erreur » a pu agir en partie ; il est noté `failed`, comme le modèle l'a vu.
-- Non enregistrés : `neo` dans le terminal sans serveur, et les modèles servis par un harnais externe (`engine-*`), qui mènent leur propre boucle d'outils.
+- Non enregistrés : les modèles servis par un harnais externe (`engine-*`), qui mènent leur propre boucle d'outils.
 - Les sous-agents sont couverts par l'appel de leur parent (`delegate_task`, `fan_out`) ; ils gardent [leurs propres traces](cli.md).
 - Les 50 derniers runs de chaque conversation sont conservés, et supprimés avec elle.
 

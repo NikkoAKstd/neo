@@ -433,3 +433,40 @@ async fn recovering_twice_writes_nothing_twice() {
     let after = call(&mut c, 57, "session.resume", json!({"session_id": stored})).await;
     assert_eq!(before["result"]["messages"], after["result"]["messages"]);
 }
+
+/// A terminal or an editor writes its own runs: the server leaves them alone while that process
+/// lives, and closes them once it is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_turn_of_another_process_is_only_recovered_once_it_is_gone() {
+    let srv = start(vec![]).await;
+    let mut c = connect(&srv).await;
+    let (_, stored) = create(&mut c).await;
+    let store = srv.state.store.clone();
+    let folder = tempfile::tempdir().unwrap();
+
+    let terminal = Runs::new(store.clone(), Logger::stderr());
+    terminal.own(folder.path());
+    let context = neo_server::runs::RunContext::default();
+    terminal.begin(&stored, 1, true, &context).await.unwrap();
+
+    let server = Runs::new(store, Logger::stderr());
+    server.in_folder(folder.path());
+    let status = |runs: std::sync::Arc<Runs>, stored: String| async move {
+        runs.list(&stored, 1).await.unwrap()[0].0.status.as_str()
+    };
+    server.recover().await;
+    server.recover_gone(Some(&stored)).await;
+    assert_eq!(status(server.clone(), stored.clone()).await, "running");
+
+    // A folder that does not have the lock (another machine on the same database) says nothing.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let other = Runs::new(srv.state.store.clone(), Logger::stderr());
+    other.in_folder(elsewhere.path());
+    other.recover().await;
+    assert_eq!(status(other, stored.clone()).await, "running");
+
+    // The process is gone with its turn open: its lock is free.
+    drop(terminal);
+    server.recover_gone(Some(&stored)).await;
+    assert_eq!(status(server.clone(), stored.clone()).await, "interrupted");
+}

@@ -3,6 +3,8 @@
 //!
 //! The rules, all of which fail towards not running:
 //! - the server never calls a tool again by itself, and never resumes a run by itself;
+//! - a `neo` process that runs turns of its own holds a lock while it lives: its runs are not taken for
+//!   cut short until it is gone (see [`Runs::own`]);
 //! - a call is marked `dispatched`, durably, before its tool is invoked; no journal, no call;
 //! - a call dispatched and not finished is `unknown_outcome` (unless it only reads): the run cannot be
 //!   resumed until a person has said whether it happened;
@@ -10,7 +12,10 @@
 //!   approval cards (approvals remembered in memory are gone after a restart), plan mode restored.
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::fs::{File, TryLockError};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
 use neo_core::journal::{replay_safe, CallIntent, CallOutcome, RunJournal};
@@ -31,6 +36,8 @@ const HISTORY_ROWS: u32 = 500;
 pub const MAX_NOTE_BYTES: usize = 2000;
 /// Runs followed back along `resumed_from`.
 const MAX_CHAIN: usize = 8;
+/// The folder of the data directory where the processes that run turns of their own hold their lock.
+const PROCESSES: &str = "run-owners";
 
 const UNKNOWN_RESULT: &str = "error: outcome unknown. The server stopped while this call was \
      running: it may or may not have taken effect. Check the actual state before doing it again.";
@@ -55,6 +62,53 @@ pub struct RunContext {
     /// Plan mode was on: resuming turns it on again (it is not kept across a restart otherwise).
     #[serde(default)]
     pub plan_mode: bool,
+    /// The `neo` process that runs the turn, when it is not the server (a terminal, an editor).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<String>,
+}
+
+/// A process that runs turns of its own: its lock says it is still there.
+struct Process {
+    id: String,
+    folder: PathBuf,
+    /// Held locked as long as this process lives.
+    _lock: File,
+}
+
+impl Process {
+    fn new(data_dir: &Path) -> io::Result<Process> {
+        let folder = data_dir.join(PROCESSES);
+        std::fs::create_dir_all(&folder)?;
+        let id = new_run_id();
+        let lock = File::options()
+            .write(true)
+            .create_new(true)
+            .open(folder.join(&id))?;
+        lock.try_lock().map_err(|e| match e {
+            TryLockError::Error(e) => e,
+            TryLockError::WouldBlock => io::Error::from(io::ErrorKind::WouldBlock),
+        })?;
+        Ok(Process {
+            id,
+            folder,
+            _lock: lock,
+        })
+    }
+}
+
+/// Whether the process `id` of `data_dir` is gone. Unknown (no file: another machine sharing the
+/// database, or another data folder) counts as still there.
+fn gone(data_dir: &Path, id: &str) -> bool {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    let Ok(file) = File::options()
+        .write(true)
+        .open(data_dir.join(PROCESSES).join(id))
+    else {
+        return false;
+    };
+    file.try_lock().is_ok()
 }
 
 /// How a turn ended.
@@ -111,6 +165,9 @@ pub struct Runs {
     /// Resumes claimed whose turn has not begun.
     claimed: Mutex<HashMap<String, Guarded>>,
     log: Logger,
+    /// The data folder, where the locks of other processes are.
+    data_dir: OnceLock<PathBuf>,
+    process: OnceLock<Process>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -187,7 +244,32 @@ impl Runs {
             active: Mutex::new(HashMap::new()),
             claimed: Mutex::new(HashMap::new()),
             log,
+            data_dir: OnceLock::new(),
+            process: OnceLock::new(),
         })
+    }
+
+    /// Where the processes that run turns leave their locks.
+    pub fn in_folder(&self, data_dir: &Path) {
+        let _ = self.data_dir.set(data_dir.to_owned());
+    }
+
+    /// This process runs turns of its own (the terminal, an editor): the runs it writes are its own,
+    /// and nobody takes them for cut short while it lives. Without the lock they are written as the
+    /// server's, which only its next start looks at.
+    pub fn own(&self, data_dir: &Path) {
+        self.in_folder(data_dir);
+        if self.process.get().is_some() {
+            return;
+        }
+        match Process::new(data_dir) {
+            Ok(p) => {
+                let _ = self.process.set(p);
+            }
+            Err(e) => self
+                .log
+                .warn(&format!("runs: cannot lock {} ({e})", data_dir.display())),
+        }
     }
 
     /// A turn of `session` starts. Returns its run id.
@@ -200,13 +282,17 @@ impl Runs {
     ) -> Option<String> {
         let guarded = lock(&self.claimed).remove(session).unwrap_or_default();
         let id = new_run_id();
+        let context = RunContext {
+            process: self.process.get().map(|p| p.id.clone()),
+            ..context.clone()
+        };
         let written = self
             .store
             .run_begin(NewRun {
                 id: id.clone(),
                 session: SessionId(session.to_owned()),
                 resumable,
-                context: serde_json::to_string(context).unwrap_or_default(),
+                context: serde_json::to_string(&context).unwrap_or_default(),
                 user_row_id,
                 resumed_from: (!guarded.from.is_empty()).then(|| guarded.from.clone()),
             })
@@ -284,10 +370,21 @@ impl Runs {
         Ok(rows.last().map(|r| r.id))
     }
 
-    /// At the start of the server, before any turn: the runs a previous one left `running`. Writes
-    /// the results their calls are missing, so that the conversation says what is known, and resumes
-    /// nothing. Returns how many need a person to reconcile them.
+    /// At the start of the server, before any turn: the runs left `running` by a previous server, or
+    /// by a `neo` process that is gone. Writes the results their calls are missing, so that the
+    /// conversation says what is known, and resumes nothing. Returns how many need a person to
+    /// reconcile them.
     pub async fn recover(&self) -> usize {
+        self.recover_where(None, true).await
+    }
+
+    /// The runs of `neo` processes that are gone, at any time and only theirs: a run of the server
+    /// may be going on. `session`: those of one conversation.
+    pub async fn recover_gone(&self, session: Option<&str>) -> usize {
+        self.recover_where(session, false).await
+    }
+
+    async fn recover_where(&self, session: Option<&str>, servers: bool) -> usize {
         let left = match self.store.runs_left_running().await {
             Ok(left) => left,
             Err(e) => {
@@ -298,20 +395,36 @@ impl Runs {
         };
         let (mut total, mut unknown) = (0usize, 0usize);
         for run in left {
+            if session.is_some_and(|s| s != run.session_id) {
+                continue;
+            }
+            let context: RunContext = serde_json::from_str(&run.context).unwrap_or_default();
+            let ours = match &context.process {
+                None => servers,
+                Some(id) => self.data_dir.get().is_some_and(|d| gone(d, id)),
+            };
+            if !ours {
+                continue;
+            }
             match self.recover_one(&run).await {
                 Ok(RunStatus::Completed) => {}
                 Ok(status) => {
                     total += 1;
                     unknown += usize::from(status == RunStatus::NeedsReconciliation);
                 }
-                Err(e) => self
-                    .log
-                    .warn(&format!("runs: cannot recover run {} ({e})", run.id)),
+                Err(e) => {
+                    self.log
+                        .warn(&format!("runs: cannot recover run {} ({e})", run.id));
+                    continue;
+                }
+            }
+            if let (Some(id), Some(dir)) = (&context.process, self.data_dir.get()) {
+                let _ = std::fs::remove_file(dir.join(PROCESSES).join(id));
             }
         }
         if total > 0 {
             self.log.info(&format!(
-                "runs: {total} turn(s) cut short by the previous stop, {unknown} with a call of \
+                "runs: {total} turn(s) cut short by a previous stop, {unknown} with a call of \
                  unknown outcome; nothing is resumed by itself"
             ));
         }
@@ -589,6 +702,18 @@ impl Runs {
 
     fn active_run(&self, session: &str) -> Option<Option<String>> {
         lock(&self.active).get(session).map(|a| a.id.clone())
+    }
+}
+
+impl Drop for Runs {
+    fn drop(&mut self) {
+        // A clean exit leaves no lock behind. A turn still open keeps it: the file is what says, to
+        // whoever looks next, that its process is gone.
+        if lock(&self.active).is_empty() {
+            if let Some(p) = self.process.get() {
+                let _ = std::fs::remove_file(p.folder.join(&p.id));
+            }
+        }
     }
 }
 

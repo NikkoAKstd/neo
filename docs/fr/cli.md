@@ -84,6 +84,9 @@ Quand un tour échoue sur une panne **passagère** (réseau coupé, délai dépa
 | `neo sessions list [-n N] [--all]` | sessions récentes, à l'heure de la machine (runs cron et travaux du tableau exclus, comme dans la WebUI ; `--all` : archivées comprises) |
 | `neo sessions show <ID> [-n N]` | derniers messages d'une session |
 | `neo sessions trace <ID> [TRACE] [--otlp]` | les [traces](tracing.md) d'une session, ou l'une d'elles en arbre |
+| `neo sessions runs <ID>` | les derniers tours et leurs appels ; lequel a été [coupé](runs.md) |
+| `neo sessions reconcile <ID> <APPEL> --done` \| `--not-done` | dit si un appel au résultat inconnu a eu un effet |
+| `neo sessions resume <ID>` \| `abandon <ID>` | reprend le tour coupé, ou l'abandonne |
 | `neo sessions rename <ID> <titre…>` | renomme |
 | `neo sessions delete <ID> [-y]` | supprime (demande confirmation sans `-y`) ; supprime aussi l'espace de travail des outils, au mieux |
 | `neo config path` / `show` | chemin et contenu de `config.yaml` (les secrets vivent dans `.env`) |

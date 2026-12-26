@@ -63,7 +63,10 @@ pub(crate) fn view(run: &RunRecord, steps: &[StepRecord]) -> Value {
 
 /// The last run of `session` when it was cut short and waits for a person (`session.resume`).
 pub(super) async fn waiting(layer: &SessionLayer, session: &str) -> Option<Value> {
-    let (run, steps) = layer.runs.get()?.list(session, 1).await.ok()?.pop()?;
+    let runs = layer.runs.get()?;
+    // A terminal or an editor may have gone in the middle of a turn since the server started.
+    runs.recover_gone(Some(session)).await;
+    let (run, steps) = runs.list(session, 1).await.ok()?.pop()?;
     (run.resumable
         && matches!(
             run.status,

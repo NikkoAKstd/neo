@@ -1201,6 +1201,7 @@ struct Journal {
 impl Journal {
     fn attach(store: &Store, config: &Config, agent: Agent) -> (Journal, Agent) {
         let runs = crate::runs::Runs::new(store.clone(), Logger::stderr());
+        runs.in_folder(&config.data_dir);
         let export = crate::telemetry::Telemetry::start(config, config.data_dir.clone());
         let tracing = crate::tracing::Tracing::new(store.clone(), config, export);
         let mut agent = agent.with_run_journal(runs.clone());

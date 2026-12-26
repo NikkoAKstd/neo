@@ -1,3 +1,4 @@
+import { interruptedRun, type InterruptedRun } from "./interrupted";
 import { addDelta, mergeCompare, readCompare, type Compare } from "./compare";
 import { fanActive, readRun, type FanRun } from "./fanOut";
 import { tr } from "@/lib/i18n";
@@ -122,6 +123,8 @@ export type ConvState = {
   fanRun?: FanRun | null;
   /** Une question posée à plusieurs modèles, en attente du choix d'une réponse (voir compare.ts). */
   compare?: Compare | null;
+  /** Le dernier tour, coupé avant la fin, tant que la personne n'en a rien fait (voir interrupted.ts). */
+  interrupted?: InterruptedRun | null;
   /** Mode d'approbation : "manual" | "smart" | "off" | "bypass". Modifiable via /model ou config.set. */
   approvalMode?: string;
   /** Niveau d'effort de raisonnement : "" (automatique) | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max". Modifiable. */
@@ -248,7 +251,8 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
   const p = obj(e.payload);
   switch (e.type) {
     case "message.start":
-      return { ...s, running: true, status: "" };
+      // Une conversation qui repart n'attend plus rien d'un tour coupé.
+      return { ...s, running: true, status: "", interrupted: null };
     case "message.delta": {
       const text = str(p.text);
       if (!text) return s;
@@ -720,7 +724,7 @@ export class Conversation {
       nextId,
     };
     state = applyInfo(state, obj(r.info));
-    state = { ...state, running: r.running === true };
+    state = { ...state, running: r.running === true, interrupted: interruptedRun(r.interrupted_run) };
     const inflight = obj(r.inflight);
     const unseen = r.running === true ? unseenInflight(str(inflight.assistant), items) : "";
     if (unseen) {
@@ -807,7 +811,7 @@ export class Conversation {
     // La session visée est celle de l'envoi : si la personne ouvre une autre conversation entre-temps, le message (et
     // son éventuelle erreur) ne se retrouve pas dans celle-ci.
     const liveId = await this.ensure();
-    if (this.state.liveId === liveId) this.set(push({ ...this.state, running: true }, (id) => ({ kind: "user", id, text: trimmed })));
+    if (this.state.liveId === liveId) this.set(push({ ...this.state, running: true, interrupted: null }, (id) => ({ kind: "user", id, text: trimmed })));
     try {
       await this.gw.call("prompt.submit", { session_id: liveId, text: trimmed });
       return true;
@@ -1001,6 +1005,46 @@ export class Conversation {
     const r = await this.gw.call<LearnResult>("session.learn", { session_id: liveId });
     if (this.state.storedId && this.state.storedId === storedId) await this.resume(this.state.storedId, this.state.title);
     return learnSummary(r);
+  }
+
+  /** La personne a vérifié un appel au résultat inconnu : il a eu lieu, ou non. */
+  async reconcileRun(step: number, happened: boolean): Promise<void> {
+    const { liveId, interrupted: run } = this.state;
+    if (!liveId || !run) return;
+    try {
+      await this.gw.call("run.reconcile", { session_id: liveId, run_id: run.run_id, step, happened });
+      const r = await this.gw.call<{ runs?: unknown[] }>("run.list", { session_id: liveId });
+      if (this.state.liveId === liveId) this.set({ ...this.state, interrupted: interruptedRun(r.runs?.[0]) });
+    } catch (e) {
+      this.note(tr("Réponse refusée : {0}", rpcMessage(e)), "error");
+    }
+  }
+
+  /** Reprend le tour coupé : un tour ordinaire de la conversation, avec les mêmes demandes d'accord. */
+  async resumeRun(): Promise<void> {
+    const { liveId, interrupted: run } = this.state;
+    if (!liveId || !run) return;
+    this.set({ ...this.state, running: true, interrupted: null });
+    try {
+      await this.gw.call("run.resume", { session_id: liveId, run_id: run.run_id });
+    } catch (e) {
+      if (this.state.liveId !== liveId) return;
+      this.set({ ...this.state, running: false, interrupted: run });
+      this.note(tr("Reprise refusée : {0}", rpcMessage(e)), "error");
+    }
+  }
+
+  async abandonRun(): Promise<void> {
+    const { liveId, interrupted: run } = this.state;
+    if (!liveId || !run) return;
+    this.set({ ...this.state, interrupted: null });
+    try {
+      await this.gw.call("run.abandon", { session_id: liveId, run_id: run.run_id });
+    } catch (e) {
+      if (this.state.liveId !== liveId) return;
+      this.set({ ...this.state, interrupted: run });
+      this.note(tr("Réponse refusée : {0}", rpcMessage(e)), "error");
+    }
   }
 
   /** Réponse à une carte d'approbation (`once` | `session` | `always` | `deny`, ou `rule` : accepter et ne plus demander). */
