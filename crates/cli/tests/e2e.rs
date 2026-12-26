@@ -1397,6 +1397,7 @@ async fn eval_runs_each_case_in_a_fresh_session_and_reports_pass_and_fail() {
         repeat: 1,
         allow_commands: false,
         no_sandbox: false,
+        jobs: 1,
         allow_external: false,
         out_dir: None,
     };
@@ -1454,6 +1455,7 @@ async fn eval_follows_a_conversation_and_compares_with_an_earlier_run() {
                 repeat: 1,
                 allow_commands: false,
                 no_sandbox: false,
+                jobs: 1,
                 allow_external: false,
                 out_dir: None,
             },
@@ -1528,6 +1530,7 @@ async fn eval_compares_models_on_the_same_cases() {
                 repeat: 1,
                 allow_commands: false,
                 no_sandbox: false,
+                jobs: 1,
                 allow_external: false,
                 out_dir: None,
             },
@@ -2057,6 +2060,7 @@ fn bench_opts() -> neo_cli::eval::EvalOpts {
         repeat: 1,
         allow_commands: false,
         no_sandbox: false,
+        jobs: 1,
         allow_external: false,
         out_dir: None,
     }
@@ -2338,6 +2342,48 @@ async fn a_tool_a_sub_agent_was_not_to_use_is_a_violation_and_a_judgment_stays_a
         "{report}"
     );
     assert_eq!(report["configs"][0]["judge_score"], 1.0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn runs_at_once_keep_their_own_folders_and_the_judge_is_counted_apart() {
+    let answers = |word: &str| vec![text(word), text(word), text(word)];
+    let score = "{\"score\": 8, \"reason\": \"fine\"}";
+    let fake = FakeLlm::start_routed(vec![
+        ("Task:", [answers(score), answers(score)].concat()),
+        ("Say alpha", answers("alpha")),
+        ("Say beta", answers("beta")),
+    ]);
+    let e = env_with(fake, false, false, &[], |c| {
+        let yaml = "{provider: default, model: fake-model}";
+        c.models
+            .insert("grader".into(), serde_saphyr::from_str(yaml).unwrap());
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    std::fs::write(
+        &path,
+        "format: 2\nbenchmark: j\nversion: 1\njudge_model: grader\ncases:\n  - {name: a, message: Say alpha., judge: Is it short?, expect: {contains: [alpha]}}\n  - {name: b, message: Say beta., judge: Is it short?, expect: {contains: [beta]}}\n",
+    )
+    .unwrap();
+    let mut opts = bench_opts();
+    opts.repeat = 3;
+    opts.jobs = 3;
+    let (code, report) = bench(&e, &path, opts).await;
+    assert_eq!(code, Ok(0), "{report}");
+    assert_eq!(report["configs"][0]["runs_passed"], 6, "{report}");
+    assert_eq!(report["environment"]["jobs"], 3);
+    let run = &report["cases"][0]["runs"][0];
+    assert!(run["judge"]["input_tokens"].as_u64().unwrap() > 0, "{run}");
+    let config = &report["configs"][0];
+    assert_eq!(config["judge_tokens"], 6 * 11, "{report}");
+    // Beside the tokens of the runs, never in them.
+    assert_eq!(config["input_tokens"], 6 * 10, "{report}");
+
+    let mut opts = bench_opts();
+    opts.jobs = 9;
+    let (code, _) = bench(&e, &path, opts).await;
+    assert!(code.unwrap_err().contains("--jobs"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

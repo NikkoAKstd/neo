@@ -88,6 +88,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             repeat,
             allow_commands,
             no_sandbox,
+            jobs,
             allow_external,
             out_dir,
         }) => {
@@ -105,6 +106,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
                     repeat,
                     allow_commands,
                     no_sandbox,
+                    jobs,
                     allow_external,
                     out_dir,
                 },

@@ -161,6 +161,20 @@ pub trait TurnRunner: Send + Sync {
         Box::pin(async { Err("completions are not available".to_owned()) })
     }
 
+    /// [`TurnRunner::complete_text`] with what the call took.
+    fn complete_text_counted<'a>(
+        &'a self,
+        model: &'a str,
+        messages: Vec<neo_core::llm::ChatMessage>,
+    ) -> BoxFuture<'a, Result<(String, neo_core::TurnUsage), String>> {
+        Box::pin(async move {
+            Ok((
+                self.complete_text(model, messages).await?,
+                Default::default(),
+            ))
+        })
+    }
+
     /// [`TurnRunner::complete_text`] whose fallbacks are limited to the declared models in
     /// `allowed` (`None`: all of them).
     fn complete_text_limited<'a>(
@@ -261,6 +275,18 @@ impl TurnRunner for Agent {
             host: None,
         };
         Some(Box::pin(async move { tool.call(ctx, args).await }))
+    }
+
+    fn complete_text_counted<'a>(
+        &'a self,
+        model: &'a str,
+        messages: Vec<neo_core::llm::ChatMessage>,
+    ) -> BoxFuture<'a, Result<(String, neo_core::TurnUsage), String>> {
+        Box::pin(async move {
+            Agent::complete_text_counted(self, model, messages)
+                .await
+                .map_err(|e| e.to_string())
+        })
     }
 
     fn complete_text<'a>(

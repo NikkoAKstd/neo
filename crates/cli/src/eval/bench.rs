@@ -7,6 +7,7 @@
 //! so they are off until `--allow-commands`; they are then confined to the folders of the run, without
 //! network ([`neo_tools::sandbox`]), unless `--no-sandbox`.
 
+use futures::StreamExt;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -34,6 +35,8 @@ use crate::render::{put, Sink};
 use crate::term::Terminal;
 use crate::{CliError, Result};
 
+/// Runs at work at the same time, at most.
+const MAX_JOBS: u32 = 8;
 const MAX_REPEAT: u32 = 20;
 const MAX_FIXTURES: usize = 2000;
 const MAX_FIXTURE_BYTES: u64 = 20 * 1024 * 1024;
@@ -733,8 +736,6 @@ impl Bench<'_> {
             engine.shutdown().await;
         }
         drop(lent);
-        // The isolated engine pointed the catalog of models at its own folder.
-        neo_core::model_catalog::use_home(&self.user.home);
         let folder = (!case.external && self.opts.keep).then(|| {
             // Kept on request: the folder outlives this function.
             let kept = scratch.keep();
@@ -779,18 +780,40 @@ impl Bench<'_> {
             .collect();
         let answer = tokio::time::timeout(
             Duration::from_secs(120),
-            engine.state.sessions.agent.complete_text(&model, messages),
+            engine
+                .state
+                .sessions
+                .agent
+                .complete_text_counted(&model, messages),
         )
         .await;
+        let mut used = neo_core::TurnUsage::default();
         let read = match answer {
-            Ok(Ok(text)) => judgment(&text),
+            Ok(Ok((text, spent))) => {
+                used = spent;
+                judgment(&text)
+            }
             Ok(Err(e)) => Err(e.to_string()),
             Err(_) => Err("no answer in time".to_owned()),
         };
-        match read {
+        // What the judge took is beside the cost of the run, never in it: it is not what is compared.
+        let spent = Spent {
+            input: used.prompt.into(),
+            output: used.completion.into(),
+            cached: used.cached.into(),
+            cost_nusd: used.cost_nusd,
+        };
+        let mut out = match read {
             Ok((score, reason)) => json!({"model": model, "score": score, "reason": reason}),
             Err(e) => json!({"model": model, "error": e}),
-        }
+        };
+        out["input_tokens"] = json!(spent.input);
+        out["output_tokens"] = json!(spent.output);
+        out["cost_usd"] = json!(neo_store::ledger_usd(
+            engine.config.model_price(&model),
+            &spent
+        ));
+        out
     }
 }
 
@@ -967,6 +990,10 @@ fn case_record(case: &str, setup: &Setup, runs: &[Attempt]) -> Value {
     })
 }
 
+fn judged<'a>(runs: &'a [&Attempt]) -> impl Iterator<Item = &'a Value> {
+    runs.iter().filter_map(|a| a.judgment.as_ref())
+}
+
 /// The measures of one configuration over every run.
 fn config_record(setup: &Setup, cases: &[&[Attempt]]) -> Value {
     let runs: Vec<&Attempt> = cases.iter().flat_map(|c| c.iter()).collect();
@@ -1001,6 +1028,14 @@ fn config_record(setup: &Setup, cases: &[&[Attempt]]) -> Value {
         "output_tokens": sum(&|a| a.used.output),
         "cost_usd": runs.iter().try_fold(0.0, |s, a| a.usd.map(|v| s + v)),
         "judge_score": (!scores.is_empty()).then(|| scores.iter().sum::<f64>() / scores.len() as f64),
+        "judge_tokens": (judged(&runs).next().is_some()).then(|| {
+            judged(&runs)
+                .map(|j| j["input_tokens"].as_u64().unwrap_or(0) + j["output_tokens"].as_u64().unwrap_or(0))
+                .sum::<u64>()
+        }),
+        "judge_cost_usd": (judged(&runs).next().is_some())
+            .then(|| judged(&runs).try_fold(0.0, |s, j| j["cost_usd"].as_f64().map(|v| s + v)))
+            .flatten(),
     })
 }
 
@@ -1109,7 +1144,15 @@ fn summary(report: &Value, markdown: bool) -> String {
         .iter()
         .filter_map(|c| {
             let score = c["judge_score"].as_f64()?;
-            Some(format!("- {}: {score:.2}\n", text(&c["name"])))
+            let paid = match c["judge_tokens"].as_u64() {
+                Some(n) => format!(
+                    " (the judge took {} tokens, {}, not counted above)",
+                    tokens(n),
+                    cost(c["judge_cost_usd"].as_f64())
+                ),
+                None => String::new(),
+            };
+            Some(format!("- {}: {score:.2}{paid}\n", text(&c["name"])))
         })
         .collect();
     if !judged.is_empty() {
@@ -1162,6 +1205,9 @@ pub(super) async fn run(
 ) -> Result<u8> {
     if !(1..=MAX_REPEAT).contains(&opts.repeat) {
         return Err(CliError(format!("--repeat is between 1 and {MAX_REPEAT}")));
+    }
+    if !(1..=MAX_JOBS).contains(&opts.jobs) {
+        return Err(CliError(format!("--jobs is between 1 and {MAX_JOBS}")));
     }
     let chosen: Vec<&Case> = file
         .cases
@@ -1241,11 +1287,21 @@ pub(super) async fn run(
         term,
     };
     let mut done: Vec<Vec<Vec<Attempt>>> = setups.iter().map(|_| Vec::new()).collect();
+    let bench = &bench;
     for (case, start) in cases.iter().zip(&starts) {
+        // The runs of an external case use your one setup: one at a time. Those of one case on every
+        // configuration may be at work together, each in a data folder of its own.
+        let jobs = if case.external { 1 } else { opts.jobs as usize };
+        let planned = setups
+            .iter()
+            .flat_map(|setup| (0..opts.repeat).map(move |_| setup));
+        let mut finished =
+            futures::stream::iter(planned.map(|setup| bench.attempt(case, setup, start)))
+                .buffered(jobs);
         for (setup, results) in setups.iter().zip(&mut done) {
             let mut runs = Vec::new();
             for _ in 0..opts.repeat {
-                runs.push(bench.attempt(case, setup, start).await);
+                runs.extend(finished.next().await);
             }
             if !opts.json {
                 let passed = runs.iter().filter(|a| a.passed()).count();
@@ -1263,6 +1319,8 @@ pub(super) async fn run(
             results.push(runs);
         }
     }
+    // The isolated engines pointed the catalog of models at their own folders.
+    neo_core::model_catalog::use_home(&engine.home);
 
     let mut records = Vec::new();
     for (i, case) in cases.iter().enumerate() {
@@ -1291,6 +1349,7 @@ pub(super) async fn run(
             "arch": std::env::consts::ARCH,
             "date": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             "repeat": opts.repeat,
+            "jobs": opts.jobs,
             "allow_commands": opts.allow_commands,
             "sandbox": opts.allow_commands && !opts.no_sandbox,
             "allow_external": opts.allow_external,

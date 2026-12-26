@@ -235,6 +235,8 @@ pub struct EvalOpts {
     pub against: Option<String>,
     /// The next four need `format: 2`.
     pub repeat: u32,
+    /// Runs at work at the same time.
+    pub jobs: u32,
     pub allow_commands: bool,
     pub no_sandbox: bool,
     pub allow_external: bool,

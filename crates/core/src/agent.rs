@@ -1379,6 +1379,24 @@ impl Agent {
         messages: Vec<ChatMessage>,
         allowed: Option<&[String]>,
     ) -> Result<String, LlmError> {
+        Ok(self.complete_counted(model, messages, allowed).await?.0)
+    }
+
+    /// [`Agent::complete_text`] with what the call took: a caller that keeps its own count.
+    pub async fn complete_text_counted(
+        &self,
+        model: &str,
+        messages: Vec<ChatMessage>,
+    ) -> Result<(String, TurnUsage), LlmError> {
+        self.complete_counted(model, messages, None).await
+    }
+
+    async fn complete_counted(
+        &self,
+        model: &str,
+        messages: Vec<ChatMessage>,
+        allowed: Option<&[String]>,
+    ) -> Result<(String, TurnUsage), LlmError> {
         let _permit = match &self.llm_gate {
             None => None,
             Some(gate) => gate.clone().acquire_owned().await.ok(),
@@ -1401,12 +1419,26 @@ impl Agent {
             )
             .await?;
         let mut out = String::new();
+        let mut used = TurnUsage::default();
         while let Some(chunk) = stream.next().await {
-            if let LlmChunk::ContentDelta(d) = chunk? {
-                out.push_str(&d);
+            match chunk? {
+                LlmChunk::ContentDelta(d) => out.push_str(&d),
+                LlmChunk::Usage {
+                    prompt,
+                    completion,
+                    cost_nusd,
+                    cached,
+                } => {
+                    used.prompt = used.prompt.saturating_add(prompt);
+                    used.completion = used.completion.saturating_add(completion);
+                    used.cost_nusd = used.cost_nusd.saturating_add(cost_nusd);
+                    used.cached = used.cached.saturating_add(cached);
+                    used.calls += 1;
+                }
+                _ => {}
             }
         }
-        Ok(out)
+        Ok((out, used))
     }
 
     /// One plain answer of `model` and of it alone (no tool, no fallback), its text sent to `deltas`

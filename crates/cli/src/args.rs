@@ -287,6 +287,9 @@ pub enum Command {
         /// Benchmark: run each case this many times, to see what varies (1 to 20).
         #[arg(long, value_name = "N", default_value_t = 1)]
         repeat: u32,
+        /// Benchmark: run up to this many at once (1 to 8). Durations then include the wait on each other.
+        #[arg(long, value_name = "N", default_value_t = 1)]
+        jobs: u32,
         /// Benchmark: let the agent and the validators run commands on this machine. They are kept to
         /// the case's folder, without network (Linux).
         #[arg(long)]

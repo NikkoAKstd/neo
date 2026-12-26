@@ -104,5 +104,5 @@ What still varies from one run to the next:
 - 200 cases, 8 configurations, 20 MB of fixtures per case; a file check reads 4 MB at most.
 - Sub-agents work in the folder of the run, without git worktrees.
 - The tool calls and repeated side effects listed are those of the conversation itself; what sub-agents called is in the trace.
-- The tokens and cost of the judge are not counted.
-- Cases run one after the other.
+- The tokens and cost of the judge are reported beside those of the runs (`judge_tokens`, `judge_cost_usd`), never added to them.
+- Runs happen one at a time. `--jobs N` (up to 8) runs the runs of a case, on every configuration, at once: each in its own folder. It is faster, but durations then include the wait on each other and on your provider's rate limit: compare durations with `--jobs 1`. External cases always run one at a time.

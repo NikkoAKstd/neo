@@ -104,5 +104,5 @@ Ce qui varie quand même d'un essai à l'autre :
 - 200 cas, 8 configurations, 20 Mo de fixtures par cas ; une vérification de fichier lit 4 Mo au plus.
 - Les sous-agents travaillent dans le dossier de l'essai, sans worktrees git.
 - Les appels d'outils et les répétitions listés sont ceux de la conversation elle-même ; ce que les sous-agents ont appelé est dans la trace.
-- Les tokens et le coût du juge ne sont pas comptés.
-- Les cas s'exécutent l'un après l'autre.
+- Les tokens et le coût du juge sont donnés à côté de ceux des essais (`judge_tokens`, `judge_cost_usd`), jamais ajoutés.
+- Les essais se font un par un. `--jobs N` (8 au plus) lance ensemble ceux d'un cas, sur toutes les configurations, chacun dans son dossier. C'est plus rapide, mais les durées comprennent alors l'attente des uns sur les autres et sur la limite de débit de votre fournisseur : comparez les durées avec `--jobs 1`. Les cas externes passent toujours un par un.
