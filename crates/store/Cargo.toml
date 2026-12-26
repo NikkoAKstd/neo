@@ -11,7 +11,7 @@ async-trait = "0.1.92"
 base64 = "0.22"
 libc = "0.2"
 ring = "0.17"
-neo-core = { version = "1.13.0", path = "../core", package = "neo-core" }
+neo-core = { version = "1.16.0-rc.11", path = "../core", package = "neo-core" }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = "3.1.0"
