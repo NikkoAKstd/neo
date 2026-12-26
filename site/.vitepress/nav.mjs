@@ -22,6 +22,7 @@ const GROUPS = [
     ["oracle", "Oracle", "Oracle"],
     ["workflows", "Workflows", "Workflows"],
     ["benchmarks", "Benchmarks", "Bancs d'essai"],
+    ["code-intelligence", "Code intelligence", "Intelligence de code"],
     ["runs", "Interrupted turns", "Tours interrompus"],
     ["tracing", "Tracing", "Traçage"],
     ["documents", "Your documents", "Vos documents"],

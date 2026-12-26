@@ -117,6 +117,14 @@ impl Workspace {
     ) -> Result<SearchOut, FsError> {
         Err(FsError::Unsupported)
     }
+    pub fn walk_sources(
+        &self,
+        _p: &str,
+        _s: &Stop,
+        _visit: &mut crate::intel::Visit<'_>,
+    ) -> Result<bool, FsError> {
+        Err(FsError::Unsupported)
+    }
     pub fn search_with(
         &self,
         _p: &str,

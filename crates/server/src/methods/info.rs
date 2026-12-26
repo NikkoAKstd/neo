@@ -20,8 +20,8 @@ fn tools_info(tools_json: &str) -> Value {
     let mut map = serde_json::Map::new();
     for name in names {
         let category = match name.as_str() {
-            "read_file" | "list_dir" | "search_files" | "write_file" | "patch_file"
-            | "checkpoint" => "file",
+            "read_file" | "list_dir" | "search_files" | "code_intel" | "write_file"
+            | "patch_file" | "checkpoint" => "file",
             "shell_exec" | "process" => "terminal",
             "web_search" | "web_fetch" | "web_extract" | "x_search" | "browser" => "web",
             "computer" => "computer",

@@ -106,6 +106,7 @@ pub const TOOLSETS: [(&str, &[&str]); 14] = [
             "read_file",
             "list_dir",
             "search_files",
+            "code_intel",
             "write_file",
             "patch_file",
             "checkpoint",

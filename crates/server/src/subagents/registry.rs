@@ -240,13 +240,17 @@ pub struct TaskSpec {
 
 /// The tools of a child toolset (the names upstream's `delegate_task` uses).
 pub const CHILD_TOOLSETS: [(&str, &[&str]); 5] = [
-    ("read", &["read_file", "list_dir", "search_files"]),
+    (
+        "read",
+        &["read_file", "list_dir", "search_files", "code_intel"],
+    ),
     (
         "file",
         &[
             "read_file",
             "list_dir",
             "search_files",
+            "code_intel",
             "write_file",
             "patch_file",
         ],

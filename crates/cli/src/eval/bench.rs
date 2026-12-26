@@ -391,6 +391,9 @@ fn isolated_config(user: &Config, home: &Path, setup: &Setup) -> Config {
     c.delegation.workflow.enabled = setup.workflow;
     c.compression = user.compression;
     c.tools.shell.timeout_s = user.tools.shell.timeout_s;
+    // So that configurations can be compared with and without it. Never its language server, which may run
+    // code of the fixtures.
+    c.tools.code_intel.enabled = user.tools.code_intel.enabled;
     // No search engine: an unknown provider offers none.
     c.web.search.provider = "none".to_owned();
     c.web.search.fallbacks.clear();

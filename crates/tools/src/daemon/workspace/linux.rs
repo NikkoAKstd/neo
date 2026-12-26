@@ -19,11 +19,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use neo_core::profile_policy::RootGrant;
 use neo_core::roots::{self, RootMode, RootSpec, Virtual};
 use neo_core::sensitive;
 
 use crate::client::{CODE_WORKSPACE_PREFIX, ENV_WORKSPACE_PREFIX};
+use crate::intel::{Stamp, Visit};
 
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags, ResolveFlags};
@@ -37,6 +39,9 @@ use super::{
     SearchOut, SearchSpec, Stop, CONTEXT_MAX, DIR_ENTRIES_MAX, PATCH_FILE_MAX, PATTERN_MAX,
     READ_MAX, SEARCH_BYTES_MAX, SEARCH_FILES_MAX, SEARCH_FILE_MAX, SEARCH_HITS_MAX, WALK_MAX_DEPTH,
 };
+
+/// Bytes of an ignore file read by the walk of the code index.
+const IGNORE_FILE_MAX: u64 = 64 * 1024;
 
 const RESOLVE: ResolveFlags = ResolveFlags::BENEATH
     .union(ResolveFlags::NO_MAGICLINKS)
@@ -1504,6 +1509,56 @@ impl Workspace {
         )
     }
 
+    /// The files under `path`, for the code index: the rules of `.gitignore` and `.ignore` honoured (those of
+    /// the folders above too), `.git`, `node_modules` and cargo target folders left out, no link followed, and
+    /// the refusals of a search. `true`: the walk was cut.
+    pub fn walk_sources(
+        &self,
+        path: &str,
+        stop: &Stop,
+        visit: &mut Visit<'_>,
+    ) -> Result<bool, FsError> {
+        stop.check()?;
+        let comps = normalize(path)?;
+        self.guard(&comps)?;
+        let mut walk = SourceWalk {
+            host: self.host.is_some(),
+            stop,
+            visit,
+            ignores: Vec::new(),
+            entries: 0,
+            truncated: false,
+        };
+        // Down to `path`, keeping the ignore rules met on the way.
+        let mut dir = open_beneath_r(
+            self.dir.as_fd(),
+            ".",
+            OFlags::RDONLY | OFlags::DIRECTORY,
+            self.resolve(),
+        )?;
+        let mut prefix = String::new();
+        for (i, part) in comps.iter().enumerate() {
+            walk.rules(dir.as_fd(), &prefix);
+            prefix = join(&prefix, part);
+            let name = CString::new(*part).map_err(|_| FsError::NotFound)?;
+            let st =
+                fs::statat(dir.as_fd(), name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW).map_err(map)?;
+            match FileType::from_raw_mode(st.st_mode) {
+                FileType::Directory => {
+                    dir = open_child(dir.as_fd(), &name, OFlags::RDONLY | OFlags::DIRECTORY)?;
+                }
+                // A file named by hand is read whatever the rules say.
+                FileType::RegularFile if i + 1 == comps.len() => {
+                    walk.file(dir.as_fd(), &name, &prefix, &st);
+                    return Ok(false);
+                }
+                _ => return Err(FsError::SpecialFile),
+            }
+        }
+        walk.dir(dir.as_fd(), &prefix, 0)?;
+        Ok(walk.truncated)
+    }
+
     /// The general search: literal or regular expression, glob filter, context lines, and the
     /// four reports of [`SearchMode`]. Same walk, same limits and same refusals as [`search`].
     pub fn search_with(
@@ -1587,6 +1642,129 @@ impl Workspace {
             _ => return Err(FsError::SpecialFile),
         }
         Ok(s.out)
+    }
+}
+
+/// The walk of [`Workspace::walk_sources`].
+struct SourceWalk<'a, 'v> {
+    host: bool,
+    stop: &'a Stop,
+    visit: &'a mut Visit<'v>,
+    ignores: Vec<Gitignore>,
+    entries: usize,
+    truncated: bool,
+}
+
+fn read_small(dir: BorrowedFd<'_>, name: &CString, max: u64) -> Option<Vec<u8>> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY;
+    let fd = open_child(dir, name, flags).ok()?;
+    let st = fs::fstat(&fd).ok()?;
+    if FileType::from_raw_mode(st.st_mode) != FileType::RegularFile || file_size(&st) > max {
+        return None;
+    }
+    let mut data = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(std::fs::File::from(fd), max),
+        &mut data,
+    )
+    .ok()?;
+    Some(data)
+}
+
+fn walk_stamp(st: &fs::Stat) -> Stamp {
+    #[allow(clippy::unnecessary_cast)]
+    let (s, ns) = (st.st_mtime as i64, st.st_mtime_nsec as i64);
+    Stamp {
+        modified_ns: (s.max(0) as u128) * 1_000_000_000 + ns.max(0) as u128,
+        size: file_size(st),
+    }
+}
+
+impl SourceWalk<'_, '_> {
+    /// The ignore rules written in `dir`, whose path from the workspace is `prefix`.
+    fn rules(&mut self, dir: BorrowedFd<'_>, prefix: &str) -> bool {
+        let mut b = GitignoreBuilder::new(prefix);
+        let mut any = false;
+        for name in [c".gitignore", c".ignore"] {
+            let Some(data) = read_small(dir, &name.to_owned(), IGNORE_FILE_MAX) else {
+                continue;
+            };
+            for line in String::from_utf8_lossy(&data).lines() {
+                any |= b.add_line(None, line).is_ok();
+            }
+        }
+        match b.build() {
+            Ok(rules) if any => {
+                self.ignores.push(rules);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The innermost rule that speaks of the path decides.
+    fn ignored(&self, path: &str, is_dir: bool) -> bool {
+        for rules in self.ignores.iter().rev() {
+            let m = rules.matched(path, is_dir);
+            if !m.is_none() {
+                return m.is_ignore();
+            }
+        }
+        false
+    }
+
+    fn file(&mut self, dir: BorrowedFd<'_>, name: &CString, path: &str, st: &fs::Stat) {
+        let mut read = || read_small(dir, name, crate::intel::index::FILE_BYTES_MAX);
+        (self.visit)(path, walk_stamp(st), &mut read);
+    }
+
+    fn dir(&mut self, dir: BorrowedFd<'_>, prefix: &str, depth: usize) -> Result<(), FsError> {
+        if depth > SEARCH_DEPTH_MAX {
+            self.truncated = true;
+            return Ok(());
+        }
+        let (names, capped) = read_names(dir, DIR_ENTRIES_MAX)?;
+        self.truncated |= capped;
+        // A cargo target folder says what it is.
+        if depth > 0 && names.iter().any(|n| n.as_c_str() == c"CACHEDIR.TAG") {
+            return Ok(());
+        }
+        let pushed = self.rules(dir, prefix);
+        for name in names {
+            self.stop.check()?;
+            self.entries += 1;
+            if self.entries > SEARCH_FILES_MAX {
+                self.truncated = true;
+                break;
+            }
+            if matches!(name.to_bytes(), b".git" | b"node_modules") {
+                continue;
+            }
+            let Ok(st) = fs::statat(dir, name.as_c_str(), AtFlags::SYMLINK_NOFOLLOW) else {
+                continue;
+            };
+            let path = join(prefix, &String::from_utf8_lossy(name.to_bytes()));
+            if self.host && sensitive::is_sensitive_path(&path) {
+                continue;
+            }
+            let kind = FileType::from_raw_mode(st.st_mode);
+            if self.ignored(&path, kind == FileType::Directory) {
+                continue;
+            }
+            match kind {
+                FileType::Directory => {
+                    if let Ok(child) = open_child(dir, &name, OFlags::RDONLY | OFlags::DIRECTORY) {
+                        self.dir(child.as_fd(), &path, depth + 1)?;
+                    }
+                }
+                FileType::RegularFile => self.file(dir, &name, &path, &st),
+                _ => {}
+            }
+        }
+        if pushed {
+            self.ignores.pop();
+        }
+        Ok(())
     }
 }
 

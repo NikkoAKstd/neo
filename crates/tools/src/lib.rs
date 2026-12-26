@@ -24,6 +24,9 @@ pub mod code;
 pub mod daemon;
 #[cfg(unix)]
 pub mod engine_client;
+/// Definitions, references and syntax errors of a project (`code_intel`).
+#[cfg(unix)]
+pub mod intel;
 #[cfg(unix)]
 pub mod local;
 #[cfg(unix)]

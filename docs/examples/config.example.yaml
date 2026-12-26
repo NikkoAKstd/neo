@@ -414,6 +414,14 @@ tools:
     max_per_session: 20                 # instantanés gardés par session, 1..=100
     max_bytes: 16777216                 # octets gardés par session, 1048576..=268435456
 
+  # Outil `code_intel` : où un nom est défini ou utilisé, et ce qui ne s'analyse pas, d'après un index
+  # syntaxique du code (Rust, Python, TypeScript, Go…). En lecture seule. Désactivé.
+  code_intel:
+    enabled: false
+    # Dans l'éditeur (`neo acp`, outils sur la machine) seulement : demander d'abord à rust-analyzer (à
+    # installer). Il peut exécuter du code du dépôt (toolchain, configuration de cargo) : dépôts de confiance uniquement.
+    language_server: false
+
   # Chargement PARESSEUX des outils. Par défaut, cinq outils peu fréquents (ci-dessous) ne sont pas
   # décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens ; liste VIDE : tous le
   # sont. Les noms listés (outils enregistrés, en

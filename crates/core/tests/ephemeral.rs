@@ -119,6 +119,7 @@ fn subagent_tools_are_the_spec_list() {
     assert_eq!(
         SUBAGENT_TOOLS,
         [
+            "code_intel",
             "read_file",
             "list_dir",
             "search_files",

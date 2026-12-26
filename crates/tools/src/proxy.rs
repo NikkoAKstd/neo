@@ -37,6 +37,7 @@ pub(crate) const OTHER_MAX_OUTPUT: usize = neo_core::MAX_TOOL_OUTPUT_BYTES;
 const SHELL_DEFAULT_TIMEOUT_S: u64 = 60;
 pub(crate) const SHELL_MAX_TIMEOUT_S: u64 = 300;
 const FILE_TIMEOUT_S: u64 = 30;
+const CODE_INTEL_TIMEOUT_S: u64 = 90;
 /// `web_fetch`: time limit and output cap (start and end kept).
 const WEB_TIMEOUT_S: u64 = 20;
 const WEB_MAX_OUTPUT: usize = 50 * 1024;
@@ -55,6 +56,9 @@ pub(crate) enum Kind {
     /// Liste, compare et restaure les instantanés de fichiers. Offert seulement avec
     /// `tools.checkpoints.enabled`.
     Checkpoint,
+    /// Definitions, uses and syntax errors of the code (see `intel`). Offered only with
+    /// `tools.code_intel.enabled`.
+    CodeIntel,
 }
 
 pub(crate) const ALL: [(&str, Kind); 7] = [
@@ -68,7 +72,11 @@ pub(crate) const ALL: [(&str, Kind); 7] = [
 ];
 
 /// Outils proxy qui ne sont offerts que sur réglage de l'humain (pas dans [`ALL`]).
-const EXTRA: [(&str, Kind); 2] = [("process", Kind::Process), ("checkpoint", Kind::Checkpoint)];
+const EXTRA: [(&str, Kind); 3] = [
+    ("process", Kind::Process),
+    ("checkpoint", Kind::Checkpoint),
+    ("code_intel", Kind::CodeIntel),
+];
 
 /// What the server knows of the host roots, seen by the tools: whether any is offered, and
 /// the folder (`@name[/rel]`) a session works in when its `cwd` designates one. Implemented by the
@@ -363,6 +371,16 @@ impl ProxyTool {
         t.with_files(files)
     }
 
+    /// The `code_intel` tool (only when `tools.code_intel.enabled`): it reads, it never asks.
+    pub fn code_intel_tool(
+        client: Arc<ToolClient>,
+        roots: Option<Arc<dyn RootsView>>,
+    ) -> ProxyTool {
+        let mut t = ProxyTool::new(client, "code_intel").expect("code_intel is a proxy tool");
+        t.roots = roots;
+        t
+    }
+
     /// The `process` tool (only when `tools.process.enabled`), with the server's view of the
     /// roots (for the session's folder) and the policy.
     pub fn process_tool(
@@ -424,6 +442,11 @@ impl ProxyTool {
             Kind::ReadFile => Limits {
                 timeout_s: FILE_TIMEOUT_S,
                 max_output: READ_MAX_OUTPUT,
+            },
+            // The first call of a folder reads all of it.
+            Kind::CodeIntel => Limits {
+                timeout_s: CODE_INTEL_TIMEOUT_S,
+                max_output: OTHER_MAX_OUTPUT,
             },
             Kind::Checkpoint => Limits {
                 timeout_s: FILE_TIMEOUT_S,
@@ -598,6 +621,7 @@ pub(crate) fn validate(kind: Kind, args: &Value) -> Result<(), String> {
         Kind::ReadFile => need("path", true),
         Kind::ListDir => Ok(()),
         Kind::SearchFiles => need("pattern", true),
+        Kind::CodeIntel => crate::intel::Query::of(args).map(|_| ()),
         Kind::WriteFile => need("path", true)
             .and(fits("path"))
             .and(path_names_a_file())
@@ -721,6 +745,21 @@ pub(crate) fn schema_of(
                 "ignore_case": {"type": "boolean", "description": "Case-insensitive match."}
             }),
             json!(["pattern"]),
+        ),
+        Kind::CodeIntel => (
+            "Find where a symbol is defined or used, or where the code does not parse, from an \
+             index of the source files (Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, \
+             C#, Ruby, PHP). Use it for code names instead of search_files: `definition` gives \
+             the signature and place; `references` leaves out comments and strings and says \
+             which function each use is in. It matches names, not types: two things with one \
+             name are not told apart. `diagnostics` reports syntax errors; run the compiler or \
+             the tests for the rest.",
+            json!({
+                "action": {"type": "string", "enum": ["definition", "references", "diagnostics"]},
+                "symbol": {"type": "string", "description": "definition, references: the name alone (`parse_args`, `Config`)."},
+                "path": {"type": "string", "description": "Folder or file to look in (default: the workspace root)."}
+            }),
+            json!(["action"]),
         ),
         Kind::WriteFile => (
             "Create a file in the session workspace, or replace it entirely. Requires user approval.",
@@ -850,6 +889,7 @@ pub(crate) fn schema_of(
                 Kind::ReadFile
                 | Kind::ListDir
                 | Kind::SearchFiles
+                | Kind::CodeIntel
                 | Kind::WriteFile
                 | Kind::PatchFile => {
                     if let Some(Value::Object(p)) = m.get_mut("path") {
@@ -958,7 +998,8 @@ impl ProxyTool {
             | Kind::WriteFile
             | Kind::PatchFile
             | Kind::ListDir
-            | Kind::SearchFiles => {
+            | Kind::SearchFiles
+            | Kind::CodeIntel => {
                 if let Some(p) = m.get("path").and_then(Value::as_str).and_then(designate) {
                     m.insert("path".into(), Value::String(p));
                 }
@@ -1057,7 +1098,8 @@ impl Tool for ProxyTool {
             | Kind::WriteFile
             | Kind::PatchFile
             | Kind::ListDir
-            | Kind::SearchFiles => {
+            | Kind::SearchFiles
+            | Kind::CodeIntel => {
                 if let Value::Object(m) = &mut args {
                     // A multi-file patch carries its own paths (see `call`).
                     if m.contains_key("patch") {
@@ -1070,7 +1112,11 @@ impl Tool for ProxyTool {
                         }
                         // `list_dir` and `search_files` default to the workspace root: here, to
                         // the folder of the session.
-                        None if matches!(self.kind, Kind::ListDir | Kind::SearchFiles) => {
+                        None if matches!(
+                            self.kind,
+                            Kind::ListDir | Kind::SearchFiles | Kind::CodeIntel
+                        ) =>
+                        {
                             m.insert("path".into(), Value::String(base));
                         }
                         None => {}
@@ -1102,7 +1148,11 @@ impl Tool for ProxyTool {
         match self.kind {
             // `web_fetch` needs no approval: the daemon runs it GET-only behind the
             // SSRF filter, with no secret in its reach.
-            Kind::ReadFile | Kind::ListDir | Kind::SearchFiles | Kind::WebFetch => None,
+            Kind::ReadFile
+            | Kind::ListDir
+            | Kind::SearchFiles
+            | Kind::CodeIntel
+            | Kind::WebFetch => None,
             // `process` pilots processes started under a card; only what a process READS needs
             // one: text sent to its input is judged like a command (a shell reads it).
             Kind::Process => {

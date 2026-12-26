@@ -29,6 +29,7 @@ Pour aller plus loin sur Kubernetes : [outils, MCP, sauvegardes, haute disponibi
 | [Oracle](oracle.md) | un seul assistant qui répartit le travail |
 | [Workflows](workflows.md) | enchaîner des tâches dépendantes entre sous-agents, chacune vérifiée avant la suivante |
 | [Bancs d'essai](benchmarks.md) | des tâches versionnées dans des dossiers isolés, comparées entre modèles et configurations |
+| [Intelligence de code](code-intelligence.md) | où un nom est défini ou utilisé, d'après un index du code ou rust-analyzer |
 | [Tours interrompus](runs.md) | ce que devient un tour quand le serveur s'arrête, et comment reprendre |
 | [Traçage](tracing.md) | suivre une demande à travers les appels modèle, les outils et les sous-agents |
 | [Interroger vos documents](documents.md) | des PDF et des notes dans un projet, des réponses qui citent la page |

@@ -29,6 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::daemon::edit;
 use crate::daemon::files::{self, FilePolicy};
+use crate::intel::{self, lsp::Lsp};
 use crate::proxy::{self, Kind};
 
 /// Output of a command kept for the model (start and end), as in the daemon.
@@ -105,6 +106,16 @@ pub struct Local {
     asked: Mutex<HashMap<String, (String, Value)>>,
     /// Sub-agents are offered on this folder too (see [`Local::allow_delegation`]).
     delegation: std::sync::atomic::AtomicBool,
+    /// `code_intel`, when offered (see [`Local::allow_code_intel`]).
+    code: std::sync::OnceLock<Code>,
+}
+
+/// What `code_intel` keeps between calls on the folders of a person's machine.
+struct Code {
+    language_server: bool,
+    indexes: intel::Cache,
+    /// One server per folder, started by its first query.
+    servers: Mutex<HashMap<PathBuf, Arc<Lsp>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -117,6 +128,9 @@ fn hash(text: &str) -> u64 {
     text.hash(&mut h);
     h.finish()
 }
+
+/// How long a language server is waited for before the index answers.
+const LANGUAGE_SERVER_PATIENCE: Duration = Duration::from_secs(60);
 
 const NO_FOLDER: &str = "no folder is open: this session has no file or command tools here";
 
@@ -132,7 +146,18 @@ impl Local {
             seen: Mutex::default(),
             asked: Mutex::default(),
             delegation: Default::default(),
+            code: Default::default(),
         })
+    }
+
+    /// Also offer `code_intel`, with a language server (rust-analyzer) if `language_server`: it may run code
+    /// of the folder, so only when the person asked for it. Call it before the engine is built.
+    pub fn allow_code_intel(&self, language_server: bool) {
+        let _ = self.code.set(Code {
+            language_server,
+            indexes: Default::default(),
+            servers: Default::default(),
+        });
     }
 
     /// Also offer sub-agents (`delegate_task`, `explore`, `fan_out`, `workflow`) on this folder: they run
@@ -153,6 +178,7 @@ impl Local {
             .iter()
             // `web_fetch` is filtered by the daemon, not here.
             .filter(|(_, k)| *k != Kind::WebFetch)
+            .chain(self.code.get().map(|_| &("code_intel", Kind::CodeIntel)))
             .map(|(name, kind)| {
                 Box::new(LocalTool {
                     local: self.clone(),
@@ -414,6 +440,57 @@ impl Local {
         .map_err(|e| e.to_string())?
     }
 
+    async fn code_intel(&self, ctx: &ToolCtx, args: &Value) -> Result<(String, bool), String> {
+        let code = self.code.get().ok_or("not available here")?;
+        let (query, symbol) = intel::Query::of(args)?;
+        let t = self.target(&ctx.session_id, args["path"].as_str().unwrap_or("."))?;
+        let root = self.folder(&ctx.session_id).ok_or(NO_FOLDER)?;
+        let index = intel::Syntax {
+            index: code.indexes.of(&t.path.to_string_lossy()),
+            sources: Arc::new(find::Sources {
+                root: root.clone(),
+                under: t.path.clone(),
+            }),
+        };
+        let server = code.language_server.then(|| {
+            let mut servers = lock(&code.servers);
+            if let Some(s) = servers.get(&root) {
+                return Ok(s.clone());
+            }
+            let s = Arc::new(Lsp::rust_analyzer(&root)?);
+            servers.insert(root.clone(), s.clone());
+            Ok::<_, String>(s)
+        });
+        // The index is already limited to `path`; the server wants the file for its diagnostics.
+        let name = match query {
+            intel::Query::Diagnostics => t.rel.clone(),
+            _ => symbol,
+        };
+        let missing = match &server {
+            Some(Err(why)) => Some(format!("[language server unavailable: {why}]\n")),
+            _ => None,
+        };
+        let server = server.and_then(Result::ok);
+        let server = server.as_deref().map(|s| s as &dyn intel::Backend);
+        let asked =
+            async { intel::ask(server, &index, query, &name, LANGUAGE_SERVER_PATIENCE).await };
+        let mut answer = tokio::select! {
+            a = asked => a?,
+            () = ctx.cancel.cancelled() => return Err("the call was cancelled".into()),
+        };
+        if let Some(m) = missing {
+            answer.note.insert_str(0, &m);
+        }
+        // The server answers for the whole folder.
+        if !t.rel.is_empty() {
+            let under = format!("{}/", t.rel);
+            answer
+                .locations
+                .retain(|l| l.path == t.rel || l.path.starts_with(&under));
+        }
+        Ok(answer.render(str::to_owned, neo_core::MAX_TOOL_OUTPUT_BYTES))
+    }
+
     async fn shell(&self, ctx: &ToolCtx, args: &Value) -> Result<(String, bool), String> {
         let folder = match args["cwd"].as_str().filter(|c| !c.trim().is_empty()) {
             Some(c) => self.target(&ctx.session_id, c)?.path,
@@ -667,6 +744,7 @@ impl Tool for LocalTool {
             Kind::ReadFile => self.local.read(&ctx.session_id, &args).await?,
             Kind::ListDir => self.local.list(&ctx.session_id, &args).await?,
             Kind::SearchFiles => self.local.search(&ctx, &args).await?,
+            Kind::CodeIntel => self.local.code_intel(&ctx, &args).await?,
             Kind::WriteFile | Kind::PatchFile => {
                 // Whatever was approved before: the resolved path goes through the floor again.
                 if floor::write_path_floor(proxy::str_arg(&args, "path")).is_some() {

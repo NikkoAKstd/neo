@@ -745,6 +745,12 @@ impl AppState {
                 };
                 registry.register(Box::new(p));
             }
+            if t.code_intel.enabled {
+                registry.register(Box::new(ProxyTool::code_intel_tool(
+                    client.clone(),
+                    Some(roots_view.clone()),
+                )));
+            }
             if t.checkpoints.enabled {
                 registry.register(Box::new(ProxyTool::checkpoint_tool(
                     client.clone(),
@@ -964,6 +970,9 @@ impl AppState {
         // A folder of this machine, open in an editor: its files and commands, and what the server itself serves.
         if let Some(local) = &local {
             registry.register(Box::new(ClarifyTool::new(interaction.clone())));
+            if config.tools.code_intel.enabled {
+                local.allow_code_intel(config.tools.code_intel.language_server);
+            }
             for t in local.tools() {
                 registry.register(t);
             }

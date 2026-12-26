@@ -1765,6 +1765,17 @@ impl Default for FilesSettings {
     }
 }
 
+/// Outil `code_intel` (index syntaxique, et serveur de langage en local). La clé `tools` est au plancher de
+/// l'outil `config` : l'agent ne peut pas l'activer lui-même.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CodeIntelSettings {
+    pub enabled: bool,
+    /// Dans l'éditeur (outils sur la machine), demander d'abord à rust-analyzer. Il peut exécuter du code du dépôt
+    /// (toolchain, configuration de cargo) : à n'activer que sur des dépôts de confiance.
+    pub language_server: bool,
+}
+
 /// Instantanés avant écriture et outil `checkpoint`. Désactivés par défaut.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1879,6 +1890,8 @@ pub struct ToolsSettings {
     pub files: FilesSettings,
     /// Instantanés avant écriture et outil `checkpoint`. Désactivé par défaut.
     pub checkpoints: CheckpointSettings,
+    /// Définitions, usages et erreurs de syntaxe du code (outil `code_intel`). Désactivé par défaut.
+    pub code_intel: CodeIntelSettings,
 }
 
 impl Default for ToolsSettings {
@@ -1907,6 +1920,7 @@ impl Default for ToolsSettings {
             process: ProcessSettings::default(),
             files: FilesSettings::default(),
             checkpoints: CheckpointSettings::default(),
+            code_intel: CodeIntelSettings::default(),
         }
     }
 }

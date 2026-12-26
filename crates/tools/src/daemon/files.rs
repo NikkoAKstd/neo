@@ -6,13 +6,15 @@
 //! cannot forge extra lines, and error messages never carry host paths.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use neo_core::profile_policy::RootGrant;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::Value;
+
+use crate::intel;
 
 use super::checkpoint::{self, CpLimits, Store};
 use super::docs;
@@ -52,7 +54,8 @@ pub const WORKSPACE_DELETE: &str = "workspace_delete";
 pub const WORKSPACE_MKDIR: &str = "workspace_mkdir";
 pub const WORKSPACE_RENAME: &str = "workspace_rename";
 
-const FILE_TOOLS: [&str; 6] = [
+const FILE_TOOLS: [&str; 7] = [
+    "code_intel",
     "read_file",
     "list_dir",
     "search_files",
@@ -397,6 +400,45 @@ struct SearchArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct CodeArgs {
+    #[allow(dead_code)]
+    action: String,
+    #[allow(dead_code)]
+    symbol: Option<String>,
+    path: Option<String>,
+}
+
+/// The indexes of `code_intel`, kept between calls.
+static INDEXES: LazyLock<intel::Cache> = LazyLock::new(Default::default);
+
+/// The files of a folder of a workspace, for the code index.
+struct WorkspaceSources<'a> {
+    ws: Workspace,
+    rel: String,
+    vp: Option<String>,
+    stop: &'a Stop,
+}
+
+impl intel::Sources for WorkspaceSources<'_> {
+    fn walk(&self, visit: &mut intel::Visit<'_>) -> Result<bool, String> {
+        self.ws
+            .walk_sources(&self.rel, self.stop, &mut |path, stamp, read| {
+                if !is_reserved_path(&self.vp, path) {
+                    visit(path, stamp, read);
+                }
+            })
+            .map_err(|e| describe(&e))
+    }
+
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        self.stop.check().ok()?;
+        let max = intel::index::FILE_BYTES_MAX;
+        self.ws.read_whole(path, max).ok().map(|(data, _)| data)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WriteArgs {
     path: String,
     content: String,
@@ -654,6 +696,36 @@ fn run(
                 lines.push(format!("[listing truncated at {LIST_MAX} entries]"));
             }
             Ok((lines.join("\n"), l.truncated))
+        }
+        "code_intel" => {
+            let a: CodeArgs = parse(args.clone())?;
+            let (query, symbol) = intel::Query::of(&args)?;
+            let (ws, rel, vp) = root
+                .target_in(session, a.path.as_deref().unwrap_or("."), grants)
+                .map_err(|e| describe(&e))?;
+            check_reserved(&vp, &rel)?;
+            // One index per folder looked at: a host root is shared, a session folder is its own.
+            let key = match &vp {
+                Some(root) => format!("{root}\0{rel}"),
+                None => format!("\0{session}\0{rel}"),
+            };
+            let sources = WorkspaceSources {
+                ws,
+                rel: rel.clone(),
+                vp: vp.clone(),
+                stop,
+            };
+            let index = INDEXES.of(&key);
+            let mut index = index.lock().unwrap_or_else(PoisonError::into_inner);
+            // The index is already limited to `path`: diagnostics need no filter of their own.
+            let symbol = if query == intel::Query::Diagnostics {
+                String::new()
+            } else {
+                symbol
+            };
+            let answer = index.answer(&sources, query, &symbol)?;
+            stop.check().map_err(|e| describe(&e))?;
+            Ok(answer.render(|p| shown(&vp, p), max_output))
         }
         "search_files" => {
             let a: SearchArgs = parse(args)?;

@@ -29,6 +29,7 @@ Going further on Kubernetes: [tools, MCP, backups, high availability](installati
 | [Oracle](oracle.md) | a single assistant that hands out the work |
 | [Workflows](workflows.md) | chain dependent tasks between sub-agents, each checked before the next |
 | [Benchmarks](benchmarks.md) | versioned tasks in isolated folders, compared across models and configurations |
+| [Code intelligence](code-intelligence.md) | where a name is defined or used, from an index of the code or rust-analyzer |
 | [Interrupted turns](runs.md) | what happens to a turn when the server stops, and how to go on |
 | [Tracing](tracing.md) | follow a request through model calls, tools and sub-agents |
 | [Asking your documents](documents.md) | PDFs and notes in a project, answers that cite the page |

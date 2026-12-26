@@ -43,7 +43,7 @@ export function desksOf(agents: { name: string; display_name?: string }[], works
 const DOING: [RegExp, () => string][] = [
   [/^(shell_exec|process|cli_run)$/, () => tr("lance une commande")],
   [/^execute_code$/, () => tr("exécute du code")],
-  [/^(read_file|list_dir|search_files|explore)$/, () => tr("lit des fichiers")],
+  [/^(read_file|list_dir|search_files|code_intel|explore)$/, () => tr("lit des fichiers")],
   [/^(write_file|patch_file)$/, () => tr("modifie un fichier")],
   [/^(web_search|x_search)$/, () => tr("cherche sur le web")],
   [/^(web_fetch|web_extract|browser)$/, () => tr("lit une page web")],
