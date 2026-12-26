@@ -142,6 +142,7 @@ This relies on the tools daemon's snapshots: `tools.checkpoints.enabled` (off by
 
 - **Tabs**: as soon as you have opened two conversations, a row of tabs (six at most) lets you switch. A dot says where each one stands: pulsing for a turn in progress, orange when the agent is waiting for you, green for an unread answer.
 - **Regenerate and edit**: under the last answer, *Regenerate* removes the exchange and sends your message again; the pencil on your last message puts its text back in the input.
+- **Branch**: from an answer, or for the whole conversation (menu "…"), a copy opens with **its own files**, as they were at that point; the original does not move. A folder of the machine is not copied: both conversations work in it. A line says so, and names the files that could not be put back (`tools.checkpoints.enabled` keeps what that needs).
 - **Retry**: when a turn ends with an error, the last message is sent again as is, without being doubled.
 - **One conversation = one address**: reloading, the Back button, a bookmark and a notification bring you back to it. A queued message belongs to its conversation and never leaves elsewhere.
 - **Archived conversations** open from the bottom of the list.
@@ -655,7 +656,7 @@ Settings › Appearance › *Notifications on this phone*. A notification arrive
 - **Answering without opening neo**: the notification of an approval has two buttons, to allow once and to refuse. The first only appears if the whole request fits in the notification. A lasting approval is only given in the application. On an iPhone, Apple shows no buttons: touching the notification opens the request.
 - **iPhone**: iOS 16.4 or later, and neo **added to the home screen**, opened from its icon.
 - **Path**: the server posts to the browser's push service (Apple, Google, Mozilla, Microsoft), with the message **encrypted end to end**: only the phone reads the title and the text. The server must be able to reach these hosts in https.
-- **Scope**: all the server's conversations notify all the subscribed devices (32 at most). A cron or Kanban run only notifies if it fails.
+- **Scope**: all the server's conversations notify all the subscribed devices (32 at most). In [enterprise mode](enterprise.md#separate-conversations), each person is only notified of their own. A cron or Kanban run only notifies if it fails.
 - **Storage**: `<data_dir>/plugin-data/web-push/`. Deleting `vapid.pk8` unsubscribes all the phones. `NEO_WEBPUSH_SUBJECT` (https or mailto) replaces the default contact.
 
 ## CLI mode in the browser

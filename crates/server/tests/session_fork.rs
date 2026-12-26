@@ -196,3 +196,31 @@ async fn a_daemon_that_does_not_know_the_tool_is_an_answer_not_a_crash() {
         .unwrap()
         .is_empty());
 }
+
+#[tokio::test]
+async fn a_copy_that_could_not_be_made_stays_in_the_shared_workspace_of_the_original() {
+    let srv = start_with(vec![], |_| {}).await;
+    let (mut c, rt, stored) = seeded(&srv).await;
+    let store = &srv.state.store;
+    store.create_shared("default", "team").await.unwrap();
+    store
+        .set_session_workspace(&stored, Some("team"))
+        .await
+        .unwrap();
+    // The fake daemon does not know the tool: the files are not copied.
+    let r = call(
+        &mut c,
+        2,
+        "session.branch",
+        json!({"session_id": rt, "workspace": true}),
+    )
+    .await;
+    let res = &r["result"];
+    assert_eq!(res["workspace"]["status"], "not_forked", "{r}");
+    assert_eq!(res["workspace"]["same_files"], true, "{r}");
+    let copy = res["stored_session_id"].as_str().unwrap();
+    assert_eq!(
+        store.session_workspace(copy).await.unwrap().as_deref(),
+        Some("team")
+    );
+}
