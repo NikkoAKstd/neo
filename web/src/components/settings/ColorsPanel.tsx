@@ -2,7 +2,7 @@
 
 import { askConfirm } from "../Dialogs";
 import { decimal } from "@/lib/numbers";
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useEffect, useState, type CSSProperties } from "react";
 import {
   ACCENTS,
@@ -76,7 +76,7 @@ function Check({ label, ratio }: { label: string; ratio: number }) {
   const ok = ratio >= 4.5;
   return (
     <li className={ok ? "t-ok" : "error"}>
-      {ok ? "✓" : "!"} {label} : {decimal(ratio)}:1{ok ? "" : ` — ${tr("trop faible pour lire confortablement")}`}
+      {ok ? "✓" : "!"} {label}{colon()}{decimal(ratio)}:1{ok ? "" : ` — ${tr("trop faible pour lire confortablement")}`}
     </li>
   );
 }

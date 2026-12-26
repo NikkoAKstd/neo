@@ -1057,6 +1057,6 @@ export function learnSummary(r: LearnResult): string {
   const made = r.skills ?? [];
   if (made.length) parts.push(tr("skill créé : {0}", made.map((s) => s.name).join(", ")));
   else if ((r.skills_changed ?? 0) > 0) parts.push(tr("{0} skill(s) amélioré(s)", r.skills_changed ?? 0));
-  if (parts.length) return parts.join(" ; ");
-  return (r.notes ?? []).length ? tr("Relecture impossible : {0}", (r.notes ?? []).join(" ; ")) : tr("Rien de nouveau à retenir ou à transformer en skill.");
+  if (parts.length) return parts.join("\u00a0; ");
+  return (r.notes ?? []).length ? tr("Relecture impossible : {0}", (r.notes ?? []).join("\u00a0; ")) : tr("Rien de nouveau à retenir ou à transformer en skill.");
 }

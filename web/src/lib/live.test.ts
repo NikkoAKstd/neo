@@ -21,12 +21,12 @@ describe("live sessions", () => {
     const all = liveFromRows(rows);
     expect(waitingElsewhere(all, "a").map((s) => s.id)).toEqual(["b"]);
     expect(waitingElsewhere(all, null).map((s) => s.id)).toEqual(["a", "b"]);
-    expect(waitingText(all[0]!)).toBe("« Audit » attend votre accord");
-    expect(waitingText(all[1]!)).toBe("« Une conversation » attend votre réponse");
+    expect(waitingText(all[0]!)).toBe("«\u00a0Audit\u00a0» attend votre accord");
+    expect(waitingText(all[1]!)).toBe("«\u00a0Une conversation\u00a0» attend votre réponse");
   });
   it("names the room of a member that waits, and knows when it is on screen", () => {
     const [s] = liveFromRows([{ session_key: "h", title: "Group: room-1", status: "waiting", waiting_for: "approval", room: { id: "room-1", name: "Équipe" } }]);
-    expect(waitingText(s!)).toBe("Dans le salon « Équipe », un agent attend votre accord");
+    expect(waitingText(s!)).toBe("Dans le salon «\u00a0Équipe\u00a0», un agent attend votre accord");
     expect(onItsPage(s!, "/rooms/", "?id=room-1")).toBe(true);
     expect(onItsPage(s!, "/rooms/", "?id=room-2")).toBe(false);
     expect(onItsPage(s!, "/files/", "")).toBe(false);

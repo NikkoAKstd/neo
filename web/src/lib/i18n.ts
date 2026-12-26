@@ -104,11 +104,25 @@ function fill(s: string, args: readonly unknown[]): string {
 /** Singulier pour 0 et 1 en français, pour 1 seulement en anglais. */
 const isSingular = (n: number): boolean => (current === "en" ? n === 1 : Math.abs(n) < 2);
 
+/** Typographie française : pas de retour à la ligne avant « : ; ! ? » » ni après « « », ni dans « p. 4 ». */
+export const nbsp = (s: string): string =>
+  s.replace(/ (?=[:;!?»](?:\s|$|[.,)]))/g, "\u00a0").replace(/« /g, "«\u00a0").replace(/\bp\. (?=\d)/g, "p.\u00a0");
+
+const typed = new Map<string, string>();
+function typeset(fr: string): string {
+  let s = typed.get(fr);
+  if (s === undefined) typed.set(fr, (s = nbsp(fr)));
+  return s;
+}
+
 /** Le texte `fr` dans la langue de l'interface. */
 export function tr(fr: string, ...args: unknown[]): string {
-  const s = current === "en" ? (EN[fr] ?? fr) : fr;
+  const s = current === "en" ? (EN[fr] ?? fr) : typeset(fr);
   return fill(s, args);
 }
+
+/** Le deux-points entre un libellé et sa valeur : précédé d'une espace insécable en français, collé en anglais. */
+export const colon = (): string => (current === "en" ? ": " : "\u00a0: ");
 
 /** Choisit entre deux formes selon `n` (singulier pour 0 et 1 en français, 1 seulement en anglais). */
 export function trn(n: number, one: string, many: string): string {

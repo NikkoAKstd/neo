@@ -11,7 +11,7 @@ describe("buildSuggestions", () => {
     expect(s.map((x) => x.id).slice(0, 3)).toEqual(["recent", "git-changes", "task"]);
     expect(s[0]).toMatchObject({ kind: "resume", sessionId: "s1" });
     expect(s[1]?.label).toBe("Résume les 3 fichiers modifiés");
-    expect(s[2]?.label).toBe("Débloque « Corriger le CI »");
+    expect(s[2]?.label).toBe("Débloque «\u00a0Corriger le CI\u00a0»");
   });
   it("does not repeat a generic git suggestion next to a real one", () => {
     const s = buildSuggestions({ git: { changed: 1 } });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useNavParams, useUrlSelection } from "@/lib/urlSelection";
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { DocView } from "./Doc";
 import { Icon } from "./Icon";
 import { BoardTools, TaskTools } from "./KanbanExtras";
@@ -303,7 +303,7 @@ function Drawer({ id, rev, board, titles, profiles, onClose, onChanged }: { id: 
       <b>{tr("Commentaires")}</b>
       {d.comments.map((c) => (
         <div key={c.id} className="small">
-          <b>{c.author}</b> : {c.body}
+          <b>{c.author}</b>{colon()}{c.body}
         </div>
       ))}
       <form
@@ -506,7 +506,7 @@ export function Kanban() {
           </button>
           <div className="seg" role="group" aria-label={tr("Affichage")}>
             {MODES.map((m) => (
-              <button key={m.id} className={`btn${mode === m.id ? " on" : ""}`} aria-pressed={mode === m.id} onClick={() => chooseMode(m.id)}>
+              <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => chooseMode(m.id)}>
                 {m.label}
               </button>
             ))}

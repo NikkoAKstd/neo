@@ -5,6 +5,7 @@
 //   node capture.mjs --only web      seulement la WebUI   (--only cli : seulement la CLI)
 //   node capture.mjs --only web/today   une seule capture (id du manifeste) ; plusieurs : --only web/a,web/b
 //   node capture.mjs --release       binaires de target/release
+//   node capture.mjs --layout        en plus, signale les défauts de mise en page de chaque écran (audit-layout.mjs)
 //   node capture.mjs --check         vérifie le manifeste et les liens Markdown (sans rien lancer)
 //
 // Rien d'externe : un neo-server jetable (dossier de données temporaire), un faux modèle local (mock-llm.mjs),
@@ -25,6 +26,7 @@ import { seed, seedCode, prepareHome } from "./seed.mjs";
 import { WEB_SHOTS, CLI_SHOTS, VIEWPORT, SCALE } from "./shots.mjs";
 import { renderTerminal } from "./render-cli.mjs";
 import { translateDemo } from "./english.mjs";
+import { layout } from "./audit-layout.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
@@ -225,8 +227,15 @@ async function webShots(demo, codeDemo, screenDemo, compareDemo) {
     page.on("console", (m) => { if (m.type() === "error" && /hydrat/i.test(m.text())) errors.push(m.text()); });
     await page.goto(`${stack.origin}${typeof shot.path === "function" ? shot.path({ data }) : shot.path}`, { waitUntil: "load" });
     await page.waitForSelector("body[data-ready], .chat-layout, .page, main, .app", { timeout: 20_000 }).catch(() => undefined);
-    if (shot.prepare) await shot.prepare({ page, data, stack });
-    if (shot.waitFor) await page.waitForSelector(shot.waitFor, { timeout: 20_000 });
+    try {
+      if (shot.prepare) await shot.prepare({ page, data, stack });
+      if (shot.waitFor) await page.waitForSelector(shot.waitFor, { timeout: 20_000 });
+    } catch (e) {
+      // Ce que la page disait au moment de l'échec : « délai dépassé » seul n'apprend rien.
+      const said = await page.evaluate(() => [...document.querySelectorAll("main .error, main .note, .toast, [role=alert], main .ab-test-log")].map((el) => el.innerText.trim()).filter(Boolean).join(" | ")).catch(() => "");
+      console.error(`✗ ${shot.id} : ${said || "aucun message dans la page"}`);
+      throw e;
+    }
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(shot.settleMs ?? 500);
     // L'écran vide s'ouvre sur une averse d'une seconde (web/public/mascot/idle.svg) : on attend le visage.
@@ -235,6 +244,7 @@ async function webShots(demo, codeDemo, screenDemo, compareDemo) {
     const file = `web/${shot.id.split("/")[1]}.png`;
     await mkdir(path.dirname(path.join(OUT, file)), { recursive: true });
     await page.screenshot({ path: path.join(OUT, file), fullPage: false, animations: "disabled" });
+    if (flag("layout")) for (const [kind, list] of Object.entries(await page.evaluate(layout))) for (const x of list) console.warn(`  ◫ ${kind} : ${x}`);
     if (shot.after) await shot.after({ page, data, stack });
     if (errors.length) console.warn(`  ! erreurs de page pour ${shot.id} : ${errors[0]}`);
     done[shot.id] = { file, title: shot.title, kind: "web", theme: shot.theme ?? "dark", viewport: `${vp.width}x${vp.height}` };
@@ -258,8 +268,8 @@ async function startDaemon(run) {
 }
 
 /** Un serveur à part pour le mode Code : un faux GitHub, un faux GitLab, un vrai démon d'outils, et de vraies sessions. */
-export async function codeStack() {
-  const base = path.join(os.tmpdir(), "neo-demo-code");
+export async function codeStack(opts = {}) {
+  const base = path.join(opts.dir ?? os.tmpdir(), "neo-demo-code");
   await rm(base, { recursive: true, force: true });
   await mkdir(base, { recursive: true });
   const [hub, lab] = await Promise.all([startMockGithub(path.join(base, "github")), startMockGitlab(path.join(base, "gitlab"))]);

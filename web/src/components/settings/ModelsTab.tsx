@@ -352,7 +352,7 @@ function RankingCard({ ranking, onSaved }: { ranking?: { source: string; fetched
         {row?.source === "vault" && <button type="button" className="btn" disabled={busy} onClick={forget}>{tr("Effacer la clé")}</button>}
       </form>
       {note && <p className="small" role="status">{note}</p>}
-      <div className="row">
+      <div>
         <label>
           <span className="form-label">{tr("Relire le classement")}</span>
           <select className="input" aria-label={tr("Fréquence de lecture du classement")} value={hours} onChange={(e) => void save("model_ranking.refresh_hours", Number(e.target.value))}>

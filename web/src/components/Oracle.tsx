@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { nbsp, tr } from "@/lib/i18n";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useId } from "react";
@@ -223,7 +223,7 @@ function WorkCard({ w, onOpen, onClose }: { w: OracleWork; onOpen: () => void; o
       <div className="muted small">
         {w.project ?? tr("Sans projet")} · {w.created ? tr("nouvelle session") : tr("session reprise")}{" "}{tr("· tour")}{" "}{w.rounds}
       </div>
-      {w.report && w.status !== "running" && <p className="oracle-work-report" data-content>{excerpt(w.report)}</p>}
+      {w.report && w.status !== "running" && <p className="oracle-work-report" data-content>{nbsp(excerpt(w.report))}</p>}
       <div className="oracle-work-actions">
         <button type="button" className="btn" onClick={onOpen}>
           {tr("Ouvrir")}
@@ -338,7 +338,7 @@ function SettingsPanel({ status, onSaved, onClose }: { status: OracleStatus; onS
         <button type="button" className="btn" disabled={notes === status.notes} onClick={() => void act(saveOracleNotes(notes), tr("Notes enregistrées."))}>
           {tr("Enregistrer les notes")}
         </button>
-        <button type="button" className="btn ghost danger" onClick={() => save({ enabled: false })}>
+        <button type="button" className="btn danger" onClick={() => save({ enabled: false })}>
           {tr("Désactiver Oracle")}
         </button>
       </div>

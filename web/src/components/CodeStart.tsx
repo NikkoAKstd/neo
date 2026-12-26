@@ -1,6 +1,6 @@
 "use client";
 
-import { tr, trn } from "@/lib/i18n";
+import { colon, tr, trn } from "@/lib/i18n";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -52,7 +52,7 @@ function Pick({ icon, name, value, title, disabled, className, children }: {
   const { open, setOpen, wrap, onKeyDown } = useBarMenu(disabled);
   return (
     <span className={`pick ${className ?? ""}`} ref={wrap} onKeyDown={onKeyDown}>
-      <button type="button" className={`pick-btn${open ? " open" : ""}${value ? "" : " todo"}`} aria-haspopup="dialog" aria-expanded={open} aria-label={value ? `${name} : ${value}` : name} title={title ?? value} disabled={disabled} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={`pick-btn${open ? " open" : ""}${value ? "" : " todo"}`} aria-haspopup="dialog" aria-expanded={open} aria-label={value ? `${name}${colon()}${value}` : name} title={title ?? value} disabled={disabled} onClick={() => setOpen((o) => !o)}>
         <Icon name={icon} size={15} />
         <span className="pick-v">{value || name}</span>
         <Icon name="chevronDown" size={13} />

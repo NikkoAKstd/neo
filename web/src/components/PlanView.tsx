@@ -1,6 +1,6 @@
 "use client";
 
-import { tr, trn } from "@/lib/i18n";
+import { colon, tr, trn } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { progress, tree, type Node, type Status, type Step } from "@/lib/plan";
 import { Icon } from "./Icon";
@@ -97,7 +97,7 @@ export function PlanBar({ steps }: { steps: Step[] }) {
           {p.done}/{p.total}
         </span>
         <PlanMeter steps={steps} />
-        <span className="planbar-now">{p.finished ? (p.cancelled ? trn(p.cancelled, "{0} abandonnée", "{0} abandonnées") : "") : p.active ? `${p.active.status === "in_progress" ? tr("En cours") : tr("Ensuite")} : ${p.active.content}` : ""}</span>
+        <span className="planbar-now">{p.finished ? (p.cancelled ? trn(p.cancelled, "{0} abandonnée", "{0} abandonnées") : "") : p.active ? `${p.active.status === "in_progress" ? tr("En cours") : tr("Ensuite")}${colon()}${p.active.content}` : ""}</span>
         <Icon name="chevronDown" size={14} className={`planbar-chev${open ? " open" : ""}`} />
       </button>
       {open && (

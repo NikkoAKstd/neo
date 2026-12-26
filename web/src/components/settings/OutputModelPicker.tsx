@@ -93,6 +93,7 @@ export function OutputModelPicker({ providers, output, label, ariaLabel, hint, c
     <div className="cfg-auto-f mdl-pick">
       {label && <span>{label}</span>}
       {total >= SEARCH_FROM && <input className="input" type="search" value={q} placeholder={tr("Filtrer la liste…")} aria-label={tr("Filtrer la liste…")} onChange={(e) => setQ(e.target.value)} spellCheck={false} />}
+      <span className="mdl-pick-line">
       <select className="input" aria-label={label ?? ariaLabel ?? tr("Choisir dans le catalogue…")} value={chosen} disabled={busy} onChange={(e) => void choose(e.target.value)}>
         <option value="">{tr("Choisir dans le catalogue…")}</option>
         {groups.map((g) => {
@@ -107,6 +108,7 @@ export function OutputModelPicker({ providers, output, label, ariaLabel, hint, c
         })}
       </select>
       {hint && <Info about={ariaLabel}>{hint}</Info>}
+      </span>
       {err && <span className="banner error" role="alert">{err}</span>}
     </div>
   );

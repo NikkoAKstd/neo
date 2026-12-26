@@ -1,7 +1,7 @@
 "use client";
 
 import { tr } from "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { artifactInfo } from "@/lib/artifactInfo";
 import {
@@ -179,6 +179,7 @@ function download(a: Artifact, content: string) {
 export function ArtifactDetail({
   id,
   onClose,
+  tools,
   onChanged,
   onDeleted,
   compact,
@@ -186,6 +187,8 @@ export function ArtifactDetail({
 }: {
   id: string;
   onClose?: () => void;
+  /** Un bouton de plus dans l'en-tête, avant « Fermer » (le volet du chat s'agrandit). */
+  tools?: ReactNode;
   onChanged?: (a: Artifact) => void;
   onDeleted?: () => void;
   compact?: boolean;
@@ -418,6 +421,7 @@ export function ArtifactDetail({
             },
           ]}
         />
+        {tools}
         {onClose && (
           <button type="button" className="icon-btn" aria-label={tr("Fermer l'artefact")} title={tr("Fermer")} onClick={() => leave(onClose)}>
             <Icon name="close" size={16} />
@@ -464,10 +468,9 @@ export function ArtifactDetail({
         >
           {versions.map((v) => (
             <option key={v.version} value={v.version}>
-              {tr("Version {0}", v.version)}
-              {v.version === art.version ? tr(" (actuelle)") : ""}
-              {v.author === "user" ? tr(" · vous") : ""}
-              {v.note ? ` · ${v.note}` : ""}
+              {/* La version affichée tient en « v3 » : son détail est déjà dans l'en-tête. */}
+              {`v${v.version}`}
+              {v.version !== ver.version && (v.version === art.version ? tr(" (actuelle)") : "") + (v.author === "user" ? tr(" · vous") : "") + (v.note ? ` · ${v.note}` : "")}
             </option>
           ))}
         </select>}
@@ -498,7 +501,7 @@ export function ArtifactDetail({
         {media || inStudio ? null : editing === null ? (
           <button type="button" className="btn" onClick={edit}>
             <Icon name="pencil" size={14} />
-            {latest ? tr("Modifier") : tr("Repartir de celle-ci")}
+            <span className="act-txt">{latest ? tr("Modifier") : tr("Repartir de celle-ci")}</span>
           </button>
         ) : (
           <>
@@ -637,19 +640,25 @@ export function ArtifactPanel({ id, refreshKey, onClose }: { id: string; refresh
   const [wide, setWide] = useState(false);
   return (
     <aside className={`art-panel${wide ? " wide" : ""}`} aria-label={tr("Artefact")}>
-      <div className="art-panel-tools">
-        <button
-          type="button"
-          className={`icon-btn${wide ? " on" : ""}`}
-          aria-pressed={wide}
-          aria-label={wide ? tr("Réduire le volet") : tr("Agrandir le volet")}
-          title={wide ? tr("Réduire le volet") : tr("Agrandir le volet")}
-          onClick={() => setWide((w) => !w)}
-        >
-          <Icon name={wide ? "collapse" : "expand"} size={16} />
-        </button>
-      </div>
-      <ArtifactDetail id={id} compact={!wide} refreshKey={refreshKey} onClose={onClose} onDeleted={onClose} />
+      <ArtifactDetail
+        id={id}
+        compact={!wide}
+        refreshKey={refreshKey}
+        onClose={onClose}
+        onDeleted={onClose}
+        tools={
+          <button
+            type="button"
+            className={`icon-btn art-widen${wide ? " on" : ""}`}
+            aria-pressed={wide}
+            aria-label={wide ? tr("Réduire le volet") : tr("Agrandir le volet")}
+            title={wide ? tr("Réduire le volet") : tr("Agrandir le volet")}
+            onClick={() => setWide((w) => !w)}
+          >
+            <Icon name={wide ? "collapse" : "expand"} size={16} />
+          </button>
+        }
+      />
     </aside>
   );
 }
@@ -842,18 +851,20 @@ export function ArtifactsPage() {
             {tr("Sélectionner")}
           </button>
           {!hasFolders && newFolderBtn}
-          <div className="seg" role="group" aria-label={tr("Type")}>
-            <button type="button" aria-pressed={kind === ""} onClick={() => setKind("")}>
-              {tr("Tous")}
-            </button>
-            {KINDS.filter((k) => k === kind || present.includes(k)).map((k) => (
-              <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(kind === k ? "" : k)}>
-                <Icon name={kindIcon(k)} size={13} />
-                {kindLabel(k)}
-                {!kind && counts[k] ? <span className="count">{counts[k]}</span> : null}
+          {(kind || present.length > 0) && (
+            <div className="seg" role="group" aria-label={tr("Type")}>
+              <button type="button" aria-pressed={kind === ""} onClick={() => setKind("")}>
+                {tr("Tous")}
               </button>
-            ))}
-          </div>
+              {KINDS.filter((k) => k === kind || present.includes(k)).map((k) => (
+                <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(kind === k ? "" : k)}>
+                  <Icon name={kindIcon(k)} size={13} />
+                  {kindLabel(k)}
+                  {!kind && counts[k] ? <span className="count">{counts[k]}</span> : null}
+                </button>
+              ))}
+            </div>
+          )}
           {st.storedId && (
             <label className="check">
               <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />

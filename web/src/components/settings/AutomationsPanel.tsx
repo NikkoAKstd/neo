@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Err, useLoad } from "./common";
 import { Icon } from "../Icon";
@@ -47,7 +47,7 @@ export function AutomationsPanel() {
       <ul className="folders">
         {rules.map((r) => (
           <li key={r.name} className="small">
-            <b>{r.name}</b> : {r.on}
+            <b>{r.name}</b>{colon()}{r.on}
             {r.status ? ` (${r.status})` : ""} → <b>{jobName(r.run_job)}</b>{tr(", au plus toutes les")}{" "}{r.cooldown_s} s{" "}
             <button type="button" className="btn" disabled={busy} onClick={() => void save(rules.filter((x) => x.name !== r.name))}>
               {tr("Retirer")}
