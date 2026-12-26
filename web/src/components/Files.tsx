@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -315,7 +315,7 @@ export function Files() {
       : readTextInfo(e.path).then(({ text, truncated }) => setFile({ path: e.path, text, saved: text, truncated }))
     )
       .then(() => (setErr(""), setNote("")))
-      .catch((x) => setErr(`${e.name} : ${errorText(x)}`));
+      .catch((x) => setErr(`${e.name}${colon()}${errorText(x)}`));
 
   const atRoot = root ? dir === root.virtual : true;
   const writable = root?.mode === "rw";

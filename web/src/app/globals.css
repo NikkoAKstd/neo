@@ -1627,7 +1627,8 @@ body { box-sizing: border-box; padding-top: var(--safe-top); }
 
 /* ---- Deuxième passe : libellés des sélecteurs, état vide de page, cibles tactiles ---- */
 .pswitch-k { color: var(--faint); font-weight: 400; }
-.pswitch-k::after { content: " :"; }
+.pswitch-k::after { content: "\00a0:"; }
+:lang(en) .pswitch-k::after { content: ":"; }
 .empty-page { display: grid; justify-items: start; gap: 12px; max-width: 52ch; padding: 40px 32px; }
 .empty-page h1, .empty-page h2 { margin: 0; font-size: 18px; }
 .empty-page p { margin: 0; line-height: 1.55; }

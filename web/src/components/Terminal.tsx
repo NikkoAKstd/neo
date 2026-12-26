@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -288,7 +288,7 @@ export function Terminal() {
         say(`model: ${r.model ?? (st.model || "?")}${r.provider ? ` (${r.provider})` : ""}`, "accent");
         for (const p of r.providers ?? []) {
           const models = (p.models ?? []).slice(0, 12);
-          if (models.length) say(`  ${p.name ?? p.slug} : ${models.join(", ")}`);
+          if (models.length) say(`  ${p.name ?? p.slug}${colon()}${models.join(", ")}`);
         }
         say(tr("Changer : /model <nom>"));
         return;

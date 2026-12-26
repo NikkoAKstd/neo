@@ -63,6 +63,7 @@ const DEMO = {
   "Écris l'article 3 du blog et prépare la newsletter de décembre.": "Write blog post 3 and prepare the December newsletter.",
   "C'est lancé :": "Both are under way:",
   ", dans ": ", in ",
+  " ;": ";",
   ", nouvelle session.": ", in a new session.",
   "Je vous rapporte leurs réponses dès qu'elles arrivent.": "I will bring you their answers as they come in.",
   "L'": "",

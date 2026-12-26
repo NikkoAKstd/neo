@@ -1,6 +1,6 @@
 "use client";
 
-import { tr, trn } from "@/lib/i18n";
+import { colon, tr, trn } from "@/lib/i18n";
 import { cronInbox, INBOX_SEEN_EVENT } from "@/lib/cron";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -83,7 +83,7 @@ function Health() {
   if (!h) return null;
   const short = h.level === "bad" ? tr("en échec") : tr("à voir");
   return (
-    <Link href="/settings/?tab=system" data-tour="health" className={`health ${h.level}`} title={h.text} aria-label={h.level === "ok" ? tr("Santé : {0}", h.text) : `${short} : ${h.text}`}>
+    <Link href="/settings/?tab=system" data-tour="health" className={`health ${h.level}`} title={h.text} aria-label={h.level === "ok" ? tr("Santé : {0}", h.text) : `${short}${colon()}${h.text}`}>
       {h.level === "ok" ? <span className="dot" /> : <><Icon name="alert" size={14} />{short}</>}
     </Link>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { typedNumber as num } from "@/lib/numbers";
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Err, Switch } from "./common";
 import { updateModel, type ModelDetail } from "@/lib/settings";
@@ -61,7 +61,7 @@ export function ModelEdit({ d, onDone, onCancel }: { d: ModelDetail; onDone: (na
       }}
     >
       <p className="muted small">
-        {tr("Alias dans la configuration")} : <code>{d.alias}</code> · <code>{d.id}</code> <Info about={tr("Alias dans la configuration")}>{tr("L'alias ne change pas (routages, profils et sessions le nomment) ; seul le nom affiché se change.")}</Info>
+        {tr("Alias dans la configuration")}{colon()}<code>{d.alias}</code> · <code>{d.id}</code> <Info about={tr("Alias dans la configuration")}>{tr("L'alias ne change pas (routages, profils et sessions le nomment) ; seul le nom affiché se change.")}</Info>
       </p>
       <Err text={err} />
       <div className="mdl-grid">

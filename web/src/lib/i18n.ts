@@ -121,6 +121,9 @@ export function tr(fr: string, ...args: unknown[]): string {
   return fill(s, args);
 }
 
+/** Le deux-points entre un libellé et sa valeur : précédé d'une espace insécable en français, collé en anglais. */
+export const colon = (): string => (current === "en" ? ": " : "\u00a0: ");
+
 /** Choisit entre deux formes selon `n` (singulier pour 0 et 1 en français, 1 seulement en anglais). */
 export function trn(n: number, one: string, many: string): string {
   return tr(isSingular(n) ? one : many, n);

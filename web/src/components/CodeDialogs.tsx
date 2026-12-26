@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { copyText } from "@/lib/clipboard";
@@ -153,7 +153,7 @@ export function EnvironmentDialog({ environment, profile, refused, onClose, onSa
           <input data-first className="input" value={name} maxLength={60} required onChange={(e) => setName(e.target.value)} />
         </label>
         <div className="env-field">
-          <span><span id="env-net">{tr("Réseau des commandes")}</span>{" "}<Info about={tr("Réseau des commandes")}>{NETWORKS.map((n) => <span className="info-line" key={n.mode}><b>{n.label}</b> : {n.help}</span>)}</Info></span>
+          <span><span id="env-net">{tr("Réseau des commandes")}</span>{" "}<Info about={tr("Réseau des commandes")}>{NETWORKS.map((n) => <span className="info-line" key={n.mode}><b>{n.label}</b>{colon()}{n.help}</span>)}</Info></span>
           <div className="seg" role="radiogroup" aria-labelledby="env-net">
             {NETWORKS.map((n) => (
               <button key={n.mode} type="button" role="radio" aria-checked={mode === n.mode} onClick={() => setMode(n.mode)}>{n.label}</button>

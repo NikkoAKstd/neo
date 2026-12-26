@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { useConv, useConvState } from "@/lib/useConversation";
 import { listSessions } from "@/lib/sessions";
@@ -78,7 +78,7 @@ export function SessionTabs() {
         const state = active ? tabState({ running: st.running, asking }, false) : tabState({ running: !!other, asking: !!other?.waiting }, unread.has(t.id));
         return (
           <span key={t.id} className={`stab${active ? " on" : ""}`}>
-            <button type="button" role="tab" aria-selected={active} title={state ? `${t.title} : ${LABEL[state]}` : t.title} onClick={() => !active && go(t)}>
+            <button type="button" role="tab" aria-selected={active} title={state ? `${t.title}${colon()}${LABEL[state]}` : t.title} onClick={() => !active && go(t)}>
               {state && <span className={`stab-dot ${state}`} aria-label={LABEL[state]} />}
               <span className="stab-name">{t.title}</span>
             </button>

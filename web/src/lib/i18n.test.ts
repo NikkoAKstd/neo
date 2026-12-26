@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { EN } from "./i18n.en";
-import { nbsp, _setLocaleForTest, browserLocale, intlLocale, resolveLocale, tr, trn } from "./i18n";
+import { colon, nbsp, _setLocaleForTest, browserLocale, intlLocale, resolveLocale, tr, trn } from "./i18n";
 
 afterEach(() => _setLocaleForTest("fr"));
 
@@ -26,6 +26,11 @@ describe("i18n", () => {
 
   it("keeps French punctuation on the same line as the word before it", () => {
     expect(nbsp("C'est lancé : « oui » ? Voir p. 4 ; http://a:1 et a ? b")).toBe("C'est lancé\u00a0: «\u00a0oui\u00a0»\u00a0? Voir p.\u00a04\u00a0; http://a:1 et a\u00a0? b");
+    _setLocaleForTest("fr");
+    expect(colon()).toBe("\u00a0: ");
+    _setLocaleForTest("en");
+    expect(colon()).toBe(": ");
+    _setLocaleForTest("fr");
     expect(nbsp(":smile: a :b")).toBe(":smile: a :b");
   });
 
