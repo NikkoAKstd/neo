@@ -38,7 +38,7 @@ use crate::methods::{HoldGuard, ServerInteraction};
 /// Longest a child runs.
 pub const CHILD_TIMEOUT: Duration = Duration::from_secs(neo_store::config::DEFAULT_CHILD_TIMEOUT_S);
 /// Model calls of all children at once.
-pub const CHILD_LLM_PERMITS: usize = 2;
+pub const CHILD_LLM_PERMITS: usize = neo_store::config::DEFAULT_CHILD_LLM_CONCURRENCY;
 /// Lines kept per child for `tail`.
 pub const TAIL_LINES: usize = 200;
 /// Longest tail line, in bytes.
@@ -516,6 +516,8 @@ pub struct SubagentRegistry {
     child_timeout_ms: AtomicU64,
     /// Tool rounds per child turn (`delegation.max_rounds`).
     max_rounds: AtomicUsize,
+    /// Tool rounds of one `explore` (`delegation.explore_rounds`).
+    explore_rounds: AtomicUsize,
     /// `delegation.fallback`: a child that fails or loops on a cheaper model than its parent's is
     /// run once more on the parent's model.
     fallback: AtomicBool,
@@ -555,6 +557,7 @@ impl SubagentRegistry {
             events: broadcast::channel(EVENT_BUFFER).0,
             child_timeout_ms: AtomicU64::new(CHILD_TIMEOUT.as_millis() as u64),
             max_rounds: AtomicUsize::new(neo_core::MAX_TOOL_ROUNDS),
+            explore_rounds: AtomicUsize::new(neo_store::config::DEFAULT_EXPLORE_ROUNDS),
             fallback: AtomicBool::new(false),
             inner: Mutex::new(Inner::default()),
             bound: OnceLock::new(),
@@ -671,7 +674,6 @@ impl SubagentRegistry {
         self.max_children
     }
 
-    /// Shortens the time limit of children started from now on (test seam).
     /// `delegation.fallback`: rerun a child that failed or looped on a cheaper model on its parent's.
     pub fn set_fallback(&self, on: bool) {
         self.fallback.store(on, Ordering::SeqCst);
@@ -680,6 +682,17 @@ impl SubagentRegistry {
     /// `delegation.max_rounds`: tool rounds per child turn (default [`neo_core::MAX_TOOL_ROUNDS`]).
     pub fn set_max_rounds(&self, rounds: usize) {
         self.max_rounds.store(rounds.max(1), Ordering::SeqCst);
+    }
+
+    /// `delegation.explore_rounds`: tool rounds of the built-in `explore`.
+    pub fn set_explore_rounds(&self, rounds: usize) {
+        self.explore_rounds.store(rounds.max(1), Ordering::SeqCst);
+    }
+
+    /// `delegation.llm_concurrency`: model calls of the children at once (default [`CHILD_LLM_PERMITS`]).
+    pub fn with_llm_concurrency(mut self, calls: usize) -> SubagentRegistry {
+        self.gate = Arc::new(Semaphore::new(calls.max(1)));
+        self
     }
 
     /// `delegation.child_timeout_s`: how long one child may run (default [`CHILD_TIMEOUT`]).
@@ -964,7 +977,10 @@ impl SubagentRegistry {
                             .iter()
                             .find(|a| &a.name == name)
                             .cloned()
-                            .or_else(|| super::explore::built_in(name))
+                            .or_else(|| {
+                                let rounds = self.explore_rounds.load(Ordering::SeqCst);
+                                super::explore::built_in(name, rounds)
+                            })
                             .ok_or_else(|| {
                                 let known: Vec<&str> =
                                     loaded.agents.iter().map(|a| a.name.as_str()).collect();

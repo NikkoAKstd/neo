@@ -1010,7 +1010,7 @@ a.theme-toggle { text-decoration: none; }
 .mdl-summary > div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .mdl-summary .form-label { min-width: 64px; }
 .mdl-cost { font-size: var(--t15); font-variant-numeric: tabular-nums; }
-.mdl-grid { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+.mdl-grid { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; align-items: start; }
 .mdl-grid label:first-child { grid-column: 1 / -1; }
 .mdl-switches { display: flex; flex-wrap: wrap; gap: 10px 18px; }
 .mdl-switch { display: inline-flex; align-items: center; gap: 8px; font-size: var(--t13); }

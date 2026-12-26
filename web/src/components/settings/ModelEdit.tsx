@@ -76,6 +76,7 @@ export function ModelEdit({ d, onDone, onCancel }: { d: ModelDetail; onDone: (na
         <label>
           {tr("Sortie maximale (jetons)")}
           <input className="input" inputMode="numeric" value={maxOut} onChange={(e) => setMaxOut(e.target.value)} />
+          <span className="muted small">{tr("Avec l'API d'Anthropic, c'est la longueur maximale d'une réponse (16 384 sinon).")}</span>
         </label>
         <label>
           {tr("Prix d'entrée ($ / million)")}

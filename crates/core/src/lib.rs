@@ -37,7 +37,8 @@ pub use agent::{
     HistoryMessage, NewHistoryMessage, RepoError, Routed, SessionRepo, SessionSnapshot,
     StoredUsage, TextAnswer, ToolProbe, TurnContext, TurnOutcome, TurnRouter, TurnUsage,
     UsageUpdate, MAX_ASSISTANT_TEXT_BYTES, MAX_PATTERN_KEY_BYTES, MAX_SESSION_APPROVALS,
-    MAX_TOOL_OUTPUT_BYTES, MAX_TOOL_OUTPUT_CEILING_BYTES, MAX_TOOL_ROUNDS, TOOL_CANCEL_GRACE,
+    MAX_TOOL_OUTPUT_BYTES, MAX_TOOL_OUTPUT_CEILING_BYTES, MAX_TOOL_ROUNDS, RATE_LIMIT_MAX_WAIT_S,
+    RATE_LIMIT_RETRIES, TOOL_CANCEL_GRACE,
 };
 pub use approval::{ApprovalMode, ApprovalPolicy, CronMode, PackagesMode, PolicyRefusal};
 pub use ephemeral::{

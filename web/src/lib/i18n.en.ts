@@ -1596,6 +1596,7 @@ export const EN: Record<string, string> = {
   "Sommaire de la conversation": "Conversation outline",
   "Sortie": "Output",
   "Sortie maximale (jetons)": "Maximum output (tokens)",
+  "Avec l'API d'Anthropic, c'est la longueur maximale d'une réponse (16 384 sinon).": "With Anthropic's API, this is the longest an answer may be (16,384 otherwise).",
   "Statut": "Status",
   "Statut du serveur": "Server status",
   "Statut…": "Status…",

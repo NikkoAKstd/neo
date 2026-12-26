@@ -202,6 +202,9 @@ pub fn floor_reason(segs: &[String]) -> Option<&'static str> {
         ["budget", ..] => Some("spending limits (an administrator's choice: the agent does not raise its own ceiling)"),
         ["delegation", "worktrees"] => Some("git worktrees of subagents (they write in a repository)"),
         ["delegation", "child_timeout_s"] => Some("how long a subagent may run (a spending choice)"),
+        ["delegation", "llm_concurrency"] | ["delegation", "explore_rounds"] => {
+            Some("how much subagents may call the model (a spending choice)")
+        }
         ["delegation", "fallback"] => Some("reruns of subagents on the stronger model (a spending choice)"),
         ["delegation", "fan_out", ..] => Some("the fan-out (how many subagents one run may launch: a spending choice)"),
         ["code", ..] => Some("the code mode (which GitHub address and which token repositories are cloned and pushed with)"),
@@ -305,6 +308,12 @@ pub fn floor_diff(old: &Config, new: &Config) -> Option<String> {
     }
     if old.delegation.child_timeout_s != new.delegation.child_timeout_s {
         return Some("delegation.child_timeout_s".into());
+    }
+    if old.delegation.llm_concurrency != new.delegation.llm_concurrency {
+        return Some("delegation.llm_concurrency".into());
+    }
+    if old.delegation.explore_rounds != new.delegation.explore_rounds {
+        return Some("delegation.explore_rounds".into());
     }
     if old.delegation.fallback != new.delegation.fallback {
         return Some("delegation.fallback".into());
