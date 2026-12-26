@@ -91,7 +91,7 @@ L'interface web (servie par le serveur lui-même) et la CLI parlent au même noy
 
 ![CLI : conversation dans le terminal (enseigne, ligne d'état, réponse, /sessions)](docs/assets/screenshots/cli/repl.png)
 
-La **CLI** `neo` ouvre le même dossier de données que le serveur : une conversation commencée dans le terminal se poursuit dans le navigateur, et inversement. Toutes les pages et variantes (thème clair, téléphone, mode CLI du navigateur) : [`docs/fr/web.md`](docs/fr/web.md) et [`docs/fr/cli.md`](docs/fr/cli.md).
+La **CLI** `neo` ouvre le même dossier de données que le serveur : une conversation commencée dans le terminal se poursuit dans le navigateur, et inversement. Toutes les pages et variantes (thème clair, téléphone) : [`docs/fr/web.md`](docs/fr/web.md) et [`docs/fr/cli.md`](docs/fr/cli.md).
 
 ## Installer
 

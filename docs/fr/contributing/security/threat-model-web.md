@@ -24,7 +24,6 @@ Navigateur → `tailscale serve` (HTTPS du tailnet, identité injectée) → ser
 | Les copies de lecture hors connexion révèlent des conversations à qui ouvre l'appareil | Éteint par défaut, activé appareil par appareil par la personne, avec l'avertissement à côté du réglage. Texte seul, secrets connus masqués, 20 conversations. Éteindre efface copies et cache ; un refus 403 du serveur aussi. `GET /api/offline` suit le cloisonnement de la liste des conversations. | `search_everywhere.rs`, `offline.test.ts` |
 | Le service worker sert une vieille réponse de l'API, ou s'interpose partout | Il n'intercepte rien sans `?offline=1`. Avec, seulement les pages (réseau d'abord) et les fichiers à empreinte ; jamais `/api/`, `/auth/`, une autre origine ni un envoi. | `sw.test.ts` |
 | La recherche partout montre ce qu'on n'a pas le droit d'ouvrir | Conversations et artefacts filtrés par propriétaire dans la requête SQL. Tâches, mémoire et documents de projets suivent la règle de leur page : communs aux personnes du serveur. | `search_everywhere.rs` |
-| Mode CLI pris pour un shell | Aucun terminal ni processus n'est ouvert : le mode CLI ne fait que des appels RPC de la WebApp. Une commande `shell_exec` de l'assistant passe toujours par le démon isolé et sa carte d'approbation. | — |
 
 ## Risques acceptés
 

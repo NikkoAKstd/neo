@@ -244,7 +244,7 @@ mod tests {
         std::fs::write(d.path().join("index.html"), "<h1>home</h1>").unwrap();
         std::fs::create_dir_all(d.path().join("chat")).unwrap();
         std::fs::write(d.path().join("chat/index.html"), "chat").unwrap();
-        std::fs::write(d.path().join("cli.html"), "cli").unwrap();
+        std::fs::write(d.path().join("cron.html"), "cron").unwrap();
         std::fs::create_dir_all(d.path().join("_next/static")).unwrap();
         std::fs::write(d.path().join("_next/static/a.js"), "x").unwrap();
         std::fs::write(d.path().join(".env"), "SECRET").unwrap();
@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(found(&d, "/").await.as_deref(), Some("index.html"));
         assert_eq!(found(&d, "/chat").await.as_deref(), Some("index.html"));
         assert_eq!(found(&d, "/chat/").await.as_deref(), Some("index.html"));
-        assert_eq!(found(&d, "/cli").await.as_deref(), Some("cli.html"));
+        assert_eq!(found(&d, "/cron").await.as_deref(), Some("cron.html"));
         assert!(found(&d, "/nope").await.is_none());
     }
 
@@ -317,8 +317,8 @@ mod tests {
         );
         // No English page: the French one; scripts are shared.
         assert_eq!(
-            body(get("/cli", langs(None, Some("en"))).await).await,
-            "cli"
+            body(get("/cron", langs(None, Some("en"))).await).await,
+            "cron"
         );
         assert_eq!(
             body(get("/_next/static/a.js", langs(None, Some("en"))).await).await,

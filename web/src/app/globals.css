@@ -89,9 +89,6 @@
 
   --user-bubble: #1a231e;
   --code-bg: #070a08;
-  --term-bg: #050706;
-  --term-text: #d3dbd6;
-  --term-dim: #7b8981;
 
   /* Coloration du code : une teinte par rôle, contraste AA sur --code-bg */
   --hl-fg: #dfe6e1;
@@ -547,50 +544,7 @@ select.input { appearance: none; padding-right: 30px; background-image: var(--ch
 .md blockquote { margin: 0.8em 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--line-strong); color: var(--muted); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 1.4em 0; }
 
-/* Mode CLI */
-.term { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--term-bg); color: var(--term-text); font: var(--t14)/1.5 var(--mono); }
-.term-out { flex: 1; overflow-y: auto; padding: 14px 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.term-in { display: flex; align-items: flex-start; }
-.term-input {
-  flex: 1; background: transparent; border: 0; outline: none; resize: none; padding: 0;
-  font: inherit; color: inherit; overflow: hidden;
-}
-.term-input::placeholder { color: var(--term-dim); }
-.t-prompt { color: #3ddc84; font-weight: 700; }
-.t-accent { color: #3ddc84; font-weight: 700; }
-.t-hot { color: #2fb56c; }
 .t-ok { color: var(--ok); }
-.term .t-ok { color: #7fcf86; }
-.t-banner { margin-bottom: 10px; }
-/* L'enseigne : le signe (7 lignes de terminal) et le nom (5 lignes) en SVG. Un pixel est un demi-bloc de terminal, un peu
-   plus haut que large (8/7) : le signe est un carré, et le mot part deux pixels plus bas, sur les lignes de son « n ». */
-.t-logo { --px: 7px; --py: calc(var(--px) * 8 / 7); display: flex; gap: calc(var(--px) * 3); align-items: center; font-size: var(--t13); overflow-x: auto; }
-.t-mark { width: calc(var(--px) * 16); height: calc(var(--py) * 14); flex: none; }
-.t-word-col { display: flex; flex-direction: column; gap: 6px; line-height: 1.2; }
-.t-word { width: calc(var(--px) * 34); height: calc(var(--py) * 10); flex: none; }
-.t-word-col > .t-dim { white-space: nowrap; }
-.t-banner-state { margin-top: .6em; }
-.t-banner-status { margin: .4em 0; font-size: var(--t12); color: var(--term-dim); display: flex; flex-wrap: wrap; gap: 2px 14px; white-space: normal; }
-.t-banner-status span { display: inline-flex; align-items: center; gap: 4px; }
-.t-banner-status b { color: var(--term-text); font-weight: 700; }
-.t-card { margin: .5em 0; }
-.t-rail { overflow-wrap: anywhere; }
-.t-note-info { color: var(--term-dim); }
-.t-note-error { color: #f2877f; }
-.t-note-ok { color: #7fcf86; }
-.t-note-warn { color: #e3b341; }
-.t-note-accent { color: #3ddc84; font-weight: 700; }
-.t-user { color: #fff; margin-top: .6em; }
-.t-assistant { margin: .2em 0; }
-.t-dim { color: var(--term-dim); }
-.t-tool { color: var(--term-dim); }
-.t-tool.ok { color: #7fcf86; }
-.t-tool.error { color: #f2877f; }
-.t-error { color: #f2877f; }
-.t-warn { color: #e3b341; }
-.term-status { display: flex; gap: 18px; flex-wrap: wrap; padding: 5px 18px; border-top: 1px solid #1a231e; font-size: var(--t12); color: var(--term-dim); }
-.term .caret { background: var(--term-text); }
-
 
 /* ---- Panneau Workspace ---- */
 .ws-panel { width: 320px; flex: none; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; animation: slide-in 0.18s var(--ease); }
@@ -632,7 +586,6 @@ select.input { appearance: none; padding-right: 30px; background-image: var(--ch
   .composer-box { padding: 6px 12px 12px; }
   .bar-chip:not(.link) { display: none; }
   .bar-select { max-width: 30vw; }
-  .term-out { padding: 10px 12px; }
   /* Le rail devient une barre de navigation en bas : accès au pouce, aucune largeur perdue. */
   .shell { flex-direction: column-reverse; }
   .rail, .rail.collapsed { position: relative; z-index: 10; width: 100%; flex-direction: row; border-right: 0; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
@@ -828,7 +781,7 @@ select.input { appearance: none; padding-right: 30px; background-image: var(--ch
 
 /* Police de code : pas de ligatures (=> -> != restent des caractères lisibles). En fin de feuille car le
    raccourci `font:` des règles ci-dessus réinitialise ces propriétés. */
-code, pre, kbd, .md code, .tool pre, .tool-name, .tool-ctx, .card .cmd, .diff, .editor, .ws-file pre, .term, .term * {
+code, pre, kbd, .md code, .tool pre, .tool-name, .tool-ctx, .card .cmd, .diff, .editor, .ws-file pre {
   font-variant-ligatures: none;
   font-feature-settings: "calt" 0, "liga" 0;
 }
@@ -1741,7 +1694,6 @@ kbd { font-size: var(--t12); }
   .rows:not(.market-rows) li:has(> .row-main.static) { flex-wrap: wrap; }
   .rows:not(.market-rows) li:has(> .row-main.static) > .row-main.static { flex: 1 1 180px; }
   .rows:not(.market-rows) li:has(> .row-main.static) > .btn { margin: 0 0 10px 14px; }
-  .t-logo { --px: 4px; }
   .rows li.top > .input { flex: 1 1 150px; width: auto; max-width: none; margin: 0 0 0 14px; }
   /* Libellé long (clé de config, chemin) : il passe à la ligne au lieu de pousser le bouton ou la pastille hors de la carte. */
   .row-main > span, .row-main code { min-width: 0; overflow-wrap: anywhere; }
@@ -2494,7 +2446,6 @@ button.art-card:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--e
 
 /* Accessibilité : cibles d'au moins 24 px (WCAG 2.5.8), tiroir latéral fermé retiré du parcours clavier. */
 summary { min-height: 24px; }
-.term-input { min-height: 24px; }
 @media (max-width: 760px) {
   .sidebar-wrap { visibility: hidden; transition: transform 0.2s var(--ease), visibility 0s linear 0.2s; }
   .sidebar-wrap.open { visibility: visible; transition-delay: 0s; }
@@ -3154,7 +3105,7 @@ button.code-stat:hover { background: var(--panel-2); }
 @media (pointer: coarse) {
   .btn, .btn.sm, .btn.ghost, .link-btn, .row-link, .today-go, .chip, .chip-btn, .menu-item, .plus-item, .plus-row, .model-menu .plus-row,
   .more-item, .pick-btn, .fx-swatches .color-swatch, input.color-swatch, .help-chip, .to-end, .suggest-chip, .planbar-head, .pinpop-go, .ppop-item,
-  .cfg-nav-item, .section-nav button, .task-main, .row-main, .search, .search-field, .cfg-tag-input, .term-input, .chat-sub .pswitch, .chat-sub button,
+  .cfg-nav-item, .section-nav button, .task-main, .row-main, .search, .search-field, .cfg-tag-input, .chat-sub .pswitch, .chat-sub button,
   .tsum > summary, .tsum-file, .costchip, .ctxg, .gauge-btn, .pinchip, .aide a, .code-line > .code-ref,
   .yolo, .msg-actions .msg-act, .msg-actions .speak, .tsum-actions .btn, .qbar .btn.ghost, .fan-panel .btn.ghost, .banner .btn, .ws-file-tools .btn.ghost,
   .drawer label.small .input.narrow, .media-actions .btn, .media-opts .media-check { min-height: 44px; }

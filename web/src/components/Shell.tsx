@@ -53,7 +53,6 @@ export const MODES: Mode[] = [
   { href: "/memory/", label: tr("Mémoire"), icon: "brain", group: 2, match: (p) => p.startsWith("/memory") },
   { href: "/files/", label: tr("Fichiers"), icon: "file", group: 2, match: (p) => p.startsWith("/files") },
   { href: "/settings/", label: tr("Réglages"), icon: "gear", group: 2, match: (p) => p.startsWith("/settings") },
-  { href: "/cli/", label: "CLI", icon: "terminal", group: 2, match: (p) => p.startsWith("/cli") },
   { href: "/aide/", label: tr("Aide"), icon: "help", group: 2, match: (p) => p.startsWith("/aide") },
 ];
 
@@ -476,7 +475,7 @@ function WaitingElsewhere() {
   const [later, setLater] = useState<string[]>([]);
   // Sur les autres pages, la conversation ouverte dans le chat n'est pas sous les yeux non plus.
   const watched = useWatched();
-  const all = waitingElsewhere(live, path === "/" || path.startsWith("/code") || path.startsWith("/cli") ? st.storedId : null).filter((s) => !watched.includes(s.id) && !onItsPage(s, path, typeof window === "undefined" ? "" : window.location.search));
+  const all = waitingElsewhere(live, path === "/" || path.startsWith("/code") ? st.storedId : null).filter((s) => !watched.includes(s.id) && !onItsPage(s, path, typeof window === "undefined" ? "" : window.location.search));
   const key = all.map((s) => s.id).join(" ");
   // « Plus tard » vaut pour cette demande : la suivante de la même conversation s'affichera de nouveau.
   useEffect(() => setLater((l) => l.filter((id) => key.split(" ").includes(id))), [key]);

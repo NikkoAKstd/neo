@@ -1169,15 +1169,6 @@ export const WEB_SHOTS = [
       await page.waitForSelector(".mod-details", { timeout: 20_000 });
       await page.locator(".mod-details").first().scrollIntoViewIfNeeded();
     }, settleMs: 800 },
-  { id: "web/cli", title: "Mode CLI dans le navigateur", path: "/cli/", prepare: async ({ page }) => {
-      const input = page.locator("textarea, input[type=text]").last();
-      await input.click().catch(() => undefined);
-      await page.keyboard.type("/help");
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(500);
-      await page.keyboard.type("/sessions");
-      await page.keyboard.press("Enter");
-    }, settleMs: 1200 },
 ];
 
 const PROMPT = "❯";

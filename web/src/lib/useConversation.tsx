@@ -7,7 +7,7 @@ import { gateway } from "./gateway";
 
 const Ctx = createContext<Conversation | null>(null);
 
-/** Une conversation et un socket pour tout l'onglet : passer de le chat au mode CLI garde la session. */
+/** Une conversation et un socket pour tout l'onglet : changer de page garde la session. */
 export function ConversationProvider({ children }: { children: ReactNode }) {
   const conv = useMemo(() => new Conversation(gateway()), []);
   useEffect(() => {
