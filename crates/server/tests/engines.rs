@@ -87,6 +87,28 @@ async fn an_engine_model_runs_the_external_cli_and_persists_the_turn() {
 }
 
 #[tokio::test]
+async fn the_tools_of_an_external_cli_show_in_the_trace() {
+    let dir = tempfile::tempdir().unwrap();
+    let cmd = fake_cli(dir.path(), OK);
+    let srv = start_in(dir, vec![("go", vec![text("native")])], tune(cmd)).await;
+    let mut c = connect(&srv).await;
+    let (rt, stored) = create(&mut c).await;
+    submit(&mut c, &rt).await;
+    let id = neo_store::SessionId(stored);
+    for _ in 0..200 {
+        let traces = srv.state.store.trace_list(&id, 10).await.unwrap();
+        if let Some(t) = traces.first().filter(|t| t.status.is_some()) {
+            let spans = srv.state.store.trace_get(&id, &t.trace_id).await.unwrap();
+            if spans.iter().any(|s| s.name == "tool Bash") {
+                return;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    }
+    panic!("no span of the tool");
+}
+
+#[tokio::test]
 async fn a_failing_engine_reports_an_error_without_leaking_stderr() {
     let dir = tempfile::tempdir().unwrap();
     let cmd = fake_cli(dir.path(), "echo SECRET-STDERR >&2\nexit 3");

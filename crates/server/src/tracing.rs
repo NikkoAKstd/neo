@@ -21,6 +21,8 @@ use tokio::sync::{mpsc, oneshot};
 use crate::log::Logger;
 use crate::telemetry::Telemetry;
 
+/// Sessions whose last trace is remembered.
+const LAST_MAX: usize = 1024;
 /// Spans waiting to be written.
 const QUEUE: usize = 2048;
 /// Spans written in one transaction.
@@ -40,6 +42,8 @@ pub struct Tracing {
     /// Started on the first traced turn: a state is also built outside a runtime (tests, CLI).
     writer: Mutex<Option<mpsc::Sender<Message>>>,
     /// The scope of the turn going on in each session.
+    /// The trace of the last turn of each session: what follows a turn (its title, a review) joins it.
+    last: Mutex<HashMap<String, TraceScope>>,
     turns: Mutex<HashMap<String, TraceScope>>,
     dropped: Arc<AtomicU64>,
 }
@@ -127,6 +131,7 @@ impl Tracing {
                 store,
                 export,
                 writer: Mutex::new(None),
+                last: Mutex::new(HashMap::new()),
                 turns: Mutex::new(HashMap::new()),
                 dropped: Arc::new(AtomicU64::new(0)),
             })
@@ -164,7 +169,17 @@ impl Tracing {
             .start(SpanKind::Turn, "neo.turn");
         root.set("neo.session", session);
         lock(&self.turns).insert(session.to_owned(), root.scope());
+        let mut last = lock(&self.last);
+        if last.len() >= LAST_MAX && !last.contains_key(session) {
+            last.clear();
+        }
+        last.insert(session.to_owned(), root.scope());
         Some(root)
+    }
+
+    /// The trace of the running turn of `session`, or of its last one.
+    pub fn latest(&self, session: &str) -> Option<TraceScope> {
+        lock(&self.last).get(session).cloned()
     }
 
     /// The turn of `session` is over. Its sub-agents may still add spans to its trace.

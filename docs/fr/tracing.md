@@ -38,6 +38,10 @@ Les clients de l'API WebSocket utilisent `trace.list {session_id}` et `trace.get
 | `subagent <n>` | modèle, jetons, coût, issue, relance ou non sur le modèle du parent |
 | `output schema` | si une réponse structurée respectait son schéma |
 | `compaction` | un résumé du contexte |
+| `route model` | le choix du modèle par `routing.auto`, et sa durée |
+| `memory review`, `skill review` | ce que neo fait d'une conversation après un tour, ses appels au-dessous |
+
+Les appels faits à côté d'un tour (le titre, un outil qui interroge un modèle) figurent dans la même trace, et une revue faite après le tour rejoint la trace du dernier. Un tour lancé par `neo` dans un terminal est tracé comme ceux du serveur, quand les réglages demandent des traces.
 
 Statut : `ok`, `error` ou `cancelled` (arrêté, ni succès ni échec ; exporté en OTLP comme `UNSET`). Le coût est en milliardièmes de dollar (`neo.cost_nusd`), quand le modèle a un prix.
 
@@ -57,5 +61,5 @@ Le traçage sert à comprendre et à mesurer. Il est échantillonné, borné (`m
 ## Limites
 
 - Un modèle servi par un harnais externe (`engine-*`) donne le span `neo.turn` et un span par outil que le harnais signale, pas ses appels au modèle.
-- Les appels annexes (titres de conversation, revue de mémoire et de skills, routage) ne sont pas tracés.
+- Une revue demandée plus tard, après un redémarrage du serveur, n'a pas de tour à rejoindre : elle n'est pas tracée.
 - Un sous-agent repris après un redémarrage n'est pas relié à la trace précédente.

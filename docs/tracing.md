@@ -38,6 +38,10 @@ Clients of the WebSocket API use `trace.list {session_id}` and `trace.get {sessi
 | `subagent <n>` | model, tokens, cost, outcome, whether it was run again on the parent's model |
 | `output schema` | whether a structured answer fitted its schema |
 | `compaction` | a summary of the context |
+| `route model` | the choice of the model by `routing.auto`, and its duration |
+| `memory review`, `skill review` | what neo does with a conversation after a turn, with its calls under it |
+
+The calls made beside a turn (the title, a tool that asks a model) show in the same trace, and a review that runs after the turn joins the trace of the last one. A turn run by `neo` in a terminal is traced like one of the server, when the settings ask for traces.
 
 Status: `ok`, `error`, or `cancelled` (stopped, neither a success nor a failure; exported to OTLP as `UNSET`). Cost is in billionths of a dollar (`neo.cost_nusd`), when the model has a price.
 
@@ -57,5 +61,5 @@ Tracing is for understanding and measuring. It is sampled, bounded (`max_spans_p
 ## Limits
 
 - A model served by an external harness (`engine-*`) gives the `neo.turn` span and one span per tool the harness reports, not its model calls.
-- Side calls (conversation titles, memory and skill review, routing) are not traced.
+- A review asked for later, after the server restarted, has no turn to join: it is not traced.
 - A sub-agent resumed after a restart is not linked to the earlier trace.

@@ -1405,6 +1405,14 @@ impl Agent {
             allowed,
             observer: None,
         };
+        // A call beside a turn (a title, a summary, a tool that asks a model) shows in the trace it
+        // belongs to. Dropped on an error: recorded as cancelled.
+        let mut span = trace::current()
+            .or_else(|| self.trace_scope.clone())
+            .map(|t| t.start(SpanKind::Model, &format!("chat {model}")));
+        if let Some(s) = &mut span {
+            s.set("gen_ai.request.model", model);
+        }
         let mut stream = self
             .llm
             .stream_routed(
@@ -1437,6 +1445,11 @@ impl Agent {
                 }
                 _ => {}
             }
+        }
+        if let Some(mut s) = span {
+            s.set("gen_ai.usage.input_tokens", used.prompt);
+            s.set("gen_ai.usage.output_tokens", used.completion);
+            s.end(SpanStatus::Ok);
         }
         Ok((out, used))
     }
@@ -2011,7 +2024,17 @@ impl Agent {
         // its rounds (the stored session keeps naming the routing alias).
         if let Some(router) = &self.turn_router {
             let prompt = history.last().map_or("", |m| m.content.as_str());
-            if let Some(r) = router.route(session, &snap.model, prompt).await {
+            let span = self
+                .turn_trace(session)
+                .map(|t| t.start(SpanKind::Model, "route model"));
+            let routed = router.route(session, &snap.model, prompt).await;
+            if let Some(mut s) = span {
+                if let Some(r) = &routed {
+                    s.set("gen_ai.request.model", r.model.as_str());
+                }
+                s.end(SpanStatus::Ok);
+            }
+            if let Some(r) = routed {
                 routed_model = Some(r.model.clone());
                 routed_tier = Some(r.tier.clone());
                 snap.model = r.model.clone();

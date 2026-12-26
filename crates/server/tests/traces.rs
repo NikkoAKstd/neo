@@ -5,9 +5,13 @@ mod support;
 
 use std::time::Duration;
 
+use axum::body::Body;
+use axum::http::Request;
+use neo_server::router;
 use neo_testkit::Scripted;
 use serde_json::{json, Value};
 use support::*;
+use tower::ServiceExt;
 
 async fn submit_go(c: &mut Client, rt: &str) {
     send(
@@ -252,4 +256,79 @@ async fn a_rate_limited_call_shows_its_wait() {
         .unwrap();
     assert_eq!(model["kind"], "model");
     assert_eq!(model["attributes"]["neo.retries"], 1);
+}
+
+#[tokio::test]
+async fn a_call_beside_the_turn_joins_its_trace() {
+    let srv = start_with(vec![("go", vec![text("One"), text("Two")])], |c| {
+        c.models.insert(
+            "fast".into(),
+            neo_store::config::ModelEntry {
+                provider: "default".into(),
+                model: "fast-id".into(),
+                ..Default::default()
+            },
+        );
+    })
+    .await;
+    let slot = json!({"scope": "auxiliary", "task": "title_generation", "provider": "default",
+                      "model": "fast"});
+    let token = srv
+        .state
+        .auth
+        .tokens
+        .issue(LOGIN, now())
+        .await
+        .unwrap()
+        .access;
+    let request = Request::post("/api/model/set")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(slot.to_string()))
+        .unwrap();
+    let answer = router(srv.state.clone()).oneshot(request).await.unwrap();
+    assert!(answer.status().is_success(), "{}", answer.status());
+    let mut c = connect(&srv).await;
+    let (rt, stored) = create(&mut c).await;
+    submit_go(&mut c, &rt).await;
+    finish(&mut c).await;
+
+    let two = |s: &[Value]| has_turn(s) && s.iter().filter(|s| s["kind"] == "model").count() == 2;
+    let spans = spans(&mut c, &stored, two).await;
+    let beside = one(&spans, "chat fast");
+    assert_eq!(parent_name(&spans, beside), "neo.turn", "{spans:#?}");
+    assert!(
+        beside["attributes"]["gen_ai.usage.input_tokens"].is_u64(),
+        "{beside}"
+    );
+}
+
+#[tokio::test]
+async fn a_review_after_the_turn_hangs_under_its_trace() {
+    let srv = start_with(
+        vec![
+            ("Conversation to review", vec![text("Nothing to keep.")]),
+            (
+                "go",
+                vec![
+                    tool_call("l1", "list_files", json!({"path": "."})),
+                    text("Listed."),
+                ],
+            ),
+        ],
+        |c| c.memory.review_interval = 1,
+    )
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, stored) = create(&mut c).await;
+    submit_go(&mut c, &rt).await;
+    finish(&mut c).await;
+
+    let done = |s: &[Value]| s.iter().any(|s| s["name"] == "memory review");
+    let spans = spans(&mut c, &stored, done).await;
+    let review = one(&spans, "memory review");
+    assert_eq!(parent_name(&spans, review), "neo.turn", "{spans:#?}");
+    assert!(spans
+        .iter()
+        .any(|s| s["kind"] == "model" && s["parent_id"] == review["span_id"]));
 }

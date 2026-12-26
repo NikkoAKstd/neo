@@ -173,14 +173,16 @@ async fn upgrade(
         &rec.profile,
     )
     .await;
-    let reply = layer
-        .agent
-        .complete_text_limited(
-            &aux.model,
-            vec![msg("system", PROMPT), msg("user", &input)],
-            allowed,
-        )
-        .await;
+    let trace = layer
+        .tracing
+        .get()
+        .and_then(|t| t.latest(&session.stored_id));
+    let call = layer.agent.complete_text_limited(
+        &aux.model,
+        vec![msg("system", PROMPT), msg("user", &input)],
+        allowed,
+    );
+    let reply = neo_core::trace::within(trace, call).await;
     let title = match reply.ok().as_deref().and_then(clean_title) {
         Some(t) => t,
         None => {
