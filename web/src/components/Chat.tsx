@@ -53,13 +53,13 @@ import { useTurnChanges } from "@/lib/useTurnChanges";
 import { NOTHING, QUEUE_MAX, drain, enqueue, move as moveQ, patchWaiting, promote, remove as removeQ, type Queued, type Waiting } from "@/lib/queue";
 import { draftKey } from "@/lib/drafts";
 import { isCronReport, type Item } from "@/lib/conversation";
-import { onTheirComputer } from "@/lib/screen";
+import { onTheirComputer, type ScreenApp } from "@/lib/screen";
 import { codeNotice } from "@/lib/code";
 import { interviewAnswers, interviewResult, isInterviewCall } from "@/lib/interviews";
 import { InterviewCard } from "./InterviewCard";
 import { speak } from "@/lib/audio";
 import { canTalk, voiceConfig } from "@/lib/voiceTalk";
-import { errorText } from "@/lib/rpc";
+import { errorText, rpc } from "@/lib/rpc";
 import { exportSession, listSessions, sessionLabel } from "@/lib/sessions";
 import { modelOptions, type ProviderOpt } from "@/lib/settings";
 import { byScore, chatChoices } from "@/lib/modelChoices";
@@ -441,6 +441,19 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
   const [files, setFiles] = useState(false);
   const [review, setReview] = useState(false);
   const [screen, setScreen] = useState(false);
+  // Les programmes du bureau isolé (aucun : il est éteint), et l'envie d'y montrer une tâche.
+  const [apps, setApps] = useState<ScreenApp[]>([]);
+  const [showTask, setShowTask] = useState(false);
+  useEffect(() => {
+    if (st.conn !== "open") return;
+    let stop = false;
+    rpc<{ apps: ScreenApp[] }>("computer.apps", {}).then((r) => !stop && setApps(r.apps ?? []), () => undefined);
+    return () => {
+      stop = true;
+    };
+  }, [st.conn]);
+  // Une conversation neuve naît quand on y montre une tâche : le volet, demandé avant, reste ouvert.
+  const showBorn = useRef(false);
   // L'artefact ouvert à droite, et un compteur qui relance sa lecture quand l'agent en écrit une version.
   const [artifact, setArtifact] = useState<string | null>(null);
   const [artifactRev, setArtifactRev] = useState(0);
@@ -549,7 +562,8 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
   }, [usesScreen, st.running, st.storedId]);
   useEffect(() => {
     setArtifact(null);
-    setScreen(false);
+    if (!showBorn.current) setScreen(false);
+    showBorn.current = false;
     seenArtifact.current = null;
   }, [st.storedId]);
   const endRef = useRef<HTMLDivElement>(null);
@@ -1171,7 +1185,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                 aria-pressed={screen}
                 title={tr("Écran de l'agent")}
                 disabled={!st.liveId}
-                onClick={() => { setFiles(false); setReview(false); setScreen(!screen); }}
+                onClick={() => { setFiles(false); setReview(false); setShowTask(false); setScreen(!screen); }}
               >
                 <Icon name="screen" />
               </button>
@@ -1609,6 +1623,23 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                         runNative("apprendre", "");
                       }}
                     />
+                    {!coding && apps.length > 0 && (
+                      <PlusItem
+                        icon="screen"
+                        label={tr("Montrer une tâche")}
+                        hint={tr("Faites-la vous-même : neo en fait un skill")}
+                        disabled={st.running}
+                        onClick={() => {
+                          close();
+                          showBorn.current = !st.storedId;
+                          void conv.ensure().catch(fail);
+                          setFiles(false);
+                          setReview(false);
+                          setShowTask(true);
+                          setScreen(true);
+                        }}
+                      />
+                    )}
                     <PlusItem
                       icon="file"
                       label={tr("Mode plan")}
@@ -1707,7 +1738,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
       {dialogs}
         {sharing && st.storedId && <ShareDialog session={st.storedId} onClose={() => setSharing(false)} />}
       {files && st.storedId && <WorkspacePanel storedId={st.storedId} name={wsLabel} onClose={() => setFiles(false)} />}
-      {screen && !files && !review && st.liveId && <ScreenPanel liveId={st.liveId} running={st.running} onClose={() => setScreen(false)} />}
+      {screen && !files && !review && st.liveId && <ScreenPanel liveId={st.liveId} running={st.running} apps={apps} show={showTask} send={(text) => ((stick.current = true), conv.send(text))} onClose={() => setScreen(false)} />}
       {artifact && !files && !review && !screen && <ArtifactPanel id={artifact} refreshKey={artifactRev} onClose={() => setArtifact(null)} />}
     </div>
     </FileLinks.Provider>

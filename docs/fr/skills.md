@@ -24,6 +24,8 @@ L'agent peut aussi en charger un de lui-même quand sa description correspond à
 
 ### Créer un skill
 
+Vous pouvez l'écrire, le demander à l'agent, ou lui [montrer la tâche](computer-use.md#montrer-une-tâche) sur un écran.
+
 Un skill est un dossier avec un fichier `SKILL.md`, dans `skills/` du dossier de données (`~/.neo` sur un poste, `/var/lib/neo` sur un serveur) :
 
 ```

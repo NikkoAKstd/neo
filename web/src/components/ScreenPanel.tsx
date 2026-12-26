@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { tr } from "@/lib/i18n";
+import { tr, trn } from "@/lib/i18n";
 import { errorText, rpc } from "@/lib/rpc";
-import { enqueue, keyAction, toScreen, type ScreenAction, type ScreenFrame } from "@/lib/screen";
+import { enqueue, keyAction, toScreen, type ScreenAction, type ScreenApp, type ScreenFrame } from "@/lib/screen";
 import { Icon } from "./Icon";
+import { ScreenApps, ScreenDemo } from "./ScreenDemo";
 
 /** Entre deux regards : vif quand la personne tient la souris ou que l'agent travaille, lent sinon. */
 const LOOK_MS = { mine: 200, busy: 700, idle: 2500 };
@@ -13,14 +14,15 @@ const DRAG_PX = 6;
 
 /**
  * Le bureau de l'agent, en direct. La personne peut prendre la souris et le clavier (l'agent attend), les rendre, ou
- * tout fermer.
+ * tout fermer. Elle peut aussi y montrer une tâche (`show` : tout de suite), dont l'agent fait un skill (`send`).
  */
-export function ScreenPanel({ liveId, running, onClose }: { liveId: string; running: boolean; onClose: () => void }) {
+export function ScreenPanel({ liveId, running, onClose, apps, show, send: tell }: { liveId: string; running: boolean; onClose: () => void; apps: ScreenApp[]; show: boolean; send: (text: string) => Promise<unknown> }) {
   const [frame, setFrame] = useState<ScreenFrame | null>(null);
   const [image, setImage] = useState("");
   const [err, setErr] = useState("");
   const [wide, setWide] = useState(false);
   const [text, setText] = useState("");
+  const [review, setReview] = useState(false);
   const view = useRef<HTMLDivElement>(null);
   // Le clavier passe par un vrai champ, invisible : sans lui, un accent composé (^ puis e) ou un clavier virtuel
   // écrirait dans le dernier champ de la page, le message à l'agent.
@@ -112,6 +114,33 @@ export function ScreenPanel({ liveId, running, onClose }: { liveId: string; runn
     },
     [liveId],
   );
+  // Une démonstration : la main est à la personne, le serveur retient ses gestes ; elle les relit avant tout envoi.
+  const showing = frame?.demo ?? null;
+  const startDemo = useCallback(() => {
+    rpc("computer.demo", { session_id: liveId, op: "start" })
+      .then(() => {
+        hands.current++;
+        setErr("");
+        setFrame((f) => (f ? { ...f, mine: true, demo: 0 } : f));
+        wake.current();
+      })
+      .catch((e) => setErr(errorText(e)));
+  }, [liveId]);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!show || started.current || !frame) return;
+    started.current = true;
+    if (showing === null) startDemo();
+  }, [show, frame, showing, startDemo]);
+  const endDemo = () => {
+    control(false);
+    setReview(true);
+  };
+  const dropDemo = () => {
+    control(false);
+    void rpc("computer.demo", { session_id: liveId, op: "forget" }).then(() => setFrame((f) => (f ? { ...f, demo: null } : f)), (e) => setErr(errorText(e)));
+  };
+
   // Au doigt, le clavier ne s'ouvre pas à chaque toucher : le champ sous l'écran sert à écrire.
   const typeHere = () => {
     if (!window.matchMedia("(pointer: coarse)").matches) keys.current?.focus();
@@ -214,7 +243,25 @@ export function ScreenPanel({ liveId, running, onClose }: { liveId: string; runn
           <Icon name="close" size={16} />
         </button>
       </div>
+      {review ? (
+        <div className="screen-body">
+          <ScreenDemo
+            liveId={liveId}
+            apps={apps}
+            send={tell}
+            onMore={() => {
+              setReview(false);
+              control(true);
+            }}
+            onDone={() => {
+              setReview(false);
+              setFrame((f) => (f ? { ...f, demo: null } : f));
+            }}
+          />
+        </div>
+      ) : (
       <div className="screen-body">
+        {showing !== null && !open && <p className="screen-none">{tr("Ouvrez un programme, puis faites la tâche comme d'habitude : neo retient vos gestes.")}</p>}
         {open && image ? (
           <div
             ref={view}
@@ -247,16 +294,28 @@ export function ScreenPanel({ liveId, running, onClose }: { liveId: string; runn
               </svg>
             )}
           </div>
-        ) : (
+        ) : showing !== null ? null : (
           <p className="muted screen-none">
             {frame && !frame.open
               ? tr("Aucun écran ouvert. L'agent en ouvre un quand il lance un programme.")
               : tr("Chargement…")}
           </p>
         )}
+        {frame && !open && <ScreenApps liveId={liveId} apps={apps} onOpen={() => { hands.current++; wake.current(); }} onError={setErr} />}
+        {showing !== null && (
+          <div className="demo-bar">
+            <p role="status">
+              <span className="demo-dot" aria-hidden /> {showing === 0 ? tr("neo vous regarde faire.") : trn(showing, "neo vous regarde faire : {0} geste retenu.", "neo vous regarde faire : {0} gestes retenus.")}
+            </p>
+            <div className="screen-actions">
+              <button type="button" className="btn primary" disabled={showing === 0} onClick={endDemo}>{tr("J'ai fini")}</button>
+              <button type="button" className="btn ghost" onClick={dropDemo}>{tr("Abandonner")}</button>
+            </div>
+          </div>
+        )}
         {open && (
           <div className="screen-bar">
-            <p className="small muted" role="status">
+            {(showing === null || !mine) && <p className="small muted" role="status">
               {mine
                 ? tr("Vous avez la souris et le clavier. L'agent attend.")
                 : other
@@ -264,12 +323,17 @@ export function ScreenPanel({ liveId, running, onClose }: { liveId: string; runn
                   : running
                     ? tr("L'agent travaille sur cet écran.")
                     : tr("L'agent ne fait rien sur cet écran pour l'instant.")}
-            </p>
+            </p>}
             <div className="screen-actions">
-              {mine ? (
+              {mine ? showing === null && (
                 <button type="button" className="btn primary" onClick={() => control(false)}>{tr("Rendre la main")}</button>
               ) : (
                 <button type="button" className="btn" disabled={!!other} onClick={() => control(true)}>{tr("Prendre la main")}</button>
+              )}
+              {showing === null && (
+                <button type="button" className="btn" disabled={!!other || running} title={tr("Faites la tâche vous-même : neo retient vos gestes et en fait un skill.")} onClick={startDemo}>
+                  {tr("Montrer une tâche")}
+                </button>
               )}
               <button
                 type="button"
@@ -298,6 +362,7 @@ export function ScreenPanel({ liveId, running, onClose }: { liveId: string; runn
         )}
         {err && <p className="error small" role="alert">{err}</p>}
       </div>
+      )}
     </aside>
   );
 }

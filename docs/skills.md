@@ -24,6 +24,8 @@ The agent can also load one by itself when its description matches the task. To 
 
 ### Creating a skill
 
+You can write one, ask the agent for one, or [show it the task](computer-use.md#showing-a-task) on a screen.
+
 A skill is a folder with a `SKILL.md` file, in `skills/` of the data folder (`~/.neo` on a workstation, `/var/lib/neo` on a server):
 
 ```

@@ -172,7 +172,7 @@ A microphone button records, then inserts the transcribed text into the message 
 
 With [`web.browser.enabled`](config.md#webbrowser--a-browser-for-the-agent), the agent opens pages in a real isolated browser, reads them and uses them. A card precedes each click, each input and each choice: it names the element and the site. Its screenshots arrive in the thread as artifacts.
 
-When the agent uses a windowed program, the *Agent's screen* panel shows it live, next to the conversation. You can **take control**, make a gesture yourself, then give it back: [a screen for the agent](computer-use.md).
+When the agent uses a windowed program, the *Agent's screen* panel shows it live, next to the conversation. You can **take control**, make a gesture yourself, then give it back: [a screen for the agent](computer-use.md). You can also [show it a task](computer-use.md#showing-a-task), and it makes a skill of it.
 
 ## Artifacts and Studio
 

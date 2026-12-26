@@ -7,6 +7,13 @@ export interface ScreenWindow {
   front: boolean;
 }
 
+/** Un programme du bureau (`computer.apps`). */
+export interface ScreenApp {
+  id: string;
+  name: string;
+  about?: string;
+}
+
 export interface ScreenFrame {
   open: boolean;
   tag?: string;
@@ -18,6 +25,8 @@ export interface ScreenFrame {
   /** Qui tient la souris, si ce n'est pas l'agent. */
   holder?: string | null;
   mine?: boolean;
+  /** Une démonstration est en cours : combien de gestes la personne a montrés. */
+  demo?: number | null;
 }
 
 export type ScreenAction =

@@ -31,6 +31,23 @@ The **Agent's screen** panel opens next to the conversation as soon as the agent
 
 ![The agent's screen on a phone, with the mouse and keyboard taken over by the person](assets/screenshots/web/computer-control.png)
 
+### Showing a task
+
+Some tasks are quicker to do than to explain. Do it once yourself on this desktop, and neo makes a [skill](skills.md#1-skills) of it.
+
+1. In a conversation, **+**, then **Show a task**. Choose a program: the mouse and keyboard are yours.
+2. Do the task as usual. neo keeps your gestures, and what was around each click.
+3. **I am done** shows you the list. Remove the useless steps, hide what must stay with you, say what the task is for, then **Make a skill of it**.
+
+The agent looks at the pictures, asks you what it does not understand, and writes the skill. It names what is on the screen ("the Save button"), never a position: a window that moved does not matter.
+
+![The agent's screen: the steps the person has just shown, to read again before sending them](assets/screenshots/web/computer-demo.png)
+
+- **Nothing leaves before you send it.** Until then the gestures are only in the server's memory. They go when you give up, or when the server restarts.
+- **A text that looks like a password is hidden at first.** Read the others again: neo does not recognise them all. After a text you hide or remove, the pictures are left out too, since it could be read in them; you can put one back after looking at it. The other pictures show what was on the screen, a name or an amount included.
+- 60 gestures at most. What is typed in one go counts as one.
+- This is for the isolated desktop only: neo never records what you do on [your own computer](#your-own-computer).
+
 ### What needs your approval
 
 Opening a program, clicking, dragging, typing, pressing a key and closing a window. "For the session" applies to **this whole desktop**: it is isolated, and one card per click would no longer be read. Looking, scrolling, waiting and switching windows ask for nothing.

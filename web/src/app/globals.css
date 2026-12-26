@@ -3196,9 +3196,28 @@ button.code-stat:hover { background: var(--panel-2); }
 .screen-bar p { margin: 0; }
 .screen-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .screen-type { display: flex; gap: 8px; }
+.screen-none:has(+ .screen-apps) { margin: auto auto 0; }
+.screen-apps { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: auto; }
+.demo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); }
+.demo-bar p { margin: 0; }
+.demo-dot { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border-radius: 50%; background: var(--danger); animation: demo-dot 1.6s ease-in-out infinite; }
+@keyframes demo-dot { 50% { opacity: 0.25; } }
+.demo { display: flex; flex-direction: column; gap: 14px; }
+.demo > p { margin: 0; }
+.demo-goal { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
+.demo-steps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; counter-reset: demo; }
+.demo-steps li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+.demo-steps li.off b { text-decoration: line-through; opacity: 0.6; }
+.demo-steps img { width: min(100%, 300px); margin-left: 26px; border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+.demo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.demo-row .btn { flex: none; }
+.demo-why { margin: 0 0 0 26px; }
+.demo-step { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.demo-step > span { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.demo-send { position: sticky; bottom: -14px; margin: 0 -14px -14px; padding: 12px 14px; border-top: 1px solid var(--line-2); background: var(--panel); }
 .screen-type input { flex: 1; min-width: 0; }
 @media (max-width: 900px) { .screen-panel, .screen-panel.wide { width: 100%; } }
-@media (prefers-reduced-motion: reduce) { .screen-pointer { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .screen-pointer { transition: none; } .demo-dot { animation: none; } }
 
 /* ---- L'explication à la demande (Info.tsx) : un « i » à côté du titre, une bulle au clic ---- */
 .info { display: inline-flex; vertical-align: middle; }

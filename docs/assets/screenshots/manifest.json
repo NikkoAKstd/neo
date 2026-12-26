@@ -120,6 +120,13 @@
       "theme": "dark",
       "viewport": "390x844"
     },
+    "web/computer-demo": {
+      "file": "web/computer-demo.png",
+      "title": "L'écran de l'agent : les gestes que la personne vient de montrer, à relire avant d'en faire un skill",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1440x1000"
+    },
     "web/code": {
       "file": "web/code.png",
       "title": "Code : les sessions en cours, et le choix de l'environnement, du dépôt et de la branche au-dessus de la saisie",

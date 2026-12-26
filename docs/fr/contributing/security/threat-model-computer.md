@@ -13,6 +13,8 @@ On suppose que **ce qui est à l'écran est hostile** et que le modèle peut êt
 | **Une autre commande du démon lit ou pilote cet écran** | Affichage protégé par un cookie tiré au hasard, sans port réseau |
 | **Le modèle lance une commande** | Il nomme un programme de la liste et un fichier de l'espace de travail. Aucune ligne de commande |
 | **La personne et l'agent agissent en même temps** | Quand elle prend la main, l'agent attend ; ensuite son action est abandonnée et il doit regarder de nouveau |
+| **Une démonstration emporte un secret** (`computer/demo.rs` : la personne montre une tâche) | Les gestes restent en mémoire, visibles d'elle seule, jusqu'à ce qu'elle les ait relus ; un texte qui ressemble à un mot de passe est caché d'office, et le modèle n'en reçoit que la mention. Un texte caché ou retiré est aussi effacé des titres et des autres textes, et les images prises après lui sont écartées. Les images envoyées sont réduites au tour de chaque clic |
+| **Une page vue pendant une démonstration parle à l'agent** | Titres nettoyés et bornés, consigne de les traiter comme des données, et la conversation est marquée comme ayant lu du contenu extérieur (`DEMO_MARK`) |
 | **Épuisement** | 2 Gio par bureau, deux bureaux par démon, fermeture après inactivité |
 
 « Pour la session » couvre tout le bureau : une carte par clic ne serait plus lue, et l'isolement borne ce qui peut arriver.
@@ -35,6 +37,7 @@ Ici, rien n'est isolé : l'agent agit avec les comptes de la personne. La protec
 
 **Risques qui restent.**
 
+- **Un secret montré pendant une démonstration** et non reconnu part au fournisseur du modèle si la personne ne le cache pas, en texte ou dans une image.
 - **Un serveur compromis** peut demander n'importe quel geste sur les programmes prêtés, sans carte. Les règles locales (fenêtres refusées, `--only`, souris qui bouge) tiennent toujours.
 - **Un administrateur du serveur** peut écrire dans la conversation d'un autre : après un accord « pour la session », ses demandes se servent des programmes accordés.
 - **Les listes de programmes sensibles sont des noms.** Un gestionnaire peu connu, ou une extension de navigateur, n'est pas reconnu. Un éditeur de code avec terminal intégré non plus. `--only` est la réponse sûre.
