@@ -29,7 +29,7 @@ use std::time::Instant;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
-use neo_core::trace::SpanStatus;
+use neo_core::trace::{ActiveSpan, SpanKind, SpanStatus, TraceScope};
 use neo_core::{AgentEvent, TurnInteraction, TurnOutcome};
 use neo_store::{NewMessage, Role, SessionId};
 use serde_json::{json, Value};
@@ -139,6 +139,8 @@ struct OpenTool {
     name: String,
     args: Value,
     since: Instant,
+    /// Its span, when the harness that runs the tool records none itself.
+    span: Option<ActiveSpan>,
 }
 
 /// Mapping state of the collector.
@@ -156,6 +158,8 @@ struct Collector<'a> {
     cancel: &'a CancellationToken,
     tool_calls: u32,
     tool_errors: u32,
+    /// The trace of a turn an external harness runs: its tool calls are recorded from its events.
+    trace: Option<TraceScope>,
 }
 
 impl Collector<'_> {
@@ -191,13 +195,25 @@ impl Collector<'_> {
                     name: name.clone(),
                     args: args.clone(),
                     since: Instant::now(),
+                    span: self
+                        .trace
+                        .as_ref()
+                        .map(|t| t.start(SpanKind::Tool, &format!("tool {name}"))),
                 });
                 self.show_tool();
             }
             AgentEvent::ToolComplete { tool_id, error, .. } => {
                 self.tool_calls = self.tool_calls.saturating_add(1);
                 self.tool_errors = self.tool_errors.saturating_add(u32::from(*error));
-                self.open_tools.retain(|t| t.tool_id != *tool_id);
+                if let Some(i) = self.open_tools.iter().position(|t| t.tool_id == *tool_id) {
+                    if let Some(span) = self.open_tools.remove(i).span {
+                        span.end(if *error {
+                            SpanStatus::Error
+                        } else {
+                            SpanStatus::Ok
+                        });
+                    }
+                }
                 self.show_tool();
                 if let Some(p) = self.em.layer.push.get() {
                     p.tool_finished(&self.em.session.stored_id);
@@ -286,6 +302,7 @@ const INTERRUPTED_CALL: &str = "error: the tool call was interrupted";
 /// a card goes out, every core event already queued is forwarded, so a card
 /// always follows the `tool.start` of its call. Terminal events are kept,
 /// not sent. Always drains, so the core never blocks on us.
+#[allow(clippy::too_many_arguments)]
 async fn collect(
     mut rx: mpsc::Receiver<AgentEvent>,
     em: &Out,
@@ -294,6 +311,7 @@ async fn collect(
     title: Option<String>,
     first_message: String,
     cancel: &CancellationToken,
+    trace: Option<TraceScope>,
 ) -> Collected {
     let mut cards = inflight.take_publisher();
     let mut c = Collector {
@@ -308,6 +326,7 @@ async fn collect(
         cancel,
         tool_calls: 0,
         tool_errors: 0,
+        trace,
     };
     loop {
         tokio::select! {
@@ -629,6 +648,10 @@ pub async fn run(spec: TurnSpec) {
         .tracing
         .get()
         .and_then(|t| t.begin_turn(&session.stored_id, run_id.as_deref()));
+    let engine_trace = root
+        .as_ref()
+        .filter(|_| engine.is_some())
+        .map(|r| r.scope());
     // An external harness keeps its own tool loop and permissions, outside Neo's approvals and sandbox. Under
     // the server's uid it reads everything the server reads: only an administrator's session may run one (an
     // operator would otherwise reach, through it, what the REST API refuses him). Ownerless sessions are the
@@ -708,7 +731,8 @@ pub async fn run(spec: TurnSpec) {
                 &turn.inflight,
                 title,
                 text.clone(),
-                &cancel
+                &cancel,
+                engine_trace,
             )
         )
     };

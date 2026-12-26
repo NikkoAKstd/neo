@@ -1654,6 +1654,33 @@ fn fan_out_script() -> Vec<(&'static str, Vec<Scripted>)> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_of_the_terminal_is_traced_like_one_of_the_server() {
+    let e = env(vec![text("hello")], false, false, &[]).await;
+    let mut chat = e.chat(ChatOpts::default()).await;
+    chat.turn("hi", Default::default()).await.unwrap();
+    e.engine.shutdown().await;
+    let traces = e
+        .engine
+        .store()
+        .trace_list(&chat.session.id, 10)
+        .await
+        .unwrap();
+    assert_eq!(traces.len(), 1, "{traces:?}");
+    assert_eq!(traces[0].status.as_deref(), Some("ok"));
+    let spans = e
+        .engine
+        .store()
+        .trace_get(&chat.session.id, &traces[0].trace_id)
+        .await
+        .unwrap();
+    assert!(
+        spans.iter().any(|s| s.name == "neo.turn"),
+        "{}",
+        spans.len()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fan_out_is_followed_to_its_report_before_the_prompt_comes_back() {
     let e = env_on(FakeLlm::start_routed(fan_out_script()), true, false, &[]).await;
     let mut chat = e.chat(ChatOpts::default()).await;

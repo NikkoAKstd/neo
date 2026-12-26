@@ -644,7 +644,7 @@ impl Bench<'_> {
             }
         });
         let mut observed = Observed::default();
-        let problem = converse(&mut chat, &engine, case, &cancel, &mut observed).await;
+        let problem = converse(&mut chat, case, &cancel, &mut observed).await;
         clock.abort();
         let ms = began.elapsed().as_millis() as u64;
         let timed_out = cancel.is_cancelled();
@@ -843,7 +843,6 @@ fn judgment(text: &str) -> std::result::Result<(f64, String), String> {
 /// went wrong, if anything did.
 async fn converse(
     chat: &mut Chat,
-    engine: &Engine,
     case: &Case,
     cancel: &CancellationToken,
     observed: &mut Observed,
@@ -860,12 +859,9 @@ async fn converse(
         } => observed.tool(name, &args, duration_s, &result, error),
         _ => {}
     };
-    let sid = chat.session.id.0.clone();
-    let tracing = engine.state.sessions.tracing.get().cloned();
     for message in std::iter::once(&case.message).chain(&case.then) {
         let mut report: Option<String> = None;
         loop {
-            let root = tracing.as_ref().and_then(|t| t.begin_turn(&sid, None));
             let turn = match &report {
                 None => chat.run_events(message, cancel.clone(), &mut on).await,
                 Some(text) => chat.follow(text, cancel.clone(), &mut on).await,
@@ -876,15 +872,6 @@ async fn converse(
                 Ok(Err(e)) => Some(format!("the turn failed: {e}")),
                 Err(e) => Some(e.to_string()),
             };
-            if let Some(root) = root {
-                root.end(match problem {
-                    None => neo_core::trace::SpanStatus::Ok,
-                    Some(_) => neo_core::trace::SpanStatus::Error,
-                });
-            }
-            if let Some(t) = &tracing {
-                t.end_turn(&sid);
-            }
             if problem.is_some() {
                 return problem;
             }

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use neo_core::trace::SpanStatus;
 use neo_core::{AgentEvent, TurnOutcome};
 use neo_extensions::commands::{self, Command};
 use neo_extensions::skills::preprocess::SlashCommand;
@@ -610,6 +611,7 @@ impl Chat {
         // Written down before anything acts, as on the server, so that a crash or a closed terminal in
         // the middle is known for what it is.
         let journal = layer.runs.get();
+        let mut run_id = None;
         if let Some(runs) = journal {
             let context = RunContext {
                 owner: store.session_owner(&rec.id).await.ok().flatten(),
@@ -618,20 +620,44 @@ impl Chat {
                 plan_mode: layer.plan_modes.is_on(&rec.id.0),
                 process: None,
             };
-            runs.begin(&rec.id.0, asked, true, &context).await;
+            run_id = runs.begin(&rec.id.0, asked, true, &context).await;
         }
+        // Traced as on the server, under the id of its run.
+        let tracing = layer.tracing.get();
+        let root = tracing.and_then(|t| t.begin_turn(&rec.id.0, run_id.as_deref()));
 
         let (tx, mut rx) = mpsc::channel::<AgentEvent>(EVENT_BUFFER);
         let interaction = layer.interaction.clone();
         let run = layer
             .agent
             .run_turn_persisted(&rec.id.0, cancel, tx, &*interaction);
+        let mut tool_calls = 0u32;
         let drain = async {
             while let Some(ev) = rx.recv().await {
+                tool_calls += u32::from(matches!(ev, AgentEvent::ToolComplete { .. }));
                 on_event(ev);
             }
         };
         let (result, ()) = tokio::join!(run, drain);
+        if let Some(t) = tracing {
+            t.end_turn(&rec.id.0);
+        }
+        if let Some(mut root) = root {
+            let (outcome, status) = match &result {
+                Ok(TurnOutcome::Completed { usage, .. }) => {
+                    if let Some(u) = usage {
+                        root.set("gen_ai.usage.input_tokens", u.prompt);
+                        root.set("gen_ai.usage.output_tokens", u.completion);
+                    }
+                    ("ok", SpanStatus::Ok)
+                }
+                Ok(TurnOutcome::Interrupted { .. }) => ("interrupted", SpanStatus::Cancelled),
+                Err(_) => ("error", SpanStatus::Error),
+            };
+            root.set("neo.outcome", outcome);
+            root.set("neo.tool_calls", tool_calls);
+            root.end(status);
+        }
         if let Some(runs) = journal {
             let how = match &result {
                 Ok(TurnOutcome::Completed { .. }) => RunEnd::Completed,

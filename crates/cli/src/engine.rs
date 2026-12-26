@@ -126,6 +126,10 @@ impl Engine {
 
     /// Ferme ce qui doit l'être (serveurs MCP lancés par ce processus).
     pub async fn shutdown(&self) {
+        // The spans of the last turn, before the process goes.
+        if let Some(t) = self.state.sessions.tracing.get() {
+            t.flush().await;
+        }
         if let Some(m) = self.state.mcp_service() {
             m.shutdown().await;
         }

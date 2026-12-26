@@ -20,6 +20,8 @@ const QUEUE: usize = 256;
 pub struct Telemetry {
     tx: mpsc::Sender<Vec<(String, Span)>>,
     dropped: AtomicU64,
+    /// Batches taken and not sent yet.
+    queued: AtomicU64,
 }
 
 pub fn now_ns() -> u64 {
@@ -134,6 +136,7 @@ impl Telemetry {
         let (tx, mut rx) = mpsc::channel::<Vec<(String, Span)>>(QUEUE);
         let me = Arc::new(Telemetry {
             tx,
+            queued: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
         });
         let me2 = me.clone();
@@ -157,6 +160,7 @@ impl Telemetry {
                     }
                 }
                 let ok = complete && req.send().await.is_ok_and(|r| r.status().is_success());
+                me2.queued.fetch_sub(1, Ordering::Relaxed);
                 if !ok {
                     failures += 1;
                     // First failure and then every 50th: a line, never the answer.
@@ -174,8 +178,18 @@ impl Telemetry {
 
     /// Met un lot en file ; ne bloque jamais (file pleine : abandonné).
     pub fn spans(&self, spans: Vec<(String, Span)>) {
+        self.queued.fetch_add(1, Ordering::Relaxed);
         if self.tx.try_send(spans).is_err() {
+            self.queued.fetch_sub(1, Ordering::Relaxed);
             self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    /// Waits, a few seconds at most, until what was taken has been sent: a command about to end.
+    pub async fn flush(&self) {
+        let until = tokio::time::Instant::now() + Duration::from_secs(3);
+        while self.queued.load(Ordering::Relaxed) > 0 && tokio::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
 }

@@ -56,7 +56,6 @@ Tracing is for understanding and measuring. It is sampled, bounded (`max_spans_p
 
 ## Limits
 
-- A model served by an external harness (`engine-*`) gives only the `neo.turn` span.
-- `neo` in the terminal without a server is not traced.
+- A model served by an external harness (`engine-*`) gives the `neo.turn` span and one span per tool the harness reports, not its model calls.
 - Side calls (conversation titles, memory and skill review, routing) are not traced.
 - A sub-agent resumed after a restart is not linked to the earlier trace.

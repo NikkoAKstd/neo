@@ -181,6 +181,10 @@ impl Tracing {
         if tx.send(Message::Flush(done)).await.is_ok() {
             let _ = wait.await;
         }
+        // Then what was handed to the collector, when there is one.
+        if let Some(export) = &self.export {
+            export.flush().await;
+        }
     }
 }
 

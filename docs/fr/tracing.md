@@ -56,7 +56,6 @@ Le traçage sert à comprendre et à mesurer. Il est échantillonné, borné (`m
 
 ## Limites
 
-- Un modèle servi par un harnais externe (`engine-*`) ne donne que le span `neo.turn`.
-- `neo` dans le terminal sans serveur n'est pas tracé.
+- Un modèle servi par un harnais externe (`engine-*`) donne le span `neo.turn` et un span par outil que le harnais signale, pas ses appels au modèle.
 - Les appels annexes (titres de conversation, revue de mémoire et de skills, routage) ne sont pas tracés.
 - Un sous-agent repris après un redémarrage n'est pas relié à la trace précédente.
