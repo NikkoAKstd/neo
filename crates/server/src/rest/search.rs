@@ -10,7 +10,6 @@
 //! The query language is that of the conversations (`neo_store::search_expr`), excerpts are marked
 //! `>>>like this<<<`.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
@@ -18,7 +17,7 @@ use axum::http::{HeaderMap, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures::StreamExt;
-use neo_extensions::memory::{MemoryStore, MemoryTarget, ENTRY_DELIMITER};
+use neo_extensions::memory::{MemoryTarget, ENTRY_DELIMITER};
 use neo_store::{search_text, SearchQuery, StoreError};
 use serde_json::{json, Value};
 
@@ -119,12 +118,19 @@ async fn find(app: &AppState, login: &str, uri: &Uri) -> Result<Value, RestError
         "conversations": conversations,
         "artifacts": artifacts,
         "tasks": tasks,
-        "memories": memories(app, profile, q, limit as usize),
+        "memories": memories(app, login, profile, q, limit as usize),
     }))
 }
 
-/// The lines the agents remember that answer: those of `profile`, else of every agent.
-fn memories(app: &AppState, profile: Option<&str>, q: &str, limit: usize) -> Vec<Value> {
+/// The lines the agents remember that answer: those of `profile`, else of every agent. In `enterprise` mode, those
+/// about a person are only searched for that person.
+fn memories(
+    app: &AppState,
+    login: &str,
+    profile: Option<&str>,
+    q: &str,
+    limit: usize,
+) -> Vec<Value> {
     let Some(extensions) = app.sessions.extensions.as_ref() else {
         return Vec::new();
     };
@@ -138,17 +144,19 @@ fn memories(app: &AppState, profile: Option<&str>, q: &str, limit: usize) -> Vec
             .map(|p| p.name)
             .collect(),
     };
-    let mut read: Vec<Arc<MemoryStore>> = Vec::new();
+    let mut read: Vec<std::path::PathBuf> = Vec::new();
     let mut out = Vec::new();
     for name in names {
-        let Some(store) = extensions.memory_for(&name) else {
+        let Some(store) = extensions.memory_of(&name, Some(login)) else {
             continue;
         };
-        // Agents may share one memory: it is read once.
-        if read.iter().any(|r| Arc::ptr_eq(r, &store)) {
-            continue;
-        }
         for target in [MemoryTarget::User, MemoryTarget::Memory] {
+            // Agents may share one file: it is read once.
+            let file = store.dir_of(target).join(target.file_name());
+            if read.contains(&file) {
+                continue;
+            }
+            read.push(file);
             // A memory that is off, or a file that cannot be read, has nothing to say here.
             let text = store.read_text(target).unwrap_or_default();
             for entry in text.split(ENTRY_DELIMITER) {
@@ -159,7 +167,6 @@ fn memories(app: &AppState, profile: Option<&str>, q: &str, limit: usize) -> Vec
                 }
             }
         }
-        read.push(store);
     }
     out.truncate(limit);
     out

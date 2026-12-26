@@ -155,7 +155,8 @@ pub(super) async fn most_recent(
 /// `session.active_list {profile?}` → `{sessions: [...]}` : les sessions dont un tour tourne.
 ///
 /// `status` : `running`, ou `waiting` quand une carte attend une réponse ; `waiting_for` dit alors laquelle
-/// (`approval`, `clarify`). Avec le cloisonnement (entreprise), un login ne voit que les siennes.
+/// (`approval`, `clarify`). `profile`, `tool` (l'outil en cours, ou `null`) et `helpers` (ses sous-agents au
+/// travail) servent au bureau de la WebUI. Avec le cloisonnement (entreprise), un login ne voit que les siennes.
 pub(super) async fn active_list(
     layer: Arc<SessionLayer>,
     ctx: Ctx,
@@ -164,6 +165,11 @@ pub(super) async fn active_list(
     let p = params_object(&params)?;
     let current = opt_string(&p, "current_session_id")?.unwrap_or_default();
     let mut rows = Vec::new();
+    let helpers: std::collections::HashMap<String, usize> = layer
+        .subagents
+        .as_ref()
+        .map(|s| s.running_by_parent().into_iter().collect())
+        .unwrap_or_default();
     for (session, turn) in layer.registry.running_turns() {
         if let Some(g) = layer.governance.get() {
             let login = &ctx.identity.login;
@@ -206,7 +212,10 @@ pub(super) async fn active_list(
             "current": session.runtime_id == current,
             "id": session.runtime_id,
             "last_active": turn.started_at,
+            "helpers": helpers.get(&session.stored_id).copied().unwrap_or(0),
             "message_count": 0,
+            "profile": rec.as_ref().map(|r| r.profile.clone()),
+            "tool": turn.inflight.tool(),
             "model": rec.as_ref().map(|r| r.model.clone()).unwrap_or_default(),
             "preview": preview,
             "session_key": session.stored_id,

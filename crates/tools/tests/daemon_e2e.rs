@@ -81,7 +81,7 @@ async fn a_tool_turn_goes_through_proxy_daemon_and_files() {
     )
     .await
     .unwrap();
-    assert_eq!(out, "     1|hello\n     2|world\n");
+    assert_eq!(out, "1|hello\n2|world\n");
     call(
         &client,
         "patch_file",
@@ -98,7 +98,7 @@ async fn a_tool_turn_goes_through_proxy_daemon_and_files() {
     )
     .await
     .unwrap();
-    assert!(out.contains("notes/a.md:2"), "{out}");
+    assert!(out.contains("notes/a.md\n2:"), "{out}");
     let out = call(&client, "list_dir", "sess_a", json!({"depth": 2}))
         .await
         .unwrap();

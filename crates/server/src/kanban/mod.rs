@@ -592,9 +592,10 @@ impl KanbanDispatcher {
                 NewSession {
                     model,
                     system_prompt: format!(
-                        "{}\n\n{}",
+                        "{}\n\n{}\n\n{}",
                         choice.system_prompt(system_prompt),
-                        context::WORKER_GUIDANCE
+                        context::WORKER_GUIDANCE,
+                        crate::system_prompt::started_line()
                     ),
                     tools_json: serde_json::to_string(&tool_names)
                         .unwrap_or_else(|_| "[]".to_owned()),

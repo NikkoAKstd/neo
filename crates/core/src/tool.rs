@@ -137,7 +137,9 @@ pub const LAZY_BRIDGE: [&str; 2] = ["tool_search", "tool_call"];
 /// What a tool hidden by default is for, in a few words: enough for the model to think of it.
 pub(crate) fn purpose(name: &str) -> Option<&'static str> {
     Some(match name {
+        "artifact_live" => "an HTML page whose figures stay up to date",
         "cronjob_manage" => "scheduled tasks and reminders",
+        "interview" => "questions to someone without an account, by a link",
         "session_search" => "past conversations",
         "send_message" => "a notification to the user",
         "skill_create" => "save a new skill",
@@ -168,6 +170,9 @@ pub fn forbidden_for_child(name: &str) -> bool {
             | "send_message"
             | "todo_list"
             | "artifact"
+            | "artifact_live"
+            // A link to someone outside is for the conversation the person follows.
+            | "interview"
             | "memory"
             | "skills_list"
             | "skill_view"
@@ -268,6 +273,8 @@ pub(crate) fn forbidden_nested(name: &str) -> bool {
             | "text_to_speech"
             | "plugin_install"
             | "send_message"
+            | "artifact_live"
+            | "interview"
     ) || name.starts_with("mcp__")
 }
 

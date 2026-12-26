@@ -80,8 +80,8 @@ describe("messages automatiques", () => {
     expect(u).toMatchObject({ kind: "user", trigger: undefined });
   });
   it("nomme le déclencheur", () => {
-    expect(triggerLabel("cron:Digest")).toBe("Tâche planifiée « Digest »");
-    expect(triggerLabel("kanban:default")).toBe("Kanban « default »");
+    expect(triggerLabel("cron:Digest")).toBe("Tâche planifiée «\u00a0Digest\u00a0»");
+    expect(triggerLabel("kanban:default")).toBe("Kanban «\u00a0default\u00a0»");
     expect(triggerLabel("autre")).toBe("autre");
   });
   it("distingue l'arrêt à la durée limite de l'arrêt au plafond", () => {

@@ -1,13 +1,14 @@
 //! What Oracle knows of the person's day: their calendars (iCalendar addresses) and their inbox (IMAP).
 //!
-//! Reading only. A calendar address gives a copy of a calendar, nothing more; [`imap`] knows no command that
-//! writes. The addresses and the password are in the vault (`ORACLE_CALENDAR_…`, `ORACLE_MAIL_PASSWORD`), so they
+//! Reading only, except the drafts a person may allow ([`drafts`]). A calendar address gives a copy of a calendar,
+//! nothing more; [`imap`] knows no command that writes. The addresses and the password are in the vault (`ORACLE_CALENDAR_…`, `ORACLE_MAIL_PASSWORD`), so they
 //! are masked wherever the agent could show them; the tools never return them.
 //!
 //! Nothing is fetched unless Oracle asks for it (its two tools) or a person adds a source, which tries it. What
 //! comes back was written by other people: the tools are untrusted sources (`neo_core::taint`), and the brief,
 //! which nobody watches, can start no work after reading them.
 
+pub mod drafts;
 pub mod ics;
 pub mod imap;
 
@@ -185,7 +186,7 @@ fn plain(s: &str, max: usize) -> String {
 }
 
 /// Characters a reader does not see, where instructions could hide.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{34f}' | '\u{ad}')
         || matches!(c as u32, 0xE0000..=0xE007F)
 }

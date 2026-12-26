@@ -25,3 +25,28 @@ export async function waitForServer(
   if (!(await wait(false, opts.downWithin ?? 20_000))) return false;
   return wait(true, opts.upWithin ?? 90_000);
 }
+
+export type UpdateRun = { version: string; running: boolean; failed?: string | null };
+
+/**
+ * Suit une mise à jour faite par le service root, qui redémarre le serveur au milieu : pendant ce temps `probe` échoue, et
+ * c'est normal. Rend `updated` quand la version a changé, `same` si tout s'est arrêté sans rien changer ; lève l'erreur de
+ * l'installateur, ou `null` si rien n'aboutit en `within` ms.
+ */
+export async function followUpdate(
+  from: string,
+  probe: () => Promise<UpdateRun>,
+  opts: { every?: number; within?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<"updated" | "same" | null> {
+  const every = opts.every ?? 2000;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let t = 0; t <= (opts.within ?? 30 * 60_000); t += every) {
+    const s = await probe().catch(() => null);
+    if (s && !s.running) {
+      if (s.failed) throw new Error(s.failed);
+      return s.version === from ? "same" : "updated";
+    }
+    await sleep(every);
+  }
+  return null;
+}

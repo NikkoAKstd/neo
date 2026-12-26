@@ -93,6 +93,29 @@ const askForTotal = async (page) => {
   }
 };
 
+/** La personne montre une tâche dans un tableur vide : deux titres en gras, puis un texte qui ressemble à un mot de passe. */
+const showTask = async (page) => {
+  await page.locator("[data-tour=plus-menu]").first().click();
+  await page.getByText("Montrer une tâche").click();
+  await page.locator(".screen-apps .btn").first().click({ timeout: 30_000 });
+  await page.waitForSelector(".screen-view.mine img", { timeout: 60_000 });
+  await page.waitForTimeout(4000); // le tableur finit de s'ouvrir
+  const on = async (x, y, clickCount = 1) => {
+    const b = await page.locator(".screen-view").boundingBox();
+    await page.mouse.click(b.x + (b.width * x) / 1280, b.y + (b.height * y) / 800, { clickCount });
+    await page.waitForTimeout(700);
+  };
+  await on(160, 300);
+  for (const word of ["Produit", "Ventes", "Tr0ub4dor&3"]) {
+    await page.keyboard.type(word, { delay: 30 });
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(700);
+  }
+  await on(400, 400);
+  await page.getByRole("button", { name: "J'ai fini" }).click();
+  await page.waitForSelector(".demo-steps li");
+};
+
 const tab = (name) => async ({ page }) => {
   await page.getByRole("tab", { name }).click().catch(() => page.getByText(name, { exact: true }).first().click());
 };
@@ -120,6 +143,88 @@ const fakeRollback = (checkpoints, diffs) => async ({ context }) => {
       server.send(m);
     });
   });
+};
+
+/** Une carte d'approbation qui propose une règle, posée dans la conversation dès qu'elle s'ouvre (la démo n'a pas de shell). */
+const fakeApproval = () => async ({ context }) => {
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      ws.send(m);
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return; }
+      if (!r.result?.resumed) return;
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: "srq-0123456789ab", method: "approval", params: {
+        session_id: r.result.session_id, command: "cargo test verrou", pattern_key: "shell_exec:cargo test verrou", description: "Run this shell command in the session workspace",
+        request_id: "demo", timeout_s: 300, choices: ["once", "session", "always", "deny"], rule: { command: "cargo test …", times: 3 },
+      } }));
+    });
+  });
+};
+
+/** Un bureau au travail : la démo n'a ni outils ni tours longs, la liste des tours en cours est donc écrite ici. */
+const fakeOffice = () => async ({ context }) => {
+  const at = Date.now() / 1000;
+  const turn = (key, profile, title, ago, extra = {}) => ({ session_key: key, profile, title, status: "running", started_at: at - ago, ...extra });
+  const agents = [["default", "Neo"], ["redaction", "Rédaction"], ["developpeur", "Développeur"], ["veille", "Veille"], ["comptes", "Comptes"], ["support", "Support"]];
+  await context.route(/\/api\/profiles$/, (route) => route.fulfill({ json: { profiles: agents.map(([name, display_name]) => ({ name, display_name, is_default: name === "default" })) } }));
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    const asked = new Set();
+    ws.onMessage((m) => {
+      try { const q = JSON.parse(String(m)); if (q.method === "session.active_list") asked.add(q.id); } catch { /* pas du JSON */ }
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (!asked.delete(r.id)) return ws.send(m);
+      ws.send(JSON.stringify({ ...r, result: { sessions: [
+        turn("a", "developpeur", "Refonte du tunnel de commande", 312, { tool: "shell_exec", helpers: 3 }),
+        turn("b", "redaction", "Newsletter de décembre", 48, { tool: "write_file" }),
+        turn("c", "veille", "Veille des dépendances", 95, { tool: "web_search" }),
+        turn("d", "comptes", "Rapprocher les factures", 130, { status: "waiting", waiting_for: "approval" }),
+      ] } }));
+    });
+  });
+};
+
+/** Une interview préparée par l'agent, à la fin de la conversation ouverte (la démo n'a pas d'outils). */
+const INTERVIEW = { id: "5d0c8a71", title: "Refonte du site : vos priorités", who: "Léa" };
+const INTERVIEW_LINK = `/interview/#${INTERVIEW.id}.nhk_${"5e".repeat(32)}`;
+const fakeInterview = () => async ({ context }) => {
+  const at = Math.floor(Date.now() / 1000);
+  await context.route(/\/api\/sessions\/[^/]+\/interviews$/, (route) => route.fulfill({ json: { interviews: [
+    { ...INTERVIEW, created_at: at - 3600, opened_at: at - 1500, answered_at: null, expires_at: at + 6 * 86400, path: INTERVIEW_LINK },
+  ] } }));
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (!r.result?.resumed || !Array.isArray(r.result.messages)) return ws.send(m);
+      r.result.messages.push(
+        { role: "user", text: "Demande à Léa ses priorités pour la refonte du site, elle n'a pas de compte." },
+        { role: "tool", name: "tool_call", tool_call_id: "demo", args: {}, result: JSON.stringify({ ok: true, interview: INTERVIEW }) },
+        { role: "assistant", text: "J'ai préparé quatre questions pour Léa. Envoyez-lui le lien ; je reprendrai quand elle aura répondu." },
+      );
+      ws.send(JSON.stringify(r));
+    });
+  });
+};
+/** La page que Léa ouvre. */
+const fakeInterviewPage = () => async ({ context }) => {
+  await context.route(/\/api\/interviews\//, (route) => route.fulfill({ json: {
+    answered: false, title: INTERVIEW.title, who: INTERVIEW.who, intro: "Quatre questions courtes pour préparer la première maquette.", expires_at: Math.floor(Date.now() / 1000) + 6 * 86400,
+    questions: [
+      { question: "Que doit-on pouvoir faire dès la page d'accueil ?", choices: ["Commander", "Prendre rendez-vous", "Trouver l'adresse"], many: true },
+      { question: "Le ton du site ?", choices: ["Chaleureux", "Sobre"], many: false },
+      { question: "Un site que vous aimez, et pourquoi ?", choices: [], many: false },
+      { question: "Quand doit-il être en ligne ?", choices: [], many: false },
+    ],
+  } }));
 };
 
 /** Répond à `GET /api/analytics/cost` par des dépenses fixes : la démo n'a ni prix de modèle ni registre quotidien. */
@@ -385,6 +490,14 @@ export const WEB_SHOTS = [
     await page.getByRole("button", { name: "Prendre la main" }).click();
     await page.waitForSelector(".screen-type");
   }, settleMs: 1500 },
+  { id: "web/computer-demo", screen: true, needs: "/usr/bin/soffice", title: "L'écran de l'agent : les gestes que la personne vient de montrer, à relire avant d'en faire un skill", path: "/", viewport: { width: 1440, height: 1000 }, rail: "collapsed", prepare: async ({ page }) => {
+    await showTask(page);
+    await page.locator(".demo-goal textarea").fill("Préparer l'en-tête du tableau des ventes du mois");
+  }, settleMs: 800, after: async ({ page }) => {
+    await page.getByRole("button", { name: "Abandonner" }).click();
+    await page.getByRole("button", { name: "Fermer l'écran" }).click();
+    await page.waitForSelector(".screen-apps");
+  } },
   { id: "web/code", code: true, title: "Code : les sessions en cours, et le choix de l'environnement, du dépôt et de la branche au-dessus de la saisie", path: "/code/", waitFor: ".code-picks", prepare: async ({ page }) => {
     await pickRepo(page, "atelier/boutique");
     await page.locator("textarea").first().fill("Affiche le total du panier TTC");
@@ -432,6 +545,8 @@ export const WEB_SHOTS = [
   { id: "web/code-mobile", code: true, title: "Code sur téléphone : la session, sa branche et ses changements", path: "/code/", viewport: { width: 390, height: 844 }, mobile: true, scale: 2, prepare: ({ page }) => openCode(page), settleMs: 1200 },
   { id: "web/artifacts", title: "Artefacts : les livrables de l'agent en table, et une page HTML ouverte dans son cadre isolé, avec ses versions", path: "/artifacts/?id=art_5f1c2a9e0b7d4c31",
     before: fakeArtifacts(), waitFor: ".art-frame", settleMs: 900 },
+  { id: "web/artifacts-live", title: "Artefacts : une page vivante, dont neo tient les chiffres à jour sans appeler de modèle", path: "/artifacts/?id=art_3e8d70b1a6f2c945",
+    before: fakeArtifacts({ live: true }), waitFor: ".art-live", settleMs: 900 },
   { id: "web/artifacts-info", title: "Artefacts : le volet « Infos » donne la taille, le poids de l'historique, les dates, l'auteur et le rangement", path: "/artifacts/?id=art_9a03be4471c2d8e5",
     before: fakeArtifacts(), waitFor: ".art-doc h1", settleMs: 700, prepare: async ({ page }) => {
       await page.getByRole("button", { name: "Actions de l'artefact" }).click();
@@ -592,6 +707,12 @@ export const WEB_SHOTS = [
       await page.locator(".changes-list .tsum-file", { hasText: "src/lock.rs" }).click();
       await page.waitForSelector(".changes-list .diff");
     }, settleMs: 600 },
+  { id: "web/chat-approval-rule", title: "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander", path: "/", waitFor: ".approval-rule", before: fakeApproval(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/chat-interview", title: "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer", path: "/", waitFor: ".interview-card", before: fakeInterview(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/interview-mobile", title: "La page d'une interview, sur téléphone : répondre à l'agent sans compte", path: INTERVIEW_LINK, waitFor: ".interview", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeInterviewPage(),
+    prepare: async ({ page }) => { await page.getByText("Commander", { exact: true }).click(); await page.getByText("Chaleureux", { exact: true }).click(); }, settleMs: 500 },
+  { id: "web/office", title: "Le bureau : les agents dans leur siège à bord du vaisseau, branchés au travail, débranchés quand ils sont libres", path: "/office/", waitFor: ".desk.waiting", viewport: { width: 1280, height: 1000 }, before: fakeOffice(), settleMs: 900 },
+  { id: "web/office-mobile", title: "Le bureau sur téléphone", path: "/office/", waitFor: ".desk.waiting", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeOffice(), settleMs: 900 },
   { id: "web/today-en", title: "Today in English: the page is prerendered in the visitor's language (browser in English, or Settings › Appearance › Language)", path: "/today/", locale: "en-US", english: true, settleMs: 1500 },
   { id: "web/today", title: "Dashboard : tableau de bord en widgets", path: "/today/", settleMs: 1500 },
   { id: "web/today-light", theme: "light", title: "Dashboard, thème clair", path: "/today/", settleMs: 1500 },
@@ -692,7 +813,7 @@ export const WEB_SHOTS = [
     await page.waitForTimeout(600);
   } },
   { id: "web/files-git", title: "Fichiers : panneau Git, branches, diff depuis la branche de base et worktrees", path: "/files/", before: ({ context }) => fakeGitSkills(context), viewport: { width: 1280, height: 1000 }, prepare: async ({ page }) => {
-    await page.waitForSelector("text=feature/recherche");
+    await page.waitForSelector(".git-head");
     await page.getByText(/Depuis la branche de base/).click();
     await page.waitForSelector("text=docs/recherche.md");
     await page.waitForTimeout(500);
@@ -729,7 +850,7 @@ export const WEB_SHOTS = [
     await page.waitForTimeout(500);
   } },
   { id: "web/files-git-mobile", title: "Fichiers sur téléphone : panneau Git", path: "/files/", before: ({ context }) => fakeGitSkills(context), mobile: true, viewport: { width: 390, height: 844 }, scale: 2, prepare: async ({ page }) => {
-    await page.waitForSelector("text=feature/recherche");
+    await page.waitForSelector(".git-head");
     await page.getByText(/Dossiers de travail liés/).click();
     await page.getByText(/Dossiers de travail liés/).scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);

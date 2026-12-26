@@ -264,7 +264,6 @@ jobs:
     permissions:
       contents: write
     env: # au niveau du job : le `if` d'une étape ne voit pas l'`env` de cette étape
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
       OVSX_PAT: ${{ secrets.OVSX_PAT }}
     defaults:
       run:
@@ -285,14 +284,38 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: gh release upload "$TAG" ../../dist/neo-vscode.vsix --clobber
-      # Marketplace et Open VSX : versions stables seulement (ils refusent un suffixe -rc.N), et seulement si le secret
-      # du jeton existe. Sans lui, l'étape est sautée.
-      - name: Publier sur le Visual Studio Marketplace
-        if: ${{ !contains(needs.plan.outputs.tag, '-rc.') && env.VSCE_PAT != '' }}
-        run: npx vsce publish --skip-duplicate --packagePath ../../dist/neo-vscode.vsix
+      # Pas utilisé pour le moment : sauté tant que le secret n'existe pas.
       - name: Publier sur Open VSX
-        if: ${{ !cancelled() && !contains(needs.plan.outputs.tag, '-rc.') && env.OVSX_PAT != '' }}
+        if: ${{ !contains(needs.plan.outputs.tag, '-rc.') && env.OVSX_PAT != '' }}
         run: npx --yes ovsx@1.5.0 publish --skip-duplicate ../../dist/neo-vscode.vsix
+
+  # Visual Studio Marketplace, versions stables seulement (il refuse un suffixe -rc.N). Sans jeton enregistré : « Trusted
+  # Publishing », où le Marketplace reconnaît ce dépôt et ce fichier, release.yml (le renommer couperait la publication).
+  # Un job à part : lui seul peut demander ce jeton, et il se relance seul.
+  marketplace:
+    needs: [plan, vscode]
+    if: needs.plan.outputs.publish == 'true' && !contains(needs.plan.outputs.tag, '-rc.')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: gh release download "$TAG" -p neo-vscode.vsix -D ../../dist
+      - run: npx vsce publish --oidc --skip-duplicate --packagePath ../../dist/neo-vscode.vsix
 
   # macOS : une machine par architecture, dès le début. Jamais bloquant pour la release Linux ; si l'une échoue (GitHub
   # manque parfois de machines Mac), on relance ce job seul (Re-run) : l'archive est ajoutée à la release existante.

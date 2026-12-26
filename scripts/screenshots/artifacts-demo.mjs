@@ -91,6 +91,44 @@ export const ARTIFACTS = [
   art("art_0d7e3c5b91f24a88", "Notes de réunion — feuille de route CLI", "markdown", "", 1, 1440, "# Feuille de route CLI\n\n- Complétion des commandes\n- Thème clair\n- Export JSON des sessions\n", null),
 ];
 
+/** Un tableau de bord vivant : la page dessine ce que le serveur lui envoie (`window.neo.data`). */
+const SALES = `<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>Commandes de la boutique</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;padding:32px 36px;font:15px/1.5 system-ui,sans-serif;color:#1f2230;background:#fbfaf6}
+  h1{font-size:26px;letter-spacing:-.03em;margin:0 0 20px} .row{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;border-block:1px solid #e7e4da;padding:18px 0;margin-bottom:26px}
+  .n{font-size:34px;font-weight:750;letter-spacing:-.04em;font-variant-numeric:tabular-nums} .l{color:#5a5f73}
+  .bars{display:flex;align-items:flex-end;gap:12px;height:190px} .bars div{flex:1;background:#d97b29;border-radius:4px 4px 0 0} .days{display:flex;gap:12px;color:#5a5f73;margin-top:6px} .days span{flex:1;text-align:center}
+</style></head><body>
+<h1>Commandes de la boutique</h1>
+<div class="row"><div><div class="n" id="today">…</div><div class="l">aujourd'hui</div></div><div><div class="n" id="week">…</div><div class="l">sur sept jours</div></div><div><div class="n" id="stock">…</div><div class="l">articles à réassortir</div></div></div>
+<div class="bars" id="bars"></div><div class="days" id="days"></div>
+<script>
+  const el = (id) => document.getElementById(id);
+  const render = (d) => {
+    if (d.orders) {
+      const days = d.orders.days, max = Math.max(...days.map((x) => x.n));
+      el("today").textContent = days.at(-1).n;
+      el("week").textContent = days.reduce((s, x) => s + x.n, 0);
+      el("bars").innerHTML = days.map((x) => '<div style="height:' + Math.round((100 * x.n) / max) + '%"></div>').join("");
+      el("days").innerHTML = days.map((x) => "<span>" + x.day + "</span>").join("");
+    }
+    if (d.stock) el("stock").textContent = d.stock.low;
+  };
+  addEventListener("neo:data", () => render(window.neo.data));
+  render(window.neo.data);
+</script></body></html>`;
+export const LIVE_ID = "art_3e8d70b1a6f2c945";
+const LIVE_PAGE = art(LIVE_ID, "Commandes de la boutique", "html", "", 2, 55, SALES, null);
+const liveOf = () => ({
+  every_s: 900,
+  fresh_at: Math.floor(Date.now() / 1000) - 240,
+  tried_at: Math.floor(Date.now() / 1000) - 240,
+  data: { orders: { days: [["lun.", 31], ["mar.", 28], ["mer.", 42], ["jeu.", 37], ["ven.", 55], ["sam.", 61], ["dim.", 24]].map(([day, n]) => ({ day, n })) }, stock: { low: 6 } },
+  errors: {},
+  sources: [{ name: "orders", line: "orders: HTTP tool commandes_boutique" }, { name: "stock", line: "stock: script stock.py" }],
+});
+
 const versionsOf = (a) =>
   Array.from({ length: a.meta.version }, (_, i) => {
     const v = a.meta.version - i;
@@ -114,8 +152,8 @@ const FOLDERS = [["afd_00000000000000a1", "Atelier Lumen"], ["afd_00000000000000
 const IN_FOLDER = { art_5f1c2a9e0b7d4c31: 0, art_c47d10f2e8a95b66: 0, art_7b3a91d5c0e24f18: 0, art_9a03be4471c2d8e5: 1, art_0d7e3c5b91f24a88: 1 };
 
 /** Un faux serveur d'artefacts AVEC ÉTAT (dossiers, déplacement, suppression, actions groupées) : chaque contexte de navigateur a le sien. */
-export const fakeArtifacts = () => async ({ context }) => {
-  const items = ARTIFACTS.map((a) => ({ ...a, meta: { ...a.meta, folder_id: IN_FOLDER[a.meta.id] === undefined ? null : FOLDERS[IN_FOLDER[a.meta.id]][0] } }));
+export const fakeArtifacts = ({ live = false } = {}) => async ({ context }) => {
+  const items = [...(live ? [LIVE_PAGE] : []), ...ARTIFACTS].map((a) => ({ ...a, meta: { ...a.meta, folder_id: IN_FOLDER[a.meta.id] === undefined ? null : FOLDERS[IN_FOLDER[a.meta.id]][0] } }));
   const folders = FOLDERS.map(([id, name]) => ({ id, profile: "default", owner: null, name, created_at: now - 1e7 }));
   const withCount = () => folders.map((f) => ({ ...f, count: items.filter((a) => a.meta.folder_id === f.id).length }));
   const body = (route) => { try { return route.request().postDataJSON() ?? {}; } catch { return {}; } };
@@ -173,6 +211,7 @@ export const fakeArtifacts = () => async ({ context }) => {
       place(a, b);
       return route.fulfill({ json: { ok: true, artifact: a.meta } });
     }
+    if (parts[3] === "live") return route.fulfill({ json: { live: a.meta.id === LIVE_ID ? liveOf() : null, can_edit: true } });
     if (parts[3] === "versions") return route.fulfill({ json: { versions: versionsOf(a) } });
     const v = Number(url.searchParams.get("version")) || a.meta.version;
     return route.fulfill({ json: { artifact: a.meta, version: { version: v, content: a.content, note: "", author: "agent", created_at: a.meta.updated_at } } });

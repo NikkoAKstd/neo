@@ -557,7 +557,7 @@ async fn oracles_conversation_has_no_tool_bound_to_her_own_space() {
         "{}",
         rec.tools_json
     );
-    assert!(rec.system_prompt.contains("ton propre espace"));
+    assert!(rec.system_prompt.contains("only see your own space"));
 }
 
 #[tokio::test]
@@ -805,6 +805,10 @@ async fn a_mailbox_that_does_not_open_is_not_kept() {
     assert!(srv.state.secrets.vault.values().is_empty());
     let (st, _) = rest(&srv, "DELETE", uri, None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
+    // Without a mailbox, drafts have nowhere to go.
+    let (st, v) = put_settings(&srv, json!({"mail_drafts": true})).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(v["detail"].as_str().unwrap().contains("no mailbox"), "{v}");
     // The settings document cannot carry a source either.
     let (st, _) = put_settings(&srv, json!({"sources": {"mail": {"host": "evil.example"}}})).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);

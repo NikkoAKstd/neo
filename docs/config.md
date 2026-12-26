@@ -47,7 +47,7 @@ The file is checked at startup. An unknown key or a value out of bounds prevents
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
 | `reasoning` | `hidden` \| `collapsed` \| `shown` | `hidden` | The reasoning some models publish before answering. `hidden`: only "Thinking… 12 s" while waiting. `collapsed`: a line to open above the answer. `shown`: open while the model thinks, folded afterwards. Applied the next time the page loads, without a restart. Each person can choose otherwise in **Settings → Appearance** (remembered in their browser). In the terminal, it is the option `--show-reasoning`. |
-| `share_days` | `u32` | `30` | The longest duration, in days (365 at most), of a [reading link to a conversation](web.md#sharing-a-conversation). `0`: no links, and those already sent no longer open. Applied immediately. |
+| `share_days` | `u32` | `30` | The longest duration, in days (365 at most), of a [reading link to a conversation](web.md#sharing-a-conversation). It also bounds the links of [interviews](web.md#interviews-asking-someone-without-an-account). `0`: no links, and those already sent no longer open. Applied immediately. |
 
 ### `model_ranking` — Ranking models by capability
 
@@ -141,7 +141,7 @@ A copy of **the configuration, the profiles and the skills** in a private Git re
 
 A periodic check of the latest GitHub release: a new version is noted in the **activity feed** (event `update.available`, once per version, usable by `automations` and `webhooks`).
 
-With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart. On Linux, the service's user must be able to install (root, or `sudo` without a password, which the `NoNewPrivileges` of the shipped service forbids). Where the server cannot install (that case, a Docker image, a Docker sandbox), nothing is attempted: with `auto_install` each new version is noted as `update.failed` with what to do instead, and Settings shows it in place of the install button. `neo update` also refuses in a Docker image or sandbox. Without `check`, no request goes out. Settings › System › Updates: check now, install.
+With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart. On Linux, the service's user must be able to install (root, or `sudo` without a password), or the [update service](installation/vps-linux.md#from-the-web-interface) must be on: the shipped service has neither right by itself. Where the server cannot install (that case, a Docker image, a Docker sandbox), nothing is attempted: with `auto_install` each new version is noted as `update.failed` with what to do instead, and Settings shows it in place of the install button. `neo update` also refuses in a Docker image or sandbox. Without `check`, no request goes out. Settings › System › Updates: check now, install.
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
@@ -294,10 +294,12 @@ There is no `kind` per vendor, only a generic mechanism.
 | `max_turn_s` | `u64` | `1800` | Maximum duration of a turn (s) before it is cancelled ("turn exceeded the maximum duration"), 60..14400: a protection, not a constraint. The time spent waiting for an approval counts. Applied when the server restarts |
 | `shell.timeout_s` | `u32` | `60` | Time limit of a shell command (1..300) |
 | `shell.compact_output` | `bool` | `true` | Shortens the output of common commands (tests, builds, git…) before the model reads it, with rtk when it is installed. See [compact-output.md](administration/compact-output.md) |
-| `lazy` | `Vec<String>` | five tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `cronjob_manage`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |
+| `lazy` | `Vec<String>` | seven tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |
 | `allow.always` | `Vec<String>` | `[]` | Approvals granted for good (64 at most). Filled by "always" on a card; each key is worth one exact action, **including in scheduled tasks**, with nobody in front of the screen |
 
 The agent does not have to read a long file whole: `read_file` can list what it defines (functions, types, sections, with their lines), then read only one of them. It works on Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP and Markdown, without a setting. On neo's own code, such a list is about 8 % of the size of the files.
+
+What the tools send back is kept short, without a setting: a search writes the path of each file once, above its lines, and a file read again a moment later, unchanged, is answered by a line that says so (the agent gets the text again if it asks again, or if it has changed a file since).
 
 Host folders (`tools.roots`): [host-folders.md](administration/host-folders.md). Network and packages (`tools.network`, `tools.packages`): [network-and-packages.md](administration/network-and-packages.md). One daemon per profile (`tools.profile_socket`): [isolated-tools.md](administration/isolated-tools.md).
 
@@ -311,6 +313,7 @@ Host folders (`tools.roots`): [host-folders.md](administration/host-folders.md).
 | `deny` | `[String]` | `[]` | Commands always refused, without a card (patterns with `*`, 64 at most) |
 | `allow` | `[String]` | `[]` | Commands always accepted (exact text or pattern), after the floor |
 | `cron_mode` | `String` | `card` | For tasks with nobody in front of the screen: `card`, `smart`, `deny` (recommended) or `approve` |
+| `suggest_rules` | `bool` | `true` | When someone keeps accepting the same command, suggest that they [stop being asked](web.md#approvals). `false`: the rules already accepted no longer apply either |
 
 ### `web` — Web tools
 
@@ -562,7 +565,7 @@ Never for a scheduled task or a hidden turn, nor for a conversation served by an
 
 The tool is only offered to the agent if **you** wanted it: the session's switch (web interface: the model's button, under the effort; CLI: `/matrix` or `/effort`), or the words "Matrix mode" in your message, for that message only. Each agent is one more model call: `routing.delegation`'s cheap model and the daily budget apply. A single dispatch at a time per session; `max_children` does not limit it. These four keys are on the configuration floor (the agent cannot change them) and require a restart.
 
-**Resuming.** A sub-agent that was **interrupted** (including by a server restart), **failed** or **timed out** keeps its history: `delegate_task` action `continue` starts it again where it stopped, with its tools; a call left without an answer is reported to it as such. Nothing is started again by itself. Only the 50 most recent tasks keep a history; it disappears when the task succeeds or with the session.
+**Resuming.** A sub-agent that was **interrupted** (including by a server restart), **failed** or **timed out** keeps its history: `delegate_task` action `continue` starts it again where it stopped, with its tools; a call left without an answer is reported to it as such. Nothing is started again by itself, except a Matrix mode dispatch, which [goes on after a restart](web.md#matrix-mode). Only the 50 most recent tasks keep a history; it disappears when the task succeeds or with the session.
 
 **Exploring.** To answer "where is this done?" or "how does this work?", the agent can hand the question to a read-only sub-agent (`explore` tool) that searches the files and returns only its answer with `file:line` references. What it opened does not fill the conversation. It runs on `routing.delegation`'s model and counts in `max_children`; its tokens count in the conversation's usage. A file `<data folder>/agents/explore.md` replaces it: see [custom agents](cli.md#custom-agents).
 
@@ -593,7 +596,7 @@ Skills are in `skills/` of the data folder (cannot be changed). Creation by the 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
 | `memory_enabled` | `bool` | `true` | Turns `MEMORY.md` on (the agent's notes) |
-| `user_profile_enabled` | `bool` | `true` | Turns `USER.md` on (the user's profile) |
+| `user_profile_enabled` | `bool` | `true` | Turns `USER.md` on (the user's profile; one per person in [enterprise mode](enterprise.md#memory-the-teams-and-each-persons)) |
 | `memory_char_limit` | `u32` | `8000` | Character budget of the agent's memory (200..32000); ≈ 40 entries of 200 characters |
 | `user_char_limit` | `u32` | `4000` | Character budget of the user's profile (100..16000) |
 | `write_approval` | `bool` | `false` | `true` = asks for a card for `memory.add/patch/remove` |

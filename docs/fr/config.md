@@ -47,7 +47,7 @@ Le fichier est vérifié au démarrage. Une clé inconnue ou une valeur hors lim
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
 | `reasoning` | `hidden` \| `collapsed` \| `shown` | `hidden` | Le raisonnement que certains modèles publient avant de répondre. `hidden` : seulement « Réflexion… 12 s » pendant l'attente. `collapsed` : une ligne à ouvrir au-dessus de la réponse. `shown` : ouvert pendant que le modèle réfléchit, replié ensuite. Pris en compte au prochain chargement de la page, sans redémarrage. Chaque personne peut choisir autrement dans **Réglages → Apparence** (retenu dans son navigateur). Dans le terminal, c'est l'option `--show-reasoning`. |
-| `share_days` | `u32` | `30` | Durée la plus longue, en jours (365 au plus), d'un [lien de lecture vers une conversation](web.md#partager-une-conversation). `0` : pas de lien, et ceux déjà envoyés ne s'ouvrent plus. Pris en compte tout de suite. |
+| `share_days` | `u32` | `30` | Durée la plus longue, en jours (365 au plus), d'un [lien de lecture vers une conversation](web.md#partager-une-conversation). Elle borne aussi les liens des [interviews](web.md#interviews--questionner-quelquun-sans-compte). `0` : pas de lien, et ceux déjà envoyés ne s'ouvrent plus. Pris en compte tout de suite. |
 
 ### `model_ranking` — Classement des modèles par capacité
 
@@ -152,8 +152,8 @@ Une vérification périodique de la dernière release GitHub : une nouvelle vers
 `update.available`, une fois par version, utilisable par `automations` et `webhooks`). Avec `auto_install`, la version est installée
 quand le serveur est **inactif** (aucun tour, aucun client connecté depuis `idle_min` minutes) : c'est le script de `neo update`
 (celui embarqué dans ce binaire ; sommes de contrôle de la release vérifiées), suivi d'un redémarrage propre. Sous Linux, il faut que
-l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe, ce que le `NoNewPrivileges` du service livré
-interdit). Là où le serveur ne peut pas installer (ce cas, une image Docker, un sandbox Docker), rien n'est tenté : avec
+l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe), ou que le [service de mise à jour](installation/vps-linux.md#depuis-les-réglages)
+soit activé : le service livré n'a pas ces droits à lui seul. Là où le serveur ne peut pas installer (ce cas, une image Docker, un sandbox Docker), rien n'est tenté : avec
 `auto_install`, chaque nouvelle version est notée en `update.failed` avec la marche à suivre, et les réglages l'affichent au
 lieu du bouton d'installation. `neo update` refuse aussi dans une image ou un sandbox Docker. Sans `check`, aucune requête ne sort. Réglages › Système › Mises à jour : vérifier maintenant, installer.
 
@@ -323,10 +323,12 @@ serveur d'autorisation) ; **Entra ID** (inscription d'application + secret clien
 | `max_turn_s` | `u64` | `1800` | Durée maximale (protection, pas une contrainte) d'un tour (s) avant annulation (« turn exceeded the maximum duration »), 60..14400. Le temps passé à attendre une approbation compte. Pris en compte au redémarrage du serveur |
 | `shell.timeout_s` | `u32` | `60` | Timeout commande shell (1..300) |
 | `shell.compact_output` | `bool` | `true` | Raccourcit la sortie des commandes courantes (tests, compilation, git…) avant que le modèle la lise, avec rtk s'il est installé. Voir [compact-output.md](administration/compact-output.md) |
-| `lazy` | `Vec<String>` | cinq outils | Outils qui ne sont pas décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens : il les trouve avec `tool_search` quand il en a besoin. Par défaut `cronjob_manage`, `session_search`, `send_message`, `skill_create`, `skill_manage` ; `[]` : tous les outils sont décrits |
+| `lazy` | `Vec<String>` | sept outils | Outils qui ne sont pas décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens : il les trouve avec `tool_search` quand il en a besoin. Par défaut `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage` ; `[]` : tous les outils sont décrits |
 | `allow.always` | `Vec<String>` | `[]` | Accords donnés pour de bon (64 au plus). Se remplit par « toujours » sur une carte ; chaque clé vaut pour une action exacte, **y compris dans les tâches planifiées**, sans personne devant l'écran |
 
 L'agent n'a pas à lire un long fichier en entier : `read_file` peut lister ce qu'il définit (fonctions, types, sections, avec leurs lignes), puis n'en lire qu'un élément. Cela marche pour Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP et Markdown, sans réglage. Sur le code de neo, une telle liste pèse environ 8 % de la taille des fichiers.
+
+Ce que rendent les outils est court, sans réglage : une recherche écrit le chemin de chaque fichier une seule fois, au-dessus de ses lignes, et un fichier relu peu après sans avoir changé donne une ligne qui le dit (l'agent reçoit le texte de nouveau s'il insiste, ou s'il a modifié un fichier entre-temps).
 
 Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](administration/host-folders.md). Réseau et paquets (`tools.network`, `tools.packages`) : [reseau-et-paquets.md](administration/network-and-packages.md). Un démon par profil (`tools.profile_socket`) : [outils-isoles.md](administration/isolated-tools.md#6-un-démon-doutils-par-profil).
 
@@ -340,6 +342,7 @@ Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](administration/host-fol
 | `deny` | `[String]` | `[]` | Commandes toujours refusées, sans carte (motifs avec `*`, 64 au plus) |
 | `allow` | `[String]` | `[]` | Commandes toujours acceptées (texte exact ou motif), après le plancher |
 | `cron_mode` | `String` | `card` | Pour les tâches sans personne devant l'écran : `card`, `smart`, `deny` (conseillé) ou `approve` |
+| `suggest_rules` | `bool` | `true` | Quand une personne accepte toujours la même commande, lui proposer de [ne plus demander](web.md). `false` : les règles déjà acceptées ne s'appliquent plus non plus |
 
 ### `web` — Outils web
 
@@ -577,7 +580,7 @@ Contrat vérifié le 2026-12-16 par un appel réel : `POST https://openrouter.ai
 
 **Mode Matrix** (dispersion en sous-agents, outil `fan_out`). L'agent décompose un travail en phases : un sous-agent par élément (« relis chacun de ces fichiers »), puis au besoin un par trouvaille pour la vérifier, puis un seul pour la synthèse. Seule la synthèse revient dans la conversation ; le détail reste chez les sous-agents. L'outil n'est offert à l'agent que si **vous** l'avez voulu : interrupteur de la session (WebUI : pastille du modèle, sous l'effort ; CLI : `/matrix` ou `/effort`), ou les mots « mode Matrix » dans votre message, pour ce message seulement. Chaque agent est un appel de modèle de plus : le modèle bon marché de `routing.delegation` et le budget quotidien s'y appliquent. Une seule dispersion à la fois par session ; `max_children` ne la limite pas. Ces quatre clés sont au plancher de config (l'agent ne peut pas les changer) et demandent un redémarrage.
 
-Un sous-agent **interrompu** (redémarrage du serveur compris), **en échec** ou **hors délai** garde son historique : `delegate_task` action `continue` le fait repartir là où il s'est arrêté, avec ses outils ; un appel resté sans réponse lui est signalé comme tel. Rien n'est relancé tout seul. Seules les 50 tâches les plus récentes gardent un historique ; il disparaît à la réussite de la tâche ou avec la session.
+Un sous-agent **interrompu** (redémarrage du serveur compris), **en échec** ou **hors délai** garde son historique : `delegate_task` action `continue` le fait repartir là où il s'est arrêté, avec ses outils ; un appel resté sans réponse lui est signalé comme tel. Rien n'est relancé tout seul, sauf une dispersion du mode Matrix, qui [continue après un redémarrage](web.md). Seules les 50 tâches les plus récentes gardent un historique ; il disparaît à la réussite de la tâche ou avec la session.
 
 **Explorer.** Pour répondre à « où est-ce fait ? » ou « comment ça marche ? », l'agent peut confier la question à un sous-agent en lecture seule (outil `explore`) qui fouille les fichiers et ne rend que sa réponse, avec des références `fichier:ligne`. Ce qu'il a ouvert ne remplit pas la conversation. Il tourne sur le modèle de `routing.delegation` et compte dans `max_children` ; ses tokens comptent dans l'usage de la conversation. Un fichier `<dossier de données>/agents/explore.md` le remplace : voir les [agents personnalisés](cli.md#agents-personnalisés).
 
@@ -608,7 +611,7 @@ Les skills sont dans `skills/` du dossier de données (non réglable). Création
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
 | `memory_enabled` | `bool` | `true` | Activer `MEMORY.md` (notes agent) |
-| `user_profile_enabled` | `bool` | `true` | Activer `USER.md` (profil utilisateur) |
+| `user_profile_enabled` | `bool` | `true` | Activer `USER.md` (profil utilisateur ; un par personne en [mode entreprise](enterprise.md#mémoire--celle-de-léquipe-et-celle-de-chacun)) |
 | `memory_char_limit` | `u32` | `8000` | Budget caractères mémoire agent (200..32000) ; ≈ 40 entrées de 200 caractères |
 | `user_char_limit` | `u32` | `4000` | Budget caractères profil user (100..16000) |
 | `write_approval` | `bool` | `false` | `true` = demander carte pour `memory.add/patch/remove` |

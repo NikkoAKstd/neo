@@ -314,6 +314,12 @@ impl AppState {
                 roots.clone(),
             ))
         });
+        let place = crate::system_prompt::Place::detect(
+            &config.data_dir,
+            local.is_some(),
+            tools.is_some(),
+            &config.tools,
+        );
         let sessions = Arc::new(
             SessionLayer::with_interaction(
                 store.clone(),
@@ -324,6 +330,7 @@ impl AppState {
             )
             .with_tools(tools)
             .with_local_tools(local)
+            .with_place(place)
             .with_max_turn_duration(Duration::from_secs(max_turn_s))
             .with_roots(roots)
             .with_subagents(subagents.clone())
@@ -420,6 +427,9 @@ impl AppState {
         let db_path = config.data_dir.join(DB_FILE);
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
+        if let Some(p) = sessions.push.get() {
+            p.web().set_governance(governance.clone());
+        }
         let curator = extensions.clone().map(|e| {
             Arc::new(crate::curator::Curator::new(
                 e,
@@ -655,6 +665,12 @@ impl AppState {
             roots_view.clone(),
         ));
         link.bind_computers(&computers);
+        let place = crate::system_prompt::Place::detect(
+            &config.data_dir,
+            false,
+            tools.is_some(),
+            &config.tools,
+        );
         // Tools off (`None`): nothing is registered, `clarify` included.
         if let Some(client) = &tools {
             registry.register(Box::new(ClarifyTool::new(interaction.clone())));
@@ -867,6 +883,7 @@ impl AppState {
             sub.set_fallback(config.delegation.fallback);
             sub.bind_store(store.clone());
             sub.bind_agents(home.to_path_buf());
+            sub.bind_place(place);
             if config.delegation.worktrees {
                 sub.bind_worktrees(Arc::new(crate::subagents::worktree::GitWorktrees::new(
                     client.clone(),
@@ -1649,6 +1666,8 @@ pub(crate) fn unlogged_router(state: AppState) -> Router {
         .merge(crate::rest::hooks::public_routes())
         // Liens de lecture d'une conversation : le secret du lien, pas une identité (voir `rest::shares`).
         .merge(crate::rest::shares::public_routes())
+        // Les questions de l'agent à quelqu'un sans compte : de même (voir `interview`).
+        .merge(crate::interview::public_routes())
         .route("/auth/native/authorize", get(routes_auth::authorize))
         .merge(routes_auth::token_routes())
         .merge(rest::routes().layer(axum::middleware::from_fn_with_state(

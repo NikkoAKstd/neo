@@ -26,8 +26,8 @@ function SourceForm({ title, about, send, onDone, onClose, children }: { title: 
         {children}
         {err && <p className="error small" role="alert">{err}</p>}
         <div className="card-actions">
-          <button type="submit" className="btn primary" disabled={busy}>{busy ? tr("Essai…") : tr("Ajouter")}</button>
           <button type="button" className="btn" onClick={onClose}>{tr("Annuler")}</button>
+          <button type="submit" className="btn primary" disabled={busy}>{busy ? tr("Essai…") : tr("Ajouter")}</button>
         </div>
       </form>
     </CodeDialog>
@@ -106,7 +106,7 @@ export function OracleDay({ sources, onSaved }: { sources: OracleSources; onSave
     <section className="oracle-day" data-tour="oracle-day" aria-label={tr("Votre journée")}>
       <span className="label-row">
         <span>{tr("Votre journée")}</span>
-        <Info about={tr("Votre journée")}>{tr("Le brief commence par vos rendez-vous et vos messages non lus, et Oracle peut les consulter quand vous lui parlez. Lecture seule : rien n'est envoyé ni modifié. Ce qu'il lit part au modèle de l'agent d'Oracle. Le premier ajout ouvre une nouvelle conversation.")}</Info>
+        <Info about={tr("Votre journée")}>{tr("Le brief commence par vos rendez-vous et vos messages non lus, et Oracle peut les consulter quand vous lui parlez. Rien n'est envoyé ni modifié ; il n'écrit que des brouillons, si vous le permettez. Ce qu'il lit part au modèle de l'agent d'Oracle. Le premier ajout ouvre une nouvelle conversation.")}</Info>
       </span>
       {rows.length > 0 && (
         <ul className="oracle-sources">

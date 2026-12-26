@@ -42,7 +42,7 @@ espace. Elle confie ces demandes à une session.
 
 ## La page
 
-- **La conversation**, à gauche : on écrit à Oracle comme dans n'importe quelle conversation. Oracle répond court et dit
+- **La conversation**, à gauche : on écrit à Oracle comme dans n'importe quelle conversation. Oracle répond court, dans votre langue, et dit
   ce qu'il a lancé. La conversation est une session cachée (`source = 'oracle'`) : elle n'apparaît ni dans la liste des
   conversations ni dans la recherche.
 - **Travail**, à droite (icône tableau) : tout ce qu'Oracle a confié, en trois groupes : **Attend votre décision**
@@ -122,7 +122,18 @@ heures à y reporter un changement.
 Microsoft 365) n'acceptent plus de mot de passe pour IMAP : ils ne marchent pas ici. Seule la boîte de réception est lue.
 
 **Lecture seule, dans le code** : la boîte est ouverte avec `EXAMINE` et les messages lus avec `BODY.PEEK`. Aucune
-commande qui envoie, déplace, supprime ou marque comme lu n'existe. Une adresse d'agenda ne permet que de lire.
+commande qui envoie, déplace, supprime ou marque comme lu n'existe. Une adresse d'agenda ne permet que de lire. Oracle
+ne peut écrire qu'une chose, si vous le permettez, un brouillon :
+
+**Les brouillons.** Avec **Préparer des brouillons** (désactivé par défaut, affiché une fois la boîte ajoutée), Oracle peut
+déposer une réponse dans le dossier des brouillons de la boîte : demandez-la (« réponds à Léa que jeudi me va »), ou
+trouvez-en quelques-unes prêtes après le brief du matin. **Il n'envoie jamais rien** : neo n'a aucun moyen d'envoyer un
+e-mail. Vous relisez le brouillon dans votre messagerie habituelle, le changez et l'envoyez vous-même.
+
+- Une réponse va à qui a écrit le message (son adresse de réponse) : le modèle donne le numéro du message, pas
+  l'adresse. Pendant le brief, que personne ne regarde, il ne peut écrire à personne d'autre.
+- Le brouillon est en texte simple, sans pièce jointe ni destinataire caché ; 30 par jour au plus.
+- Le dossier des brouillons est cherché quand vous activez le réglage ; une boîte qui n'en a pas le refuse.
 
 **Ce que d'autres vous écrivent n'est pas une consigne.** Un message peut essayer de donner des ordres à l'agent :
 
@@ -159,6 +170,7 @@ du serveur (skills, mémoire), comme toute autre session.
 | `oracle_notes` | lit, remplace ou complète les notes |
 | `oracle_agenda` | les rendez-vous d'un ou plusieurs jours ; offert quand un agenda est ajouté |
 | `oracle_mail` | les messages récents avec un extrait, ou un message en entier ; offert quand une boîte est ajoutée |
+| `oracle_draft` | dépose un brouillon dans la boîte (`uid` : le message auquel il répond ; ou `to` et `subject`) ; n'envoie jamais ; offert avec **Préparer des brouillons** |
 
 La passe de nuit n'a que `oracle_overview`, `oracle_work` et `oracle_notes`.
 
@@ -179,7 +191,7 @@ La passe de nuit n'a que `oracle_overview`, `oracle_work` et `oracle_notes`.
 
 Réglages (`PUT /api/oracle/settings`, toutes les clés facultatives) : `enabled`, `profile`, `work_profile`, `ask_first`,
 `continue_sessions`, `archive_done`, `daily_reset`, `brief_time` et `night_time` (`HH:MM` ou vide), `timezone`
-(IANA, vide : celui du serveur), `max_rounds` (1 à 50). Changer de `profile` ou de `work_profile` fait démarrer une nouvelle conversation.
+(IANA, vide : celui du serveur), `max_rounds` (1 à 50), `mail_drafts`. Changer `profile`, `work_profile` ou `mail_drafts` fait démarrer une nouvelle conversation.
 
 ## Dans le terminal : `neo oracle`
 

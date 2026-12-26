@@ -10,6 +10,7 @@ import { createProfile, deleteProfile, mcpTools, profiles, type McpToolCatalog }
 import { errorText } from "@/lib/rpc";
 import { agentSlug } from "@/lib/projects";
 import { AgentAvatar } from "../AgentAvatar";
+import { ApprovalRules } from "./ApprovalRules";
 import { AvatarEditor } from "./AvatarEditor";
 import { Info } from "../Info";
 
@@ -111,6 +112,7 @@ export function ProfilesTab() {
         </form>
         {slug && slug !== name.trim() && <p className="muted small" role="status">{tr("Il s'appellera « {0} » : minuscules, chiffres et tirets.", slug)}</p>}
       </section>
+      <ApprovalRules />
     </div>
   );
 }

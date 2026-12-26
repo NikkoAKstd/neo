@@ -237,6 +237,66 @@ async fn a_reasoning_signed_for_the_longer_conversation_is_not_sent_again() {
     }
 }
 
+/// Always reads the same thing.
+struct Still;
+
+#[async_trait::async_trait]
+impl Tool for Still {
+    fn name(&self) -> &str {
+        "read_file"
+    }
+    fn schema(&self) -> Value {
+        json!({"name": "read_file", "description": "d", "parameters": {"type": "object", "properties": {}}})
+    }
+    fn approval(&self, _: &Value) -> Option<ApprovalSpec> {
+        None
+    }
+    async fn call(&self, _: ToolCtx, _: Value) -> Result<ToolOutput, String> {
+        Ok(ToolOutput {
+            content: "x".repeat(RESULT_CHARS),
+            truncated: false,
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_second_same_reading_is_a_line_and_the_third_is_whole() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut tools = ToolRegistry::new();
+    tools.register(Box::new(Still));
+    let llm = Llm {
+        tool: "read_file",
+        rounds: 3,
+        seen: seen.clone(),
+    };
+    let agent = Agent::new(llm, Arc::new(Repo::default()), tools);
+    let (tx, mut rx) = mpsc::channel::<AgentEvent>(64);
+    let turn = agent.run_turn("s", "go".into(), CancellationToken::new(), tx);
+    let drain = async {
+        let mut whole = 0;
+        while let Some(e) = rx.recv().await {
+            if let AgentEvent::ToolComplete { result, .. } = e {
+                whole += usize::from(result.len() == RESULT_CHARS);
+            }
+        }
+        whole
+    };
+    let (r, whole) = tokio::join!(turn, drain);
+    r.unwrap();
+    // The person sees what the tool gave, each time.
+    assert_eq!(whole, 3);
+    let last = seen.lock().unwrap().last().unwrap().clone();
+    let results: Vec<&str> = last
+        .messages
+        .iter()
+        .filter(|m| m.role == "tool")
+        .map(|m| m.content.as_str())
+        .collect();
+    assert_eq!(results[0].len(), RESULT_CHARS);
+    assert_eq!(results[1], neo_core::context::ALREADY_SHOWN);
+    assert!(results[2].len() > RESULT_CHARS);
+}
+
 #[tokio::test]
 async fn a_small_window_leaves_it_to_the_summary() {
     let (reqs, batches) = long_turn("read_file", 12, 200_000, true).await;

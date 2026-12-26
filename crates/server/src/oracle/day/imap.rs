@@ -1,6 +1,7 @@
 //! Reads a mailbox (IMAP4rev1, RFC 3501), and can do nothing else: the folder is opened with `EXAMINE`, which the
 //! server itself keeps read-only, and messages are fetched with `BODY.PEEK`, which does not mark them as read.
-//! No command that writes, moves, deletes or sends exists here.
+//! No command that writes, moves, deletes or sends exists here ([`super::drafts`] adds one: a draft, when the person
+//! asked for it).
 //!
 //! What the server answers comes from outside: lines, literals and the whole exchange are bounded.
 
@@ -72,39 +73,48 @@ fn tls() -> Result<tokio_rustls::TlsConnector, String> {
 
 /// Connects, reads, and leaves.
 pub async fn read(account: &Account, want: &Want) -> Result<Vec<Fetched>, String> {
-    let all = async {
-        let host = account.host.as_str();
-        let name = rustls::pki_types::ServerName::try_from(host.to_owned())
-            .map_err(|_| format!("{host:?} is not a host name"))?;
-        let tcp = TcpStream::connect((host, account.port))
-            .await
-            .map_err(|_| format!("cannot reach {host}:{}", account.port))?;
-        let stream = tls()?.connect(name, tcp).await.map_err(|e| {
-            format!(
-                "{host}:{} did not open a secure connection: {e}",
-                account.port
-            )
-        })?;
-        session(stream, account, want).await
-    };
+    within(async { session(open(account).await?, account, want).await }).await
+}
+
+/// An exchange, cut when it lasts.
+pub(super) async fn within<T>(
+    all: impl std::future::Future<Output = Result<T, String>>,
+) -> Result<T, String> {
     tokio::time::timeout(TIMEOUT, all)
         .await
         .map_err(|_| "the mail server takes too long to answer".to_owned())?
 }
 
+pub(super) async fn open(
+    account: &Account,
+) -> Result<tokio_rustls::client::TlsStream<TcpStream>, String> {
+    let host = account.host.as_str();
+    let name = rustls::pki_types::ServerName::try_from(host.to_owned())
+        .map_err(|_| format!("{host:?} is not a host name"))?;
+    let tcp = TcpStream::connect((host, account.port))
+        .await
+        .map_err(|_| format!("cannot reach {host}:{}", account.port))?;
+    tls()?.connect(name, tcp).await.map_err(|e| {
+        format!(
+            "{host}:{} did not open a secure connection: {e}",
+            account.port
+        )
+    })
+}
+
 /// A piece of an answer: a line without its literals, and the literals in order.
-struct Answer {
+pub(super) struct Answer {
     line: Vec<u8>,
-    literals: Vec<Vec<u8>>,
+    pub(super) literals: Vec<Vec<u8>>,
 }
 
 impl Answer {
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         String::from_utf8_lossy(&self.line).into_owned()
     }
 }
 
-struct Wire<S> {
+pub(super) struct Wire<S> {
     io: BufReader<S>,
     left: usize,
     tag: u32,
@@ -165,21 +175,29 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         }
     }
 
-    async fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
+    pub(super) fn next_tag(&mut self) -> String {
+        self.tag += 1;
+        format!("n{}", self.tag)
+    }
+
+    pub(super) async fn leave(&mut self) {
+        let _ = self.run("LOGOUT").await;
+    }
+
+    pub(super) async fn send(&mut self, bytes: &[u8]) -> Result<(), String> {
         let io = self.io.get_mut();
         io.write_all(bytes).await.map_err(|_| GONE.to_owned())?;
         io.flush().await.map_err(|_| GONE.to_owned())
     }
 
     /// Sends a command and gives its untagged answers; `Err(words)`: the server's refusal.
-    async fn run(&mut self, command: &str) -> Result<Vec<Answer>, String> {
-        self.tag += 1;
-        let tag = format!("n{}", self.tag);
+    pub(super) async fn run(&mut self, command: &str) -> Result<Vec<Answer>, String> {
+        let tag = self.next_tag();
         self.send(format!("{tag} {command}\r\n").as_bytes()).await?;
         self.until(&tag).await
     }
 
-    async fn until(&mut self, tag: &str) -> Result<Vec<Answer>, String> {
+    pub(super) async fn until(&mut self, tag: &str) -> Result<Vec<Answer>, String> {
         let mut out = Vec::new();
         loop {
             let a = self.answer().await?;
@@ -194,8 +212,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
 
     /// `LOGIN` with both words as literals: any character can be in them.
     async fn login(&mut self, user: &str, password: &str) -> Result<(), String> {
-        self.tag += 1;
-        let tag = format!("n{}", self.tag);
+        let tag = self.next_tag();
         self.send(format!("{tag} LOGIN {{{}}}\r\n", user.len()).as_bytes())
             .await?;
         self.go_on(&tag).await?;
@@ -206,7 +223,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Wire<S> {
         self.until(&tag).await.map(|_| ())
     }
 
-    async fn go_on(&mut self, tag: &str) -> Result<(), String> {
+    pub(super) async fn go_on(&mut self, tag: &str) -> Result<(), String> {
         loop {
             let line = self.answer().await?.text();
             if line.starts_with('+') {
@@ -227,7 +244,7 @@ fn literal_size(line: &[u8]) -> Option<(usize, usize)> {
     Some((at, digits.trim_end_matches('+').parse().ok()?))
 }
 
-fn starts(s: &str, word: &str) -> bool {
+pub(super) fn starts(s: &str, word: &str) -> bool {
     s.get(..word.len())
         .is_some_and(|h| h.eq_ignore_ascii_case(word))
 }
@@ -244,11 +261,11 @@ fn said(end: &str) -> String {
     format!("the mail server refuses: {words}")
 }
 
-async fn session<S: AsyncRead + AsyncWrite + Unpin>(
+/// The greeting and the login.
+pub(super) async fn enter<S: AsyncRead + AsyncWrite + Unpin>(
     stream: S,
     account: &Account,
-    want: &Want,
-) -> Result<Vec<Fetched>, String> {
+) -> Result<Wire<S>, String> {
     let mut w = Wire {
         io: BufReader::new(stream),
         left: MAX_TOTAL,
@@ -259,6 +276,15 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
         return Err("this is not an IMAP server".into());
     }
     w.login(&account.user, &account.password).await?;
+    Ok(w)
+}
+
+async fn session<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: S,
+    account: &Account,
+    want: &Want,
+) -> Result<Vec<Fetched>, String> {
+    let mut w = enter(stream, account).await?;
     w.run("EXAMINE INBOX").await?;
     let (uids, bytes) = match want {
         Want::Since {
@@ -286,7 +312,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
         out = w.run(&ask).await?.into_iter().filter_map(fetched).collect();
         out.retain(|f| uids.contains(&f.uid));
     }
-    let _ = w.run("LOGOUT").await;
+    w.leave().await;
     Ok(out)
 }
 

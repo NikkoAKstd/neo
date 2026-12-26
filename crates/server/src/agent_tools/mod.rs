@@ -7,6 +7,7 @@
 //! une fois l'état du serveur assemblé.
 
 pub mod artifact;
+pub mod artifact_live;
 pub mod browser;
 pub mod computer;
 pub mod cron_scan;
@@ -43,6 +44,7 @@ pub const PLUGIN_INSTALL: &str = plugin_install::TOOL_NAME;
 pub const SEND_MESSAGE: &str = send_message::TOOL_NAME;
 pub const TODO_LIST: &str = todo::TOOL_NAME;
 pub const ARTIFACT: &str = artifact::TOOL_NAME;
+pub const ARTIFACT_LIVE: &str = artifact_live::TOOL_NAME;
 pub const HTTP_CALL: &str = http_call::TOOL_NAME;
 pub const EXIT_PLAN_MODE: &str = plan::TOOL_NAME;
 pub const TOOL_SEARCH: &str = tool_search::SEARCH_NAME;
@@ -109,6 +111,15 @@ pub fn tools(
         )),
         Box::new(todo::TodoTool::new(store.clone()).with_interaction(interaction.clone())),
         Box::new(artifact::ArtifactTool::new(store.clone())),
+        Box::new(artifact_live::ArtifactLiveTool::new(
+            store.clone(),
+            link.clone(),
+            config.clone(),
+        )),
+        Box::new(crate::interview::InterviewTool::new(
+            store.clone(),
+            link.clone(),
+        )),
         Box::new(plan::ExitPlanModeTool::new(link.clone(), interaction)),
         Box::new(send_message::SendMessageTool::new(link.clone())),
         Box::new(http_call::HttpCallTool::new(

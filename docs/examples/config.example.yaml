@@ -81,7 +81,7 @@ deployment:
 # --- Ce que l'interface web montre par défaut ; chaque personne peut choisir autrement dans Réglages > Apparence. ---
 interface:
   reasoning: hidden                      # raisonnement du modèle : hidden | collapsed (une ligne à ouvrir) | shown
-  share_days: 30                         # durée la plus longue d'un lien vers une conversation (1 à 365) ; 0 : pas de lien
+  share_days: 30                         # durée la plus longue d'un lien vers une conversation ou une interview (1 à 365) ; 0 : pas de lien
 
 # --- Métriques Prometheus sur GET /metrics (aucun contenu : compteurs et durées). ---
 metrics:
@@ -320,6 +320,8 @@ approvals:
                         #   (smart : sans carte ce qui n'a aucun motif dangereux, carte pour le reste ;
                         #    s'applique aussi à execute_code : approve l'accepte, deny le refuse)
                         # conseillé sans humain : deny
+  suggest_rules: true   # après trois accords pour la même commande, la carte propose de ne plus demander
+                        #   (false : jamais, et les règles déjà acceptées ne servent plus)
 
 # --- Outils fichiers/shell/web, via le démon (neo-tools.service). ---
 tools:
@@ -415,7 +417,7 @@ tools:
   # liste envoyée : le modèle les découvre avec `tool_search` puis les appelle avec `tool_call`
   # (même approbation, mêmes refus que l'appel direct). La liste d'outils d'un tour ne change jamais
   # en cours de conversation (cache de prompt). Redémarrage nécessaire.
-  lazy: [cronjob_manage, session_search, send_message, skill_create, skill_manage]
+  lazy: [artifact_live, cronjob_manage, interview, session_search, send_message, skill_create, skill_manage]
   max_turn_s: 1800                      # 60..=14400 : durée maximale d'un tour, en secondes
   envs: true                            # Python (venv) et Node (npm prefix) PAR PROFIL ET PROJET, jamais par session ; l'installation reste tools.packages
   code_state: true                      # execute_code garde variables, imports, fonctions et classes d'un appel au suivant (reset les oublie)

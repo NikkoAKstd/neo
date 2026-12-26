@@ -94,6 +94,13 @@ export function describeApproval(description: string): string {
   return d;
 }
 
+/** Où vaut une règle « ne plus demander » : rien à dire pour l'espace de la conversation, le cas courant. */
+export function rulePlace(place: string): string {
+  const folder = /host folder `([^`]+)`/.exec(place)?.[1];
+  const background = place.includes("BACKGROUND") ? tr("en arrière-plan") : "";
+  return [folder ? tr("dossier {0}", folder) : "", background].filter(Boolean).join(", ");
+}
+
 /** Délai lisible : « 4 min 58 s », « 45 s ». */
 export const waitLabel = (s: number): string => (s >= 60 ? tr("{0} min {1} s", Math.floor(s / 60), s % 60) : tr("{0} s", s));
 

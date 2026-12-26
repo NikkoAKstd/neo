@@ -433,6 +433,8 @@ Scénarios : `tool_turn`, `tool_turn_error`, `approval_no_capabilities`,
 | `event.session.reclaimed` | enregistré | événement **global** (`session_id:""`) `payload:{session_id,stored_session_id,reason:"ws_orphan_reap"}` quand une session orpheline (plus aucun socket) est récupérée, y compris celle d'un scénario précédent ; à ignorer côté client | `interrupt_during_tool.jsonl:30,47,50` | `tui_gateway/session_lifecycle.py:549-560` |
 | `event.tool.progress` | à enregistrer | **non enregistrable ici** : `{type:"tool.progress",payload:tool_progress_payload(name,preview,kw)}` n'est émis que par la progression d'outils MCP (`tool_progress_callback` avec `event_type:"tool.progress"`) ; `terminal` et `read_file` n'en produisent jamais, aucun serveur MCP n'est disponible dans l'enregistreur. Forme lue dans le code, **à ne pas rejouer comme enregistrée**. **Serveur Rust : jamais émis** (l'app ignore ce type, la progression du shell reste interne) | — | `tui_gateway/tool_progress.py:388-392`, `agent/tool_progress_relay.py:63` |
 
+**Ajout de neo, hors contrat : la règle proposée.** Après trois accords pour la même commande, la carte peut porter `rule:{command,times}` (`neo_core::approval::learn`), sans changer `choices`. `choice:"rule"` accepte et fait la règle → `{resolved:1}` ; sans proposition sur la carte, ou d'une autre personne que le propriétaire de la conversation → `{resolved:0}`, et la carte reste. Liste et retrait : `GET /api/approvals/rules`, `DELETE /api/approvals/rules/{id}`. Voir `crates/server/tests/approval_rules.rs`.
+
 Ordre observé d'un tour avec approbation (`tool_turn.jsonl:7-31`) : `prompt.submit` →
 `{status:"streaming",user_row_id}` → `session.info` → `message.start` → `session.title` (titre
 provisoire = début du prompt) → `thinking.delta`… → `tool.generating` → `tool.start` →
@@ -660,6 +662,7 @@ Une application qui ignore ces trames continue de fonctionner : l'outil `fan_out
 - `GET /api/model/options` : `fan_out: {"concurrency","max_agents"}`, ou `null` quand le mode n'est pas proposé.
 - Événement `fan_out.update` (deux par seconde au plus) : `{"run_id","title","status":"running|paused|completed|stopped|failed","started_at","seconds","phases":[{"name","agents":[{"label","status":"queued|running|completed|failed|error|timeout|interrupted|skipped","subagent_id","seconds","tool_count","last_tool","tokens","why"}]}],"input_tokens","output_tokens","notes":[str]}`.
 - `fan_out.list {session_id}` → `{"runs":[…]}` (la plus récente d'abord, même forme que l'événement) ; `fan_out.pause {session_id, run_id, paused}` → `{"found","run_id","paused"}` ; `fan_out.stop {session_id, run_id}` → `{"found","run_id"}`. Un agent seul s'arrête par `subagent.interrupt`.
+- Une exécution garde son `run_id` après un redémarrage du serveur ; un agent repris reçoit un nouveau `subagent_id`. Revenue en pause, elle dit pourquoi dans `notes`, jusqu'à `fan_out.pause {paused: false}`.
 
 ### Mode Code : `code.*` (extension de neo, absente d'upstream)
 

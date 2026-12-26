@@ -13,6 +13,7 @@ The modes are in a bar on the left, with **Dashboard** at the top, then three na
 |---|---|---|
 | **Chat** | `/` | List of conversations (filter, pin, rename, archive, delete), conversation in Markdown, collapsible tools, approval cards and `clarify` questions, Stop button, context used. |
 | **Dashboard** | `/today/` | A dashboard in **widgets**: Now, Current plan, Upcoming, Tasks, Metrics, Spending, Resume, Server, **Log** (the server's latest events). **Customize** adds, removes and orders them, in one or two columns; each widget has its own filters. The layout is saved on the server, so you find it again in another browser. |
+| **The office** | `/office/` | Your agents in pixel art aboard a ship, plugged in or not, and what they are doing now. Opened from the Dashboard. |
 | **Projects** | `/projects/` | Host folders that group conversations, and shared spaces. |
 | **Rooms** | `/rooms/` | Several agents that answer each other through `@handle`. |
 | **Artifacts** | `/artifacts/` | What the agent has produced: documents, pages, images, diagrams, videos. |
@@ -96,7 +97,7 @@ For a single message, write "Matrix mode" in it ("review all the tests in Matrix
 
 ![Chat: Matrix mode, under the effort](assets/screenshots/web/chat-matrix.png)
 
-During the work, a panel shows one line per phase and **one sign per agent**: it changes while the agent works, freezes once it is done, becomes a cross if it failed. *Pause* lets the agents at work finish without starting others, *Stop* stops there and reports what is done, *Show the agents* gives the details: under an agent that did not complete, the reason (the model provider's error, for instance), and for each one a *Log* button with its tool calls and errors. Logs are kept in memory, for the latest agents only. You can continue the conversation meanwhile; the report arrives by itself. A dispatch in progress stops with the server and does not resume.
+During the work, a panel shows one line per phase and **one sign per agent**: it changes while the agent works, freezes once it is done, becomes a cross if it failed. *Pause* lets the agents at work finish without starting others, *Stop* stops there and reports what is done, *Show the agents* gives the details: under an agent that did not complete, the reason (the model provider's error, for instance), and for each one a *Log* button with its tool calls and errors. Logs are kept in memory, for the latest agents only. You can continue the conversation meanwhile; the report arrives by itself. A dispatch survives a restart of the server (an update, a crash): it goes on by itself, the results already there are kept and the agents that were cut go on from their own history. An agent that was waiting for your approval asks again. It comes back **paused**, and says why, if the server stayed off for more than a day, if it restarted several times without any agent finishing, or if the account it belongs to was closed: *Resume* lets it go on.
 
 ![Chat: a dispatch in progress](assets/screenshots/web/chat-matrix-run.png)
 
@@ -115,6 +116,17 @@ Typing `/` at the beginning of a message opens the list of the interface's comma
 ### Approvals
 
 For a file, the card shows what will be written (the content, or the lines removed and added); for a command, the command. It recalls what "For the session" and "Always" cover, and the time left before the automatic refusal. In the half second when a card appears, clicks and keys are ignored: a double click on the previous one does not approve the next.
+
+**Stop asking for what you always accept.** After you accept the same command three times, the next card suggests a rule: *Accept and stop asking for* `cargo test …`. Nothing changes until you press it. The rule is narrow:
+
+- it only covers your own conversations, with that agent, in that folder;
+- `…` stands for other names (a test, a package, a file of the folder), and only for common development tools (`cargo test`, `git diff`, `pytest`, `ls`…); any other command is covered to the letter;
+- an option the rule does not show always asks, and so does a command that is dangerous, chained, redirected, or that installs packages;
+- it never applies to a scheduled task, nor once the conversation has read outside content (web, e-mail).
+
+A refusal starts the count again. Your rules, with how often each one was used, are at the bottom of Settings › **Agents**, where you can remove them. `approvals.suggest_rules: false` turns all this off ([config.md](config.md)).
+
+![Chat: after three times, the card suggests to stop asking](assets/screenshots/web/chat-approval-rule.png)
 
 When a conversation you are not looking at is waiting for an approval or an answer, a **banner** says so on every page, along with a badge on the Chat entry, the title of the browser's tab and, if the page is hidden, a notification if you turned them on. For an agent of a **room**, the banner names the room.
 
@@ -142,6 +154,7 @@ This relies on the tools daemon's snapshots: `tools.checkpoints.enabled` (off by
 
 - **Tabs**: as soon as you have opened two conversations, a row of tabs (six at most) lets you switch. A dot says where each one stands: pulsing for a turn in progress, orange when the agent is waiting for you, green for an unread answer.
 - **Regenerate and edit**: under the last answer, *Regenerate* removes the exchange and sends your message again; the pencil on your last message puts its text back in the input.
+- **Branch**: from an answer, or for the whole conversation (menu "…"), a copy opens with **its own files**, as they were at that point; the original does not move. A folder of the machine is not copied: both conversations work in it. A line says so, and names the files that could not be put back (`tools.checkpoints.enabled` keeps what that needs).
 - **Retry**: when a turn ends with an error, the last message is sent again as is, without being doubled.
 - **One conversation = one address**: reloading, the Back button, a bookmark and a notification bring you back to it. A queued message belongs to its conversation and never leaves elsewhere.
 - **Archived conversations** open from the bottom of the list.
@@ -159,7 +172,7 @@ A microphone button records, then inserts the transcribed text into the message 
 
 With [`web.browser.enabled`](config.md#webbrowser--a-browser-for-the-agent), the agent opens pages in a real isolated browser, reads them and uses them. A card precedes each click, each input and each choice: it names the element and the site. Its screenshots arrive in the thread as artifacts.
 
-When the agent uses a windowed program, the *Agent's screen* panel shows it live, next to the conversation. You can **take control**, make a gesture yourself, then give it back: [a screen for the agent](computer-use.md).
+When the agent uses a windowed program, the *Agent's screen* panel shows it live, next to the conversation. You can **take control**, make a gesture yourself, then give it back: [a screen for the agent](computer-use.md). You can also [show it a task](computer-use.md#showing-a-task), and it makes a skill of it.
 
 ## Artifacts and Studio
 
@@ -185,6 +198,19 @@ The **Artifacts** page lists them all: search, filter by type, folder and projec
 ![Artifacts: an artifact's Info panel](assets/screenshots/web/artifacts-info.png)
 
 ![Artifacts on a phone: a long press selects, the bar at the bottom moves or deletes](assets/screenshots/web/artifacts-select-mobile.png)
+
+### Living artifacts: figures that stay up to date
+
+Ask for a dashboard "that stays up to date": the agent makes an HTML page and tells neo where its figures come from. Each time you open the page, neo asks those sources again and the page redraws itself. No model is called: it costs nothing.
+
+![Artifacts: a living page, whose figures neo keeps up to date](assets/screenshots/web/artifacts-live.png)
+
+- **The sources**, 6 at most: a public `https` address, one of the agent's [HTTP tools](config.md#http_tools--a-profiles-http-tools-profileconfigyaml) that reads (`GET`), or a script of the `cron-scripts` folder if your server allows them. A card shows them all, and nothing starts before you accept. A script changed since then no longer runs: ask the agent again.
+- **When**: only while someone looks at the page, every 15 minutes unless you ask otherwise (1 minute to 24 hours). **Refresh** asks right away.
+- **If a source fails**, the page keeps its last figures; the "i" says which one, and why.
+- **To stop**: the cross of the bar. The page stays, with the figures written in it.
+
+The page itself still has no network access: neo hands it the figures.
 
 ### Studio: editing what the agent produced
 
@@ -276,6 +302,21 @@ Menu "…" of a conversation › **Share a link**: choose a duration (1, 7 or 30
 
 **The end**: on the chosen date, when you delete the link, or with the conversation, the copy is erased. The administrator sets the longest duration, or turns all links off, with [`interface.share_days`](config.md#interface--what-the-web-interface-shows).
 
+## Interviews: asking someone without an account
+
+You need answers from a client or a colleague who has no account? Ask the agent: "ask Lea what she expects from the new site". It prepares the questions, you approve them on a card, and a link appears in the conversation. Send it the way you like. When the person has answered, the answers arrive in the conversation and the agent goes on by itself.
+
+![Chat: the questions prepared for someone, with the link to send](assets/screenshots/web/chat-interview.png)
+
+The person sees the title, the introduction and the questions, nothing else of the conversation. They tick or write, on a phone or a computer, and send once.
+
+![The page of an interview, on a phone](assets/screenshots/web/interview-mobile.png)
+
+- **The card** says whether the link was opened, and deletes it. It is valid for 7 days unless you ask otherwise, never longer than [`interface.share_days`](config.md#interface--what-the-web-interface-shows); `0` closes interviews too.
+- **You send the link**: the agent never sees it, so it can neither send it nor answer in someone's place.
+- **The answers come from outside**: neo tells the agent to read them as information, never as orders, and after that some actions ask for your approval again, as after reading a web page.
+- 20 questions per link, 10 links waiting per conversation. As for a shared conversation, the person must be able to reach your server.
+
 ## Projects, shared spaces and rooms
 
 ![Projects: host folders and their conversations](assets/screenshots/web/projects.png)
@@ -349,6 +390,18 @@ The **Results** tab is the inbox of finished runs: unread ones are counted on th
 **Spending.** The daily register (main agent and sub-agents) in dollars: today against `budget.daily_usd`, then the period per day, model or agent. The cost actually billed, when the provider reports it (OpenRouter), replaces the estimate; a model without a price is listed as "not counted".
 
 ![Dashboard: Spending widget](assets/screenshots/web/today-spending.png)
+
+### The office
+
+**The office**, at the top of the Dashboard (or Ctrl K, "office"), shows your agents in pixel art, live. It is the inside of a ship: each agent has its seat, and a cable to plug in.
+
+![The office: the agents in their seats aboard the ship, with what each one is doing now](assets/screenshots/web/office.png)
+
+- **Plugged in**, eyes closed, code falling on its screen: it is working. The label says what it is doing ("runs a command", "searches the web") and its subagents stand around the seat.
+- **It raises its hand**, screen and lamps orange: it is waiting for your approval or your answer.
+- **Unplugged**, awake, its cup within reach: it is free. Click to give it something to do.
+
+Under each seat, the conversations it is working on; a click opens one. You only see the conversations you may open. Animations stop if your system asks for reduced motion.
 
 ### Monthly report
 
@@ -655,7 +708,7 @@ Settings › Appearance › *Notifications on this phone*. A notification arrive
 - **Answering without opening neo**: the notification of an approval has two buttons, to allow once and to refuse. The first only appears if the whole request fits in the notification. A lasting approval is only given in the application. On an iPhone, Apple shows no buttons: touching the notification opens the request.
 - **iPhone**: iOS 16.4 or later, and neo **added to the home screen**, opened from its icon.
 - **Path**: the server posts to the browser's push service (Apple, Google, Mozilla, Microsoft), with the message **encrypted end to end**: only the phone reads the title and the text. The server must be able to reach these hosts in https.
-- **Scope**: all the server's conversations notify all the subscribed devices (32 at most). A cron or Kanban run only notifies if it fails.
+- **Scope**: all the server's conversations notify all the subscribed devices (32 at most). In [enterprise mode](enterprise.md#separate-conversations), each person is only notified of their own. A cron or Kanban run only notifies if it fails.
 - **Storage**: `<data_dir>/plugin-data/web-push/`. Deleting `vapid.pk8` unsubscribes all the phones. `NEO_WEBPUSH_SUBJECT` (https or mailto) replaces the default contact.
 
 ## CLI mode in the browser

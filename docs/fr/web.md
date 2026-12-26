@@ -13,6 +13,7 @@ Les modes sont dans un bandeau à gauche : **Dashboard** en haut, puis trois gro
 |---|---|---|
 | **Chat** | `/` | Comme l'app : liste des sessions (filtre, épingler, renommer, archiver, supprimer), conversation en Markdown, outils repliables, cartes d'approbation et questions `clarify`, bouton Arrêter, case `yolo`, contexte utilisé. |
 | **Dashboard** | `/today/` | Tableau de bord en **widgets** : Maintenant, Plan en cours, À venir (cron), Tâches (Kanban), Métriques, Dépenses, Reprendre, Serveur, **Journal** (les derniers événements du serveur : fins de tâches planifiées, Kanban terminé ou bloqué, tours en échec, sous-agents ; `GET /api/feed`, bornés aux 1000 plus récents, sans contenu de conversation). « Personnaliser » : ajouter, retirer, ordonner (glisser ou flèches), une ou deux colonnes ; chaque widget a ses filtres (période, mesure, vue et modèles pour les Métriques ; période et vue jour / modèle / agent pour les Dépenses ; colonnes et tableau pour les Tâches…). La disposition est enregistrée sur le serveur (réglages de l'agent par défaut, clé `webui.today_layout`), donc retrouvée d'un navigateur à l'autre ; le navigateur en garde une copie (`neo.today.layout`) pour l'affichage immédiat et hors ligne. |
+| **Le bureau** | `/office/` | Vos agents en pixel art à bord d'un vaisseau, branchés ou non, et ce qu'ils font maintenant. S'ouvre depuis le Dashboard. |
 | **Projets** | `/projects/` | Dossiers de l'hôte regroupant des sessions ; partage entre agents ; déplacer une session. Un projet relié à un **espace partagé** (dossier de travail commun) montre dans sa fiche **qui a accès aux fichiers** (propriétaire, ou invité en lecture seule / lecture et écriture ; un `rw` porte l'avertissement « peut lancer des commandes »). Partager un projet ne fait que le **montrer** : le droit sur les fichiers de l'espace est une invitation, donnée agent par agent dans « Partager » (aucun accès, lecture seule ou lecture et écriture), ses **salons** (créer, ouvrir) et la suppression de l'espace. Un espace sans projet est listé sous « Espaces partagés sans projet » (accès, projets dans cet espace, salons). « Nouvel espace partagé » crée un espace. |
 | **Salons** | `/rooms/` | Plusieurs agents (bots) qui se répondent par `@handle`. Un salon créé depuis un espace renvoie vers lui et **en suit les membres** : un agent invité y entre, un agent exclu (ou qui quitte l'espace) en sort, avec son historique intact. Un salon aux membres choisis à la main, ou créé avant, ne suit pas : un bandeau signale l'agent qui a rejoint l'espace et propose un nouveau salon avec les membres actuels. |
 | **Tâches** | `/kanban/` | Tableaux Kanban : tâches confiées à des agents. |
@@ -54,7 +55,7 @@ Captures générées par [`scripts/screenshots`](../../scripts/screenshots/READM
 
 **Sur téléphone.** Les conversations sont en 16 px, le reste en 14 px environ, jamais sous 13 px, et tout ce qui se touche fait au moins 44 px de haut. La densité (Réglages › Apparence) agit aussi sur le téléphone : 15 px en *compacte*, 17 px en *confortable*.
 
-**Écran de l'agent.** Quand l'agent se sert d'un programme à fenêtres, le volet *Écran de l'agent* le montre en direct, à côté de la conversation. Vous pouvez **prendre la main**, faire un geste vous-même, puis la rendre. Installation et règles : [un écran pour l'agent](computer-use.md).
+**Écran de l'agent.** Quand l'agent se sert d'un programme à fenêtres, le volet *Écran de l'agent* le montre en direct, à côté de la conversation. Vous pouvez **prendre la main**, faire un geste vous-même, puis la rendre. Installation et règles : [un écran pour l'agent](computer-use.md). Vous pouvez aussi lui [montrer une tâche](computer-use.md#montrer-une-tâche), dont il fait un skill.
 
 **Raisonnement du modèle.** Certains modèles publient leur réflexion avant de répondre. Par défaut elle est **masquée** : pendant l'attente, vous voyez seulement « Réflexion… 12 s ». Réglages › Apparence › *Raisonnement du modèle* permet de la garder *repliée* (une ligne à ouvrir) ou *affichée* ; la palette (Ctrl K, « raisonnement ») aussi. Le choix est retenu dans le navigateur ; le défaut de tout le monde se règle dans la [configuration](config.md#interface--ce-que-linterface-web-montre).
 
@@ -68,7 +69,7 @@ L'animation de la barre se choisit dans Réglages › Apparence › *Animation d
 
 ![Chat : le mode Matrix, sous l'effort](../assets/screenshots/web/chat-matrix.png)
 
-Pendant le travail, un panneau au-dessus du message montre une ligne par phase et **un signe par agent** : il change tant que l'agent travaille, se fige une fois l'agent terminé, devient une croix s'il a échoué. *Suspendre* laisse finir les agents au travail sans en lancer d'autres, *Arrêter* s'arrête là et rapporte ce qui est fait, *Voir les agents* donne le détail et permet d'en arrêter un seul : sous un agent qui n'a pas abouti, la raison (l'erreur du fournisseur de modèle, par exemple), et pour chacun un bouton *Journal* avec ses appels d'outils et ses erreurs. Les journaux sont gardés en mémoire, pour les derniers agents seulement. Vous pouvez continuer la conversation pendant ce temps ; le rapport arrive de lui-même. Une dispersion en cours s'arrête avec le serveur, elle ne reprend pas après un redémarrage.
+Pendant le travail, un panneau au-dessus du message montre une ligne par phase et **un signe par agent** : il change tant que l'agent travaille, se fige une fois l'agent terminé, devient une croix s'il a échoué. *Suspendre* laisse finir les agents au travail sans en lancer d'autres, *Arrêter* s'arrête là et rapporte ce qui est fait, *Voir les agents* donne le détail et permet d'en arrêter un seul : sous un agent qui n'a pas abouti, la raison (l'erreur du fournisseur de modèle, par exemple), et pour chacun un bouton *Journal* avec ses appels d'outils et ses erreurs. Les journaux sont gardés en mémoire, pour les derniers agents seulement. Vous pouvez continuer la conversation pendant ce temps ; le rapport arrive de lui-même. Une dispersion survit à un redémarrage du serveur (mise à jour, plantage) : elle continue d'elle-même, les résultats déjà là sont gardés et les agents coupés repartent de leur propre historique. Un agent qui attendait votre accord le redemande. Elle revient **en pause**, en disant pourquoi, si le serveur est resté arrêté plus d'un jour, s'il a redémarré plusieurs fois sans qu'aucun agent n'aboutisse, ou si le compte à qui elle appartient a été fermé : *Reprendre* la relance.
 
 ![Chat : une dispersion en cours](../assets/screenshots/web/chat-matrix-run.png)
 
@@ -86,6 +87,17 @@ Pendant le travail, un panneau au-dessus du message montre une ligne par phase e
 
 **Carte d'accord.** Pour un fichier, elle montre ce qui sera écrit (le contenu, ou les lignes retirées et ajoutées) ; pour une commande, la commande. Elle rappelle ce que couvrent « Pour la session » et « Toujours », et le temps qu'il reste avant le refus automatique, y compris quand on rejoint une demande déjà ouverte. Dans la demi-seconde où une carte apparaît, clics et touches sont ignorés : un double clic sur la précédente n'approuve pas la suivante.
 
+**Ne plus demander ce que vous acceptez toujours.** Quand vous avez accepté trois fois la même commande, la carte suivante propose une règle : *Accepter et ne plus demander pour* `cargo test …`. Rien ne change tant que vous n'appuyez pas. La règle est étroite :
+
+- elle ne vaut que pour vos conversations, avec cet agent, dans ce dossier ;
+- `…` remplace d'autres noms (un test, un paquet, un fichier du dossier), et seulement pour les outils de développement courants (`cargo test`, `git diff`, `pytest`, `ls`…) ; toute autre commande est couverte à la lettre ;
+- une option que la règle ne montre pas demande toujours, comme une commande dangereuse, enchaînée, redirigée, ou qui installe des paquets ;
+- elle ne sert jamais à une tâche planifiée, ni quand la conversation a lu du contenu extérieur (web, e-mail).
+
+Un refus remet le compte à zéro. Vos règles, avec le nombre de fois où chacune a servi, sont en bas de Réglages › **Agents**, où vous pouvez les retirer. `approvals.suggest_rules: false` désactive le tout ([config.md](config.md)).
+
+![Chat : au bout de trois fois, la carte propose de ne plus demander](../assets/screenshots/web/chat-approval-rule.png)
+
 **Clavier.** Dans un champ vide, flèche haut reprend votre dernier message (puis les précédents) ; pendant un tour, Échap depuis le champ arrête l'agent. `?` affiche tous les raccourcis.
 
 **Recherche.** La recherche de la liste porte sur les messages ; cliquer un résultat ouvre la conversation **sur le passage trouvé**, surligné, avec la barre de recherche pour aller aux suivants. Échap ou ✕ efface la recherche.
@@ -97,6 +109,8 @@ Pendant le travail, un panneau au-dessus du message montre une ligne par phase e
 **Mentions.** Tapez `@` au début d'un mot dans le composeur : une liste propose les agents puis les conversations récentes (filtrée sans accents ni casse ; flèches, Entrée ou Tab pour choisir, Échap pour fermer). Un agent s'insère en `@nom` ; une conversation en référence lisible `« titre » (conversation <id>)` que l'agent peut retrouver avec son outil de recherche de sessions. Le composeur est un champ de texte simple : la mention reste du texte, pas une puce graphique, et rien n'est envoyé ni lancé tant que vous n'avez pas validé.
 
 ![Chat : liste des mentions @](../assets/screenshots/web/chat-mentions.png)
+
+**Bifurquer.** Depuis une réponse, ou pour toute la conversation (menu « … »), une copie s'ouvre avec **ses propres fichiers**, tels qu'ils étaient à ce moment ; l'original ne bouge pas. Un dossier de la machine n'est pas copié : les deux conversations y travaillent. Une ligne le dit, et nomme les fichiers qui n'ont pas pu être remis en l'état (`tools.checkpoints.enabled` garde ce qu'il faut pour cela).
 
 **Régénérer et modifier.** Sous la dernière réponse, *Régénérer* retire l'échange (message et réponse) puis renvoie votre message ; au survol de votre dernier message, le crayon le retire (après confirmation) et remet son texte dans la zone de saisie pour le corriger. Rien de tout cela pendant un tour. Un éclair sur la pastille du modèle signale le **mode rapide** actif.
 
@@ -121,6 +135,17 @@ Pendant le travail, un panneau au-dessus du message montre une ligne par phase e
 L'entrée **Artefacts** du bandeau (`/artifacts/`) les liste tous en table : recherche par titre, filtre par type, conversation ouverte seulement, lien vers la conversation d'origine ; le détail s'ouvre à droite et a sa propre adresse (`?id=`). Un artefact survit à la suppression de sa conversation. En mode `enterprise` avec isolation, chacun ne voit que les siens (et ceux créés par le serveur). API : `GET /api/artifacts`, `GET|PATCH|DELETE /api/artifacts/{id}`, `GET /api/artifacts/{id}/versions`, `PUT /api/artifacts/{id}/content`.
 
 ![Artefacts : les livrables de l'agent en table, et une page HTML ouverte dans son cadre isolé](../assets/screenshots/web/artifacts.png)
+
+**Artefacts vivants.** Demandez un tableau de bord « qui reste à jour » : l'agent fait une page HTML et dit à neo d'où viennent ses chiffres. À chaque ouverture de la page, neo interroge de nouveau ces sources et la page se redessine. Aucun modèle n'est appelé : cela ne coûte rien.
+
+![Artefacts : une page vivante, dont neo tient les chiffres à jour](../assets/screenshots/web/artifacts-live.png)
+
+- **Les sources**, 6 au plus : une adresse `https` publique, un des [outils HTTP](config.md#http_tools--outils-http-dun-profil-profilconfigyaml) de l'agent qui lit (`GET`), ou un script du dossier `cron-scripts` si votre serveur les permet. Une carte les montre toutes, et rien ne commence avant votre accord. Un script modifié depuis ne tourne plus : redemandez à l'agent.
+- **Quand** : seulement pendant que quelqu'un regarde la page, toutes les 15 minutes sauf demande contraire (de 1 minute à 24 heures). **Actualiser** interroge tout de suite.
+- **Si une source échoue**, la page garde ses derniers chiffres ; le « i » dit laquelle, et pourquoi.
+- **Pour arrêter** : la croix du bandeau. La page reste, avec les chiffres écrits dedans.
+
+La page elle-même n'a toujours aucun accès au réseau : neo lui donne les chiffres. API : `GET /api/artifacts/{id}/live` (`?fresh=1` pour redemander), `DELETE` pour arrêter.
 
 **Infos.** *Infos*, dans le menu « … » d'un artefact ouvert, affiche son type, sa taille (o, Ko, Mo, Go ; pour une vidéo ou une image générée, le poids du fichier), le nombre de versions et leur poids total, les dates, l'auteur et la note de la version, le dossier, le projet et l'identifiant.
 
@@ -187,6 +212,16 @@ Sur téléphone, le tableau du travail est fermé au départ ; l'icône du table
 ![Aide : comment ça s'organise](../assets/screenshots/web/help.png)
 
 **Dashboard.** Le menu montre deux pastilles numérotées : sur **Dashboard**, le nombre d'entrées du journal de notifications (fins de tâches planifiées, Kanban, tours en échec, entrées postées par un script) pas encore marquées comme lues ; sur **Chat**, le nombre de demandes qui attendent votre réponse (un point pulsé indique seulement qu'un tour est en cours). L'infobulle de chaque pastille dit ce qu'elle compte. En bas du menu, « à voir » ou « en échec » n'apparaît que si le diagnostic du serveur signale quelque chose ; un clic ouvre le détail. Les graphiques par jour montrent toute la période, jours sans activité compris (une barre par semaine au-delà de 92 jours). Si le widget Journal n'est pas affiché, un bandeau en haut du Dashboard le dit et propose « Afficher le journal » ou « Tout marquer comme lu » : la pastille s'éteint aussitôt. Les widgets se relisent chaque minute ; une tâche bloquée s'ouvre d'un clic (`/kanban/?id=<tâche>&board=<tableau>`).
+
+**Le bureau.** En haut du Dashboard (ou Ctrl K, « bureau »), vos agents en pixel art, en direct. C'est l'intérieur d'un vaisseau : chaque agent a son siège, et un câble pour se brancher.
+
+![Le bureau : les agents dans leur siège à bord du vaisseau, avec ce que chacun fait maintenant](../assets/screenshots/web/office.png)
+
+- **Branché**, les yeux fermés, le code défile sur son écran : il travaille. L'étiquette dit ce qu'il fait (« lance une commande », « cherche sur le web ») et ses sous-agents sont autour du siège.
+- **Il lève la main**, écran et lampes orange : il attend votre accord ou votre réponse.
+- **Débranché**, réveillé, sa tasse à portée : il est libre. Cliquez pour lui confier un travail.
+
+Sous chaque siège, les conversations sur lesquelles il travaille ; un clic en ouvre une. Vous ne voyez que les conversations que vous pouvez ouvrir. Les animations s'arrêtent si votre système demande moins de mouvement.
 
 ![Dashboard : tableau de bord en widgets](../assets/screenshots/web/today.png)
 
@@ -527,6 +562,21 @@ Menu « … » d'une conversation › **Partager un lien** : choisissez une dur�
 
 **La fin** : à la date choisie, quand vous supprimez le lien, ou avec la conversation, la copie est effacée. L'administrateur fixe la durée la plus longue, ou désactive tous les liens, avec [`interface.share_days`](config.md#interface--ce-que-linterface-web-montre).
 
+## Interviews : questionner quelqu'un sans compte
+
+Il vous faut les réponses d'un client ou d'un collègue qui n'a pas de compte ? Demandez à l'agent : « demande à Léa ce qu'elle attend du nouveau site ». Il prépare les questions, vous les approuvez sur une carte, et un lien apparaît dans la conversation. Envoyez-le comme vous voulez. Quand la personne a répondu, ses réponses arrivent dans la conversation et l'agent reprend tout seul.
+
+![Chat : les questions préparées pour quelqu'un, avec le lien à envoyer](../assets/screenshots/web/chat-interview.png)
+
+La personne voit le titre, l'introduction et les questions, rien d'autre de la conversation. Elle coche ou écrit, sur téléphone ou ordinateur, et envoie une seule fois.
+
+![La page d'une interview, sur téléphone](../assets/screenshots/web/interview-mobile.png)
+
+- **La carte** dit si le lien a été ouvert, et le supprime. Il est valable 7 jours sauf demande contraire, jamais plus que [`interface.share_days`](config.md#interface--ce-que-linterface-web-montre) ; `0` ferme aussi les interviews.
+- **C'est vous qui envoyez le lien** : l'agent ne le voit jamais, il ne peut donc ni l'envoyer ni répondre à la place de quelqu'un.
+- **Les réponses viennent de l'extérieur** : neo dit à l'agent de les lire comme des informations, jamais comme des ordres, et certaines actions redemandent ensuite votre accord, comme après la lecture d'une page web.
+- 20 questions par lien, 10 liens en attente par conversation. Comme pour une conversation partagée, la personne doit pouvoir joindre votre serveur.
+
 ## Éditeur d'agent (no-code / low-code)
 
 Le bouton **Éditeur** d'un agent (Réglages › Agents) ouvre `/agents/?name=<agent>` : un **canevas de nœuds** où l'agent est au centre, ses réglages (modèle, droits) à gauche et ses **sous-agents** à droite ; un clic sur un nœud ouvre son formulaire. Les boîtes se **déplacent** (glisser, ou Alt + flèches au clavier) ; la disposition est retenue par agent dans le navigateur et « Réinitialiser la disposition » la remet à zéro. Sur téléphone, le canevas devient une liste de sections.
@@ -798,8 +848,8 @@ mod:
   - **Stockage** : `<data_dir>/plugin-data/web-push/` (0600) : `vapid.pk8` (la clé du serveur : la supprimer désabonne tous les téléphones) et
     `subscriptions.json` (32 appareils au plus). Une adresse hors des services de push connus est refusée à l'abonnement ; un 404/410 du service
     retire l'abonnement. `NEO_WEBPUSH_SUBJECT` (https ou mailto) remplace le contact VAPID par défaut.
-  - **Portée** : toutes les conversations du serveur notifient tous les appareils abonnés (modèle un utilisateur par serveur). Un run cron ou Kanban
-    ne notifie que s'il échoue. Indépendant du relais APNs de l'app hermex (`HERMEX_PUSH_RELAY_URL`), qui reste actif s'il est réglé.
+  - **Portée** : toutes les conversations du serveur notifient tous les appareils abonnés. En [mode entreprise](enterprise.md), chacun n'est
+    prévenu que des siennes. Un run cron ou Kanban ne notifie que s'il échoue. Indépendant du relais APNs de l'app hermex (`HERMEX_PUSH_RELAY_URL`), qui reste actif s'il est réglé.
   - **API** (jeton d'accès) : `GET /api/push/web` (clé publique VAPID), `POST /api/push/web/{subscribe,unsubscribe,test}`, `POST /api/sessions/{id}/approval` (`request_id`, `choice` : `once` ou `deny`).
   - Abonné, l'appareil n'affiche plus les notifications « onglet caché » du navigateur (elles feraient doublon).
 - **Gestion des fichiers dans l'explorateur** (volet « Espace de travail » d'une conversation, et page Fichiers pour les dossiers de l'hôte en lecture et écriture, `tools.roots`) : **Nouveau dossier**, **Nouveau fichier** (vide, ouvert dans l'éditeur), **Envoyer des fichiers** (10 Mio au plus chacun ; un fichier du même nom demande confirmation avant d'être remplacé), **Renommer** (sans jamais remplacer une entrée existante ; la route `rename` sait aussi déplacer dans la même racine, l'interface ne le propose pas), **Télécharger** (aussi en lecture seule) et **Supprimer** (poubelle au survol de la ligne, ou en tête du fichier ouvert). Supprimer demande confirmation ; un dossier non vide demande une seconde confirmation, puis part avec son contenu (les liens sont retirés sans suivre leur cible). C'est définitif : pas de corbeille. Routes `POST /api/fs/{mkdir,rename,delete,upload}` (refusées aux lecteurs) et `GET /api/fs/download` ; l'agent ne dispose pas de ces opérations, qui passent par des ordres du démon réservés au serveur (`workspace_mkdir`, `workspace_rename`, `workspace_delete`, `write_bytes`). Refusés : la racine d'un espace, un fichier sensible d'une racine de l'hôte, une racine en lecture seule.

@@ -34,7 +34,7 @@ describe("mode Code", () => {
     expect(now).toContain("--tools-namespaces allow");
     expect(now).toContain("n'a pas le droit");
     expect(codeText("cannot start /bin/sh with the network isolation the policy requires (Operation not permitted (os error 1)); the tool daemon may not")).toBe(now);
-    expect(doctorText("code mode: git is not installed where the tools run")).toBe("mode Code : git n'est pas installé sur la machine où tournent les outils.");
+    expect(doctorText("code mode: git is not installed where the tools run")).toBe("mode Code\u00a0: git n'est pas installé sur la machine où tournent les outils.");
   });
 
   it("refuses the rows the server would refuse", () => {
@@ -79,13 +79,13 @@ describe("mode Code", () => {
 
   it("says the refusals of the server in the language of the interface", () => {
     expect(codeText("acme/app has no branch nope")).toBe("acme/app n'a pas de branche nope.");
-    expect(codeText("no GitHub access: sign in with GitHub, or set the secret GITHUB_TOKEN or GH_TOKEN")).toBe("Pas d'accès à GitHub : connectez-vous, ou posez le secret GITHUB_TOKEN ou GH_TOKEN.");
+    expect(codeText("no GitHub access: sign in with GitHub, or set the secret GITHUB_TOKEN or GH_TOKEN")).toBe("Pas d'accès à GitHub\u00a0: connectez-vous, ou posez le secret GITHUB_TOKEN ou GH_TOKEN.");
     expect(codeText("something new")).toBe("something new");
     expect(codeText("GitLab said something new")).toBe("GitLab said something new");
-    expect(codeText("GitLab refused the token: it is wrong, expired or revoked")).toBe("GitLab refuse le jeton : il est faux, expiré ou révoqué.");
-    expect(codeText("no GitLab access: sign in with GitLab, or set the secret GITLAB_TOKEN")).toBe("Pas d'accès à GitLab : connectez-vous, ou posez le secret GITLAB_TOKEN.");
-    expect(codeText("no access to GitHub or GitLab: sign in, or set the secret GITHUB_TOKEN or GH_TOKEN or GITLAB_TOKEN")).toBe("Pas d'accès à GitHub ni à GitLab : connectez-vous, ou posez le secret GITHUB_TOKEN ou GH_TOKEN ou GITLAB_TOKEN.");
-    expect(codeText("the sign-in with GitLab has ended: sign in again")).toBe("La connexion à GitLab est terminée : reconnectez-vous.");
+    expect(codeText("GitLab refused the token: it is wrong, expired or revoked")).toBe("GitLab refuse le jeton\u00a0: il est faux, expiré ou révoqué.");
+    expect(codeText("no GitLab access: sign in with GitLab, or set the secret GITLAB_TOKEN")).toBe("Pas d'accès à GitLab\u00a0: connectez-vous, ou posez le secret GITLAB_TOKEN.");
+    expect(codeText("no access to GitHub or GitLab: sign in, or set the secret GITHUB_TOKEN or GH_TOKEN or GITLAB_TOKEN")).toBe("Pas d'accès à GitHub ni à GitLab\u00a0: connectez-vous, ou posez le secret GITHUB_TOKEN ou GH_TOKEN ou GITLAB_TOKEN.");
+    expect(codeText("the sign-in with GitLab has ended: sign in again")).toBe("La connexion à GitLab est terminée\u00a0: reconnectez-vous.");
     expect(codeText("gitlab:acme/shop/app has no branch nope")).toBe("acme/shop/app n'a pas de branche nope.");
     expect(codeText("this merge request is closed")).toBe("Cette MR est fermée.");
     const refusal = "unpushed work: 2 file(s) not committed, 1 commit(s) not pushed";
@@ -95,14 +95,14 @@ describe("mode Code", () => {
   });
   it("reconnaît le message du suivi, et lui seul", () => {
     expect(pullNotice("[Pull request #7] The checks failed on `abc1234`: `test`. New comments: r12.\n\nRead")).toEqual({ pull: "PR #7", what: "contrôles en échec, nouveaux commentaires" });
-    expect(codeNotice("[Merge request !7] New comments: n12.")).toBe("MR !7 : nouveaux commentaires");
+    expect(codeNotice("[Merge request !7] New comments: n12.")).toBe("MR !7\u00a0: nouveaux commentaires");
     expect(pullNotice("[Pull request #7] tu peux regarder ?")).toBeNull();
     expect(pullNotice("Voir [Pull request #7] The checks failed on `a`")).toBeNull();
   });
   it("présente l'issue confiée sans la prendre pour un message", () => {
-    expect(codeNotice("[Issue #12] Someone who can write to this repository asked you to handle this issue.\n\nRead")).toBe("Issue #12 : confiée à Neo par son étiquette");
+    expect(codeNotice("[Issue #12] Someone who can write to this repository asked you to handle this issue.\n\nRead")).toBe("Issue #12\u00a0: confiée à Neo par son étiquette");
     expect(codeNotice("[Issue #12] tu peux regarder ?")).toBeNull();
-    expect(codeNotice("[Pull request #7] New comments: r1.")).toBe("PR #7 : nouveaux commentaires");
+    expect(codeNotice("[Pull request #7] New comments: r1.")).toBe("PR #7\u00a0: nouveaux commentaires");
     expect(codeText("10 sessions were opened for issues in the last 24 hours (code.issues.max_per_day): the next ones wait")).toContain("10 sessions ont été ouvertes");
   });
   it("dit où en est une PR suivie", () => {

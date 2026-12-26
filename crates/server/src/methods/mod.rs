@@ -100,13 +100,6 @@ pub use subagent::{
 pub use supervisor::{SupervisorLoop, TurnSupervisor};
 pub use turn::{auto_title, BackgroundTurn};
 
-/// System prompt frozen into every new session.
-pub const DEFAULT_SYSTEM_PROMPT: &str = "You are Neo, a helpful assistant.";
-/// What the model is told when the tools work on a folder of the person's own machine.
-const EDITOR_SENTENCE: &str =
-    "The file and command tools work directly in the project folder that the \
-    person has open in their editor, on their own machine: paths are relative to that folder. If \
-    AGENTS.md or CLAUDE.md is at its root, read it before you change code.";
 /// Sessions kept in memory at once.
 pub const REGISTRY_CAP: usize = 256;
 /// Turns running at once, process-wide.
@@ -382,6 +375,8 @@ pub struct SessionLayer {
     pub profiles: neo_store::profiles::ProfileRegistry,
     /// The root configuration (models a profile may pick from).
     root_config: Config,
+    /// Where neo runs, as new sessions are told.
+    place: crate::system_prompt::Place,
     /// Providers and models as of the last reload (see `crate::app::ModelsLive`).
     models_live: std::sync::OnceLock<Arc<crate::app::ModelsLive>>,
     pub registry: SessionRegistry,
@@ -480,6 +475,7 @@ impl SessionLayer {
         interaction: Arc<ServerInteraction>,
         max_turns: usize,
     ) -> SessionLayer {
+        interaction.set_store(store.clone());
         // Racines et réseau du global (les approbations globales sont posées par
         // `ServerInteraction::set_policy`) ; la vue des racines lit les politiques des sessions.
         interaction
@@ -507,6 +503,12 @@ impl SessionLayer {
             base_url: config.llm.base_url.clone(),
             profiles: neo_store::profiles::ProfileRegistry::new(config.data_dir.clone()),
             root_config: config.clone(),
+            place: crate::system_prompt::Place::detect(
+                &config.data_dir,
+                false,
+                false,
+                &config.tools,
+            ),
             models_live: std::sync::OnceLock::new(),
             registry: interaction.registry().clone(),
             interaction,
@@ -637,6 +639,17 @@ impl SessionLayer {
     /// memory block, from one read of the activation state taken AFTER the wait, so index and
     /// tools agree (`cron`: a scheduled run reads the memory but gets no `memory` tool).
     pub async fn frozen_for_new_session(&self, cron: bool, profile: &str) -> (String, Vec<String>) {
+        self.frozen_for(cron, profile, None).await
+    }
+
+    /// [`Self::frozen_for_new_session`] for a session of `login`: in `enterprise` mode, what the agent remembers
+    /// about that person is only in the prompt of their own sessions.
+    pub async fn frozen_for(
+        &self,
+        cron: bool,
+        profile: &str,
+        login: Option<&str>,
+    ) -> (String, Vec<String>) {
         if let Some(client) = &self.tools {
             client.wait_ready_if_connecting(COLD_START_WAIT).await;
         }
@@ -665,6 +678,8 @@ impl SessionLayer {
                     && n != crate::agent_tools::PLUGIN_INSTALL
                     // Nor `send_message`: a run has nobody to read it (its job delivers its reply).
                     && n != crate::agent_tools::SEND_MESSAGE
+                    // Nor `interview`: a person sends its link and follows its answers.
+                    && n != crate::interview::TOOL_NAME
             });
         }
         // Tell the model which host folders exist (names and modes, never a path). Only when
@@ -676,18 +691,16 @@ impl SessionLayer {
                 let own = self.policy_for_new_session(profile);
                 self.roots.prompt_sentence_with(own.as_ref())
             }
-            None if self.local_tools.is_some() => Some(EDITOR_SENTENCE.to_owned()),
             _ => None,
         };
+        // The base comes last: what it says of the tools depends on the final list.
         let (prompt, mut names) = match &self.extensions {
             Some(ext) => {
-                let (prompt, ext_names) = ext
-                    .for_new_session(DEFAULT_SYSTEM_PROMPT, cron, profile)
-                    .await;
+                let (prompt, ext_names) = ext.for_new_session("", cron, profile, login).await;
                 names.extend(ext_names);
                 (prompt, names)
             }
-            None => (DEFAULT_SYSTEM_PROMPT.to_owned(), names),
+            None => (String::new(), names),
         };
         let prompt = match roots_sentence {
             Some(s) => format!("{prompt}\n\n{s}"),
@@ -770,6 +783,18 @@ impl SessionLayer {
             let gone = crate::rest::toolsets::tools_outside(&allowed);
             names.retain(|n| !gone.contains(&n.as_str()));
         }
+        let base = crate::system_prompt::base(
+            &self.place,
+            self.root_config.deployment.mode.is_enterprise(),
+            profile,
+            &names,
+        );
+        let mut prompt = format!("{base}{prompt}");
+        // A scheduled run is told its exact time, in the time zone of its job.
+        if !cron {
+            prompt.push_str("\n\n");
+            prompt.push_str(&crate::system_prompt::started_line());
+        }
         (prompt, names)
     }
 
@@ -823,6 +848,25 @@ impl SessionLayer {
     pub fn with_push(self, p: Arc<crate::push::PushService>) -> SessionLayer {
         let _ = self.push.set(p);
         self
+    }
+
+    /// Whose phones may show what the session `stored` says: the same rule as opening it
+    /// ([`Governance::can_access_session`]), except that an administrator, who can open every session, is not
+    /// told of other people's. A failure of the database tells nobody.
+    pub async fn push_audience(&self, stored: &str) -> crate::push::web::Audience {
+        use crate::push::web::Audience;
+        if !self.governance.get().is_some_and(|g| g.isolation()) {
+            return Audience::Everyone;
+        }
+        match self
+            .store
+            .session_owner(&SessionId(stored.to_owned()))
+            .await
+        {
+            Ok(Some(owner)) => Audience::Person(owner),
+            Ok(None) => Audience::Known,
+            Err(_) => Audience::Nobody,
+        }
     }
 
     /// Journal de notifications : chaque événement du serveur y est inscrit (identifiants et statuts seulement).
@@ -918,6 +962,8 @@ impl SessionLayer {
             crate::agent_tools::SESSION_SEARCH,
             crate::agent_tools::TODO_LIST,
             crate::agent_tools::ARTIFACT,
+            crate::agent_tools::ARTIFACT_LIVE,
+            crate::interview::TOOL_NAME,
             crate::agent_tools::EXIT_PLAN_MODE,
             crate::agent_tools::SEND_MESSAGE,
             crate::agent_tools::CRONJOB_MANAGE,
@@ -1228,6 +1274,11 @@ impl SessionLayer {
         subagents: Option<Arc<crate::subagents::SubagentRegistry>>,
     ) -> SessionLayer {
         self.subagents = subagents;
+        self
+    }
+
+    pub fn with_place(mut self, place: crate::system_prompt::Place) -> SessionLayer {
+        self.place = place;
         self
     }
 

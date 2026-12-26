@@ -9,7 +9,7 @@ Date : 2026-11-16. Complète `docs/fr/contributing/security/threat-model-tools.m
 neo ajoute trois sources de texte qui entrent dans le contexte du modèle et une source de **code tiers** qui tourne sur le VPS :
 
 - **skills** : des fichiers `SKILL.md` déposés par l'hôte dans `<home>/skills/`, indexés dans le prompt système et lus par `skill_view` ;
-- **mémoire** : deux fichiers courts (`MEMORY.md`, `USER.md`) que l'agent écrit lui-même et qui entrent dans le prompt de **toutes les sessions suivantes** ;
+- **mémoire** : deux fichiers courts (`MEMORY.md`, `USER.md`) que l'agent écrit lui-même et qui entrent dans le prompt de **toutes les sessions suivantes** (en mode `enterprise`, `USER.md` est propre à chaque login et n'entre que dans ses sessions, `Extensions::memory_of`) ;
 - **MCP** : des serveurs Model Context Protocol déclarés dans `config.yaml`, distants (HTTP « streamable », dans le serveur) ou locaux (stdio, lancés par un troisième processus, le démon MCP `neo-toolrunner --mcp`, sous l'uid `neo-mcp`).
 
 Le principe ne change pas : le serveur est de confiance, **les outils, leurs résultats et le code tiers ne le sont pas**. Un serveur MCP est traité comme du code potentiellement hostile (chaîne d'approvisionnement) qui reçoit des secrets ; sa réponse est une source d'injection de prompt de plein droit ; une entrée de mémoire est une injection qui **survit** aux sessions.

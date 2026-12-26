@@ -21,7 +21,7 @@ Not sure? To try it in a few minutes: [local machine](local.md). For everyday us
 | Isolated agent tools (files, commands, code) | yes | optional | yes | no: in the editor, they run under your account |
 | Scheduled tasks, Kanban, rooms | yes | yes | yes | only while `neo-server` is running |
 | Updating | `neo update` | new image | new kit | `neo update` on a Mac, by hand on Linux |
-| Already tried in real conditions | yes | **no**: never deployed on a real cluster | **no**: never run with `sbx` on a Mac | yes |
+| Already tried in real conditions | yes | partly: on a single-node K3s cluster, with the SSO variant | **no**: never run with `sbx` on a Mac | yes |
 
 *Isolated tools*: the agent's commands run in a separate program, under another user, with no access to your keys or to neo's data.
 
@@ -31,6 +31,20 @@ Not sure? To try it in a few minutes: [local machine](local.md). For everyday us
 - **A way to prove who you are**, for the web interface: Tailscale, the company directory, or a password (Docker Sandboxes). The server only listens on its own machine and refuses anyone missing from `auth.allowed_logins`.
 
 > The Docker image alone is not an installation mode: the server only listens on the container's local address, so `docker run -p` does not make it reachable. It needs a neighbor that checks identity, which the Kubernetes and Docker Sandboxes modes provide.
+
+## What the agent knows of its surroundings
+
+neo recognizes the mode by itself and tells the agent at the start of each conversation, so that it behaves accordingly:
+
+| Mode | What the agent is told |
+|---|---|
+| Linux server | it works in an isolated space of the server, not on your computer; for the server itself, it gives you the command to run |
+| Kubernetes | its files are temporary, and the network is closed or limited |
+| Docker Sandboxes | your project folder is the real one; the rest goes away with the sandbox |
+| Local machine, in the editor | nothing is isolated: it acts on your real files, under your account |
+| Local machine, in the terminal | it has no files or commands: it gives you the one to run |
+
+It is also told whether it works for one person or for an [organization](../enterprise.md). A conversation already open keeps what it was told when it started.
 
 ## After installing
 

@@ -665,7 +665,7 @@ fn tool_arguments_are_strict() {
     assert!(ok, "{out}");
     let (ok, out) = tool(&env, "read_file", json!({"path": "w/x.txt"}));
     assert!(ok);
-    assert_eq!(out, "     1|hi\n");
+    assert_eq!(out, "1|hi\n");
     let (ok, out) = tool(&env, "read_file", json!({"path": "../outside/secret"}));
     assert!(!ok);
     assert!(!out.contains("TOP SECRET"));

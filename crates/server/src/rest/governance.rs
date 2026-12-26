@@ -323,7 +323,14 @@ pub(super) async fn export_user(
         return RestError::bad_request("invalid login").into_response();
     }
     match app.store.export_user(&login).await {
-        Ok(v) => {
+        Ok(mut v) => {
+            if let Some(ext) = &app.sessions.extensions {
+                // An export that leaves something out must not look complete.
+                match ext.person_memory(&login) {
+                    Ok(m) => v["memory"] = json!(m),
+                    Err(_) => return RestError::internal().into_response(),
+                }
+            }
             app.governance
                 .audit(&me, "user.export", &login, "ok", json!({}));
             (
@@ -339,7 +346,8 @@ pub(super) async fn export_user(
     }
 }
 
-/// `DELETE /api/users/{login}` : efface ses sessions, sa consommation et sa fiche (droit à l'effacement).
+/// `DELETE /api/users/{login}` : efface ses sessions, sa consommation, sa fiche et ce que les agents retiennent à son sujet (droit à
+/// l'effacement).
 /// Le journal d'audit est gardé.
 pub(super) async fn purge_user(
     State(app): State<AppState>,
@@ -352,6 +360,20 @@ pub(super) async fn purge_user(
     };
     if !valid_login(&login) {
         return RestError::bad_request("invalid login").into_response();
+    }
+    // First what the agents remember about them: a failure leaves the login in the list, to try again.
+    if let Some(ext) = app.sessions.extensions.clone() {
+        let who = login.clone();
+        let gone = tokio::task::spawn_blocking(move || ext.forget_person(&who)).await;
+        if !matches!(gone, Ok(Ok(()))) {
+            return RestError::internal().into_response();
+        }
+    }
+    // Their phones: nothing more is sent to them.
+    if let Some(p) = app.sessions.push.get() {
+        if p.web().forget_person(&login).is_err() {
+            return RestError::internal().into_response();
+        }
     }
     match app.store.purge_user(&login).await {
         Ok(n) => {

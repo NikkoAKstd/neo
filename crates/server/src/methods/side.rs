@@ -192,9 +192,19 @@ async fn background(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Resul
         .await
         .map_err(store_error)?;
 
-    // Une session à part, du même profil et du même modèle, dans le même dossier.
+    // Une session à part, de la même personne, du même profil et du même modèle, dans le même dossier.
+    let owner = layer
+        .store
+        .session_owner(&rec.id)
+        .await
+        .map_err(store_error)?;
     let child = layer
-        .new_session(Some(&rec.profile), Some(rec.model.clone()), rec.cwd.clone())
+        .new_session_for(
+            owner.as_deref(),
+            Some(&rec.profile),
+            Some(rec.model.clone()),
+            rec.cwd.clone(),
+        )
         .await?;
     let task_id = child.id.0.clone();
     let excerpt: String = text.split_whitespace().collect::<Vec<_>>().join(" ");

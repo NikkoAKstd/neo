@@ -13,14 +13,15 @@ use std::path::{Path, PathBuf};
 use axum::body::{to_bytes, Body};
 use axum::extract::State;
 use axum::http::{HeaderMap, Request, Uri};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use neo_extensions::memory::MemoryTarget;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::settings::{authed, done};
+use super::settings::done;
 use super::{Params, RestError};
 use crate::app::AppState;
+use crate::routes_auth::authenticate;
 
 const MAX_ZIP: usize = 32 * 1024 * 1024;
 const MAX_ENTRIES: usize = 4000;
@@ -213,9 +214,13 @@ fn home(app: &AppState) -> PathBuf {
 
 fn memory_of(
     app: &AppState,
+    login: &str,
     profile: &str,
 ) -> Option<std::sync::Arc<neo_extensions::memory::MemoryStore>> {
-    app.sessions.extensions.as_ref()?.memory_for(profile)
+    app.sessions
+        .extensions
+        .as_ref()?
+        .memory_of(profile, Some(login))
 }
 
 pub(super) async fn preview(
@@ -224,9 +229,10 @@ pub(super) async fn preview(
     uri: Uri,
     req: Request<Body>,
 ) -> Response {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
     done(
         async {
             let profile = profile_of(&app, &uri)?;
@@ -234,7 +240,7 @@ pub(super) async fn preview(
             let (home, reg, mem) = (
                 home(&app),
                 app.sessions.profiles.clone(),
-                memory_of(&app, &profile),
+                memory_of(&app, &login, &profile),
             );
             let items = tokio::task::spawn_blocking(move || {
                 plan(&bytes, &home, &profile, &reg, mem.as_deref())
@@ -254,20 +260,21 @@ pub(super) async fn apply(
     uri: Uri,
     req: Request<Body>,
 ) -> Response {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
     done(async {
         let profile = profile_of(&app, &uri)?;
         let bytes = read_zip(req).await?;
-        let (home, reg, mem) = (home(&app), app.sessions.profiles.clone(), memory_of(&app, &profile));
+        let (home, reg, mem) = (home(&app), app.sessions.profiles.clone(), memory_of(&app, &login, &profile));
         let (h2, p2) = (home.clone(), profile.clone());
         let items = tokio::task::spawn_blocking(move || plan(&bytes, &h2, &p2, &reg, mem.as_deref()))
             .await
             .map_err(|_| RestError::internal())?
             .map_err(|m| RestError::bad_request(&m))?;
         let reg = app.sessions.profiles.clone();
-        let mem = memory_of(&app, &profile);
+        let mem = memory_of(&app, &login, &profile);
         let mut written = 0usize;
         let mut failed = Vec::new();
         for it in items.iter().filter(|i| i.status == "new") {

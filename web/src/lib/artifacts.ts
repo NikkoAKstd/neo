@@ -1,3 +1,4 @@
+import { LIVE_PRELUDE } from "./artifactLive";
 import { decimal } from "./numbers";
 import { tr } from "@/lib/i18n";
 import { apiJson } from "./api";
@@ -142,7 +143,7 @@ export function sandboxDoc(content: string, kind: "html" | "svg"): string {
   // La politique doit précéder TOUT le reste (un script placé avant <head> s'exécuterait sans elle) : elle ouvre
   // le document, juste après le doctype ; les <html> et <head> de la page se fondent ensuite dans ceux implicites.
   const body = content.replace(/^\s*(<!--[\s\S]*?-->\s*)*<!doctype[^>]*>/i, "");
-  return `<!doctype html>${meta}${body}`;
+  return `<!doctype html>${meta}${LIVE_PRELUDE}${body}`;
 }
 
 /** Ce que rend l'outil (`{ok, action, artifact}`), que le résultat soit un texte JSON ou déjà un objet. */

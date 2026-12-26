@@ -11,9 +11,12 @@ import { RpcError } from "./gateway";
 import { apiJson } from "./api";
 import type { Step } from "./plan";
 import { REVIEW_QID, buildAnswer, parseReviewQuestion, type Verdict } from "./planreview";
-import { branchCount, type StoredRow } from "./branching";
+import { branchCount, branchNotes, type BranchFiles, type StoredRow } from "./branching";
 import type { CodeInfo } from "./code";
 import { draftCalls, mergeDraft, type DraftSettings } from "./draft";
+
+/** Copier les fichiers d'une conversation peut durer : le serveur s'arrête à deux minutes. */
+const BRANCH_TIMEOUT_MS = 150_000;
 
 export type NoteLevel = "info" | "error" | "ok" | "warn" | "accent";
 
@@ -46,6 +49,8 @@ export type ApprovalCard = {
   description: string;
   choices: string[];
   timeoutS?: number;
+  /** La règle que neo propose, quand la personne accepte toujours la même chose (réponse `rule`). */
+  rule?: { command: string; times: number };
   /** Secondes depuis lesquelles la demande était déjà ouverte quand on a rejoint la conversation. */
   openForS?: number;
 };
@@ -450,6 +455,7 @@ export function cardOf(req: ServerRequest): Card | null {
   const p = req.params;
   if (req.method === "approval") {
     const choices = Array.isArray(p.choices) ? p.choices.filter((c): c is string => typeof c === "string") : [];
+    const rule = obj(p.rule);
     return {
       kind: "approval",
       id: req.id,
@@ -458,6 +464,7 @@ export function cardOf(req: ServerRequest): Card | null {
       description: str(p.description),
       choices: choices.length ? choices : ["once", "deny"],
       timeoutS: typeof p.timeout_s === "number" ? p.timeout_s : undefined,
+      ...(str(rule.command) && typeof rule.times === "number" ? { rule: { command: str(rule.command), times: rule.times } } : {}),
     };
   }
   if (req.method === "clarify") {
@@ -941,10 +948,16 @@ export class Conversation {
   /** Copie la session dans une nouvelle et s'y place ; rend l'identifiant stocké de la copie. */
   async branch(): Promise<string> {
     if (!this.state.liveId) throw new Error(tr("Pas de session ouverte."));
-    const r = await this.gw.call<{ stored_session_id: string; title?: string }>("session.branch", {
-      session_id: this.state.liveId,
-    });
-    await this.resume(r.stored_session_id, r.title ?? "");
+    return this.openBranch({ session_id: this.state.liveId });
+  }
+
+  /** Demande la copie, avec ses propres fichiers, s'y place et dit ce qui n'a pas pu être copié. */
+  private async openBranch(params: { session_id: string; count?: number }): Promise<string> {
+    const { storedId } = this.state;
+    const r = await this.gw.call<{ stored_session_id: string; title?: string; workspace?: BranchFiles | null }>("session.branch", { ...params, workspace: true }, BRANCH_TIMEOUT_MS);
+    // Une autre conversation ouverte pendant la copie : on y reste, la copie est dans la liste.
+    if (this.state.storedId !== storedId) return r.stored_session_id;
+    if (await this.resume(r.stored_session_id, r.title ?? "")) for (const n of branchNotes(r.workspace)) this.note(n);
     return r.stored_session_id;
   }
 
@@ -969,8 +982,7 @@ export class Conversation {
     }
     const count = branchCount(rows, ordinal, text);
     if (count == null) throw new Error(tr("Impossible de repérer ce message dans la session."));
-    const r = await this.gw.call<{ stored_session_id: string; title?: string }>("session.branch", { session_id: liveId, count });
-    await this.resume(r.stored_session_id, r.title ?? "");
+    await this.openBranch({ session_id: liveId, count });
   }
 
   /** Compresse l'historique (le serveur résume les messages anciens). */
@@ -991,7 +1003,7 @@ export class Conversation {
     return learnSummary(r);
   }
 
-  /** Réponse à une carte d'approbation (`once` | `session` | `always` | `deny`). */
+  /** Réponse à une carte d'approbation (`once` | `session` | `always` | `deny`, ou `rule` : accepter et ne plus demander). */
   async approve(card: ApprovalCard, choice: string): Promise<void> {
     this.set({ ...this.state, cards: this.state.cards.filter((c) => c.id !== card.id) });
     if (!this.state.liveId) return;
@@ -1049,6 +1061,6 @@ export function learnSummary(r: LearnResult): string {
   const made = r.skills ?? [];
   if (made.length) parts.push(tr("skill créé : {0}", made.map((s) => s.name).join(", ")));
   else if ((r.skills_changed ?? 0) > 0) parts.push(tr("{0} skill(s) amélioré(s)", r.skills_changed ?? 0));
-  if (parts.length) return parts.join(" ; ");
-  return (r.notes ?? []).length ? tr("Relecture impossible : {0}", (r.notes ?? []).join(" ; ")) : tr("Rien de nouveau à retenir ou à transformer en skill.");
+  if (parts.length) return parts.join("\u00a0; ");
+  return (r.notes ?? []).length ? tr("Relecture impossible : {0}", (r.notes ?? []).join("\u00a0; ")) : tr("Rien de nouveau à retenir ou à transformer en skill.");
 }

@@ -9,12 +9,21 @@ use serde_json::json;
 use super::settings::{authed, done};
 use super::RestError;
 use crate::app::AppState;
+use crate::updater::{self, Installed, RootRun, RootUpdate};
 
 fn view(app: &AppState) -> serde_json::Value {
     let u = &app.models.config().update;
+    // Une mise à jour faite par le service root se suit ici : ce serveur est redémarré au milieu.
+    let (running, failed) = match RootUpdate::here().state() {
+        Some(RootRun::Running) => (true, None),
+        Some(RootRun::Failed(why)) => (false, Some(why)),
+        _ => (false, None),
+    };
     json!({
         "status": app.updater.status(),
-        "manual": crate::updater::manual(),
+        "manual": updater::manual(&u.repo),
+        "running": running,
+        "failed": failed,
         "check": u.check,
         "auto_install": u.auto_install,
         "interval_h": u.check_interval_h,
@@ -48,8 +57,10 @@ pub(super) async fn install(State(app): State<AppState>, headers: HeaderMap) -> 
             "no newer release is known: check first",
         )));
     }
-    done(match crate::updater::install().await {
-        Ok(()) => {
+    let repo = app.models.config().update.repo.clone();
+    done(match updater::install(&repo).await {
+        Ok(Installed::ByRoot) => Ok(json!({"ok": true, "restarting": false})),
+        Ok(Installed::Restart) => {
             crate::app::request_restart(&app.shutdown);
             Ok(json!({"ok": true, "restarting": true}))
         }

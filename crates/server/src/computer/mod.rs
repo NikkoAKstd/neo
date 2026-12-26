@@ -1,9 +1,11 @@
 //! The screens the `computer` tool uses, seen from the server: the isolated desktop of a conversation (run by the tool
-//! daemon, `neo_tools::daemon::desktop`), and who has its mouse; and the computers people lend ([`share`]).
+//! daemon, `neo_tools::daemon::desktop`), who has its mouse, and what they show with it
+//! ([`demo`]); and the computers people lend ([`share`]).
 //!
 //! The agent and the person share one screen. When the person takes it ([`Computers::take`]), the agent's actions wait;
 //! once it is given back, the agent is told to look again: it never acts on a screen it has not seen.
 
+pub mod demo;
 pub mod share;
 
 use std::collections::HashMap;
@@ -39,6 +41,8 @@ pub struct Computers {
     roots: Arc<dyn RootsView>,
     /// The computers people lend to their conversations.
     pub shares: Arc<share::Shares>,
+    /// What people are showing the agent.
+    pub demos: demo::Demos,
     held: Mutex<HashMap<String, Held>>,
     changed: tokio::sync::Notify,
 }
@@ -58,6 +62,7 @@ impl Computers {
             config,
             roots,
             shares: Arc::default(),
+            demos: Default::default(),
             held: Mutex::default(),
             changed: tokio::sync::Notify::new(),
         }
@@ -65,6 +70,10 @@ impl Computers {
 
     pub fn has_desktop(&self) -> bool {
         self.client.is_some()
+    }
+
+    pub fn data_dir(&self) -> std::path::PathBuf {
+        self.config.data_dir.clone()
     }
 
     pub fn may_share(&self) -> bool {

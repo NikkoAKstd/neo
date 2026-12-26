@@ -4,6 +4,8 @@
 //! `spawn_blocking`. A pool of 2 connections serves reads; writes are
 //! serialized by a single write lock so only one connection writes at a time.
 
+mod approval_rules;
+mod artifact_live;
 mod auth;
 pub mod budget_config;
 mod code;
@@ -23,12 +25,14 @@ mod cron_options;
 pub mod default_provider;
 pub mod deployment_config;
 mod extensions;
+mod fan_out_runs;
 mod feed;
 mod governance;
 pub mod ha;
 pub mod hooks_config;
 pub mod http_tools;
 pub mod interface_config;
+mod interviews;
 mod kanban;
 pub mod legacy;
 mod maintenance;
@@ -58,6 +62,8 @@ mod todos;
 mod upstream_import;
 mod usage;
 
+pub use approval_rules::{ApprovalHabit, ApprovalRule, MAX_APPROVAL_RULES};
+pub use artifact_live::ArtifactLive;
 pub use artifacts::{
     is_media_kind, valid_artifact_id, valid_folder_id, Artifact, ArtifactFolder, ArtifactPlacement,
     ArtifactQuery, ArtifactVersion, ArtifactVersionInfo, NewArtifact, WriteOpts, ARTIFACT_KINDS,
@@ -83,8 +89,10 @@ pub use cron::{
 pub use extensions::{
     effective_enabled, effective_scoped, ExtKind, ScopedOverrides, MAX_EXTENSION_STATES,
 };
+pub use fan_out_runs::{FanOutAgentRow, FanOutRow};
 pub use feed::{FeedEntry, FEED_KEEP};
 pub use governance::{AuditCheck, AuditEntry, AuditQuery, NewAudit, UserRow, AUDIT_GENESIS};
+pub use interviews::Interview;
 pub use kanban::{
     clean_labels, valid_slug as kanban_valid_slug, FailureVerdict, KanbanAttachment, KanbanBoard,
     KanbanBoardPatch, KanbanClaim, KanbanComment, KanbanDetail, KanbanDiagInput, KanbanEvent,

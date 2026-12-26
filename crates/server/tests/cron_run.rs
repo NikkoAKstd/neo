@@ -68,6 +68,20 @@ async fn due_job_at(srv: &Srv, name: &str, prompt: &str, due: i64) -> CronJob {
     job
 }
 
+/// An hour from now: for a job that gets its options first (`due_with`).
+fn later() -> i64 {
+    now_ms() + 3_600_000
+}
+
+/// Gives a job created for `later()` its options, and only then makes it due: the scheduler must not start it
+/// in between, without them.
+async fn due_with(srv: &Srv, job: &CronJob, o: neo_store::CronOptions, due: i64) {
+    let store = &srv.state.store;
+    store.set_cron_options(&job.id, o).await.unwrap();
+    store.set_next_run(&job.id, Some(due)).await.unwrap();
+    srv.state.cron.wake();
+}
+
 /// The runs of `job` (newest first) once `pred` holds (at most 10 s).
 async fn runs_until(store: &Store, job: &str, pred: impl Fn(&[CronRun]) -> bool) -> Vec<CronRun> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
@@ -539,6 +553,16 @@ async fn origin_session(srv: &Srv, cwd: &str) -> SessionId {
 }
 
 async fn delivering_job(srv: &Srv, deliver: &str, prompt: &str, origin: &SessionId) -> CronJob {
+    delivering_job_at(srv, deliver, prompt, origin, now_ms() - 1_000).await
+}
+
+async fn delivering_job_at(
+    srv: &Srv,
+    deliver: &str,
+    prompt: &str,
+    origin: &SessionId,
+    due: i64,
+) -> CronJob {
     let job = srv
         .state
         .store
@@ -552,7 +576,7 @@ async fn delivering_job(srv: &Srv, deliver: &str, prompt: &str, origin: &Session
                 model: None,
                 provider: None,
                 base_url: None,
-                next_run_at: Some(now_ms() - 1_000),
+                next_run_at: Some(due),
             },
             neo_store::JobOrigin {
                 origin_session: Some(origin.0.clone()),
@@ -670,24 +694,22 @@ async fn options_reach_the_run_and_the_last_allowed_run_completes_the_job() {
             model: None,
             provider: None,
             base_url: None,
-            next_run_at: Some(now_ms() - 1_000),
+            next_run_at: Some(later()),
         })
         .await
         .unwrap();
-    srv.state
-        .store
-        .set_cron_options(
-            &follower.id,
-            CronOptions {
-                repeat_times: Some(1),
-                skills: vec!["alpha-skill".into()],
-                context_from: vec![source.id.clone()],
-                ..CronOptions::default()
-            },
-        )
-        .await
-        .unwrap();
-    srv.state.cron.wake();
+    due_with(
+        &srv,
+        &follower,
+        CronOptions {
+            repeat_times: Some(1),
+            skills: vec!["alpha-skill".into()],
+            context_from: vec![source.id.clone()],
+            ..CronOptions::default()
+        },
+        now_ms() - 1_000,
+    )
+    .await;
     runs_until(&srv.state.store, &follower.id, finished).await;
     let reqs = srv.fake.requests_for("follow-job");
     let first = user_messages(&reqs[0])[0].clone();
@@ -725,19 +747,17 @@ async fn failure_deliver_overrides_the_target_of_a_failure_notice_only() {
     .await;
     // deliver local, failures to origin: the failure is posted.
     let origin = origin_session(&srv, "/work/a").await;
-    let j1 = delivering_job(&srv, "local", "job-f1: x", &origin).await;
-    srv.state
-        .store
-        .set_cron_options(
-            &j1.id,
-            CronOptions {
-                failure_deliver: Some("origin".into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    srv.state.cron.wake();
+    let j1 = delivering_job_at(&srv, "local", "job-f1: x", &origin, later()).await;
+    due_with(
+        &srv,
+        &j1,
+        CronOptions {
+            failure_deliver: Some("origin".into()),
+            ..Default::default()
+        },
+        now_ms() - 1_000,
+    )
+    .await;
     runs_until(&srv.state.store, &j1.id, finished).await;
     let got = contents(&srv, &origin).await;
     assert_eq!(got.len(), 1, "{got:?}");
@@ -747,36 +767,32 @@ async fn failure_deliver_overrides_the_target_of_a_failure_notice_only() {
     );
     // deliver origin, failures local: no failure notice.
     let origin2 = origin_session(&srv, "/work/b").await;
-    let j2 = delivering_job(&srv, "origin", "job-f2: x", &origin2).await;
-    srv.state
-        .store
-        .set_cron_options(
-            &j2.id,
-            CronOptions {
-                failure_deliver: Some("local".into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    srv.state.cron.wake();
+    let j2 = delivering_job_at(&srv, "origin", "job-f2: x", &origin2, later()).await;
+    due_with(
+        &srv,
+        &j2,
+        CronOptions {
+            failure_deliver: Some("local".into()),
+            ..Default::default()
+        },
+        now_ms() - 1_000,
+    )
+    .await;
     runs_until(&srv.state.store, &j2.id, finished).await;
     assert!(contents_now(&srv, &origin2).await.is_empty());
     // A success still follows `deliver` (the override is for failures).
     let origin3 = origin_session(&srv, "/work/c").await;
-    let j3 = delivering_job(&srv, "origin", "job-f3: x", &origin3).await;
-    srv.state
-        .store
-        .set_cron_options(
-            &j3.id,
-            CronOptions {
-                failure_deliver: Some("local".into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    srv.state.cron.wake();
+    let j3 = delivering_job_at(&srv, "origin", "job-f3: x", &origin3, later()).await;
+    due_with(
+        &srv,
+        &j3,
+        CronOptions {
+            failure_deliver: Some("local".into()),
+            ..Default::default()
+        },
+        now_ms() - 1_000,
+    )
+    .await;
     runs_until(&srv.state.store, &j3.id, finished).await;
     assert!(contents(&srv, &origin3).await[0].contains("fine result"));
 }
@@ -789,18 +805,17 @@ async fn continuity_shows_the_run_its_own_previous_output() {
         vec![text("first answer"), text("second answer")],
     )])
     .await;
-    let job = due_job(&srv, "Scout", "job-c1: look").await;
-    srv.state
-        .store
-        .set_cron_options(
-            &job.id,
-            CronOptions {
-                continuity: true,
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
+    let job = due_job_at(&srv, "Scout", "job-c1: look", later()).await;
+    due_with(
+        &srv,
+        &job,
+        CronOptions {
+            continuity: true,
+            ..Default::default()
+        },
+        now_ms() - 1_000,
+    )
+    .await;
     runs_until(&srv.state.store, &job.id, finished).await;
     // Second occurrence on demand.
     // The first run may still be delivering (the job is busy until then): try again.
@@ -829,19 +844,17 @@ async fn grace_minutes_replace_the_default_catch_up_window() {
     ])
     .await;
     // Two minutes late: a one-minute grace skips it, the default window (an hour) runs it.
-    let strict = due_job_at(&srv, "Strict", "job-g1: x", now_ms() - 120_000).await;
-    srv.state
-        .store
-        .set_cron_options(
-            &strict.id,
-            CronOptions {
-                grace_minutes: Some(1),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    srv.state.cron.wake();
+    let strict = due_job_at(&srv, "Strict", "job-g1: x", later()).await;
+    due_with(
+        &srv,
+        &strict,
+        CronOptions {
+            grace_minutes: Some(1),
+            ..Default::default()
+        },
+        now_ms() - 120_000,
+    )
+    .await;
     let lax = due_job_at(&srv, "Lax", "job-g2: x", now_ms() - 120_000).await;
     runs_until(&srv.state.store, &lax.id, finished).await;
     let runs = runs_until(&srv.state.store, &strict.id, |r| !r.is_empty()).await;
@@ -1151,18 +1164,17 @@ async fn a_room_target_must_exist_and_a_trigger_is_rate_limited() {
 // --- `workspace`: the run works in a shared workspace (no `tools.roots`) --------------------------
 
 async fn job_in_workspace(srv: &Srv, workspace: &str, prompt: &str) -> CronJob {
-    let job = due_job(srv, "Collect", prompt).await;
-    srv.state
-        .store
-        .set_cron_options(
-            &job.id,
-            neo_store::CronOptions {
-                workspace: Some(workspace.into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
+    let job = due_job_at(srv, "Collect", prompt, later()).await;
+    due_with(
+        srv,
+        &job,
+        neo_store::CronOptions {
+            workspace: Some(workspace.into()),
+            ..Default::default()
+        },
+        now_ms() - 1_000,
+    )
+    .await;
     job
 }
 

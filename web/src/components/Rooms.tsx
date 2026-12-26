@@ -1,6 +1,6 @@
 "use client";
 
-import { tr } from "@/lib/i18n";
+import { colon, tr } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Markdown } from "./Markdown";
@@ -375,7 +375,7 @@ function RoomView({ room, onChanged, onGone, onBack }: { room: Room; onChanged: 
             </div>
           ) : (
             <div key={l.seq} className={`note ${l.level}`}>
-              {l.memberId ? `${label(l.memberId)} : ` : ""}
+              {l.memberId ? `${label(l.memberId)}${colon()}` : ""}
               {l.text}
             </div>
           ),

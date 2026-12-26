@@ -2,7 +2,7 @@
 
 import { askConfirm } from "../Dialogs";
 import { TAB_GONE_EVENT } from "@/lib/sessionTabs";
-import { tr } from "@/lib/i18n";
+import { colon, tr, trn } from "@/lib/i18n";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
@@ -87,7 +87,7 @@ function NowBody() {
         {sys.data && (
           <li className="muted">
             <span>
-              {sys.data.connections}{" "}{tr("connexion")}{sys.data.connections > 1 ? "s" : ""} · {sys.data.mcp_live}{" "}{tr("serveur")}{sys.data.mcp_live > 1 ? "s" : ""}{" "}{tr("MCP actif")}{sys.data.mcp_live > 1 ? "s" : ""}
+              {trn(sys.data.connections, "{0} connexion", "{0} connexions")} · {trn(sys.data.mcp_live, "{0} serveur MCP actif", "{0} serveurs MCP actifs")}
             </span>
           </li>
         )}
@@ -108,7 +108,7 @@ function PlanBody() {
       <div className="today-plan-head">
         <span>
           {p.finished ? tr("Plan terminé") : `${p.done}/${p.total}`}
-          {!p.finished && p.active ? ` · ${p.active.status === "in_progress" ? tr("en cours") : tr("ensuite")} : ${p.active.content}` : ""}
+          {!p.finished && p.active ? ` · ${p.active.status === "in_progress" ? tr("en cours") : tr("ensuite")}${colon()}${p.active.content}` : ""}
         </span>
         <PlanMeter steps={steps} />
       </div>
@@ -248,7 +248,7 @@ function MetricsBody({ cfg }: BodyProps) {
             const sum = (f: (r: (typeof s.rows)[number]) => number) => b.days.reduce((n, r) => n + f(r), 0);
             const split = metric === "tokens";
             const [value, out] = [sum((r) => (split ? (r.input ?? 0) : r.value)), split ? sum((r) => r.output ?? 0) : 0];
-            return { key: b.key, label: b.label, value, out, title: `${b.label} : ${formatValue(metric, value + out)}${split ? tr(" ({0} en entrée, {1} en sortie)", formatValue(metric, value), formatValue(metric, out)) : ""}` };
+            return { key: b.key, label: b.label, value, out, title: `${b.label}${colon()}${formatValue(metric, value + out)}${split ? tr(" ({0} en entrée, {1} en sortie)", formatValue(metric, value), formatValue(metric, out)) : ""}` };
           })}
         />
       ) : (
@@ -524,7 +524,7 @@ function SpendBody({ cfg }: BodyProps) {
           label={tr("Dépenses par jour")}
           bars={buckets(lines.map((l) => ({ ...l, day: l.key })), days).map((b) => {
             const usd = b.days.reduce((n, l) => n + l.usd, 0);
-            return { key: b.key, label: b.label, value: usd, title: `${b.label} : ${formatUsd(usd)}` };
+            return { key: b.key, label: b.label, value: usd, title: `${b.label}${colon()}${formatUsd(usd)}` };
           })}
         />
       ) : (

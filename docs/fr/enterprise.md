@@ -93,12 +93,39 @@ avec `session_isolation: true` (défaut) :
   conversations du login ;
 - reprendre, lire, modifier, exporter ou supprimer la session d'un autre est refusé (403 en REST, erreur en
   WebSocket), et le refus est **audité** ;
-- les administrateurs voient tout ;
+- la copie d'une conversation (*Bifurquer*) appartient à la même personne que l'original ;
+- un téléphone n'est prévenu que des conversations de sa personne. Un appareil abonné avant cette règle ne reçoit rien tant
+  qu'elle n'y a pas ouvert une fois Réglages › Apparence ;
+- les administrateurs voient tout, mais ne sont pas prévenus des conversations des autres ;
 - une session sans propriétaire (créée avant la mise à jour, par une tâche planifiée, le Kanban ou Oracle) reste visible
   de tous.
 
 Pour rattacher les sessions d'un collaborateur qui part : Réglages › Organisation, ou
 `POST /api/users/{login}/transfer?to={autre login}`.
+
+### Mémoire : celle de l'équipe et celle de chacun
+
+En mode entreprise, les agents tiennent deux sortes de mémoire :
+
+- **`MEMORY.md` est celle de l'équipe** : projets, outils, conventions. Les conversations de tout le monde s'en servent.
+- **`USER.md` est propre à chaque personne** : ce qu'un agent apprend sur quelqu'un ne sert que dans ses propres
+  conversations, quel que soit l'agent. La page Mémoire et la recherche ne montrent que le vôtre ; un administrateur a
+  aussi le sien, pas une vue sur celui des autres.
+
+Une conversation sans propriétaire (tâche planifiée, Kanban, Oracle) n'utilise que la mémoire de l'équipe. De même pour
+la commande `neo` lancée sur le serveur lui-même, qui n'a pas de login.
+
+Les fichiers sont dans `<données>/people/<empreinte du login>/USER.md`, lisibles par le seul compte du serveur. Ils sont
+dans les archives de `neo backup`, pas dans la copie envoyée vers un dépôt Git. La revue périodique
+(`memory.consolidation`) ne relit que la mémoire de l'équipe.
+
+**Quand vous passez au mode entreprise**, ou mettez à jour un serveur qui y est déjà, l'ancien `memories/USER.md`, commun
+à tous, n'est plus donné aux agents. Rien ne le supprime : regardez ce qu'il contient, déplacez ce qui concerne l'équipe
+dans `MEMORY.md`, puis supprimez-le. Une conversation ouverte avant garde la mémoire de son départ ; les nouvelles suivent
+la règle ci-dessus.
+
+Un service de mémoire externe (`memory.provider: http`) reçoit l'identifiant de la conversation, pas celui de la
+personne : neo ne peut pas séparer ce qu'il renvoie. Avec `sync_turns`, n'en branchez qu'un qui sépare les conversations.
 
 ### Outils d'agent réservés à l'administrateur
 
@@ -209,9 +236,11 @@ jamais les conversations.
 ## Données personnelles (RGPD)
 
 - **Accès / portabilité** : `GET /api/users/{login}/export` (le login lui-même, ou un administrateur) rend un JSON
-  avec le profil du login, ses sessions et leurs messages, et sa consommation.
+  avec le profil du login, ses sessions et leurs messages, sa consommation, et ce que les agents retiennent de la
+  personne (`memory`).
 - **Effacement** : `DELETE /api/users/{login}` (administrateur) supprime ses sessions, leurs messages, sa
-  consommation et sa fiche. Les entrées d'audit restent (obligation de traçabilité) ; leur durée de vie est
+  consommation, sa fiche, son `USER.md` et les abonnements de ses téléphones. Le `MEMORY.md` de l'équipe n'est pas fouillé : vérifiez que rien n'y nomme
+  la personne. Les entrées d'audit restent (obligation de traçabilité) ; leur durée de vie est
   `audit.retention_days`.
 - **Minimisation** : la rétention des conversations (`retention.sessions_days`) et de l'audit se règle.
 

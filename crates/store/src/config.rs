@@ -1896,8 +1896,10 @@ pub const MAX_LAZY_TOOLS: usize = 64;
 pub const MAX_SECRETS_PASSTHROUGH: usize = 32;
 /// Outils cachés par défaut : leur description pèse environ 3 000 tokens à chaque appel, pour des outils
 /// dont la plupart des tours ne se servent pas. Pas `artifact` ni les outils de fichiers, trop courants.
-pub const DEFAULT_LAZY_TOOLS: [&str; 5] = [
+pub const DEFAULT_LAZY_TOOLS: [&str; 7] = [
+    "artifact_live",
     "cronjob_manage",
+    "interview",
     "session_search",
     "send_message",
     "skill_create",
@@ -2234,7 +2236,7 @@ pub const MAX_APPROVAL_GLOB_BYTES: usize = 256;
 
 /// Politique d'approbation (`approvals:` de config.yaml). Protégée contre l'édition par l'agent
 /// (plancher de l'outil `config`, voir `config_edit::FLOOR_DOC`) : ce sont les règles de sécurité.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ApprovalsSettings {
     /// `manual` (défaut : une carte pour chaque action à risque), `smart` (accepte seul ce qui n'a
@@ -2247,6 +2249,21 @@ pub struct ApprovalsSettings {
     /// Runs sans humain (cron, workers Kanban) : `card` (défaut : une carte puis expiration),
     /// `deny` (refus immédiat), `approve` (accepté après le plancher).
     pub cron_mode: CronMode,
+    /// Suggest a rule when a person keeps accepting the same command. `false`: the rules already accepted do not
+    /// apply either.
+    pub suggest_rules: bool,
+}
+
+impl Default for ApprovalsSettings {
+    fn default() -> Self {
+        ApprovalsSettings {
+            mode: ApprovalMode::default(),
+            deny: Vec::new(),
+            allow: Vec::new(),
+            cron_mode: CronMode::default(),
+            suggest_rules: true,
+        }
+    }
 }
 
 impl ApprovalsSettings {
@@ -2279,6 +2296,7 @@ impl ApprovalsSettings {
             deny: self.deny.clone(),
             allow: self.allow.clone(),
             cron_mode: self.cron_mode,
+            no_rules: !self.suggest_rules,
             // Vient de `tools.packages` : voir [`Config::approval_policy`].
             ..ApprovalPolicy::default()
         }

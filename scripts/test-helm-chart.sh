@@ -26,6 +26,12 @@ check "tailscale : ni Service ni Ingress" not grep -qE '^kind: (Service|Ingress)
 check "ingress : le Service ne vise qu'oauth2-proxy" grep -q 'targetPort: http' "$T/in.yaml"
 check "les volumes survivent à helm uninstall" test "$(grep -c 'helm.sh/resource-policy: keep' "$T/ts.yaml")" = 2
 check "sans composant, aucun conteneur privilégié" not grep -q SYS_ADMIN "$T/in.yaml"
+render "${IN[@]}" --set postgresHa.enabled=true >"$T/ha.yaml"
+check "HA : la mise à jour n'attend pas un second pod prêt" grep -q 'maxUnavailable: 1' "$T/ha.yaml"
+check "HA : rien n'empêche de vider le nœud du pod actif" not grep -q 'kind: PodDisruptionBudget' "$T/ha.yaml"
+render "${IN[@]}" --set storage.existingClaim=mes-donnees >"$T/claim.yaml"
+check "volume existant : monté" grep -q 'claimName: mes-donnees' "$T/claim.yaml"
+check "volume existant : neo-data n'est pas créé" not grep -q 'name: neo-data' "$T/claim.yaml"
 check "variante absente : refus" not render
 check "personne d'autorisé : refus" not render "${TS[@]}" --set 'allowedLogins=null'
 check "sans clé de modèle : refus" not render "${TS[@]}" --set secrets.llm.existingSecret=

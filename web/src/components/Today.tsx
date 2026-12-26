@@ -72,7 +72,7 @@ function Frame({ w, alone, editing, now, first, last, drag, onChange, onMove, on
         <div className="tw-tools">
           {!editing && Quick && <Quick cfg={w.config} set={onChange} />}
           {Settings && (
-            <button type="button" className={`icon-btn${open ? " on" : ""}`} aria-label={tr("Réglages de {0}", spec.label)} aria-expanded={open} title={tr("Filtres et réglages")} onClick={() => setOpen((o) => !o)}>
+            <button type="button" className={`icon-btn tw-set${open ? " on" : ""}`} aria-label={tr("Réglages de {0}", spec.label)} aria-expanded={open} title={tr("Filtres et réglages")} onClick={() => setOpen((o) => !o)}>
               <Icon name="sliders" size={15} />
             </button>
           )}
@@ -241,6 +241,7 @@ export function Today() {
           </div>
         </div>
         <div className="card-actions">
+          {!editing && <Link className="btn" href="/office/" data-tour="office"><Icon name="screen" size={15} />{" "}{tr("Le bureau")}</Link>}
           {editing && (
             <>
               <button type="button" className={`btn${adding ? " on" : ""}`} aria-expanded={adding} onClick={() => setAdding((a) => !a)}>

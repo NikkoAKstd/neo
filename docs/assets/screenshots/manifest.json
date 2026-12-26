@@ -120,6 +120,13 @@
       "theme": "dark",
       "viewport": "390x844"
     },
+    "web/computer-demo": {
+      "file": "web/computer-demo.png",
+      "title": "L'écran de l'agent : les gestes que la personne vient de montrer, à relire avant d'en faire un skill",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1440x1000"
+    },
     "web/code": {
       "file": "web/code.png",
       "title": "Code : les sessions en cours, et le choix de l'environnement, du dépôt et de la branche au-dessus de la saisie",
@@ -179,6 +186,13 @@
     "web/artifacts": {
       "file": "web/artifacts.png",
       "title": "Artefacts : les livrables de l'agent en table, et une page HTML ouverte dans son cadre isolé, avec ses versions",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/artifacts-live": {
+      "file": "web/artifacts-live.png",
+      "title": "Artefacts : une page vivante, dont neo tient les chiffres à jour sans appeler de modèle",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
@@ -357,6 +371,41 @@
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
+    },
+    "web/chat-approval-rule": {
+      "file": "web/chat-approval-rule.png",
+      "title": "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-interview": {
+      "file": "web/chat-interview.png",
+      "title": "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/interview-mobile": {
+      "file": "web/interview-mobile.png",
+      "title": "La page d'une interview, sur téléphone : répondre à l'agent sans compte",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/office": {
+      "file": "web/office.png",
+      "title": "Le bureau : les agents dans leur siège à bord du vaisseau, branchés au travail, débranchés quand ils sont libres",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
+    },
+    "web/office-mobile": {
+      "file": "web/office-mobile.png",
+      "title": "Le bureau sur téléphone",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
     },
     "web/today-en": {
       "file": "web/today-en.png",

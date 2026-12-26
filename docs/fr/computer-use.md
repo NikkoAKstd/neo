@@ -31,6 +31,23 @@ Le volet **Écran de l'agent** s'ouvre à côté de la conversation dès que l'a
 
 ![L'écran de l'agent sur téléphone, la souris et le clavier repris par la personne](../assets/screenshots/web/computer-control.png)
 
+### Montrer une tâche
+
+Certaines tâches se font plus vite qu'elles ne s'expliquent. Faites-la une fois vous-même sur ce bureau, et neo en fait un [skill](skills.md#1-skills).
+
+1. Dans une conversation, **+**, puis **Montrer une tâche**. Choisissez un programme : la souris et le clavier sont à vous.
+2. Faites la tâche comme d'habitude. neo retient vos gestes, et ce qu'il y avait autour de chaque clic.
+3. **J'ai fini** vous montre la liste. Retirez les étapes inutiles, cachez ce qui doit rester chez vous, dites à quoi sert la tâche, puis **En faire un skill**.
+
+L'agent regarde les images, vous demande ce qu'il ne comprend pas, et écrit le skill. Il nomme ce qui est à l'écran (« le bouton Enregistrer »), jamais une position : une fenêtre déplacée ne gêne pas.
+
+![L'écran de l'agent : les étapes que la personne vient de montrer, à relire avant de les envoyer](../assets/screenshots/web/computer-demo.png)
+
+- **Rien ne part avant que vous l'envoyiez.** D'ici là, les gestes ne sont que dans la mémoire du serveur. Ils disparaissent si vous abandonnez, ou si le serveur redémarre.
+- **Un texte qui ressemble à un mot de passe est caché d'office.** Relisez les autres : neo ne les reconnaît pas tous. Après un texte caché ou retiré, les images sont écartées aussi, car il pourrait s'y lire ; vous pouvez en remettre une après l'avoir regardée. Les autres images montrent ce qui était à l'écran, un nom ou un montant compris.
+- 60 gestes au plus. Ce qui est écrit d'une traite compte pour un.
+- Cela ne concerne que le bureau isolé : neo n'enregistre jamais ce que vous faites sur [votre propre ordinateur](#votre-propre-ordinateur).
+
 ### Ce qui demande votre accord
 
 Ouvrir un programme, cliquer, glisser, écrire, appuyer sur une touche et fermer une fenêtre. « Pour la session » vaut pour **tout ce bureau** : il est isolé, et une carte par clic ne serait plus lue. Regarder, faire défiler, attendre et changer de fenêtre ne demandent rien.

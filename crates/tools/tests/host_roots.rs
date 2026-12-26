@@ -121,13 +121,13 @@ fn r_with_no_root_nothing_changes_and_at_paths_are_workspace_paths() {
     assert!(tmp.path().join("ws/s1/@projects/a.txt").exists());
     assert_eq!(
         run("read_file", json!({"path": "@projects/a.txt"})),
-        (true, "     1|x\n".into())
+        (true, "1|x\n".into())
     );
     // Sans racine, `.env` d'un espace de travail reste lisible : le comportement n'a pas changé.
     assert!(run("write_file", json!({"path": ".env", "content": "A=1"})).0);
     assert_eq!(
         run("read_file", json!({"path": ".env"})),
-        (true, "     1|A=1\n".into())
+        (true, "1|A=1\n".into())
     );
 }
 
@@ -172,7 +172,10 @@ fn r_read_write_patch_list_search_on_a_rw_root() {
         "search_files",
         json!({"pattern": "main", "path": "@projects"}),
     );
-    assert!(ok && hits.starts_with("@projects/app/main.rs:1:"), "{hits}");
+    assert!(
+        ok && hits.starts_with("@projects/app/main.rs\n1:"),
+        "{hits}"
+    );
     // Ni chemin réel dans les réponses.
     let real = e.tmp.path().to_str().unwrap();
     assert!(!hits.contains(real));

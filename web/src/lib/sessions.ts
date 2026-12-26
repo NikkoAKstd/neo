@@ -63,7 +63,7 @@ export const deleteSession = (id: string) => mutate(id, { method: "DELETE" });
 /** Titre à afficher : le titre, sinon le début du premier message. */
 export function sessionLabel(s: SessionRow): string {
   // Les lignes techniques des pièces jointes ne sont jamais un titre.
-  const clean = (x: string | null | undefined) => splitAttachments(x ?? "").body.replace(/\s*\[(?:Attached (?:image|file)|command):[\s\S]*$/, "").replace(/\s+/g, " ").trim();
+  const clean = (x: string | null | undefined) => splitAttachments(x ?? "").body.replace(/\s*\[(?:Attached (?:image|file)|command|DEMONSTRATION):[\s\S]*$/, "").replace(/\s+/g, " ").trim();
   const t = clean(s.title);
   if (t) return t;
   const p = clean(s.preview);

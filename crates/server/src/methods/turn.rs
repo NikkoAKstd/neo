@@ -158,6 +158,20 @@ struct Collector<'a> {
 }
 
 impl Collector<'_> {
+    /// The last tool started and not finished; the tool a `tool_call` runs, not the bridge.
+    fn show_tool(&self) {
+        let name = self
+            .open_tools
+            .last()
+            .map(|t| match t.args["name"].as_str() {
+                Some(inner) if t.name == crate::agent_tools::TOOL_CALL => {
+                    inner.trim().chars().take(128).collect()
+                }
+                _ => t.name.clone(),
+            });
+        self.inflight.set_tool(name);
+    }
+
     async fn handle(&mut self, ev: AgentEvent) {
         if self.terminal.is_some() {
             return; // exactly one terminal: later events are dropped
@@ -177,6 +191,7 @@ impl Collector<'_> {
                     args: args.clone(),
                     since: Instant::now(),
                 });
+                self.show_tool();
             }
             AgentEvent::ToolComplete {
                 tool_id,
@@ -195,6 +210,7 @@ impl Collector<'_> {
                     });
                 }
                 self.open_tools.retain(|t| t.tool_id != *tool_id);
+                self.show_tool();
                 if let Some(p) = self.em.layer.push.get() {
                     p.tool_finished(&self.em.session.stored_id);
                 }
@@ -541,7 +557,8 @@ pub async fn run(spec: TurnSpec) {
     if let Ok(rec) = layer.store.get_session(&stored).await {
         // The permissions of the session (frozen with it) are in place before anything acts.
         layer.activate_policy(&rec).await;
-        if let Some(p) = layer.push.get() {
+        if let Some(p) = layer.push.get().filter(|p| p.listening()) {
+            let audience = layer.push_audience(&session.stored_id).await;
             let bot_name = layer
                 .profiles
                 .get(&rec.profile)
@@ -556,6 +573,7 @@ pub async fn run(spec: TurnSpec) {
                     bot_name,
                     automation: interaction.is_some() || hidden,
                     quick: false,
+                    audience,
                 },
             );
         }

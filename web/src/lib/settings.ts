@@ -371,7 +371,7 @@ export const modelChecks = () => apiJson<{ checks: DoctorCheck[]; failed: number
 export const doctorFix = (fix: string) => apiJson<{ ok: boolean; detail: string }>("/api/doctor/fix", { method: "POST", ...body({ fix }) });
 
 // ---- Mises à jour
-export type UpdateInfo = { status: { current: string; latest?: string | null; available: boolean; checked_at?: number | null; error?: string | null }; check: boolean; auto_install: boolean; interval_h: number; manual?: "docker" | "docker-sandbox" | "homebrew" | "no-root" | null };
+export type UpdateInfo = { status: { current: string; latest?: string | null; available: boolean; checked_at?: number | null; error?: string | null }; check: boolean; auto_install: boolean; interval_h: number; running?: boolean; failed?: string | null; manual?: "docker" | "docker-sandbox" | "homebrew" | "no-root" | null };
 export const updateInfo = () => apiJson<UpdateInfo>("/api/update");
 export const updateCheck = () => apiJson<UpdateInfo>("/api/update/check", { method: "POST" });
 export const updateInstall = () => apiJson<{ ok: boolean; restarting: boolean }>("/api/update/install", { method: "POST" });
@@ -400,6 +400,11 @@ export const createStarters = (ids: string[]) =>
 export type AutomationRule = { name: string; on: string; status: string | null; when: Record<string, string>; run_job: string; cooldown_s: number };
 export type AutomationsInfo = { rules: AutomationRule[]; events: string[]; jobs: { id: string; name: string }[] };
 export const getAutomations = () => apiJson<AutomationsInfo>("/api/automations");
+
+/** Ce qu'une personne a accepté « sans plus demander », depuis une carte d'approbation. */
+export type ApprovalRule = { id: string; profile: string; place: string; command: string; created_at: number; used: number; used_at: number | null };
+export const getApprovalRules = () => apiJson<{ rules: ApprovalRule[] }>("/api/approvals/rules");
+export const removeApprovalRule = (id: string) => apiJson(`/api/approvals/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const getRole = () => apiJson<{ role: "admin" | "operator" | "reader" }>("/api/role");
 

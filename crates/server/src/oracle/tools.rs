@@ -26,6 +26,7 @@ pub const PROJECT_CREATE: &str = "oracle_project_create";
 pub const NOTES: &str = "oracle_notes";
 pub const AGENDA: &str = "oracle_agenda";
 pub const MAIL: &str = "oracle_mail";
+pub const DRAFT: &str = "oracle_draft";
 
 /// Ce que le brief ne peut pas faire tant que personne ne l'a lu.
 const UNSEEN: &str =
@@ -35,12 +36,12 @@ const UNSEEN: &str =
 /// Les outils de la conversation.
 pub const CONVERSATION_TOOLS: [&str; 6] = [OVERVIEW, DELEGATE, WORK, CLOSE, PROJECT_CREATE, NOTES];
 /// Les outils qui lisent la journée de la personne, selon ce qu'elle a branché.
-pub fn day_tools(s: &super::day::Sources) -> Vec<&'static str> {
+/// (`drafts` : elle a permis à Oracle de déposer des brouillons).
+pub fn day_tools(s: &super::day::Sources, drafts: bool) -> Vec<&'static str> {
     let agenda = (!s.calendars.is_empty()).then_some(AGENDA);
-    agenda
-        .into_iter()
-        .chain(s.mail.as_ref().map(|_| MAIL))
-        .collect()
+    let mail = s.mail.as_ref().map(|_| MAIL);
+    let draft = mail.filter(|_| drafts).map(|_| DRAFT);
+    agenda.into_iter().chain(mail).chain(draft).collect()
 }
 
 /// Les outils de la passe de nuit : lire, et réécrire les notes.
@@ -50,7 +51,7 @@ pub const NIGHT_TOOLS: [&str; 3] = [OVERVIEW, WORK, NOTES];
 pub fn tools(link: &Arc<AgentLink>) -> Vec<Box<dyn Tool>> {
     CONVERSATION_TOOLS
         .iter()
-        .chain(&[AGENDA, MAIL])
+        .chain(&[AGENDA, MAIL, DRAFT])
         .map(|n| {
             Box::new(OracleTool {
                 name: n,
@@ -202,6 +203,27 @@ impl OracleTool {
                     ok(oracle.read_mail(hours, unread.unwrap_or(true)).await?)
                 }
             },
+            DRAFT => {
+                let answers = match int(&a, "uid") {
+                    None => None,
+                    Some(u) => Some(u32::try_from(u).map_err(|_| "unknown message")?),
+                };
+                // Nobody watches the brief: there, only who wrote gets an answer, never an address read somewhere.
+                let alone = oracle.outside_read(&ctx.session_id).await == OutsideRead::Brief;
+                if alone && answers.is_none() {
+                    return Err(
+                        "during the brief, a draft can only answer a message (`uid`)".into(),
+                    );
+                }
+                let word = |k| s(&a, k).unwrap_or_default();
+                let request = super::day::drafts::Request {
+                    answers,
+                    to: word("to"),
+                    subject: word("subject"),
+                    text: word("text"),
+                };
+                ok(oracle.write_draft(&request).await?)
+            }
             WORK => match int(&a, "work_id") {
                 Some(id) => {
                     let w = layer
@@ -351,6 +373,16 @@ impl Tool for OracleTool {
                     "uid": prop("integer", "Read this message in full."),
                 }),
                 vec![],
+            ),
+            DRAFT => (
+                "Put a draft in the person's Drafts folder; nothing is sent, they read it and send it themselves. Give `uid` to answer a message (it goes to its sender, under its subject), or `to` and `subject` for a new one. Write as the person would, in the language of the message, and leave a clear gap (\"[…]\") for what you do not know.",
+                json!({
+                    "uid": prop("integer", "The message to answer (see oracle_mail)."),
+                    "to": prop("string", "Addresses separated by commas, for a new message. Not used with `uid`."),
+                    "subject": prop("string", "Subject of a new message. Not used with `uid`."),
+                    "text": prop("string", "The message, in plain text."),
+                }),
+                vec!["text"],
             ),
             _ => (
                 "Your notes, kept between conversations and put in the prompt of each new one: read them, replace them whole, or append a line.",

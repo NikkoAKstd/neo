@@ -53,6 +53,8 @@ const BUILTIN_SOURCES: &[&str] = &[
     "kanban_attach_url",
     "oracle_agenda",
     "oracle_mail",
+    // Shows a sample of what its sources answered.
+    "artifact_live",
 ];
 
 /// How the block of an inbound webhook starts in the message that opens a run (see the server's
@@ -64,6 +66,12 @@ const WEBHOOK_SOURCE: &str = "webhook";
 /// what it is asked may come from them.
 pub const HANDED_MARK: &str = "[HANDED OVER AFTER READING OUTSIDE CONTENT";
 const HANDED_SOURCE: &str = "oracle_mail";
+/// How the answers of an interview start: someone without an account wrote them.
+pub const INTERVIEW_MARK: &str = "[INTERVIEW ANSWERS";
+const INTERVIEW_SOURCE: &str = "interview";
+/// How a task shown on the isolated desktop starts: it names windows and shows what was in them.
+pub const DEMO_MARK: &str = "[DEMONSTRATION";
+const DEMO_SOURCE: &str = "computer";
 
 /// Distinct sources kept (the first ones; the card shows fewer).
 const MAX_SOURCES: usize = 8;
@@ -118,6 +126,7 @@ impl Taint {
                             .as_str()
                             .and_then(|a| serde_json::from_str(a).ok())
                             .unwrap_or(Value::Null);
+                        let (name, args) = unbridged(name, args);
                         calls.push((id, name, args));
                     }
                 }
@@ -125,6 +134,10 @@ impl Taint {
                 taint.note(WEBHOOK_SOURCE, &Value::Null);
             } else if m.role == "user" && m.content.contains(HANDED_MARK) {
                 taint.note(HANDED_SOURCE, &Value::Null);
+            } else if m.role == "user" && m.content.contains(INTERVIEW_MARK) {
+                taint.note(INTERVIEW_SOURCE, &Value::Null);
+            } else if m.role == "user" && m.content.contains(DEMO_MARK) {
+                taint.note(DEMO_SOURCE, &Value::Null);
             } else if m.role == "tool" && !m.interrupted {
                 let Some(id) = &m.tool_call_id else { continue };
                 if let Some((_, name, args)) = calls.iter().find(|(i, _, _)| i == id) {
@@ -184,6 +197,21 @@ fn host_of(url: &str) -> Option<String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'))
     .then(|| host.to_ascii_lowercase())
+}
+
+/// What a `tool_call` runs: the tool it names, with its arguments (an object, or JSON text).
+fn unbridged(name: String, args: Value) -> (String, Value) {
+    if name != crate::tool::LAZY_BRIDGE[1] {
+        return (name, args);
+    }
+    let Some(inner) = args["name"].as_str() else {
+        return (name, args);
+    };
+    let given = match &args["arguments"] {
+        Value::String(s) => serde_json::from_str(s).unwrap_or(Value::Null),
+        v => v.clone(),
+    };
+    (inner.trim().to_owned(), given)
 }
 
 #[cfg(test)]
@@ -272,6 +300,24 @@ mod tests {
         let t = Taint::from_history(&history, &[]);
         assert_eq!(t.sources(), ["web_fetch a.example"]);
         assert!(Taint::from_history(&history[..2], &[]).is_empty());
+    }
+
+    #[test]
+    fn answers_of_an_interview_and_lazy_tools_taint_the_history() {
+        let sent = format!("{INTERVIEW_MARK} 12ab: Lea answered \"Site\". …]\nblue\n[END]");
+        let t = Taint::from_history(&[msg("user", &sent, None, None)], &[]);
+        assert_eq!(t.sources(), ["interview"]);
+
+        let inner = json!({"name": "web_fetch", "arguments": {"url": "https://a.example/p"}});
+        let calls = json!([{"id": "c1", "type": "function",
+            "function": {"name": "tool_call", "arguments": inner.to_string()}}])
+        .to_string();
+        let history = [
+            msg("assistant", "", Some(&calls), None),
+            msg("tool", "page text", None, Some("c1")),
+        ];
+        let t = Taint::from_history(&history, &[]);
+        assert_eq!(t.sources(), ["web_fetch a.example"]);
     }
 
     #[test]

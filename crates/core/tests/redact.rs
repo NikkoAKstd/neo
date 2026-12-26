@@ -194,6 +194,11 @@ fn env_assignments_with_secret_names_keep_the_name_and_mask_the_value() {
         (&format!("api_key: '{V}'"), V),
         ("password: \"hunter2\"", "hunter2"),
         (&format!("  5|  secret: \"{V}\""), V),
+        // A row of `read_file`, a match and a context line of `search_files`.
+        (&format!("5|secret: \"{V}\""), V),
+        (&format!("5: secret: \"{V}\""), V),
+        (&format!("5: export API_SECRET={V}"), V),
+        (&format!("5- API_SECRET={V}"), V),
         (
             "password: \"my long passphrase with spaces\"",
             "passphrase with spaces",
@@ -207,6 +212,7 @@ fn env_assignments_with_secret_names_keep_the_name_and_mask_the_value() {
         masked(text, secret);
         // The name stays, so a reader knows what was masked.
         let name = text
+            .trim_start_matches("5: ")
             .trim_start_matches("export ")
             .split(['=', ':'])
             .next()
@@ -214,7 +220,9 @@ fn env_assignments_with_secret_names_keep_the_name_and_mask_the_value() {
             .trim();
         assert!(
             redact(text).contains(
-                name.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit() || c == '|')
+                name.trim_start_matches(|c: char| c == ' '
+                    || c.is_ascii_digit()
+                    || "|:-".contains(c))
             ),
             "{text}"
         );

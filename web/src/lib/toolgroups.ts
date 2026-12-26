@@ -3,13 +3,14 @@ import { tr, trn } from "@/lib/i18n";
 // Regroupe les appels d'outils consécutifs d'une conversation : une suite de deux outils ou plus devient une
 // ligne (« 7 outils · 4,2 s · 1 échec ») qui s'ouvre au clic. Pures, testées dans toolgroups.test.ts.
 
+import { interviewResult, isInterviewCall } from "./interviews";
 import type { Item } from "./conversation";
 
 export type ToolItem = Extract<Item, { kind: "tool" }>;
 export type Block = { kind: "item"; item: Item } | { kind: "tools"; id: number; tools: ToolItem[] };
 
-/** Le plan (`todo_list`) et les artefacts (`artifact`) ont leur propre carte : jamais dans un groupe d'outils. */
-const own = (i: Item) => i.kind === "tool" && (i.name === "todo_list" || i.name === "artifact");
+/** Le plan (`todo_list`), les artefacts (`artifact`) et une interview créée ont leur propre carte : jamais dans un groupe d'outils. */
+const own = (i: Item) => i.kind === "tool" && (i.name === "todo_list" || i.name === "artifact" || (isInterviewCall(i.name) && !!interviewResult(i.result)));
 
 export function groupItems(items: Item[]): Block[] {
   const out: Block[] = [];

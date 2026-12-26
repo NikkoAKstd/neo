@@ -15,7 +15,7 @@ export function DayBars({ bars, label, small }: { bars: DayBar[]; label: string;
             {(b.out ?? 0) > 0 && <span className="bar-out" style={{ height: `${((b.out ?? 0) / max) * 100}%` }} />}
             {b.value > 0 && <span className="bar-in" style={{ height: `${(b.value / max) * 100}%` }} />}
           </div>
-          <span className="bar-day">{ticked(i, bars.length) ? b.label : "\u00a0"}</span>
+          <span className="bar-day">{ticked(i, bars.length, bars.length > 14 ? 5 : 8) ? b.label : "\u00a0"}</span>
         </div>
       ))}
     </div>

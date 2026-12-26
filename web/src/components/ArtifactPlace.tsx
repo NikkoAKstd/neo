@@ -137,8 +137,8 @@ export function MoveDialog({
           </label>
           {err && <p className="error small" role="alert">{err}</p>}
           <div className="card-actions">
-            <button type="submit" className="btn primary" disabled={busy || (folder === NEW && !name.trim())}>{tr("Déplacer")}</button>
             <button type="button" className="btn" onClick={onClose}>{tr("Annuler")}</button>
+            <button type="submit" className="btn primary" disabled={busy || (folder === NEW && !name.trim())}>{tr("Déplacer")}</button>
           </div>
         </form>
       </div>

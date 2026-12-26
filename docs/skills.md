@@ -24,6 +24,8 @@ The agent can also load one by itself when its description matches the task. To 
 
 ### Creating a skill
 
+You can write one, ask the agent for one, or [show it the task](computer-use.md#showing-a-task) on a screen.
+
 A skill is a folder with a `SKILL.md` file, in `skills/` of the data folder (`~/.neo` on a workstation, `/var/lib/neo` on a server):
 
 ```
@@ -139,6 +141,8 @@ The agent keeps two files, `MEMORY.md` and `USER.md`, in `memories/` of the data
 |---|---|---|
 | `MEMORY.md` | facts and conventions useful to its work | 8,000 characters |
 | `USER.md` | what it knows about you and your preferences | 4,000 characters |
+
+On a server in [enterprise mode](enterprise.md#memory-the-teams-and-each-persons), `MEMORY.md` is shared by the team and everyone has their own `USER.md`.
 
 **To use it**, say "remember that…" or "forget that…". The agent also writes down by itself what seems lasting, about every six turns; a "Remembered" line shows it in the conversation.
 

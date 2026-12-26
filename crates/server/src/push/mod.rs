@@ -59,6 +59,9 @@ pub struct SessionMeta {
     /// Le tour a duré moins de `QUICK_TURN`: on regardait sans doute encore l'écran, pas de Web Push
     /// pour sa réponse (posé à la fin du tour, jamais à l'ouverture).
     pub quick: bool,
+    /// Qui peut voir la conversation sur son téléphone (Web Push). Le relais APNs n'a pas cette notion : ses
+    /// clés ne se lisent qu'en administrateur, qui voit toutes les conversations.
+    pub audience: web::Audience,
 }
 
 /// Une carte posée à l'utilisateur.
@@ -356,12 +359,19 @@ impl PushService {
 
     /// A banner outside any running turn: the agent did something on its own (a skill it wrote)
     /// that the user should know. `profile` and `bot_name` come from the conversation.
-    pub fn announce(self: &Arc<Self>, session: &str, profile: &str, body: &str) {
+    pub fn announce(
+        self: &Arc<Self>,
+        session: &str,
+        profile: &str,
+        audience: web::Audience,
+        body: &str,
+    ) {
         let meta = SessionMeta {
             profile: profile.to_owned(),
             bot_name: String::new(),
             automation: false,
             quick: false,
+            audience,
         };
         let unique = format!(
             "note-{}",
@@ -419,15 +429,18 @@ impl PushService {
                 .cloned()
                 .collect::<Vec<_>>()
                 .join("\n");
-            self.web.send(web::Message {
-                answers,
-                request: request_id.to_owned(),
-                title: name.clone(),
-                body,
-                tag: format!("neo-{session}"),
-                session: session.to_owned(),
-                kind: kind.to_owned(),
-            });
+            self.web.send(
+                web::Message {
+                    answers,
+                    request: request_id.to_owned(),
+                    title: name.clone(),
+                    body,
+                    tag: format!("neo-{session}"),
+                    session: session.to_owned(),
+                    kind: kind.to_owned(),
+                },
+                &meta.audience,
+            );
         }
         if self.relay_url().is_none() {
             return;
@@ -467,9 +480,14 @@ impl PushService {
 
     // -------------------------------------------------------------- points d'accroche
 
+    /// Y a-t-il quelqu'un à prévenir (relais réglé, ou téléphone abonné) ?
+    pub fn listening(&self) -> bool {
+        self.relay_url().is_some() || self.web.active()
+    }
+
     /// Un tour commence. Sans relais, rien n'est suivi.
     pub fn turn_started(self: &Arc<Self>, session: &str, meta: SessionMeta) {
-        if self.relay_url().is_none() && !self.web.active() {
+        if !self.listening() {
             return;
         }
         let snap = {
@@ -757,6 +775,7 @@ mod tests {
                 &B64.encode(k.compute_public_key().unwrap().as_ref()),
                 &B64.encode([3u8; 16]),
                 "en",
+                "ann",
             )
             .unwrap();
         let meta = SessionMeta {
@@ -764,6 +783,7 @@ mod tests {
             bot_name: "Neo".into(),
             automation: false,
             quick: false,
+            audience: web::Audience::Everyone,
         };
         svc.turn_started("s1", meta.clone());
         assert_eq!(
@@ -815,5 +835,85 @@ mod tests {
             !home.path().join("plugin-data/hermex-push").exists(),
             "no relay: no APNs keys are made"
         );
+    }
+
+    async fn settle(hits: &std::sync::atomic::AtomicUsize, want: usize) -> usize {
+        use std::sync::atomic::Ordering;
+        for _ in 0..50 {
+            if hits.load(Ordering::SeqCst) >= want {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        // One more than expected would show here.
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        hits.load(Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn a_phone_only_shows_the_conversations_its_owner_may_be_told_of() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+        use base64::Engine;
+        let home = tempfile::tempdir().unwrap();
+        let svc = PushService::new(home.path());
+        let store = neo_store::Store::open(&home.path().join("t.db")).unwrap();
+        let cfg = neo_store::config::Config {
+            data_dir: home.path().to_path_buf(),
+            ..Default::default()
+        };
+        let gov = crate::governance::Governance::new(store, Arc::new(cfg));
+        svc.web().set_governance(gov.clone());
+        let rng = ring::rand::SystemRandom::new();
+        let mut phones = Vec::new();
+        for login in ["alice@example.com", "bob@example.com", ""] {
+            let (url, hits) = counting_push_service().await;
+            let k =
+                ring::agreement::EphemeralPrivateKey::generate(&ring::agreement::ECDH_P256, &rng)
+                    .unwrap();
+            svc.web()
+                .subscribe(
+                    &url,
+                    &B64.encode(k.compute_public_key().unwrap().as_ref()),
+                    &B64.encode([3u8; 16]),
+                    "en",
+                    login,
+                )
+                .unwrap();
+            phones.push(hits);
+        }
+        let fail = |id: &str, audience: web::Audience| {
+            svc.turn_started(
+                id,
+                SessionMeta {
+                    audience,
+                    ..Default::default()
+                },
+            );
+            svc.turn_ended(id, Outcome::Failed { reason: "boom" }, id);
+        };
+        // Alice's conversation: her phone alone, whatever the case of the login.
+        fail("s1", web::Audience::Person("Alice@Example.com".into()));
+        assert_eq!(settle(&phones[0], 1).await, 1);
+        assert_eq!(settle(&phones[1], 0).await, 0);
+        assert_eq!(settle(&phones[2], 0).await, 0);
+        // Nobody's: the phones whose person is known.
+        fail("s2", web::Audience::Known);
+        assert_eq!(settle(&phones[0], 2).await, 2);
+        assert_eq!(settle(&phones[1], 1).await, 1);
+        assert_eq!(settle(&phones[2], 0).await, 0);
+        // No isolation: every phone, those from before the logins were kept too.
+        fail("s3", web::Audience::Everyone);
+        assert_eq!(settle(&phones[2], 1).await, 1);
+        assert_eq!(settle(&phones[1], 2).await, 2);
+        // An access that was withdrawn stops at once.
+        gov.set_disabled("bob@example.com", true).await.unwrap();
+        fail("s4", web::Audience::Everyone);
+        fail("s5", web::Audience::Person("bob@example.com".into()));
+        fail("s6", web::Audience::Nobody);
+        assert_eq!(settle(&phones[2], 2).await, 2);
+        assert_eq!(settle(&phones[1], 2).await, 2);
+        // Erasing someone's data forgets their phones.
+        svc.web().forget_person("ALICE@example.com").unwrap();
+        assert_eq!(svc.web().count(), 2);
     }
 }

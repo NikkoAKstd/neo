@@ -165,21 +165,6 @@ enum ScriptStep {
     },
 }
 
-/// `name#hash` as stored with the options: the script as it is NOW, which must be the file whose
-/// content the approval card showed.
-fn load_pinned(data_dir: &std::path::Path, pinned: &str) -> Result<scripts::Script, String> {
-    let (name, hash) = pinned.split_once('#').unwrap_or((pinned, ""));
-    let sc = scripts::load(data_dir, name)?;
-    if sc.hash != hash {
-        return Err(format!(
-            "script `{name}` changed since it was approved (approved {hash}\u{2026}, now {}\u{2026}): it was not run; \
-             update the job to approve the new content",
-            sc.hash
-        ));
-    }
-    Ok(sc)
-}
-
 fn digest12(s: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(s.as_bytes())
@@ -212,7 +197,7 @@ async fn run_scripts(
     let net = cfg.tools.network.clone();
     let mut extra = String::new();
     if let Some(m) = &o.monitor {
-        let sc = load_pinned(&cfg.data_dir, m)?;
+        let sc = scripts::load_pinned(&cfg.data_dir, m)?;
         let out = scripts::run(&client, &net, session, &sc, timeout, max, &cancel).await?;
         if !out.ok {
             return Err(format!("the monitor `{}` failed: {}", sc.name, out.output));
@@ -229,7 +214,7 @@ async fn run_scripts(
     }
     let mut script_output = None;
     if let Some(s) = &o.script {
-        let sc = load_pinned(&cfg.data_dir, s)?;
+        let sc = scripts::load_pinned(&cfg.data_dir, s)?;
         let out = scripts::run(&client, &net, session, &sc, timeout, max, &cancel).await?;
         if o.no_agent {
             script_output = Some((out.ok, out.output.clone()));
