@@ -554,6 +554,7 @@ async fn a_models_levels_and_fast_tier_reach_its_provider_only_when_the_session_
                 model_id: "a-1".into(),
                 levels: Some(vec!["low".into(), "high".into(), "xhigh".into()]),
                 fast_tier: Some("priority".into()),
+                ..Default::default()
             },
         ),
         ("plain".to_string(), route("b", "b-1")),

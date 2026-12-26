@@ -1051,13 +1051,6 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
-    "web/cli": {
-      "file": "web/cli.png",
-      "title": "Mode CLI dans le navigateur",
-      "kind": "web",
-      "theme": "dark",
-      "viewport": "1280x800"
-    },
     "web/chat-home-en": {
       "file": "web/chat-home-en.png",
       "title": "Chat, in English: the first screen",

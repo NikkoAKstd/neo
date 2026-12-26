@@ -1,7 +1,7 @@
 import { addDelta, mergeCompare, readCompare, type Compare } from "./compare";
 import { fanActive, readRun, type FanRun } from "./fanOut";
 import { tr } from "@/lib/i18n";
-// Modèle d'une conversation, partagé par le chat et le mode CLI : mêmes événements, deux rendus.
+// Modèle d'une conversation, distinct de son rendu : les événements arrivent ici, la page les affiche.
 //
 // `reduce*` sont des fonctions pures (testées sans réseau) ; `Conversation` les branche sur le
 // WebSocket et expose un état immuable à React (`useSyncExternalStore`).
@@ -888,7 +888,7 @@ export class Conversation {
     return liveId;
   }
 
-  /** Appel RPC brut pour les commandes du mode CLI (`model.options`, `commands.catalog`…). */
+  /** Appel RPC brut sur la conversation en cours (`model.options`, `commands.catalog`…). */
   call<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     return this.gw.call<T>(method, { ...(this.state.liveId ? { session_id: this.state.liveId } : {}), ...params });
   }
