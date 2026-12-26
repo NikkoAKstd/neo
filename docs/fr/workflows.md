@@ -67,7 +67,7 @@ Elles passent dans cet ordre et s'arrêtent au premier échec. Une `command` sui
 
 ## Limites
 
-Un graphe est contrôlé avant de démarrer : aucun cycle, et au plus `max_tasks` tâches, `max_depth` dans une chaîne, `max_fan_out` en attente d'une même. Une exécution dépense au plus `max_tokens`, `max_cost_usd` et `max_seconds` (voir [`delegation`](config.md#delegation--sous-agents)) ; un appel peut demander des `limits` plus strictes, jamais plus larges. Les jetons et le coût sont comptés à la fin de chaque essai : une limite arrête la tâche *suivante*, elle ne coupe pas celle en cours. La limite de temps, elle, coupe. Les budgets du jour s'appliquent aussi.
+Un graphe est contrôlé avant de démarrer : aucun cycle, et au plus `max_tasks` tâches, `max_depth` dans une chaîne, `max_fan_out` en attente d'une même. Une exécution dépense au plus `max_tokens`, `max_cost_usd` et `max_seconds` (voir [`delegation`](config.md#delegation--sous-agents)) ; un appel peut demander des `limits` plus strictes, jamais plus larges. Un agent part avec ce qu'il reste à l'exécution (et à sa tâche, `max_tokens`) : une fois dépensé, ses appels d'outils sont refusés, il dit en texte où il en est, et l'essai échoue. Des agents au travail en même temps reçoivent chacun ce qui restait à leur départ : ensemble, ils peuvent dépasser une limite de ce que les autres dépensent entre-temps ; l'appel qui la franchit est payé. La limite de temps les coupe aussi. Les budgets du jour s'appliquent aussi.
 
 ## Échec, annulation, résultats partiels
 

@@ -29,6 +29,8 @@ use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
 use crate::runs::Owners;
+use neo_core::budget::TurnBudget;
+
 use crate::subagents::{
     cut, random_hex, DeliveryTicket, Group, SubagentRegistry, SubagentStatus, TaskSpec,
     MAX_CONTEXT_BYTES,
@@ -513,6 +515,16 @@ impl WorkflowService {
             cost_nusd: child.cost_nusd,
             ..Default::default()
         };
+        if let Some(limit) = child.cut {
+            return Attempt {
+                error: Some(format!(
+                    "the agent was stopped at work: what was left of the limit ({}) was used up",
+                    limit.as_str()
+                )),
+                output: cut(&child.summary, MAX_OUTPUT_BYTES).to_owned(),
+                ..used
+            };
+        }
         if child.status != SubagentStatus::Completed {
             let cancelled = stop.is_cancelled();
             return Attempt {
@@ -555,6 +567,7 @@ impl WorkflowService {
             fan_out: Some(self.llm.clone()),
             max_rounds: task.max_rounds,
             timeout: task.timeout_s.map(Duration::from_secs),
+            budget: Some(left(run, i)),
         };
         let mut launched = self
             .registry
@@ -684,6 +697,25 @@ impl WorkflowService {
             ));
         }
         out
+    }
+}
+
+/// What an agent of task `i` may spend: what the run, and the task, have left when it starts.
+/// Agents at work at the same time each get it, so together they may pass it by what the others
+/// spend meanwhile.
+fn left(run: &Run, i: usize) -> TurnBudget {
+    let s = run.state();
+    let t = &s.tasks[i];
+    let mut tokens = run.limits.max_tokens.saturating_sub(s.tokens());
+    if let Some(max) = run.spec.tasks[i].max_tokens {
+        tokens = tokens.min(max.saturating_sub(t.input_tokens + t.output_tokens));
+    }
+    let cost = (run.limits.max_cost_nusd > 0)
+        .then(|| (run.limits.max_cost_nusd - s.cost_nusd()).max(0) as f64 / 1e9);
+    TurnBudget {
+        max_tokens: Some(tokens),
+        max_cost_usd: cost,
+        ..Default::default()
     }
 }
 
@@ -971,7 +1003,7 @@ impl Tool for WorkflowTool {
                                 },
                                 "retries": {"type": "integer", "minimum": 0, "maximum": c.max_retries},
                                 "max_rounds": {"type": "integer", "minimum": 1},
-                                "max_tokens": {"type": "integer", "minimum": 1, "description": "Once spent, no new attempt."},
+                                "max_tokens": {"type": "integer", "minimum": 1, "description": "Once spent, the agent at work is stopped and no new attempt starts."},
                                 "timeout_s": {"type": "integer", "minimum": 1},
                                 "worktree": {"type": "boolean", "description": "Its own git worktree (a human must have enabled it)."}
                             },

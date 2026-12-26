@@ -67,7 +67,7 @@ They run in this order and stop at the first failure. A `command` goes through t
 
 ## Limits
 
-A graph is checked before it starts: no cycle, and at most `max_tasks` tasks, `max_depth` in a chain, `max_fan_out` waiting for the same one. A run spends at most `max_tokens`, `max_cost_usd` and `max_seconds` (see [`delegation`](config.md#delegation--sub-agents)); a call may ask for narrower `limits`, never wider ones. Tokens and cost are counted when an attempt ends: a limit stops the *next* task, it does not cut one at work. The time limit does cut them. The daily budgets apply too.
+A graph is checked before it starts: no cycle, and at most `max_tasks` tasks, `max_depth` in a chain, `max_fan_out` waiting for the same one. A run spends at most `max_tokens`, `max_cost_usd` and `max_seconds` (see [`delegation`](config.md#delegation--sub-agents)); a call may ask for narrower `limits`, never wider ones. An agent starts with what the run (and its task, `max_tokens`) have left: once it has spent that, its tool calls are refused, it says in plain text where it stands, and the attempt fails. Agents at work at the same time each get what was left when they started, so together they may pass a limit by what the others spend meanwhile; the call that crosses it is paid. The time limit cuts them too. The daily budgets apply too.
 
 ## Failure, cancellation, partial results
 

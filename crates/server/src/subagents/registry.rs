@@ -24,6 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures::FutureExt;
+use neo_core::budget::{Limit, TurnBudget};
 use neo_core::trace::{SpanKind, SpanStatus};
 use neo_core::{
     Agent, AgentEvent, ApprovalDecision, ApprovalSpec, EphemeralRepo, NewHistoryMessage, Question,
@@ -187,6 +188,8 @@ pub struct ChildResult {
     pub structured: Option<Value>,
     /// Why `structured` is absent although a schema was asked (never the value).
     pub structured_error: Option<String>,
+    /// The budget set on it ([`Group::budget`]) cut it short: a call of it was refused.
+    pub cut: Option<Limit>,
 }
 
 /// What happened in a child (`subagent.*` events once mapped to frames).
@@ -502,6 +505,8 @@ pub(crate) struct Group {
     /// Narrower limits for these children than the server's (a workflow task).
     pub max_rounds: Option<usize>,
     pub timeout: Option<Duration>,
+    /// What each child may spend before its tools are refused (a workflow task).
+    pub budget: Option<TurnBudget>,
 }
 
 /// Children just started: each handle ends with its child.
@@ -842,6 +847,7 @@ impl SubagentRegistry {
             fan_out: None,
             max_rounds: None,
             timeout: None,
+            budget: None,
         };
         let ticket = self.open_delivery(parent);
         let launched = match self.launch(parent, tasks, resume, group).await {
@@ -1116,6 +1122,7 @@ impl SubagentRegistry {
             task_count,
             fan_out,
             max_rounds,
+            budget,
             timeout,
         } = group;
         let mut children = Vec::with_capacity(tasks.len());
@@ -1196,6 +1203,7 @@ impl SubagentRegistry {
                         ..Default::default()
                     },
                     timeout: timeout.map_or(self.child_timeout(), |t| t.min(self.child_timeout())),
+                    budget: budget.clone(),
                     max_rounds: [max_rounds, def.as_ref().and_then(|d| d.max_rounds)]
                         .into_iter()
                         .flatten()
@@ -1511,7 +1519,7 @@ impl SubagentRegistry {
         let mut model_used = c.info.model.clone();
         let mut spent: Vec<(String, neo_core::TurnUsage)> = Vec::new();
         let mut fell_back = false;
-        let (status, usage, acc) = loop {
+        let (status, usage, acc, cut) = loop {
             let prior = c.resume.as_ref().map_or(&[][..], |(p, _)| p.as_slice());
             let store = self.store.get().cloned();
             if let Some(s) = &store {
@@ -1550,6 +1558,7 @@ impl SubagentRegistry {
             if let Some(s) = &span {
                 child = child.with_trace_scope(s.scope());
             }
+            child.budgets().set(&snapshot.id, c.budget.clone());
             let interaction = ChildInteraction {
                 inner: self.interaction.clone(),
                 label: format!("sous-agent {}", c.info.number),
@@ -1585,6 +1594,7 @@ impl SubagentRegistry {
                 };
                 Some(r)
             };
+            let cut = child.budgets().cut(&snapshot.id);
             let (status, usage) = match returned {
                 None => (SubagentStatus::Failed, None),
                 Some(Err(_)) => (SubagentStatus::Error, None),
@@ -1623,7 +1633,7 @@ impl SubagentRegistry {
                     continue;
                 }
             }
-            break (status, usage, acc);
+            break (status, usage, acc, cut);
         };
         drop(agent);
         let summary = match status {
@@ -1713,6 +1723,7 @@ impl SubagentRegistry {
             output_tail: acc.output_tail.into(),
             structured,
             structured_error,
+            cut,
         };
         log(format!("end: {}", status.as_str()));
         if let Some(store) = self.store.get() {
@@ -1844,6 +1855,7 @@ fn args_preview(args: &Value) -> String {
 
 /// What a child task owns.
 struct ChildRun {
+    budget: Option<TurnBudget>,
     gate: Arc<Semaphore>,
     /// The span of the call that started it (`None`: not traced).
     trace: Option<neo_core::trace::TraceScope>,

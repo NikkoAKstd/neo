@@ -2148,11 +2148,12 @@ impl Agent {
         let mut rounds = 0usize;
         // The cap was hit: the next (last) request offers no tools.
         let mut capped = false;
-        // The session's ceilings on this turn (the primary agent only), and the one that was crossed.
-        let budget = if self.child {
-            None
-        } else if let Some(explicit) = self.budgets.begin_turn(session) {
+        // The session's ceilings on this turn, and the one that was crossed. A child has only those
+        // set on it (a task of a workflow): the configured ones are the primary agent's.
+        let budget = if let Some(explicit) = self.budgets.begin_turn(session) {
             Some(explicit)
+        } else if self.child {
+            None
         } else if let Some(policy) = &self.budget_policy {
             // The configured budget: the day's first, since it stops the turn before any model call.
             if let Some(why) = policy.daily_exhausted(session).await {
@@ -2432,6 +2433,7 @@ impl Agent {
                     }
                 } else {
                     let refused = if let (true, Some(l)) = (over_cap, budget_stop) {
+                        self.budgets.mark_cut(session);
                         Some(crate::budget::refusal(l))
                     } else if over_cap {
                         Some(format!(

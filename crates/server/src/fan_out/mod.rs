@@ -626,6 +626,7 @@ impl FanOutService {
             fan_out: Some(self.llm.clone()),
             max_rounds: None,
             timeout: None,
+            budget: None,
         };
         let launched = self
             .registry

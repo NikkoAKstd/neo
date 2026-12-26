@@ -503,3 +503,28 @@ async fn a_cut_graph_waits_for_a_person_when_a_write_was_going_on() {
     let rt = r["result"]["session_id"].as_str().unwrap().to_owned();
     assert_eq!(latest(&mut c, &rt).await["status"], "interrupted");
 }
+
+#[tokio::test]
+async fn an_agent_is_stopped_at_work_when_the_run_has_nothing_left() {
+    // A call of the fake model costs 11 tokens: the first one already passes the limit of the run.
+    let routes: Routes = vec![
+        (
+            "Spend it all",
+            vec![
+                tool_call("r1", "read_file", json!({"path": "a.txt"})),
+                text("Done: nothing. Left: all of it."),
+            ],
+        ),
+        parent(json!({"title": "Small", "limits": {"max_tokens": 5},
+            "tasks": [{"id": "a", "goal": "Spend it all"}]})),
+    ];
+    let srv = start_with(routes, on).await;
+    let mut c = connect(&srv).await;
+    launch(&mut c).await;
+    let text = report(&srv, 3).await;
+    assert!(text.contains("stopped at work"), "{text}");
+    assert!(
+        srv.daemon.runner.execs.lock().unwrap().is_empty(),
+        "the call was refused"
+    );
+}

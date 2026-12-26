@@ -123,6 +123,7 @@ impl Tool for ExploreTool {
             fan_out: None,
             max_rounds: None,
             timeout: None,
+            budget: None,
         };
         let launched = self
             .registry
