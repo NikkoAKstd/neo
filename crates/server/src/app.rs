@@ -899,40 +899,21 @@ impl AppState {
             }
             // Children run in this process with the tools above (bound to
             // the agent once it exists, see `assemble`).
-            let sub = Arc::new(SubagentRegistry::new(
+            let worktrees: Option<Arc<dyn crate::subagents::Worktrees>> =
+                config.delegation.worktrees.then(|| {
+                    Arc::new(crate::subagents::worktree::GitWorktrees::new(
+                        client.clone(),
+                    )) as Arc<dyn crate::subagents::Worktrees>
+                });
+            let sub = delegation_tools(
+                &mut registry,
                 interaction.clone(),
-                config.delegation.max_children,
-            ));
-            sub.set_max_rounds(config.delegation.max_rounds);
-            sub.set_fallback(config.delegation.fallback);
-            sub.bind_store(store.clone());
-            sub.bind_agents(home.to_path_buf());
-            sub.bind_place(place);
-            if config.delegation.worktrees {
-                sub.bind_worktrees(Arc::new(crate::subagents::worktree::GitWorktrees::new(
-                    client.clone(),
-                )));
-            }
-            registry.register(Box::new(DelegateTaskTool::new(sub.clone())));
-            registry.register(Box::new(crate::subagents::explore::ExploreTool::new(
-                sub.clone(),
-            )));
-            if config.delegation.fan_out.enabled {
-                let service = Arc::new(crate::fan_out::FanOutService::new(
-                    sub.clone(),
-                    config.delegation.fan_out.clone(),
-                ));
-                sub.bind_fan_out(&service);
-                registry.register(Box::new(crate::fan_out::FanOutTool::new(service)));
-            }
-            if config.delegation.workflow.enabled {
-                let service = Arc::new(crate::workflow::WorkflowService::new(
-                    sub.clone(),
-                    config.delegation.workflow.clone(),
-                ));
-                sub.bind_workflows(&service);
-                registry.register(Box::new(crate::workflow::WorkflowTool::new(service)));
-            }
+                &config,
+                &store,
+                home,
+                place.clone(),
+                worktrees,
+            );
             subagents = Some(sub);
             if config.code.enabled {
                 registry.register(Box::new(crate::code::tool::CodeRemoteTool::new(
@@ -985,6 +966,18 @@ impl AppState {
             registry.register(Box::new(ClarifyTool::new(interaction.clone())));
             for t in local.tools() {
                 registry.register(t);
+            }
+            // No worktrees there: they are made by the tool daemon.
+            if local.delegates() {
+                subagents = Some(delegation_tools(
+                    &mut registry,
+                    interaction.clone(),
+                    &config,
+                    &store,
+                    home,
+                    place.clone(),
+                    None,
+                ));
             }
             register_web_search(&mut registry, &config, home);
             if crate::agent_tools::vision::available(&config) {
@@ -1330,6 +1323,52 @@ pub fn file_policy(config: &Config) -> FilePolicy {
 
 /// `web_search`, run by the server itself; offered only when some provider of `web.search` can serve (a key, or
 /// the URL of a SearXNG instance): the first, then its fallbacks in order.
+/// `delegate_task`, `explore` and, when turned on, `fan_out` and `workflow`, with the registry of the
+/// children they start.
+fn delegation_tools(
+    registry: &mut ToolRegistry,
+    interaction: Arc<ServerInteraction>,
+    config: &Arc<Config>,
+    store: &Store,
+    home: &Path,
+    place: crate::system_prompt::Place,
+    worktrees: Option<Arc<dyn crate::subagents::Worktrees>>,
+) -> Arc<SubagentRegistry> {
+    let sub = Arc::new(SubagentRegistry::new(
+        interaction,
+        config.delegation.max_children,
+    ));
+    sub.set_max_rounds(config.delegation.max_rounds);
+    sub.set_fallback(config.delegation.fallback);
+    sub.bind_store(store.clone());
+    sub.bind_agents(home.to_path_buf());
+    sub.bind_place(place);
+    if let Some(w) = worktrees {
+        sub.bind_worktrees(w);
+    }
+    registry.register(Box::new(DelegateTaskTool::new(sub.clone())));
+    registry.register(Box::new(crate::subagents::explore::ExploreTool::new(
+        sub.clone(),
+    )));
+    if config.delegation.fan_out.enabled {
+        let service = Arc::new(crate::fan_out::FanOutService::new(
+            sub.clone(),
+            config.delegation.fan_out.clone(),
+        ));
+        sub.bind_fan_out(&service);
+        registry.register(Box::new(crate::fan_out::FanOutTool::new(service)));
+    }
+    if config.delegation.workflow.enabled {
+        let service = Arc::new(crate::workflow::WorkflowService::new(
+            sub.clone(),
+            config.delegation.workflow.clone(),
+        ));
+        sub.bind_workflows(&service);
+        registry.register(Box::new(crate::workflow::WorkflowTool::new(service)));
+    }
+    sub
+}
+
 fn register_web_search(registry: &mut ToolRegistry, config: &Config, home: &Path) {
     let backends: Vec<_> = config
         .web_search_backends(home)

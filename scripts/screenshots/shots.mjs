@@ -1394,4 +1394,11 @@ export const CLI_SHOTS = [
     cmd: ["{bin}", "eval", "{home}/cas.yaml", "-m", "rapide,approfondi,local"],
     steps: [],
   },
+  {
+    id: "cli/eval-benchmark",
+    title: "CLI : un banc d'essai (format 2), chaque essai dans un dossier à part, puis les mesures par configuration",
+    cols: 104, rows: 22, compare: true, grace: 60,
+    cmd: ["{bin}", "eval", "{home}/banc.yaml"],
+    steps: [],
+  },
 ];

@@ -103,6 +103,8 @@ pub struct Local {
     seen: Mutex<HashMap<String, HashMap<String, u64>>>,
     /// Session: the arguments of its last write asked for, under the key of its card.
     asked: Mutex<HashMap<String, (String, Value)>>,
+    /// Sub-agents are offered on this folder too (see [`Local::allow_delegation`]).
+    delegation: std::sync::atomic::AtomicBool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -129,7 +131,20 @@ impl Local {
             folders: Mutex::default(),
             seen: Mutex::default(),
             asked: Mutex::default(),
+            delegation: Default::default(),
         })
+    }
+
+    /// Also offer sub-agents (`delegate_task`, `explore`, `fan_out`, `workflow`) on this folder: they run
+    /// under their parent's session, so in the same folder. A benchmark asks for it, an editor does not.
+    /// Call it before the engine is built.
+    pub fn allow_delegation(&self) {
+        self.delegation
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn delegates(&self) -> bool {
+        self.delegation.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The tools, to register in the agent.

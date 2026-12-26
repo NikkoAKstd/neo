@@ -109,7 +109,7 @@ Quand un tour échoue sur une panne **passagère** (réseau coupé, délai dépa
 | `neo commit [CONSIGNE] [-a] [-y] [--print] [-m MODÈLE] [-p PROFIL] [--server ADRESSE]` | écrit le [message du commit](#message-de-commit--neo-commit) à partir des changements indexés, le montre, et ne commite qu'avec votre accord |
 | `neo logout <ADRESSE>` | oublie la connexion gardée pour un [serveur distant](#serveur-distant--neo---server) derrière un SSO |
 | `neo completion bash\|zsh\|fish` | écrit le script de [complétion du shell](#complétion-du-shell--neo-completion) |
-| `neo eval FICHIER.yaml [-m MODÈLES] [--json] [--yolo] [--keep] [--only TEXTE]` | lance des [cas de test](#cas-de-test--neo-eval) : un message par cas, dans une session neuve, puis des vérifications sur la réponse et les outils appelés ; code 0 si tout passe, 1 sinon |
+| `neo eval FICHIER.yaml [-m MODÈLES] [--json] [--yolo] [--keep] [--only TEXTE]` (bancs d'essai : `--repeat`, `--allow-commands`, `--allow-external`, `--out`) | lance des [cas de test](#cas-de-test--neo-eval) : un message par cas, dans une session neuve, puis des vérifications sur la réponse et les outils appelés ; code 0 si tout passe, 1 sinon |
 | `neo agents new <nom>` | crée `<dossier de données>/agents/<nom>.md` à partir d'un modèle commenté (jamais d'écrasement) |
 | `neo acp` | serveur [Agent Client Protocol](#éditeurs--neo-acp) sur stdin/stdout, pour Zed et JetBrains |
 | `neo mcp serve [--only GROUPES] [--write] [-p PROFIL] [--server ADRESSE]` | laisse un [autre agent](mcp-serve.md) (Claude Code, Cursor, Codex…) lire vos conversations, votre mémoire, vos documents et vos tâches ; avec `--write`, y ajouter une tâche ou un souvenir, avec votre accord à chaque fois |
@@ -359,6 +359,8 @@ neo eval cas.yaml --yolo --against avant.json
 Le tableau donne, pour les cas joués les deux fois : cas réussis, tokens, part relue du cache, coût, durée, et l'écart de chacun. Un cas qui ne réussit plus est nommé.
 
 [`eval-tokens.yaml`](../examples/eval-tokens.yaml) est un jeu tout prêt : un long fichier de code, une longue sortie de commande, une conversation, un outil cherché à la demande, une question répartie sur beaucoup de fichiers. Il n'écrit que dans le dossier `token-check` de l'espace de travail, d'où `--yolo`. Les modèles sont vraiment appelés, et facturés. Les réponses varient d'un essai à l'autre : un écart de quelques pour cent ne veut rien dire.
+
+Pour comparer des configurations sur des tâches avec des fichiers, dans des dossiers isolés, avec des validateurs et une référence, écrivez un [banc d'essai](benchmarks.md) (`format: 2`).
 
 ## Essayer ses comptes : `neo doctor --live`
 

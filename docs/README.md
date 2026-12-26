@@ -28,6 +28,7 @@ Going further on Kubernetes: [tools, MCP, backups, high availability](installati
 | [A screen for the agent](computer-use.md) | it uses a spreadsheet or any windowed program, on an isolated desktop or on your computer |
 | [Oracle](oracle.md) | a single assistant that hands out the work |
 | [Workflows](workflows.md) | chain dependent tasks between sub-agents, each checked before the next |
+| [Benchmarks](benchmarks.md) | versioned tasks in isolated folders, compared across models and configurations |
 | [Interrupted turns](runs.md) | what happens to a turn when the server stops, and how to go on |
 | [Tracing](tracing.md) | follow a request through model calls, tools and sub-agents |
 | [Asking your documents](documents.md) | PDFs and notes in a project, answers that cite the page |

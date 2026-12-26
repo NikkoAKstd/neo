@@ -115,7 +115,7 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo commit [INSTRUCTION] [-a] [-y] [--print] [-m MODEL] [-p PROFILE] [--server ADDRESS]` | writes the [commit message](#commit-message-neo-commit) from the staged changes, shows it, and only commits with your agreement |
 | `neo logout <ADDRESS>` | forgets the sign-in kept for a [remote server](#remote-server--neo---server) behind an SSO |
 | `neo completion bash\|zsh\|fish` | writes the [shell completion](#shell-completion-neo-completion) script |
-| `neo eval FILE.yaml [-m MODELS] [--json] [--yolo] [--keep] [--only TEXT]` | runs [test cases](#test-cases--neo-eval): one message per case, in a fresh session, then checks on the answer and the tools called; code 0 if everything passes, 1 otherwise |
+| `neo eval FILE.yaml [-m MODELS] [--json] [--yolo] [--keep] [--only TEXT]` (benchmarks: `--repeat`, `--allow-commands`, `--allow-external`, `--out`) | runs [test cases](#test-cases--neo-eval): one message per case, in a fresh session, then checks on the answer and the tools called; code 0 if everything passes, 1 otherwise |
 | `neo agents new <name>` | creates `<data folder>/agents/<name>.md` from a commented template (never overwrites) |
 | `neo acp` | [Agent Client Protocol](#editors-neo-acp) server on stdin/stdout, for Zed and JetBrains |
 | `neo mcp serve [--only GROUPS] [--write] [-p PROFILE] [--server ADDRESS]` | lets [another agent](mcp-serve.md) (Claude Code, Cursor, Codex…) read your conversations, memory, documents and tasks; with `--write`, add a task or a memory, with your agreement each time |
@@ -373,6 +373,8 @@ neo eval cases.yaml --yolo --against before.json
 The table shows, for the cases played both times: cases passed, tokens, share read from the cache, cost, time, and the change of each. A case that no longer passes is named.
 
 [`eval-tokens.yaml`](examples/eval-tokens.yaml) is a ready-made set: a long code file, a long command output, a conversation, a tool looked up on demand, a question spread over many files. It writes only in the `token-check` folder of the workspace, hence `--yolo`. The models are really called, and billed. Answers vary from one run to the next: a change of a few percent means nothing.
+
+To compare configurations on tasks with files, in isolated folders, with validators and a baseline, write a [benchmark](benchmarks.md) (`format: 2`).
 
 ## Trying your accounts: `neo doctor --live`
 

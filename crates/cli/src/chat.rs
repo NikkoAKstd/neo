@@ -305,7 +305,7 @@ impl Chat {
 
     /// Waits for the next report of the session's sub-agents, showing where they stand; `None`: nothing
     /// left to wait for.
-    async fn next_report(&mut self, cancel: &CancellationToken) -> Option<String> {
+    pub(crate) async fn next_report(&mut self, cancel: &CancellationToken) -> Option<String> {
         /// An interrupted work reports what it has within this time, or not at all.
         const LAST_WORDS: Duration = Duration::from_secs(10);
         let rx = self.reports.as_mut()?;
@@ -451,6 +451,16 @@ impl Chat {
         on_event: &mut (dyn FnMut(AgentEvent) + Send),
     ) -> Result<std::result::Result<TurnOutcome, neo_core::AgentError>> {
         self.run_message(text, false, cancel, on_event).await
+    }
+
+    /// Like [`Chat::run_events`] for a text nobody typed (the report of sub-agents).
+    pub(crate) async fn run_report(
+        &mut self,
+        text: &str,
+        cancel: CancellationToken,
+        on_event: &mut (dyn FnMut(AgentEvent) + Send),
+    ) -> Result<std::result::Result<TurnOutcome, neo_core::AgentError>> {
+        self.run_message(text, true, cancel, on_event).await
     }
 
     /// The custom commands of the project: `.neo/commands` in the working folder, or above it up to the root of the

@@ -21,6 +21,7 @@ const GROUPS = [
     ["editors", "Editors", "Éditeurs"],
     ["oracle", "Oracle", "Oracle"],
     ["workflows", "Workflows", "Workflows"],
+    ["benchmarks", "Benchmarks", "Bancs d'essai"],
     ["runs", "Interrupted turns", "Tours interrompus"],
     ["tracing", "Tracing", "Traçage"],
     ["documents", "Your documents", "Vos documents"],

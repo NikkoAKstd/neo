@@ -284,6 +284,18 @@ pub enum Command {
         /// Compare with an earlier run, saved with --json: tokens, cache, cost, cases passed.
         #[arg(long, value_name = "FILE")]
         against: Option<String>,
+        /// Benchmark: run each case this many times, to see what varies (1 to 20).
+        #[arg(long, value_name = "N", default_value_t = 1)]
+        repeat: u32,
+        /// Benchmark: let the agent and the validators run commands, on this machine, without isolation.
+        #[arg(long)]
+        allow_commands: bool,
+        /// Benchmark: also run the cases marked `external`, on your real setup and data.
+        #[arg(long)]
+        allow_external: bool,
+        /// Benchmark: write results.json and summary.md into this folder.
+        #[arg(long = "out", value_name = "DIR")]
+        out_dir: Option<String>,
     },
     /// Read-only checks: data folder, config.yaml, database and its index, default model key.
     Doctor {

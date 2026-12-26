@@ -85,6 +85,10 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             only,
             models,
             against,
+            repeat,
+            allow_commands,
+            allow_external,
+            out_dir,
         }) => {
             let (engine, _) = Engine::open(&home_dir()?, term.clone()).await?;
             let engine = Arc::new(engine);
@@ -97,6 +101,10 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
                     only,
                     models,
                     against,
+                    repeat,
+                    allow_commands,
+                    allow_external,
+                    out_dir,
                 },
                 engine.clone(),
                 term,

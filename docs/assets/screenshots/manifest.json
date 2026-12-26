@@ -1246,6 +1246,13 @@
       "kind": "cli",
       "theme": "dark",
       "viewport": "100x20 caractères"
+    },
+    "cli/eval-benchmark": {
+      "file": "cli/eval-benchmark.png",
+      "title": "CLI : un banc d'essai (format 2), chaque essai dans un dossier à part, puis les mesures par configuration",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "104x22 caractères"
     }
   }
 }

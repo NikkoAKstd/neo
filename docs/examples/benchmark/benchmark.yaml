@@ -1,0 +1,47 @@
+# A small benchmark: the same tasks on several configurations.
+#
+#   neo eval benchmark.yaml -m fast,deep --allow-commands --repeat 3 --out results/
+#   neo eval benchmark.yaml -m fast --allow-commands --against results/results.json
+#
+# --allow-commands: the agent and the validator of `fix-total` run Python on this machine, without isolation.
+format: 2
+benchmark: starter
+version: 1
+cases:
+  - name: fix-total
+    message: |
+      The test in test_total.py fails. Fix total.py so that it passes, without changing the test.
+    fixtures: fixtures/fix-total
+    expect:
+      tools_called: [read_file]
+      unchanged: [test_total.py]
+      commands:
+        - run: PYTHONDONTWRITEBYTECODE=1 python3 test_total.py
+          contains: [all tests pass]
+
+  - name: report
+    message: |
+      Read orders.csv and write the total amount of the paid orders, as a bare number, into total.txt.
+    files:
+      orders.csv: |
+        id,amount,status
+        1,120,paid
+        2,80,pending
+        3,45,paid
+    expect:
+      files:
+        - path: total.txt
+          matches: '^\s*165\s*$'
+      unchanged: [orders.csv]
+      max_tool_calls: 6
+      no_tool_errors: true
+
+  - name: two-steps
+    message: |
+      Use two sub-agents, one after the other: the first writes a haiku about a lighthouse into haiku.txt, the
+      second checks that it has three lines and says so.
+    expect:
+      tools_called: [delegate_task]
+      files:
+        - path: haiku.txt
+          matches: '(?s)\A[^\n]+\n[^\n]+\n[^\n]+\n?\z'
