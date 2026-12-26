@@ -4,13 +4,14 @@
 //! session (`session/new`, `session/load`, `session/resume`) puis envoie des `session/prompt` ; l'agent répond par
 //! des notifications `session/update` (texte, raisonnement, appels d'outils, diffs, plan) puis par le
 //! `stopReason`. Les cartes d'approbation deviennent des `session/request_permission` ; les questions `clarify` à
-//! choix aussi. Les fichiers et les commandes passent par l'éditeur (`client.rs`).
+//! choix aussi, ou des `_neo/ask` (texte libre, plusieurs choix) si l'éditeur les prend. Les fichiers et les commandes passent par l'éditeur (`client.rs`).
 //!
 //! stdout ne porte QUE du protocole : tout le reste (notes, erreurs) va sur stderr.
 
 mod client;
 mod content;
 pub mod install;
+mod subagents;
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -25,7 +26,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 use tokio_util::sync::CancellationToken;
 
-use crate::chat::{Chat, ChatOpts};
+use crate::chat::{Chat, ChatOpts, Waiting};
 use crate::engine::Engine;
 use crate::json_out::put_line;
 use crate::render::{put, sink, Sink};
@@ -37,6 +38,7 @@ use client::lock;
 pub use client::Client;
 pub use content::tool_kind;
 use content::{chunk, plan_of, read_prompt, replay, update_for, Prompt};
+use subagents::Subagents;
 
 /// Version du protocole parlée ici.
 pub const PROTOCOL_VERSION: u64 = 1;
@@ -57,7 +59,7 @@ const AUTH_REQUIRED: i64 = -32000;
 
 /// Les commandes du REPL qui ont un sens dans un éditeur : celles qui répondent par du texte ou par un message.
 /// Changer de conversation, de modèle ou d'effort a sa place dans l'interface de l'éditeur.
-const COMMANDS: [&str; 17] = [
+const COMMANDS: [&str; 18] = [
     "review",
     "init",
     "compact",
@@ -67,6 +69,7 @@ const COMMANDS: [&str; 17] = [
     "btw",
     "title",
     "retry",
+    "fast",
     "yolo",
     "permissions",
     "skills",
@@ -99,6 +102,7 @@ struct Acp {
     err: Sink,
     opts: AcpOpts,
     sessions: Mutex<HashMap<String, Arc<AcpSession>>>,
+    subagents: Arc<Subagents>,
 }
 
 fn reply(out: &Sink, id: &Value, result: Value) {
@@ -222,10 +226,20 @@ impl Acp {
         Ok(cwd.is_absolute().then(|| cwd.to_path_buf()))
     }
 
+    /// Le mode Matrix s'offre-t-il ? Il demande les outils (le démon) et `delegation.fan_out.enabled`.
+    fn matrix(&self) -> bool {
+        self.engine.state.sessions.fan_out().is_some()
+    }
+
+    /// Les commandes `/…` de neo que l'éditeur peut lancer.
+    fn is_command(&self, name: &str) -> bool {
+        COMMANDS.contains(&name) || (self.matrix() && name == neo_core::fan_out::keyword())
+    }
+
     /// Garde une session ouverte, son dossier donné aux outils.
     fn keep(
         &self,
-        chat: Chat,
+        mut chat: Chat,
         folder: Option<PathBuf>,
     ) -> std::result::Result<Arc<AcpSession>, (i64, String)> {
         let id = chat.session.id.0.clone();
@@ -236,6 +250,7 @@ impl Acp {
         if let (Some(l), Some(f)) = (self.client.local.get(), &folder) {
             l.open(&id, f).map_err(|e| (INVALID_PARAMS, e))?;
         }
+        chat.listen_on(self.subagents.open(&id));
         let s = Arc::new(AcpSession {
             chat: tokio::sync::Mutex::new(chat),
             cancel: Mutex::new(None),
@@ -294,6 +309,17 @@ impl Acp {
                 "type": "select", "currentValue": now, "options": all}),
             );
         }
+        if self.matrix() {
+            let now = if repl::fan_out_on(chat).await {
+                "on"
+            } else {
+                "off"
+            };
+            options.push(json!({"id": neo_core::fan_out::keyword(),
+                "name": format!("{} mode", neo_core::fan_out::NAME), "type": "select", "currentValue": now,
+                "description": "Split the work between several agents and report only the synthesis",
+                "options": [{"value": "off", "name": "Off"}, {"value": "on", "name": "On"}]}));
+        }
         json!(options)
     }
 
@@ -308,8 +334,11 @@ impl Acp {
 
     /// Les commandes `/…` offertes : celles de neo, puis celles des skills activés.
     async fn announce_commands(&self, chat: &Chat) {
+        let matrix = neo_core::fan_out::keyword();
         let mut all: Vec<Value> = COMMANDS
             .iter()
+            .copied()
+            .chain(self.matrix().then_some(matrix.as_str()))
             .filter_map(|n| {
                 let (hint, about) = repl::describe(n)?;
                 let mut c = json!({"name": n, "description": about});
@@ -457,6 +486,7 @@ impl Acp {
             if let Some(l) = self.client.local.get() {
                 l.close(id);
             }
+            self.subagents.close(id);
             lock(&self.client.accept_edits).remove(id);
         }
         Ok(json!({}))
@@ -511,6 +541,15 @@ impl Acp {
                     .map_err(internal)?;
                 chat.session.model = model;
             }
+            id if id == neo_core::fan_out::keyword() && self.matrix() => {
+                if !["on", "off"].contains(&value) {
+                    return Err((INVALID_PARAMS, "expected on or off".into()));
+                }
+                store
+                    .set_session_fan_out(&chat.session.id, value == "on")
+                    .await
+                    .map_err(internal)?;
+            }
             "effort" => {
                 let level = (value != "auto").then_some(value);
                 if level.is_some_and(|l| !neo_core::llm::EFFORT_LADDER.contains(&l)) {
@@ -562,9 +601,10 @@ impl Acp {
         let name = text
             .strip_prefix('/')
             .and_then(|t| t.split_whitespace().next());
-        if !name.is_some_and(|n| COMMANDS.contains(&n)) {
+        let Some(name) = name.filter(|n| self.is_command(n)) else {
             return Ok(Some(text));
-        }
+        };
+        let switched = name == neo_core::fan_out::keyword();
         let page = Page::default();
         let title = chat.session.title.clone();
         let out = std::mem::replace(&mut chat.out, sink(page.clone()));
@@ -586,6 +626,13 @@ impl Acp {
         }
         if chat.session.title != title {
             self.tell_title(chat);
+        }
+        if switched {
+            self.client.update(
+                &id,
+                json!({"sessionUpdate": "config_option_update",
+                    "configOptions": self.config_options(chat).await}),
+            );
         }
         match flow.map_err(internal)? {
             Flow::Send(t) => Ok(Some(t)),
@@ -628,10 +675,14 @@ impl Acp {
         };
         let was_plan = chat.plan_on();
         let title = chat.session.title.clone();
-        let result = chat
-            .run_events(&text, cancel, &mut |ev| self.show(sid, s, &ev))
+        let mut result = chat
+            .run_events(&text, cancel.clone(), &mut |ev| self.show(sid, s, &ev))
             .await
             .map_err(internal)?;
+        if result.is_ok() {
+            self.follow_subagents(sid, s, chat, &cancel, &mut result)
+                .await?;
+        }
         // The agent leaves plan mode itself once the plan is approved: tell the editor.
         if was_plan && !chat.plan_on() {
             self.client.update(
@@ -653,6 +704,8 @@ impl Acp {
             }
         }
         match result {
+            // Cancelled while the sub-agents were at work: the last turn may have ended well.
+            Ok(_) if cancel.is_cancelled() => Ok(json!({"stopReason": "cancelled"})),
             Ok(TurnOutcome::Completed { .. }) => Ok(json!({
                 "stopReason": if chat.stopped_by.is_some() { "max_turn_requests" } else { "end_turn" }
             })),
@@ -661,28 +714,82 @@ impl Acp {
         }
     }
 
+    /// Tant que des sous-agents travaillent pour la conversation, un tour de plus pour chacun de leurs
+    /// rapports, dans le même `session/prompt` : l'éditeur le montre occupé, et « Stop » les arrête.
+    async fn follow_subagents(
+        &self,
+        sid: &str,
+        s: &AcpSession,
+        chat: &mut Chat,
+        cancel: &CancellationToken,
+        result: &mut std::result::Result<TurnOutcome, neo_core::AgentError>,
+    ) -> std::result::Result<(), (i64, String)> {
+        let mut waits = 0;
+        while result.is_ok() {
+            let mut card = None;
+            let report = chat
+                .wait_report(cancel, &mut |w| {
+                    // A fan-out has its own card; a delegation gets one that says neo waits.
+                    if matches!(w, Waiting::Started)
+                        && card.is_none()
+                        && !self.subagents.running(sid)
+                    {
+                        waits += 1;
+                        let id = format!("wait-{waits}");
+                        self.client.update(
+                            sid,
+                            json!({"sessionUpdate": "tool_call", "toolCallId": id, "kind": "think",
+                                "status": "in_progress", "title": "Waiting for the sub-agents"}),
+                        );
+                        card = Some(id);
+                    }
+                })
+                .await;
+            if let Some(id) = card {
+                self.client.update(
+                    sid,
+                    json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed"}),
+                );
+            }
+            let Some(report) = report else { break };
+            if cancel.is_cancelled() {
+                chat.keep_hidden(&report).await.map_err(internal)?;
+                continue;
+            }
+            // La réponse au rapport est un autre paragraphe que ce qui précède.
+            self.client.update(
+                sid,
+                json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "\n\n"}}),
+            );
+            *result = chat
+                .follow(&report, cancel.clone(), &mut |ev| self.show(sid, s, &ev))
+                .await
+                .map_err(internal)?;
+        }
+        Ok(())
+    }
+
     /// Un événement du tour, montré à l'éditeur.
     fn show(&self, sid: &str, s: &AcpSession, ev: &AgentEvent) {
         let mut shown = false;
-        match ev {
-            AgentEvent::ToolStart { tool_id, name, .. } => {
-                self.client.started(sid, tool_id, name);
+        if let AgentEvent::ToolComplete {
+            tool_id,
+            name,
+            result,
+            ..
+        } = ev
+        {
+            shown = self.client.ended(sid, tool_id);
+            if let Some(plan) = (name == "todo_list").then(|| plan_of(result)).flatten() {
+                self.client.update(sid, plan);
             }
-            AgentEvent::ToolComplete {
-                tool_id,
-                name,
-                result,
-                ..
-            } => {
-                shown = self.client.ended(sid, tool_id);
-                if let Some(plan) = (name == "todo_list").then(|| plan_of(result)).flatten() {
-                    self.client.update(sid, plan);
-                }
-            }
-            _ => {}
         }
         if let Some(u) = update_for(ev, s.folder.as_deref(), shown) {
             self.client.update(sid, u);
+        }
+        // Après l'annonce : une carte ou une question qui attend l'appel s'affiche sous lui.
+        if let AgentEvent::ToolStart { tool_id, name, .. } = ev {
+            self.client.started(sid, tool_id, name);
         }
     }
 
@@ -752,6 +859,9 @@ pub async fn serve(
     }
     layer.interaction.set_front(client.clone());
     let out = client.out().clone();
+    let subagents = Arc::new(subagents::Subagents::default());
+    subagents.attach(layer, client.clone());
+    client.set_timeout(layer.interaction.approval_timeout());
     let acp = Arc::new(Acp {
         engine,
         term,
@@ -759,6 +869,7 @@ pub async fn serve(
         err: err.clone(),
         opts,
         sessions: Mutex::default(),
+        subagents,
     });
     let mut lines = input.lines();
     let mut tasks = tokio::task::JoinSet::new();

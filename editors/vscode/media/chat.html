@@ -9,6 +9,7 @@
   </head>
   <body>
     <main id="feed" aria-live="polite" tabindex="-1"></main>
+    <div id="working" role="status" hidden><span class="dot" aria-hidden="true"></span>Neo is working</div>
     <form id="composer">
       <div id="slash" role="listbox" aria-label="Commands" hidden></div>
       <div id="pieces"></div>
@@ -16,7 +17,7 @@
       <div id="bar">
         <span id="choices"></span>
         <span id="usage"></span>
-        <button id="go" type="submit">Send</button>
+        <button id="go" type="submit" title="Send (Enter)">Send</button>
       </div>
     </form>
     <script nonce="{{nonce}}" src="{{markdown}}"></script>

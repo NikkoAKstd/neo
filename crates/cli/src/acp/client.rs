@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -43,7 +43,10 @@ struct Call {
 pub struct Client {
     out: Sink,
     pub(super) pending: Pending,
-    timeout: Duration,
+    /// How long a card waits for its answer, in milliseconds (`tools.approval_timeout_s`).
+    timeout_ms: AtomicU64,
+    /// The editor takes free and multiple choice questions (`_neo/ask`).
+    asks: AtomicBool,
     disk: Disk,
     reads: AtomicBool,
     writes: AtomicBool,
@@ -76,7 +79,8 @@ impl Client {
         Arc::new(Client {
             out,
             pending: Pending::default(),
-            timeout: PERMISSION_TIMEOUT,
+            timeout_ms: AtomicU64::new(PERMISSION_TIMEOUT.as_millis() as u64),
+            asks: AtomicBool::new(false),
             disk,
             reads: AtomicBool::new(false),
             writes: AtomicBool::new(false),
@@ -85,6 +89,15 @@ impl Client {
             accept_edits: Mutex::default(),
             local: OnceLock::new(),
         })
+    }
+
+    fn timeout(&self) -> Duration {
+        Duration::from_millis(self.timeout_ms.load(Ordering::Relaxed))
+    }
+
+    pub(super) fn set_timeout(&self, d: Duration) {
+        let ms = u64::try_from(d.as_millis()).unwrap_or(u64::MAX).max(1);
+        self.timeout_ms.store(ms, Ordering::Relaxed);
     }
 
     pub(super) fn out(&self) -> &Sink {
@@ -98,6 +111,8 @@ impl Client {
             .store(on(&caps["fs"]["readTextFile"]), Ordering::Relaxed);
         self.writes
             .store(on(&caps["fs"]["writeTextFile"]), Ordering::Relaxed);
+        self.asks
+            .store(on(&caps["_meta"]["neo"]["ask"]), Ordering::Relaxed);
         self.terminals
             .store(on(&caps["terminal"]), Ordering::Relaxed);
     }
@@ -191,7 +206,7 @@ impl Client {
         let params = json!({"sessionId": session, "toolCall": call, "options": options});
         let method = "session/request_permission";
         let r = self
-            .request("perm-", method, params, self.timeout, cancel)
+            .request("perm-", method, params, self.timeout(), cancel)
             .await
             .ok()?;
         let o = &r["outcome"];
@@ -215,6 +230,29 @@ impl Client {
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
+    }
+}
+
+impl Client {
+    /// A question of neo's own kind (`_neo/ask`): free text, several choices or one.
+    async fn ask(
+        &self,
+        session: &str,
+        q: &Question,
+        cancel: &CancellationToken,
+    ) -> Result<String, String> {
+        let params = json!({"sessionId": session, "question": q.question, "choices": q.choices,
+            "multiSelect": q.multi_select});
+        let r = self
+            .request("ask-", "_neo/ask", params, self.timeout(), cancel)
+            .await
+            .map_err(|_| "the user did not answer")?;
+        r["answer"]
+            .as_str()
+            .map(str::trim)
+            .filter(|a| !a.is_empty())
+            .map(|a| truncate(a, 4000))
+            .ok_or_else(|| "the user did not answer".to_owned())
     }
 }
 
@@ -300,7 +338,14 @@ impl TurnInteraction for Client {
         cancel: &CancellationToken,
     ) -> Result<Vec<String>, String> {
         let mut answers = Vec::with_capacity(questions.len());
+        if self.asks.load(Ordering::Relaxed) {
+            let _ = self.call_for(session, "clarify").await;
+        }
         for q in &questions {
+            if self.asks.load(Ordering::Relaxed) {
+                answers.push(self.ask(session, q, cancel).await?);
+                continue;
+            }
             if q.choices.is_empty() || q.multi_select {
                 return Err(
                     "the editor can only answer questions that offer a single choice: ask this one \

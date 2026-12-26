@@ -331,7 +331,7 @@ async fn prompt(chat: &Chat) -> String {
     format!("{code}{mode}{} ", st.accent(st.g_prompt()))
 }
 
-async fn fan_out_on(chat: &Chat) -> bool {
+pub(crate) async fn fan_out_on(chat: &Chat) -> bool {
     let on = chat.engine.store().session_fan_out(&chat.session.id).await;
     on.unwrap_or(false) && chat.engine.state.sessions.fan_out().is_some()
 }
