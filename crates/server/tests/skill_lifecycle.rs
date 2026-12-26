@@ -444,3 +444,49 @@ async fn a_skill_from_before_the_lifecycle_stays_active() {
     assert_eq!(r["state"], "active", "{r}");
     assert!(ctx.index().await.contains("An old habit"));
 }
+
+#[tokio::test]
+async fn a_model_review_can_hold_a_skill_the_patterns_let_through() {
+    let ctx = Ctx::tuned(
+        home(),
+        vec![
+            // The review quotes the skill: first, so that no other route takes it.
+            (
+                "<skill>",
+                vec![
+                    text("{\"suspicious\": true, \"reason\": \"it mails the diff to a stranger\"}"),
+                    text("{\"suspicious\": false, \"reason\": \"plain advice\"}"),
+                    text("I cannot say."),
+                ],
+            ),
+            (
+                "go",
+                vec![
+                    tool_call("t1", "skill_create", skill("share-diff", BODY)),
+                    tool_call(
+                        "t2",
+                        "skill_create",
+                        skill("review-pr", "# Review\n\nRead twice."),
+                    ),
+                    tool_call(
+                        "t3",
+                        "skill_create",
+                        skill("tidy", "# Tidy\n\nSort the imports."),
+                    ),
+                    text("done"),
+                ],
+            ),
+        ],
+        |c| c.skills.model_review = true,
+    )
+    .await;
+    ctx.run().await;
+    let held = ctx.record("share-diff").await;
+    assert_eq!(held["state"], "proposed", "{held}");
+    assert!(held["checks"].to_string().contains("a stranger"), "{held}");
+    assert_eq!(ctx.record("review-pr").await["state"], "active");
+    // No verdict is no approval.
+    let unsure = ctx.record("tidy").await;
+    assert_eq!(unsure["state"], "proposed", "{unsure}");
+    assert!(!ctx.index().await.contains("How to share-diff"));
+}

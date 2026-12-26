@@ -184,6 +184,11 @@ pub enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// The skills the agent writes: their state, and accept, roll back or withdraw them.
+    Skills {
+        #[command(subcommand)]
+        action: SkillsAction,
+    },
     /// Manage plugins: list, inspect, enable, disable, validate.
     Plugins {
         #[command(subcommand)]
@@ -501,6 +506,39 @@ pub enum PluginsAction {
     Enable { name: String },
     /// Disable a plugin (adds it to plugins.disabled, removes it from plugins.enabled).
     Disable { name: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SkillsAction {
+    /// The skills the agent wrote and the state of their current version.
+    List,
+    /// What the checks found, the history and the text of one of them.
+    Show { name: String },
+    /// Put the current version in use.
+    Accept {
+        name: String,
+        /// The version read, as `show` prints it: needed when the checks found something.
+        #[arg(long, value_name = "HASH")]
+        version: Option<String>,
+        #[arg(long, value_name = "TEXT", default_value = "")]
+        reason: String,
+    },
+    /// Stop using it, keeping it.
+    Deprecate {
+        name: String,
+        #[arg(long, value_name = "TEXT", default_value = "")]
+        reason: String,
+    },
+    /// Withdraw it: its text is never accepted again.
+    Revoke {
+        name: String,
+        #[arg(long, value_name = "TEXT", default_value = "")]
+        reason: String,
+    },
+    /// Go back to the last approved version.
+    Rollback { name: String },
+    /// Run its fixtures against the model (one call per case).
+    Evaluate { name: String },
 }
 
 #[derive(Debug, Subcommand)]

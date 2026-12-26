@@ -631,6 +631,7 @@ Un sous-agent **interrompu** (redémarrage du serveur compris), **en échec** ou
 | `index_max_bytes` | `u32` | `8192` | Budget index skills dans le prompt (1024..32768) |
 | `locked` | `[String]` | `[]` | Skills que l'interface ne peut pas supprimer |
 | `require_evaluation` | `bool` | `false` | Un skill écrit ou modifié par l'agent n'est servi qu'après la réussite de ses [cas d'essai](skills.md#les-cas-dessai) |
+| `model_review` | `bool` | `false` | Un modèle sans outil relit chaque version où les contrôles ne trouvent rien, et peut la retenir pour vous ([skills](skills.md#la-vie-dun-skill-de-lagent)) |
 
 Les skills sont dans `skills/` du dossier de données (non réglable). Création par l'agent, hub et tri automatique : voir l'[exemple complet](../examples/config.example.yaml).
 

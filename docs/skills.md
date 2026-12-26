@@ -111,7 +111,19 @@ cases:
 
 **Evaluate** sends each prompt to the model of the routing's `skills` slot, with the skill and **no tool**, then compares the answer with the lists. The comparison is deterministic; the model's answer is not, so keep the expected words few and stable. With `skills.require_evaluation: true`, no version becomes active before a passing evaluation.
 
-The checks are patterns and word comparisons: they catch the obvious, not two skills that contradict each other in different words, nor a harmful instruction phrased carefully. Read what you accept.
+The checks are patterns and word comparisons: they catch the obvious, not two skills that contradict each other in different words, nor a harmful instruction phrased carefully.
+
+**Model review (optional).** With `skills.model_review: true`, a model (the `skills` slot, **no tool**) also reads each version the patterns find nothing in, and can hold it, with its reason shown as a finding. It can only hold, never accept: a review that fails, gives no verdict, or has no model to make it holds too. One call per version. A model can be fooled by the text it reads: still read what you accept.
+
+**In a terminal**, on the machine that holds the data, with the same rules:
+
+```
+neo skills list
+neo skills show <name>                       # findings, history, text
+neo skills accept <name> [--version <hash>]  # --version when the checks found something
+neo skills deprecate <name>    neo skills revoke <name>
+neo skills rollback <name>     neo skills evaluate <name>
+```
 
 Clients of the REST API: `GET /api/skills/lifecycle`, `GET /api/skills/lifecycle/detail?name=`, `POST /api/skills/lifecycle/{decide,evaluate,rollback}`.
 

@@ -12,6 +12,7 @@ use neo_store::{
 use crate::acp::install;
 use crate::args::{
     AcpAction, AcpArgs, AcpTools, ChatArgs, Cli, Command, ConfigAction, McpAction, SessionsAction,
+    SkillsAction,
 };
 use neo_tools::local::{disk::Disk, Local};
 use tokio_util::sync::CancellationToken;
@@ -132,6 +133,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             Ok(0)
         }
         Some(Command::Agents { action }) => agents(&home_dir()?, action, out),
+        Some(Command::Skills { action }) => skills(action, term, out).await,
         Some(Command::Update {
             check,
             tag,
@@ -224,6 +226,37 @@ async fn acp(args: AcpArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Re
 }
 
 /// `neo agents` : les agents personnalisés et ce qui empêche d'en lire d'autres.
+async fn skills(action: SkillsAction, term: Arc<dyn Terminal>, out: Sink) -> Result<u8> {
+    use neo_extensions::skills::lifecycle::State;
+    let home = home_dir()?;
+    match action {
+        SkillsAction::List => crate::skills::list(&home, &out).await,
+        SkillsAction::Show { name } => crate::skills::show(&home, &name, &out).await,
+        SkillsAction::Accept {
+            name,
+            version,
+            reason,
+        } => {
+            let version = version.as_deref();
+            crate::skills::decide(&home, &name, State::Active, version, &reason, &out).await
+        }
+        SkillsAction::Deprecate { name, reason } => {
+            crate::skills::decide(&home, &name, State::Deprecated, None, &reason, &out).await
+        }
+        SkillsAction::Revoke { name, reason } => {
+            crate::skills::decide(&home, &name, State::Revoked, None, &reason, &out).await
+        }
+        SkillsAction::Rollback { name } => crate::skills::rollback(&home, &name, &out).await,
+        SkillsAction::Evaluate { name } => {
+            let (engine, _) = Engine::open(&home, term).await?;
+            let engine = Arc::new(engine);
+            let code = crate::skills::evaluate(engine.clone(), &home, &name, &out).await;
+            engine.shutdown().await;
+            code
+        }
+    }
+}
+
 pub(crate) fn agents(
     home: &std::path::Path,
     action: Option<crate::args::AgentsAction>,

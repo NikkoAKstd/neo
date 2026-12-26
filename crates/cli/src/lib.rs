@@ -36,6 +36,7 @@ pub mod remote;
 pub mod render;
 pub mod repl;
 pub mod setup;
+pub mod skills;
 pub mod status;
 pub mod stream_in;
 pub mod studio;

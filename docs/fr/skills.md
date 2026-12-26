@@ -111,7 +111,19 @@ cases:
 
 **Évaluer** envoie chaque demande au modèle du créneau `skills` du routage, avec le skill et **aucun outil**, puis compare la réponse aux listes. La comparaison est déterministe ; la réponse du modèle ne l'est pas : attendez peu de mots, et des mots stables. Avec `skills.require_evaluation: true`, aucune version ne devient active sans une évaluation réussie.
 
-Les contrôles sont des motifs et des comparaisons de mots : ils attrapent l'évident, pas deux skills qui se contredisent avec d'autres mots, ni une consigne nuisible tournée avec soin. Lisez ce que vous acceptez.
+Les contrôles sont des motifs et des comparaisons de mots : ils attrapent l'évident, pas deux skills qui se contredisent avec d'autres mots, ni une consigne nuisible tournée avec soin.
+
+**Relecture par un modèle (facultative).** Avec `skills.model_review: true`, un modèle (le créneau `skills`, **sans aucun outil**) relit aussi chaque version où les motifs ne trouvent rien, et peut la retenir : sa raison s'affiche comme un constat. Il peut seulement retenir, jamais accepter : une relecture qui échoue, ne rend pas de verdict ou n'a pas de modèle retient aussi. Un appel par version. Un modèle peut se laisser tromper par le texte qu'il lit : lisez quand même ce que vous acceptez.
+
+**En terminal**, sur la machine qui porte les données, avec les mêmes règles :
+
+```
+neo skills list
+neo skills show <nom>                         # constats, historique, texte
+neo skills accept <nom> [--version <hash>]    # --version quand les contrôles ont trouvé quelque chose
+neo skills deprecate <nom>     neo skills revoke <nom>
+neo skills rollback <nom>      neo skills evaluate <nom>
+```
 
 Clients de l'API REST : `GET /api/skills/lifecycle`, `GET /api/skills/lifecycle/detail?name=`, `POST /api/skills/lifecycle/{decide,evaluate,rollback}`.
 

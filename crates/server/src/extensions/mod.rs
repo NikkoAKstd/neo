@@ -176,7 +176,8 @@ impl Extensions {
                 root.join("skills"),
                 config.skills.agent_created_enabled,
                 config.skills.require_evaluation,
-            ),
+            )
+            .with_model_review(config.skills.model_review),
             store,
             skills_enabled: config.skills.enabled,
             agent_create: config.skills.agent_create,

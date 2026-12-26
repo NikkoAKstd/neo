@@ -427,6 +427,13 @@ impl AppState {
             let _ = sessions.code.set(c);
         }
         let _ = sessions.skill_agent.set(agent.clone());
+        if let Some(ext) = &sessions.extensions {
+            ext.lifecycle()
+                .set_reviewer(Arc::new(crate::skill_lifecycle::ModelReviewer {
+                    layer: Arc::downgrade(&sessions),
+                    default_model: config.default_model.clone(),
+                }));
+        }
         // The background reviews. Always built (an interval of 0 only turns the AUTOMATIC trigger
         // off: a person can still ask for one with `session.learn`); each checks its own gates.
         let _ = sessions
