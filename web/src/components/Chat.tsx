@@ -280,25 +280,25 @@ function AnswerActions({ text, step, onBranch, pinned, onPin, onRegenerate }: { 
         }}
       >
         <Icon name={copied ? "check" : "copy"} size={14} />
-        {copied ? tr("Copié") : tr("Copier")}
+        <span className="act-txt">{copied ? tr("Copié") : tr("Copier")}</span>
       </button>
       <SpeakButton text={text} />
       {onRegenerate && (
         <button type="button" className="msg-act" title={tr("Refaire la réponse : l'échange est retiré puis votre message est renvoyé")} onClick={onRegenerate}>
           <Icon name="refresh" size={14} />
-          {tr("Régénérer")}
+          <span className="act-txt">{tr("Régénérer")}</span>
         </button>
       )}
       {onPin && (
         <button type="button" className={`msg-act${pinned ? " on" : ""}`} aria-pressed={pinned} onClick={onPin} title={tr("Garder ce message sous la main")}>
           <Icon name="pin" size={14} />
-          {pinned ? tr("Épinglé") : tr("Épingler")}
+          <span className="act-txt">{pinned ? tr("Épinglé") : tr("Épingler")}</span>
         </button>
       )}
       {onBranch && (
         <button type="button" className="msg-act" title={tr("Nouvelle conversation qui garde l'échange jusqu'à cette réponse")} onClick={onBranch}>
           <Icon name="git" size={14} />
-          {tr("Reprendre d'ici")}
+          <span className="act-txt">{tr("Reprendre d'ici")}</span>
         </button>
       )}
     </div>

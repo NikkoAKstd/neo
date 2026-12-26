@@ -86,8 +86,8 @@ function Git({ path }: { path: string }) {
     <div className="panel form">
       {dialogs}
       <div className="git-head">
-        <b className="git-branch"><Icon name="git" size={15} /> {s.branch ?? tr("(détachée)")}</b>{" "}
-        {branches.some((b) => !b.isRemote) && (
+        <Icon name="git" size={15} />
+        {branches.some((b) => !b.isRemote) ? (
           <select
             className="input git-switch"
             aria-label={tr("Changer de branche")}
@@ -104,7 +104,9 @@ function Git({ path }: { path: string }) {
               </option>
             ))}
           </select>
-        )}{" "}
+        ) : (
+          <b className="git-branch">{s.branch ?? tr("(détachée)")}</b>
+        )}
         <span className="muted small">
           {s.ahead ? `↑${s.ahead} ` : ""}
           {s.behind ? `↓${s.behind} ` : ""}· {tr("{0} fichier(s)", s.changed)} · +{s.added} −{s.removed}
@@ -141,7 +143,7 @@ function Git({ path }: { path: string }) {
       )}
       <ul className="rows" hidden={scope === "branch"}>
         {s.files.map((f) => (
-          <li key={f.path}>
+          <li key={f.path} className="git-file">
             <button
               className="row-main"
               onClick={() =>

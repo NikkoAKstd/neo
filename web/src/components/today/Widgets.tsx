@@ -2,7 +2,7 @@
 
 import { askConfirm } from "../Dialogs";
 import { TAB_GONE_EVENT } from "@/lib/sessionTabs";
-import { tr } from "@/lib/i18n";
+import { tr, trn } from "@/lib/i18n";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
@@ -87,7 +87,7 @@ function NowBody() {
         {sys.data && (
           <li className="muted">
             <span>
-              {sys.data.connections}{" "}{tr("connexion")}{sys.data.connections > 1 ? "s" : ""} · {sys.data.mcp_live}{" "}{tr("serveur")}{sys.data.mcp_live > 1 ? "s" : ""}{" "}{tr("MCP actif")}{sys.data.mcp_live > 1 ? "s" : ""}
+              {trn(sys.data.connections, "{0} connexion", "{0} connexions")} · {trn(sys.data.mcp_live, "{0} serveur MCP actif", "{0} serveurs MCP actifs")}
             </span>
           </li>
         )}

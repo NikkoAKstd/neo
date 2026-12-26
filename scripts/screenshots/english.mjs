@@ -50,6 +50,8 @@ const DEMO = {
   "Corriger le test instable": "Fix the flaky test",
   "Publier la version 0.22": "Release version 0.22",
   "#revue": "#review",
+  "revue": "review",
+  "Bonjour, que sais-tu faire ?": "Hello, what can you do?",
   "Rapport hebdomadaire": "Weekly report",
   "Sauvegarde de la base": "Database backup",
   "Alerte de production": "Production alert",
@@ -96,7 +98,7 @@ const DEMO = {
 };
 
 /** Ces textes ne se remplacent que seuls dans leur ligne : ce sont aussi des bouts de mots. */
-const WHOLE = new Set(["L'", "La ", ", dans ", "429", "course", "Rôle", "le REPL "]);
+const WHOLE = new Set(["revue", "L'", "La ", ", dans ", "429", "course", "Rôle", "le REPL "]);
 const FRENCH = /[àâçéèêëîïôùûœ«»]|\b(?:le|les|des|du|une|est|pour|avec|dans)\b/i;
 
 /** Traduit les données de démonstration affichées par la page ; rend les textes encore en français. */
@@ -108,8 +110,11 @@ export function translateDemo(page) {
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
       if (!n.data.trim() || ["SCRIPT", "STYLE"].includes(n.parentElement?.tagName)) continue;
-      if (demo[n.data] !== undefined) n.data = demo[n.data];
-      else for (const [fr, en] of pairs) if (!only.has(fr) && n.data.includes(fr)) n.data = n.data.replaceAll(fr, en);
+      // L'interface pose des espaces insécables devant « : ; ! ? » : la table, elle, est écrite avec des espaces ordinaires.
+      const said = n.data.replaceAll("\u00a0", " ");
+      let to = demo[said] ?? said;
+      if (to === said) for (const [fr, en] of pairs) if (!only.has(fr) && to.includes(fr)) to = to.replaceAll(fr, en);
+      if (to !== said) n.data = to;
       const box = n.parentElement.getBoundingClientRect();
       if (new RegExp(french, "i").test(n.data) && n.parentElement.checkVisibility() && box.width && box.height && box.top < innerHeight && box.bottom > 0) left.push(n.data.trim().slice(0, 80));
     }

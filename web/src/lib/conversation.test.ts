@@ -234,7 +234,7 @@ describe("isCronReport", () => {
 describe("learnSummary", () => {
   it("says what the review wrote, or why it did nothing", async () => {
     const { learnSummary } = await import("./conversation");
-    expect(learnSummary({ remembered: ["user: a", "user: b"], skills: [{ name: "deploy" }] })).toBe("2 notes ajoutées à la mémoire ; skill créé : deploy");
+    expect(learnSummary({ remembered: ["user: a", "user: b"], skills: [{ name: "deploy" }] })).toBe("2 notes ajoutées à la mémoire\u00a0; skill créé\u00a0: deploy");
     expect(learnSummary({})).toContain("Rien de nouveau");
     expect(learnSummary({ notes: ["memory: memory is off"] })).toContain("memory is off");
   });
@@ -278,7 +278,7 @@ describe("routing (auto)", () => {
 describe("providerErrorText 400 et 401", () => {
   it("garde la raison du fournisseur, dans la langue de l'interface", async () => {
     const { providerErrorText } = await import("./conversation");
-    expect(providerErrorText("the provider rejected the request (HTTP 400): bad tool")).toBe("Le fournisseur a refusé la requête (HTTP 400) : bad tool");
-    expect(providerErrorText("the provider rejected the credentials (HTTP 401): bad key")).toBe("Le fournisseur a rejeté la clé d'API (HTTP 401) : bad key");
+    expect(providerErrorText("the provider rejected the request (HTTP 400): bad tool")).toBe("Le fournisseur a refusé la requête (HTTP 400)\u00a0: bad tool");
+    expect(providerErrorText("the provider rejected the credentials (HTTP 401): bad key")).toBe("Le fournisseur a rejeté la clé d'API (HTTP 401)\u00a0: bad key");
   });
 });

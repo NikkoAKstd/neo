@@ -100,7 +100,7 @@ export function ModelEdit({ d, onDone, onCancel }: { d: ModelDetail; onDone: (na
           </div>
         ))}
       </div>
-      <div className="row">
+      <div className="card-actions">
         <button type="submit" className="btn primary" disabled={busy}>
           {busy ? tr("Enregistrement…") : tr("Enregistrer")}
         </button>

@@ -506,7 +506,7 @@ export function Kanban() {
           </button>
           <div className="seg" role="group" aria-label={tr("Affichage")}>
             {MODES.map((m) => (
-              <button key={m.id} className={`btn${mode === m.id ? " on" : ""}`} aria-pressed={mode === m.id} onClick={() => chooseMode(m.id)}>
+              <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => chooseMode(m.id)}>
                 {m.label}
               </button>
             ))}

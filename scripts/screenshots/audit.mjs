@@ -3,7 +3,11 @@
 //   node audit.mjs --only /artifacts/,/settings/   quelques pages
 //   node audit.mjs --mode mobile                   un seul format (mobile ou bureau)
 //   node audit.mjs --json out.json                 le rapport complet
-// Cinq contrôles par page :
+//   node audit.mjs --sizes 360x740,768x1024,1920x1080   d'autres écrans (moins de 700 px de large : un téléphone)
+//   node audit.mjs --theme light                   le thème clair
+//   node audit.mjs --shots dossier                 une image de chaque écran, pour les regarder
+//   node audit.mjs --menus                         ouvre aussi chaque menu, liste et explication des pages
+// Six contrôles par page :
 //   1. débordement horizontal (téléphone) : la page défile de côté, ou un contrôle sort de l'écran ;
 //   2. cibles tactiles : au doigt, moins de 44 px de haut ou 36 px de large (zone de toucher élargie comprise) ;
 //      à la souris, moins de 24 × 24 px (WCAG 2.2, 2.5.8) ;
@@ -11,12 +15,16 @@
 //   3. axe-core (WCAG 2.1 A/AA) : noms manquants, contrastes, rôles… ;
 //   4. espacement : un bloc encadré (bordure, fond, cellule de tableau) dont le contenu touche le bord ;
 //   5. densité : un texte d'interface de plus de 80 signes affiché d'office (l'explication va derrière un bouton « i »,
-//      composant `Info` ; le contenu des personnes et de l'agent n'est pas concerné, la page Aide non plus).
+//      composant `Info` ; le contenu des personnes et de l'agent n'est pas concerné, la page Aide non plus) ;
+//   6. mise en page (audit-layout.mjs) : superpositions, textes coupés, alignements, menus et fenêtres hors de l'écran.
 // Sort avec un code ≠ 0 s'il reste une violation (utilisable en CI).
 
 import { createRequire } from "node:module";
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { codeStack, startStack } from "./capture.mjs";
+import { layout } from "./audit-layout.mjs";
 import { connect } from "./client.mjs";
 import { seed, seedCode } from "./seed.mjs";
 import { fakeArtifacts } from "./artifacts-demo.mjs";
@@ -73,6 +81,8 @@ function probe({ mobile }) {
     const [w, h] = [r.width + grow("left", "right"), r.height + grow("top", "bottom")];
     if (!labelled && !inline && (w < minW - 0.5 || h < minH - 0.5)) out.small.push(`${sel(el)} ${Math.round(r.width)}×${Math.round(r.height)} [${(el.parentElement?.textContent || "").trim().slice(0, 40)}]`);
   }
+  // La page entière ne défile jamais : chaque écran défile chez lui, sinon la barre du bas bouge avec le contenu.
+  if (document.querySelector(".shell")) { const d = document.scrollingElement; const over = Math.max(d.scrollHeight, document.body.scrollHeight) - innerHeight; if (over > 1) out.pageOver = over; }
   out.tiny = [];
   if (mobile) {
     const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -101,6 +111,8 @@ function probe({ mobile }) {
     const bw = (k) => (parseFloat(cs[`border${k}Width`]) > 0 && alpha(cs[`border${k}Color`]) > 0.05 ? parseFloat(cs[`border${k}Width`]) : 0);
     const cell = el.matches("td,th");
     const boxed = cell ? bw("Bottom") > 0 || bw("Top") > 0 : bw("Top") + bw("Bottom") + bw("Left") + bw("Right") > 0 || alpha(cs.backgroundColor) > 0.05;
+    // Un tableau posé dans un panneau s'aligne sur son titre : ses cellules du bord n'ont pas de retrait.
+    if (cell && el.closest(".tbl-wrap") && (el.matches(":first-child") || el.matches(":last-child"))) continue;
     if (!boxed || cs.overflowX === "auto" || cs.overflowX === "scroll") continue;
     const r = el.getBoundingClientRect();
     if (r.height < 16 || r.width < 24) continue;
@@ -163,7 +175,7 @@ function probe({ mobile }) {
 /** Des écrans qui n'existent qu'après une action : on y passe aussi, avec les mêmes contrôles. */
 const SETTINGS_TABS = ["Modèles", "Agents", "Compétences", "MCP", "Plugins", "Configuration", "Système", "Organisation", "Apparence", "Analytique"];
 const STATES = [
-  { id: "usage sur 90 jours (90 barres)", path: "/today/", steps: async (page) => { await page.waitForSelector(".bars"); await page.evaluate(() => { const b = document.querySelector(".bars"); const c = b.firstElementChild; for (let i = 0; i < 89; i++) b.append(c.cloneNode(true)); }); } },
+  { id: "usage sur 90 jours", path: "/today/", steps: async (page) => { await page.waitForSelector(".bars"); const panel = page.locator(".today-panel", { has: page.locator(".bars") }).first(); await panel.getByRole("button", { name: "90 j" }).or(panel.getByRole("radio", { name: "90 j" })).or(panel.getByRole("tab", { name: "90 j" })).first().click(); await page.waitForSelector(".bars.dense"); await panel.scrollIntoViewIfNeeded(); } },
   { id: "artefact ouvert", path: "/artifacts/?id=art_5f1c2a9e0b7d4c31", steps: async (page) => page.waitForSelector(".art-toolbar") },
   { id: "artefact : menu d'actions", path: "/artifacts/?id=art_9a03be4471c2d8e5", steps: async (page) => { await page.getByRole("button", { name: "Actions de l'artefact" }).click(); await page.waitForSelector("[role=menu]"); } },
   { id: "artefacts : sélection", path: "/artifacts/", steps: async (page) => { await page.getByRole("button", { name: "Sélectionner" }).click(); await page.getByLabel("Tout sélectionner").check(); } },
@@ -173,8 +185,8 @@ const STATES = [
   { id: "Kanban : outils du tableau, données riches", path: "/kanban/", before: fakeKanbanExtras, steps: async (page) => { await page.getByRole("button", { name: "Outils", exact: true }).click(); await page.waitForSelector("text=Bloquée depuis 3 jours"); await page.getByText("Descriptions des agents").click(); await page.waitForTimeout(500); } },
   { id: "Kanban : fiche d'une tâche, journal, pièces jointes, estimation", path: "/kanban/", before: fakeKanbanExtras, steps: async (page) => { await page.waitForSelector("text=Relire la PR sur le verrou"); await page.getByText("Relire la PR sur le verrou").first().click(); await page.waitForSelector("text=Estimer"); await page.getByRole("button", { name: "Estimer" }).click(); await page.waitForSelector("text=Trois fichiers"); const j = page.getByRole("button", { name: /journal/i }); if (await j.count()) await j.first().click(); await page.waitForSelector("text=cahier-des-charges"); } },
   { id: "Kanban : fiche d'une tâche et ses outils", path: "/kanban/", steps: async (page) => { await page.waitForSelector("text=Relire la PR sur le verrou"); await page.getByText("Relire la PR sur le verrou").first().click(); await page.waitForSelector("text=Estimer"); await page.getByRole("button", { name: "Estimer" }).click().catch(() => undefined); } },
-  { id: "Fichiers : panneau Git", path: "/files/", before: fakeGitSkills, steps: async (page) => { await page.waitForSelector("text=feature/recherche"); await page.getByText(/Depuis la branche de base/).click(); await page.waitForSelector("text=docs/recherche.md"); } },
-  { id: "Fichiers : Git, non commité, diff ouvert, worktrees", path: "/files/", before: fakeGitSkills, steps: async (page) => { await page.waitForSelector("text=feature/recherche"); await page.getByRole("button", { name: /Dossiers de travail liés/ }).click().catch(() => page.getByText(/Dossiers de travail liés/).click()); await page.getByText("src/lib.rs").first().click(); await page.waitForTimeout(500); } },
+  { id: "Fichiers : panneau Git", path: "/files/", before: fakeGitSkills, steps: async (page) => { await page.waitForSelector(".git-head"); await page.getByText(/Depuis la branche de base/).click(); await page.waitForSelector("text=docs/recherche.md"); } },
+  { id: "Fichiers : Git, non commité, diff ouvert, worktrees", path: "/files/", before: fakeGitSkills, steps: async (page) => { await page.waitForSelector(".git-head"); await page.getByRole("button", { name: /Dossiers de travail liés/ }).click().catch(() => page.getByText(/Dossiers de travail liés/).click()); await page.getByText("src/lib.rs").first().click(); await page.waitForTimeout(500); } },
   { id: "Skills : diff ouvert et analyse", path: "/settings/", before: fakeGitSkills, steps: async (page) => { await page.getByRole("tab", { name: "Skills" }).click(); await page.waitForSelector("text=Voir le diff"); await page.getByText("Voir le diff").first().click(); await page.getByPlaceholder(/Rechercher un skill/).fill("pdf"); await page.getByRole("button", { name: "Chercher", exact: true }).click(); await page.waitForSelector("text=csv-clean"); await page.waitForTimeout(400); const b = page.getByRole("button", { name: /Analyser/ }); if (await b.count()) { await b.first().click(); await page.waitForTimeout(800); } } },
   { id: "Skills : propositions, mises à jour, analyse", path: "/settings/", before: fakeGitSkills, steps: async (page) => { await page.getByRole("tab", { name: "Skills" }).click(); await page.waitForSelector("text=Ajouter une étape de lecture des tests"); await page.getByRole("button", { name: /Chercher des mises à jour/ }).click(); await page.waitForSelector("text=pdf-tools"); } },
   { id: "Usage : budgets des providers", path: "/settings/", before: fakeBalances, steps: async (page) => { await page.getByRole("tab", { name: "Usage" }).click(); await page.waitForSelector("text=limite de cette clé"); } },
@@ -202,7 +214,10 @@ async function main() {
   const axeSrc = await readFile(require.resolve("axe-core/axe.min.js"), "utf8");
   const wantCode = !opt("only") || opt("only").includes("/code/");
   // Les deux serveurs démarrent et se remplissent en même temps.
-  const [stack, code] = await Promise.all([startStack(), wantCode ? codeStack() : null]);
+  // Chaque lancement a son dossier : deux audits (téléphone et ordinateur) peuvent tourner côte à côte.
+  const dir = await mkdtemp(path.join(os.tmpdir(), "neo-a-"));
+  await chmod(dir, 0o755); // le démon d'outils tourne sous un autre utilisateur
+  const [stack, code] = await Promise.all([startStack({ home: path.join(dir, "neo-demo") }), wantCode ? codeStack({ dir }) : null]);
   const report = [];
   try {
     const client = await connect(stack.origin, LOGIN);
@@ -214,27 +229,33 @@ async function main() {
       c.close();
     }
     const browser = await chromium.launch({ args: ["--no-sandbox"], executablePath: process.env.CHROMIUM_PATH || undefined });
-    for (const mobile of opt("mode") ? [opt("mode") === "mobile"] : [true, false]) {
+    const sizes = (opt("sizes") ?? (opt("mode") === "mobile" ? "390x844" : opt("mode") ? "1280x800" : "390x844,1280x800")).split(",").map((x) => x.split("x").map(Number));
+    const shots = opt("shots");
+    if (shots) await mkdir(shots, { recursive: true });
+    for (const [width, height] of sizes) {
+      const mobile = width < 700;
+      const mode = `${width}`;
       // Quatre pages à la fois : chacune est indépendante, et le rapport garde l'ordre des tâches.
       const jobs = [];
       const context = await browser.newContext({
-        viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+        viewport: { width, height },
         isMobile: mobile,
         hasTouch: mobile,
         locale: "fr-FR",
         extraHTTPHeaders: { "Tailscale-User-Login": LOGIN },
       });
-      await context.addInitScript(() => localStorage.setItem("neo.theme", "dark"));
+      await context.addInitScript((t) => localStorage.setItem("neo.theme", t), opt("theme") ?? "dark");
       // Le tableau de bord avec tous ses widgets (le défaut n'en montre que quelques-uns).
       await context.addInitScript(() => localStorage.setItem("neo.today.layout", JSON.stringify({ v: 1, widgets: ["now", "plan", "upcoming", "tasks", "metrics", "spend", "recent", "server", "feed"].map((t, i) => ({ id: `w${i + 1}`, type: t, size: 1, config: {} })) })));
       await fakeArtifacts()({ context });
       // --css "<règles>" : injecte du CSS pour vérifier que le contrôle attrape bien un défaut connu.
       if (opt("css")) await context.addInitScript((css) => document.addEventListener("DOMContentLoaded", () => { const st = document.createElement("style"); st.textContent = css; document.head.append(st); }), opt("css"));
       const record = async (page, id) => {
-        const found = await page.evaluate(probe, { mobile });
+        if (shots) await page.screenshot({ path: path.join(shots, `${mode} ${id.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "accueil"}.png`), animations: "disabled" });
+        const found = { ...(await page.evaluate(probe, { mobile })), ...(await page.evaluate(layout)) };
         await page.evaluate(axeSrc);
         const axe = await page.evaluate(() => axe.run({ include: [["body"]], exclude: [["[role=menu]"], [".pal-back"], [".info-pop"]] }, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] }, resultTypes: ["violations"] }));
-        return { page: id, mode: mobile ? "mobile" : "bureau", ...found, axe: axe.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, count: v.nodes.length, first: v.nodes[0]?.target?.join(" "), html: v.nodes[0]?.html?.slice(0, 400), why: v.nodes[0]?.failureSummary?.slice(0, 300) })) };
+        return { page: id, mode, ...found, axe: axe.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, count: v.nodes.length, first: v.nodes[0]?.target?.join(" "), html: v.nodes[0]?.html?.slice(0, 400), why: v.nodes[0]?.failureSummary?.slice(0, 300) })) };
       };
       const open = async (path, before, origin = stack.origin) => {
         const page = await context.newPage();
@@ -245,6 +266,36 @@ async function main() {
         return page;
       };
       for (const path of pages.filter((x) => x !== "/code/")) jobs.push(async () => record(await open(path), path));
+      // Tout ce qui s'ouvre d'un clic : menus, listes, explications. La mise en page seulement, dans la même page.
+      if (args.includes("--menus")) {
+        const targets = pages.map((path) => ({ path, origin: path === "/code/" ? code?.origin : stack.origin })).filter((t) => t.origin);
+        const talk = data.sessions?.[0]?.stored;
+        if (!opt("only") && talk) targets.push({ path: `/?id=${talk}`, origin: stack.origin });
+        for (const t of targets) {
+          jobs.push(async () => {
+            const OPENERS = "[aria-haspopup]:visible, [aria-expanded=false]:visible, .info-btn:visible, summary:visible";
+            let page = await open(t.path, undefined, t.origin);
+            const n = Math.min(await page.locator(OPENERS).count(), 40);
+            const found = { page: `${t.path} › menus`, mode, pageScrollsSideways: false, offscreen: [], small: [], axe: [], covered: [], overlap: [], cut: [], misaligned: [], outside: [], floating: [] };
+            for (let i = 0; i < n; i++) {
+              const el = page.locator(OPENERS).nth(i);
+              const name = ((await el.getAttribute("aria-label", { timeout: 1000 }).catch(() => "")) || (await el.innerText({ timeout: 1000 }).catch(() => "")) || "").trim().replace(/\s+/g, " ").slice(0, 40);
+              const ok = await el.click({ timeout: 1500 }).then(() => true, () => false);
+              if (ok) {
+                await page.waitForTimeout(350);
+                if (shots) await page.screenshot({ path: path.join(shots, `${mode} ${t.path.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "accueil"} menu ${i} ${name.replace(/[^\p{L}\p{N}]+/gu, "-")}.png`), animations: "disabled" });
+                const l = await page.evaluate(layout);
+                for (const k of Object.keys(l)) for (const x of l[k]) if (!found[k].some((y) => y.endsWith(x))) found[k].push(`[${name || i}] ${x}`);
+              }
+              // Une page neuve à chaque fois : l'ouverture suivante ne dépend pas de la précédente.
+              await page.close();
+              if (i + 1 < n) page = await open(t.path, undefined, t.origin);
+            }
+            return found;
+          });
+          jobs.at(-1).title = `${t.path} › menus`;
+        }
+      }
       // Les onglets de Réglages, un par un, puis les états ci-dessus et une conversation.
       if (!opt("only")) {
         const sp = await open("/settings/");
@@ -287,7 +338,7 @@ async function main() {
           try {
             done[i] = await jobs[i]();
           } catch (e) {
-            done[i] = { page: jobs[i].title ?? `tâche ${i}`, mode: mobile ? "mobile" : "bureau", pageScrollsSideways: false, offscreen: [], small: [], axe: [{ id: "scénario", impact: "?", help: `le scénario a échoué : ${String(e.message).split("\n")[0]}`, count: 1, first: "" }] };
+            done[i] = { page: jobs[i].title ?? `tâche ${i}`, mode, pageScrollsSideways: false, offscreen: [], small: [], axe: [{ id: "scénario", impact: "?", help: `le scénario a échoué : ${String(e.message).split("\n")[0]}`, count: 1, first: "" }] };
           }
         }
       }));
@@ -297,11 +348,13 @@ async function main() {
     await browser.close();
   } finally {
     await Promise.all([stack.stop(), code?.stop()]);
+    await rm(dir, { recursive: true, force: true });
   }
   let bad = 0;
   for (const r of report) {
     const lines = [];
     if (r.pageScrollsSideways) lines.push(`  ↔ la page défile de côté (${r.scrollWidth} px pour ${r.vw})${r.wide?.length ? " : " + r.wide.join(" ; ") : ""}`);
+    if (r.pageOver) lines.push(`  ↕ la page entière défile de ${r.pageOver} px : un écran ne défile pas chez lui`);
     for (const o of r.offscreen.slice(0, 6)) lines.push(`  ⇥ hors écran : ${o}`);
     for (const o of r.small.slice(0, 6)) lines.push(`  ▫ cible trop petite : ${o}`);
     if (r.small.length > 6) lines.push(`  ▫ … et ${r.small.length - 6} autres cibles`);
@@ -313,6 +366,10 @@ async function main() {
     if ((r.cramped ?? []).length > 6) lines.push(`  ⬚ … et ${r.cramped.length - 6} autres`);
     for (const o of (r.wordy ?? []).slice(0, 12)) lines.push(`  ¶ trop de texte : ${o}`);
     if ((r.wordy ?? []).length > 12) lines.push(`  ¶ … et ${r.wordy.length - 12} autres textes`);
+    for (const [k, what] of [["covered", "recouvert"], ["overlap", "chevauchement"], ["cut", "coupé"], ["misaligned", "désaligné"], ["outside", "hors cadre"], ["floating", "hors écran"]]) {
+      for (const o of (r[k] ?? []).slice(0, 8)) lines.push(`  ◫ ${what} : ${o}`);
+      if ((r[k] ?? []).length > 8) lines.push(`  ◫ … et ${r[k].length - 8} autres (${what})`);
+    }
     for (const v of r.axe) lines.push(`  ♿ ${v.impact ?? "?"} ${v.id} ×${v.count} : ${v.help} — ${v.first}`);
     bad += lines.length;
     console.log(`${lines.length ? "✗" : "✓"} ${r.mode.padEnd(6)} ${r.page}`);
