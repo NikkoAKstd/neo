@@ -241,6 +241,7 @@ export function Today() {
           </div>
         </div>
         <div className="card-actions">
+          {!editing && <Link className="btn" href="/office/" data-tour="office"><Icon name="screen" size={15} />{" "}{tr("Le bureau")}</Link>}
           {editing && (
             <>
               <button type="button" className={`btn${adding ? " on" : ""}`} aria-expanded={adding} onClick={() => setAdding((a) => !a)}>

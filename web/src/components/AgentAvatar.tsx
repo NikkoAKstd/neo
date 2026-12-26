@@ -17,12 +17,8 @@ export function PixelFace({ spec, size = 20 }: { spec: AvatarSpec; size?: number
   );
 }
 
-/**
- * L'avatar d'un agent : son personnage en pixel art. `status` pose une pastille en bas à droite (`live` : un tour
- * est en cours ; `unread` : quelque chose à lire).
- */
-export function AgentAvatar({ name, size = 20, status }: { name?: string; displayName?: string; size?: number; status?: "live" | "unread" }) {
-  const agent = name || "default";
+/** Le personnage choisi pour un agent (le sien par défaut en attendant), relu quand on en change. */
+export function useAvatar(agent: string): AvatarSpec {
   const [spec, setSpec] = useState<AvatarSpec>(() => defaultSpec(agent));
   useEffect(() => {
     let off = false;
@@ -35,6 +31,16 @@ export function AgentAvatar({ name, size = 20, status }: { name?: string; displa
       window.removeEventListener(AVATAR_EVENT, on);
     };
   }, [agent]);
+  return spec;
+}
+
+/**
+ * L'avatar d'un agent : son personnage en pixel art. `status` pose une pastille en bas à droite (`live` : un tour
+ * est en cours ; `unread` : quelque chose à lire).
+ */
+export function AgentAvatar({ name, size = 20, status }: { name?: string; displayName?: string; size?: number; status?: "live" | "unread" }) {
+  const agent = name || "default";
+  const spec = useAvatar(agent);
   return (
     <span className="avatar" style={{ width: size, height: size }} aria-hidden="true">
       <PixelFace spec={spec} size={size} />

@@ -24,6 +24,7 @@ import { onItsPage, waitingElsewhere, waitingText, type LiveSession } from "@/li
 import { refreshLive, useLive, useWatched } from "@/lib/useLive";
 import { errorText } from "@/lib/rpc";
 import { useConversationUrl } from "@/lib/useConversationUrl";
+import { useOpenSession } from "@/lib/useOpenSession";
 import { doctorChecks, FEED_SEEN_EVENT, healthSummary, listFeed, stats } from "@/lib/settings";
 import { applyTheme, currentTheme, THEME_EVENT, type Theme } from "@/lib/theme";
 
@@ -57,7 +58,7 @@ export const MODES: Mode[] = [
 ];
 
 /** Destinations de la palette qui n'ont pas d'entrée propre dans le rail. */
-const EXTRA_LINKS: Array<{ href: string; label: string; icon: IconName }> = [];
+const EXTRA_LINKS: Array<{ href: string; label: string; icon: IconName }> = [{ href: "/office/", label: tr("Le bureau"), icon: "screen" }];
 
 const KEY = "neo.rail.collapsed";
 
@@ -451,25 +452,6 @@ function Rail() {
       </div>
     </nav>
   );
-}
-
-/** Ouvre une conversation depuis n'importe quelle page. */
-function useOpenSession(): (s: LiveSession) => void {
-  const conv = useConv();
-  const router = useRouter();
-  const path = usePathname() ?? "/";
-  return (s) => {
-    // La conversation d'Oracle a sa page (elle n'est pas dans la liste du chat).
-    if (s.source === "oracle") return router.push("/oracle/");
-    // Un membre de salon travaille dans une conversation cachée : on lui répond dans le salon.
-    if (s.room) {
-      const href = `/rooms/?id=${encodeURIComponent(s.room.id)}`;
-      router.push(href);
-      return announceNav(href);
-    }
-    if (conv.getState().storedId !== s.id) void conv.resume(s.id, s.title).catch((e) => conv.note(errorText(e), "error"));
-    if (path !== "/") router.push("/");
-  };
 }
 
 function Attention() {

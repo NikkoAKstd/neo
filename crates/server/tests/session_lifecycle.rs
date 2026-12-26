@@ -244,6 +244,9 @@ async fn delete_refuses_a_session_whose_turn_is_running() {
     assert_eq!(rows[0]["id"], rt);
     assert_eq!(rows[0]["status"], "running");
     assert_eq!(rows[0]["waiting_for"], json!(null));
+    assert_eq!(rows[0]["profile"], "default");
+    assert_eq!(rows[0]["tool"], json!(null), "it only writes");
+    assert_eq!(rows[0]["helpers"], 0);
 }
 
 #[tokio::test]

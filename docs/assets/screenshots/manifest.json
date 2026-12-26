@@ -386,6 +386,20 @@
       "theme": "dark",
       "viewport": "390x844"
     },
+    "web/office": {
+      "file": "web/office.png",
+      "title": "Le bureau : les agents dans leur siège à bord du vaisseau, branchés au travail, débranchés quand ils sont libres",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
+    },
+    "web/office-mobile": {
+      "file": "web/office-mobile.png",
+      "title": "Le bureau sur téléphone",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
     "web/today-en": {
       "file": "web/today-en.png",
       "title": "Today in English: the page is prerendered in the visitor's language (browser in English, or Settings › Appearance › Language)",

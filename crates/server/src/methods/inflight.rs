@@ -35,6 +35,8 @@ pub struct Inflight {
     publish_rx: Mutex<Option<mpsc::Receiver<Publish>>>,
     /// `srq` ids of the cards the user approved (newest last, bounded).
     approved: Mutex<Vec<String>>,
+    /// The tool that runs now, for the views that only show what an agent does.
+    tool: Mutex<Option<String>>,
 }
 
 /// Approved cards remembered per turn (more than the 12 rounds of a turn).
@@ -50,7 +52,16 @@ impl Inflight {
             publish_tx,
             publish_rx: Mutex::new(Some(rx)),
             approved: Mutex::new(Vec::new()),
+            tool: Mutex::new(None),
         }
+    }
+
+    pub(crate) fn set_tool(&self, name: Option<String>) {
+        *self.tool.lock().unwrap_or_else(|p| p.into_inner()) = name;
+    }
+
+    pub fn tool(&self) -> Option<String> {
+        self.tool.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     fn approved(&self) -> MutexGuard<'_, Vec<String>> {

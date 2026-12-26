@@ -907,6 +907,7 @@ async fn disconnect_during_card_then_resume_returns_it_and_the_turn_goes_on() {
     assert_eq!(row["session_key"], stored.as_str(), "{r}");
     assert_eq!(row["status"], "waiting");
     assert_eq!(row["waiting_for"], "approval");
+    assert_eq!(row["tool"], "shell_exec");
 
     send(
         &mut b,

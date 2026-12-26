@@ -36,7 +36,7 @@ L'interface web obtient son jeton par `POST /auth/web/session`, à partir de l'i
 | `session.undo` | C→S | Annuler dernier tour | `session_id` |
 | `session.control`, `session.control.read` | C→S | Objectifs et boucles d'hermes-agent. neo n'en a pas : toute action est refusée, l'état lu est vide | `session_id`, `action` |
 | `session.close`, `session.delete` | C→S | Fermer, supprimer une session | `session_id` |
-| `session.active_list`, `session.most_recent` | C→S | Sessions actives, dernière session | — |
+| `session.active_list`, `session.most_recent` | C→S | Sessions actives (avec l'agent, l'outil en cours et le nombre de sous-agents), dernière session | — |
 | `session.cwd.set` | C→S | Changer le dossier de travail | `session_id` |
 | `session.learn` | C→S | Tirer un skill ou une note de la session | `session_id` |
 | `rollback.list`, `rollback.diff`, `rollback.restore` | C→S | Instantanés de fichiers | `session_id` |
