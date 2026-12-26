@@ -7,12 +7,15 @@
 //!   la clé publique est donnée au navigateur pour s'abonner.
 //! - Les abonnements sont dans `subscriptions.json` (même dossier, 0600) : `endpoint`, `p256dh`, `auth`
 //!   sont des secrets de capacité, jamais journalisés. Un 404/410 du service de push retire l'abonnement.
+//! - Un abonnement retient la personne qui l'a fait (`login`). Là où chacun ne voit que ses conversations
+//!   (mode `enterprise`), un message ne part que chez le propriétaire de la conversation ([`Audience`]) ; un
+//!   login désactivé ne reçoit plus rien, dans tous les modes.
 //! - L'adresse d'un abonnement n'est acceptée que chez un service de push connu (https) : sans cela,
 //!   `POST /api/push/web/subscribe` ferait poster le serveur vers n'importe quel hôte.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -25,6 +28,7 @@ use serde_json::json;
 use url::Url;
 
 use super::keys::write_private;
+use crate::governance::Governance;
 
 pub const SUBJECT_ENV: &str = "NEO_WEBPUSH_SUBJECT";
 const DEFAULT_SUBJECT: &str = "https://github.com/NikkoAKstd/neo";
@@ -47,6 +51,35 @@ pub struct Subscription {
     /// La langue de l'interface (`fr` ou `en`) : les libellés fixes de la notification la suivent.
     #[serde(default)]
     pub lang: String,
+    /// Qui s'est abonné. Vide : un abonnement d'avant ce champ, dont on ne sait pas à qui il est.
+    #[serde(default)]
+    pub login: String,
+}
+
+/// À qui un message est destiné.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Audience {
+    /// Tous les appareils : chacun voit toutes les conversations.
+    Everyone,
+    /// Les appareils d'une personne : la conversation est la sienne.
+    Person(String),
+    /// Les appareils dont on connaît la personne : une conversation sans propriétaire (tâche planifiée,
+    /// Kanban), que tout le monde peut ouvrir.
+    Known,
+    /// Personne : on ne sait pas à qui est la conversation.
+    #[default]
+    Nobody,
+}
+
+impl Audience {
+    fn includes(&self, s: &Subscription) -> bool {
+        match self {
+            Audience::Everyone => true,
+            Audience::Person(login) => !login.is_empty() && s.login.eq_ignore_ascii_case(login),
+            Audience::Known => !s.login.is_empty(),
+            Audience::Nobody => false,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -297,6 +330,7 @@ pub struct WebPush {
     home: PathBuf,
     inner: Mutex<Inner>,
     client: OnceLock<Option<reqwest::Client>>,
+    governance: OnceLock<Arc<Governance>>,
 }
 
 impl WebPush {
@@ -306,7 +340,13 @@ impl WebPush {
             home: home.to_path_buf(),
             inner: Mutex::new(Inner::default()),
             client: OnceLock::new(),
+            governance: OnceLock::new(),
         }
+    }
+
+    /// Branche les droits : sans eux, rien ne dit qu'un login a été désactivé.
+    pub fn set_governance(&self, g: Arc<Governance>) {
+        let _ = self.governance.set(g);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -363,6 +403,7 @@ impl WebPush {
         p256dh: &str,
         auth: &str,
         lang: &str,
+        login: &str,
     ) -> Result<(), WebPushError> {
         let endpoint = endpoint.trim();
         let ok_keys = b64(p256dh).is_some_and(|k| k.len() == 65 && k[0] == 4)
@@ -370,7 +411,8 @@ impl WebPush {
         if !allowed_endpoint(endpoint) || !ok_keys || endpoint.len() > 2048 {
             return Err(WebPushError::Invalid);
         }
-        // Le même appareil se réabonne avec la même adresse : on remplace, on n'accumule pas.
+        // Le même appareil se réabonne avec la même adresse : on remplace, on n'accumule pas. Il passe alors
+        // à la personne qui vient de le demander.
         let mut g = self.lock();
         let subs = self.subs_loaded(&mut g);
         subs.retain(|s| s.endpoint != endpoint);
@@ -388,6 +430,7 @@ impl WebPush {
                 "fr"
             }
             .to_owned(),
+            login: login.to_owned(),
         });
         let snapshot = subs.clone();
         drop(g);
@@ -407,6 +450,21 @@ impl WebPush {
             let _ = self.save(&snapshot);
         }
         changed
+    }
+
+    /// Retire les appareils d'une personne (ses données sont effacées).
+    pub fn forget_person(&self, login: &str) -> Result<(), WebPushError> {
+        let mut g = self.lock();
+        let subs = self.subs_loaded(&mut g);
+        let before = subs.len();
+        subs.retain(|s| !s.login.eq_ignore_ascii_case(login));
+        let changed = subs.len() != before;
+        let snapshot = subs.clone();
+        drop(g);
+        if changed {
+            self.save(&snapshot)?;
+        }
+        Ok(())
     }
 
     pub fn is_subscribed(&self, endpoint: &str) -> bool {
@@ -436,12 +494,16 @@ impl WebPush {
             .as_ref()
     }
 
-    /// Envoie à tous les téléphones abonnés, en tâche de fond. `false` s'il n'y a personne ou pas
+    /// Envoie aux téléphones de `to`, en tâche de fond. `false` s'il n'y a personne ou pas
     /// d'exécuteur tokio. Aucun contenu, aucune adresse ne va au journal.
-    pub fn send(self: &std::sync::Arc<Self>, msg: Message) -> bool {
+    pub fn send(self: &std::sync::Arc<Self>, msg: Message, to: &Audience) -> bool {
         let subs: Vec<Subscription> = {
             let mut g = self.lock();
-            self.subs_loaded(&mut g).clone()
+            self.subs_loaded(&mut g)
+                .iter()
+                .filter(|s| to.includes(s))
+                .cloned()
+                .collect()
         };
         if subs.is_empty() {
             return false;
@@ -452,6 +514,11 @@ impl WebPush {
         let this = self.clone();
         handle.spawn(async move {
             for s in subs {
+                if let Some(g) = this.governance.get().filter(|_| !s.login.is_empty()) {
+                    if !g.may_enter(&s.login).await {
+                        continue;
+                    }
+                }
                 if this.deliver(&s, &msg).await == Delivery::Gone {
                     this.unsubscribe(&s.endpoint);
                 }
@@ -732,19 +799,19 @@ mod tests {
         let ep = "https://web.push.apple.com/one";
         assert!(!wp.active());
         assert_eq!(
-            wp.subscribe("https://evil.example.com/x", &k, &a, "fr"),
+            wp.subscribe("https://evil.example.com/x", &k, &a, "fr", "ann"),
             Err(WebPushError::Invalid)
         );
         assert_eq!(
-            wp.subscribe(ep, "AAAA", &a, "fr"),
+            wp.subscribe(ep, "AAAA", &a, "fr", "ann"),
             Err(WebPushError::Invalid)
         );
         assert_eq!(
-            wp.subscribe(ep, &k, "AAAA", "fr"),
+            wp.subscribe(ep, &k, "AAAA", "fr", "ann"),
             Err(WebPushError::Invalid)
         );
-        wp.subscribe(ep, &k, &a, "fr").unwrap();
-        wp.subscribe(ep, &k, &a, "fr").unwrap(); // même appareil : remplacé
+        wp.subscribe(ep, &k, &a, "fr", "ann").unwrap();
+        wp.subscribe(ep, &k, &a, "fr", "ann").unwrap(); // même appareil : remplacé
         assert_eq!(wp.count(), 1);
         assert!(
             WebPush::new(home.path()).is_subscribed(ep),
@@ -761,11 +828,17 @@ mod tests {
         let wp = WebPush::new(home.path());
         let (k, a) = sub_keys();
         for i in 0..MAX_SUBSCRIPTIONS {
-            wp.subscribe(&format!("https://web.push.apple.com/{i}"), &k, &a, "fr")
-                .unwrap();
+            wp.subscribe(
+                &format!("https://web.push.apple.com/{i}"),
+                &k,
+                &a,
+                "fr",
+                "ann",
+            )
+            .unwrap();
         }
         assert_eq!(
-            wp.subscribe("https://web.push.apple.com/extra", &k, &a, "fr"),
+            wp.subscribe("https://web.push.apple.com/extra", &k, &a, "fr", "ann"),
             Err(WebPushError::Full)
         );
     }
@@ -850,6 +923,7 @@ mod tests {
             auth: URL_SAFE_NO_PAD.encode(u.auth),
             created: 0,
             lang: "en".to_owned(),
+            login: "ann".into(),
         };
         let msg = Message {
             title: "Neo".into(),
@@ -885,6 +959,7 @@ mod tests {
             auth: URL_SAFE_NO_PAD.encode(u.auth),
             created: 0,
             lang: "fr".to_owned(),
+            login: "ann".into(),
         };
         let msg = Message {
             title: "t".into(),

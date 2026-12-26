@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::subagents::{
@@ -18,7 +19,7 @@ const INLINE_ITEM_BYTES: usize = 400;
 const LABEL_CHARS: usize = 80;
 
 /// Where the agents of a phase come from.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Source {
     /// One agent per item of the list.
     Items(Vec<String>),
@@ -28,7 +29,7 @@ pub enum Source {
     Single(Vec<usize>),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Phase {
     pub name: String,
     pub goal: String,
@@ -40,7 +41,7 @@ pub struct Phase {
     pub worktree: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     pub title: String,
     pub phases: Vec<Phase>,
@@ -54,7 +55,7 @@ pub struct Job {
 }
 
 /// The result of one agent of a phase, as the later ones read it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Output {
     pub label: String,
     pub text: String,

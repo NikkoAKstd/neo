@@ -93,7 +93,10 @@ avec `session_isolation: true` (défaut) :
   conversations du login ;
 - reprendre, lire, modifier, exporter ou supprimer la session d'un autre est refusé (403 en REST, erreur en
   WebSocket), et le refus est **audité** ;
-- les administrateurs voient tout ;
+- la copie d'une conversation (*Bifurquer*) appartient à la même personne que l'original ;
+- un téléphone n'est prévenu que des conversations de sa personne. Un appareil abonné avant cette règle ne reçoit rien tant
+  qu'elle n'y a pas ouvert une fois Réglages › Apparence ;
+- les administrateurs voient tout, mais ne sont pas prévenus des conversations des autres ;
 - une session sans propriétaire (créée avant la mise à jour, par une tâche planifiée, le Kanban ou Oracle) reste visible
   de tous.
 
@@ -236,7 +239,7 @@ jamais les conversations.
   avec le profil du login, ses sessions et leurs messages, sa consommation, et ce que les agents retiennent de la
   personne (`memory`).
 - **Effacement** : `DELETE /api/users/{login}` (administrateur) supprime ses sessions, leurs messages, sa
-  consommation, sa fiche et son `USER.md`. Le `MEMORY.md` de l'équipe n'est pas fouillé : vérifiez que rien n'y nomme
+  consommation, sa fiche, son `USER.md` et les abonnements de ses téléphones. Le `MEMORY.md` de l'équipe n'est pas fouillé : vérifiez que rien n'y nomme
   la personne. Les entrées d'audit restent (obligation de traçabilité) ; leur durée de vie est
   `audit.retention_days`.
 - **Minimisation** : la rétention des conversations (`retention.sessions_days`) et de l'audit se règle.

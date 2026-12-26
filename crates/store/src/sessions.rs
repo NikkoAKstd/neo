@@ -1119,6 +1119,17 @@ impl Store {
                  WHERE id = ?1",
                 params![rec.id.0, parent],
             )?;
+            // It belongs to the same person (a session without an owner can be opened by everyone), and works
+            // in the same shared workspace, unless the caller gives it a copy of the files.
+            tx.execute(
+                "UPDATE sessions SET owner = (SELECT owner FROM sessions WHERE id = ?2) WHERE id = ?1",
+                params![rec.id.0, parent],
+            )?;
+            tx.execute(
+                "INSERT INTO session_workspace (session_id, workspace) \
+                 SELECT ?1, workspace FROM session_workspace WHERE session_id = ?2",
+                params![rec.id.0, parent],
+            )?;
             tx.execute(
                 "INSERT INTO messages (session_id, rank, role, content, tool_calls_json, \
                    tool_call_id, interrupted, display_kind, created_at, pruned) \

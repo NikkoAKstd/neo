@@ -130,6 +130,34 @@ async fn an_operators_agent_cannot_edit_the_config_even_with_an_approved_card() 
     );
 }
 
+/// A copy without an owner would pass for a session of the server, which may use these tools.
+#[tokio::test]
+async fn neither_can_the_agent_of_a_copied_conversation() {
+    let srv = server().await;
+    let mut bob = connect_as(&srv, BOB).await;
+    let (rt, stored) = create(&mut bob).await;
+    srv.state
+        .store
+        .append_message(
+            &neo_store::SessionId(stored),
+            neo_store::NewMessage {
+                role: neo_store::Role::User,
+                content: "hello".into(),
+                tool_calls_json: None,
+                tool_call_id: None,
+                interrupted: false,
+                display_kind: None,
+            },
+        )
+        .await
+        .unwrap();
+    let r = call(&mut bob, 1, "session.branch", json!({"session_id": rt})).await;
+    let copy = r["result"]["session_id"].as_str().unwrap().to_owned();
+    run_turn(&mut bob, &copy).await;
+    let file: String = std::fs::read_to_string(srv._dir.path().join(CONFIG_FILE)).unwrap();
+    assert_eq!(file, FILE, "the file must not change");
+}
+
 #[tokio::test]
 async fn an_administrators_agent_still_can() {
     let srv = server().await;

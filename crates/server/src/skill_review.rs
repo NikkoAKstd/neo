@@ -444,7 +444,8 @@ impl SkillReviewer {
             )
             .await;
         if let Some(p) = layer.push.get() {
-            p.announce(stored, profile, &lines.join("\n"));
+            let audience = layer.push_audience(stored).await;
+            p.announce(stored, profile, audience, &lines.join("\n"));
         }
     }
 }

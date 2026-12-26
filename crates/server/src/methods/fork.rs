@@ -10,7 +10,9 @@
 //! il est copié tel quel et nommé dans `uncertain`.
 //!
 //! Jamais une erreur : l'historique est déjà copié ; si les fichiers ne peuvent pas l'être, la
-//! réponse dit `not_forked` et pourquoi, et la copie garde l'espace d'origine.
+//! réponse dit `not_forked` et pourquoi, et la copie garde l'espace d'origine (`same_files`).
+//!
+//! Un dossier de l'hôte n'est jamais copié : quand la conversation y travaille, `host_folder` le dit.
 
 use neo_store::SessionRecord;
 use neo_tools::client::shared_workspace_key;
@@ -24,8 +26,14 @@ use super::SessionLayer;
 /// Durée maximale de la copie des fichiers.
 const FORK_TIMEOUT_S: u64 = 120;
 
+/// Rien n'est copié : la copie travaille sur les fichiers de l'original.
 fn not_forked(reason: &str) -> Value {
-    json!({"status": "not_forked", "reason": reason})
+    json!({"status": "not_forked", "reason": reason, "same_files": true})
+}
+
+/// Rien n'est copié, et il n'y a pas de fichiers en commun pour autant.
+fn no_files(reason: &str) -> Value {
+    json!({"status": "not_forked", "reason": reason, "same_files": false})
 }
 
 /// Nom de l'espace de la copie : `fork-` et le début de son identifiant (a-z, 0-9, `_`, `-`).
@@ -50,10 +58,10 @@ pub(super) async fn fork_workspace(
     before_ms: Option<i64>,
 ) -> Value {
     let Some(tools) = layer.tools.clone() else {
-        return not_forked("the tools are off");
+        return no_files("the tools are off");
     };
     if matches!(layer.store.code_session(parent).await, Ok(Some(_))) {
-        return not_forked("the copy of a code session starts from what was pushed on its branch");
+        return no_files("the copy of a code session starts from what was pushed on its branch");
     }
     let route = match tools.route_of(parent).await {
         Ok(r) => r,
@@ -115,5 +123,9 @@ pub(super) async fn fork_workspace(
     let mut out = report.unwrap_or_else(|| json!({}));
     out["status"] = json!("forked");
     out["name"] = json!(name);
+    out["host_folder"] = json!(child
+        .cwd
+        .as_deref()
+        .is_some_and(|c| layer.roots.designate(c).is_some()));
     out
 }

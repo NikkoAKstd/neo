@@ -847,6 +847,25 @@ impl SessionLayer {
         self
     }
 
+    /// Whose phones may show what the session `stored` says: the same rule as opening it
+    /// ([`Governance::can_access_session`]), except that an administrator, who can open every session, is not
+    /// told of other people's. A failure of the database tells nobody.
+    pub async fn push_audience(&self, stored: &str) -> crate::push::web::Audience {
+        use crate::push::web::Audience;
+        if !self.governance.get().is_some_and(|g| g.isolation()) {
+            return Audience::Everyone;
+        }
+        match self
+            .store
+            .session_owner(&SessionId(stored.to_owned()))
+            .await
+        {
+            Ok(Some(owner)) => Audience::Person(owner),
+            Ok(None) => Audience::Known,
+            Err(_) => Audience::Nobody,
+        }
+    }
+
     /// Journal de notifications : chaque événement du serveur y est inscrit (identifiants et statuts seulement).
     fn record_feed(&self, event: &str, data: &Value) {
         let Ok(rt) = tokio::runtime::Handle::try_current() else {

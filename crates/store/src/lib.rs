@@ -23,6 +23,7 @@ mod cron_options;
 pub mod default_provider;
 pub mod deployment_config;
 mod extensions;
+mod fan_out_runs;
 mod feed;
 mod governance;
 pub mod ha;
@@ -83,6 +84,7 @@ pub use cron::{
 pub use extensions::{
     effective_enabled, effective_scoped, ExtKind, ScopedOverrides, MAX_EXTENSION_STATES,
 };
+pub use fan_out_runs::{FanOutAgentRow, FanOutRow};
 pub use feed::{FeedEntry, FEED_KEEP};
 pub use governance::{AuditCheck, AuditEntry, AuditQuery, NewAudit, UserRow, AUDIT_GENESIS};
 pub use kanban::{

@@ -228,7 +228,7 @@ Les options du chat valent avant ou après `chat` (`neo -p work chat -q "…"`) 
 
 ![CLI : une dispersion en cours](../assets/screenshots/cli/matrix.png)
 
-L'invite revient quand le rapport est lu. Pendant ce temps, une ligne par phase montre un signe par agent ; Ctrl-C arrête les agents et garde dans la conversation ce qui est déjà fait. Une délégation (`delegate_task`) encore au travail à la fin du tour est attendue de la même façon.
+L'invite revient quand le rapport est lu. Pendant ce temps, une ligne par phase montre un signe par agent ; Ctrl-C arrête les agents et garde dans la conversation ce qui est déjà fait. Une dispersion lancée depuis le terminal s'arrête avec lui ; lancée sur le serveur, elle survit à un redémarrage. Une délégation (`delegate_task`) encore au travail à la fin du tour est attendue de la même façon.
 
 ### Mode Code : `/code`
 

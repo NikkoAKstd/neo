@@ -94,6 +94,20 @@ pub enum SubagentStatus {
 }
 
 impl SubagentStatus {
+    /// The status written `s` (see [`SubagentStatus::as_str`]).
+    pub fn parse(s: &str) -> Option<SubagentStatus> {
+        [
+            SubagentStatus::Running,
+            SubagentStatus::Completed,
+            SubagentStatus::Failed,
+            SubagentStatus::Error,
+            SubagentStatus::Timeout,
+            SubagentStatus::Interrupted,
+        ]
+        .into_iter()
+        .find(|v| v.as_str() == s)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             SubagentStatus::Running => "running",
@@ -295,8 +309,15 @@ pub trait DelegationSink: Send + Sync {
     /// The state of a fan-out run changed (`run`: see `crate::fan_out`; must not block).
     fn fan_out_update(&self, _parent: &str, _run: &Value) {}
 
-    /// A fan-out run is over: `text` is its report, for a new turn of `parent`.
-    fn fan_out_finished(&self, _parent: String, _text: String, _delivery: DeliveryTicket) {}
+    /// The fan-out run `_run` is over: `_text` is its report, for a new turn of `_parent`.
+    fn fan_out_finished(
+        &self,
+        _parent: String,
+        _run: String,
+        _text: String,
+        _delivery: DeliveryTicket,
+    ) {
+    }
 
     /// The model the children of `parent` run on (`routing.delegation`...); by default the
     /// parent's own.
@@ -567,6 +588,11 @@ impl SubagentRegistry {
 
     pub fn bind_store(&self, store: neo_store::Store) {
         let _ = self.store.set(store);
+    }
+
+    /// The store, as plugged.
+    pub(crate) fn store(&self) -> Option<&neo_store::Store> {
+        self.store.get()
     }
 
     /// The store, after the one-time recovery of the previous process's rows: every task still

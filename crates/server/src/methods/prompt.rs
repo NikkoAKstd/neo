@@ -305,13 +305,14 @@ pub(super) async fn start_turn_without_client(
 /// session is idle (at most `wait`; server shutdown gives up), then starts
 /// the turn. Gives up when the session is gone, and when `cancel` fires
 /// (`session.interrupt` of the parent), checked right before each start.
+/// `false`: the text is still to be delivered (server shutdown, session busy or gone).
 pub async fn deliver_to_parent(
     layer: Arc<SessionLayer>,
     stored: String,
     text: String,
     wait: std::time::Duration,
     cancel: tokio_util::sync::CancellationToken,
-) {
+) -> bool {
     let idle = layer.registry.idle_signal();
     let shutdown = layer.supervisor.turn_token();
     let deadline = tokio::time::Instant::now() + wait;
@@ -319,16 +320,19 @@ pub async fn deliver_to_parent(
         let notified = idle.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
-        if cancel.is_cancelled() || shutdown.is_cancelled() {
-            return;
+        if cancel.is_cancelled() {
+            return true;
+        }
+        if shutdown.is_cancelled() {
+            return false;
         }
         match start_hidden_turn(&layer, &stored, &text).await {
-            Background::Started => return,
+            Background::Started => return true,
             Background::Gone => {
                 layer.log.warn(&format!(
                     "subagent results not delivered session={stored} (session gone)"
                 ));
-                return;
+                return false;
             }
             Background::Busy => {}
         }
@@ -336,13 +340,13 @@ pub async fn deliver_to_parent(
             _ = &mut notified => {}
             // A missed wake-up (eviction, a delete) is retried anyway.
             _ = tokio::time::sleep(std::time::Duration::from_secs(1)) => {}
-            _ = shutdown.cancelled() => return,
-            _ = cancel.cancelled() => return,
+            _ = shutdown.cancelled() => return false,
+            _ = cancel.cancelled() => return true,
             _ = tokio::time::sleep_until(deadline) => {
                 layer.log.warn(&format!(
                     "subagent results not delivered session={stored} (session busy)"
                 ));
-                return;
+                return false;
             }
         }
     }

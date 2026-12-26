@@ -11,9 +11,12 @@ import { RpcError } from "./gateway";
 import { apiJson } from "./api";
 import type { Step } from "./plan";
 import { REVIEW_QID, buildAnswer, parseReviewQuestion, type Verdict } from "./planreview";
-import { branchCount, type StoredRow } from "./branching";
+import { branchCount, branchNotes, type BranchFiles, type StoredRow } from "./branching";
 import type { CodeInfo } from "./code";
 import { draftCalls, mergeDraft, type DraftSettings } from "./draft";
+
+/** Copier les fichiers d'une conversation peut durer : le serveur s'arrête à deux minutes. */
+const BRANCH_TIMEOUT_MS = 150_000;
 
 export type NoteLevel = "info" | "error" | "ok" | "warn" | "accent";
 
@@ -941,10 +944,16 @@ export class Conversation {
   /** Copie la session dans une nouvelle et s'y place ; rend l'identifiant stocké de la copie. */
   async branch(): Promise<string> {
     if (!this.state.liveId) throw new Error(tr("Pas de session ouverte."));
-    const r = await this.gw.call<{ stored_session_id: string; title?: string }>("session.branch", {
-      session_id: this.state.liveId,
-    });
-    await this.resume(r.stored_session_id, r.title ?? "");
+    return this.openBranch({ session_id: this.state.liveId });
+  }
+
+  /** Demande la copie, avec ses propres fichiers, s'y place et dit ce qui n'a pas pu être copié. */
+  private async openBranch(params: { session_id: string; count?: number }): Promise<string> {
+    const { storedId } = this.state;
+    const r = await this.gw.call<{ stored_session_id: string; title?: string; workspace?: BranchFiles | null }>("session.branch", { ...params, workspace: true }, BRANCH_TIMEOUT_MS);
+    // Une autre conversation ouverte pendant la copie : on y reste, la copie est dans la liste.
+    if (this.state.storedId !== storedId) return r.stored_session_id;
+    if (await this.resume(r.stored_session_id, r.title ?? "")) for (const n of branchNotes(r.workspace)) this.note(n);
     return r.stored_session_id;
   }
 
@@ -969,8 +978,7 @@ export class Conversation {
     }
     const count = branchCount(rows, ordinal, text);
     if (count == null) throw new Error(tr("Impossible de repérer ce message dans la session."));
-    const r = await this.gw.call<{ stored_session_id: string; title?: string }>("session.branch", { session_id: liveId, count });
-    await this.resume(r.stored_session_id, r.title ?? "");
+    await this.openBranch({ session_id: liveId, count });
   }
 
   /** Compresse l'historique (le serveur résume les messages anciens). */

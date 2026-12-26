@@ -541,7 +541,8 @@ pub async fn run(spec: TurnSpec) {
     if let Ok(rec) = layer.store.get_session(&stored).await {
         // The permissions of the session (frozen with it) are in place before anything acts.
         layer.activate_policy(&rec).await;
-        if let Some(p) = layer.push.get() {
+        if let Some(p) = layer.push.get().filter(|p| p.listening()) {
+            let audience = layer.push_audience(&session.stored_id).await;
             let bot_name = layer
                 .profiles
                 .get(&rec.profile)
@@ -556,6 +557,7 @@ pub async fn run(spec: TurnSpec) {
                     bot_name,
                     automation: interaction.is_some() || hidden,
                     quick: false,
+                    audience,
                 },
             );
         }

@@ -660,6 +660,7 @@ Une application qui ignore ces trames continue de fonctionner : l'outil `fan_out
 - `GET /api/model/options` : `fan_out: {"concurrency","max_agents"}`, ou `null` quand le mode n'est pas proposé.
 - Événement `fan_out.update` (deux par seconde au plus) : `{"run_id","title","status":"running|paused|completed|stopped|failed","started_at","seconds","phases":[{"name","agents":[{"label","status":"queued|running|completed|failed|error|timeout|interrupted|skipped","subagent_id","seconds","tool_count","last_tool","tokens","why"}]}],"input_tokens","output_tokens","notes":[str]}`.
 - `fan_out.list {session_id}` → `{"runs":[…]}` (la plus récente d'abord, même forme que l'événement) ; `fan_out.pause {session_id, run_id, paused}` → `{"found","run_id","paused"}` ; `fan_out.stop {session_id, run_id}` → `{"found","run_id"}`. Un agent seul s'arrête par `subagent.interrupt`.
+- Une exécution garde son `run_id` après un redémarrage du serveur ; un agent repris reçoit un nouveau `subagent_id`. Revenue en pause, elle dit pourquoi dans `notes`, jusqu'à `fan_out.pause {paused: false}`.
 
 ### Mode Code : `code.*` (extension de neo, absente d'upstream)
 
