@@ -84,6 +84,28 @@ fn main() -> ExitCode {
     }
 }
 
+/// Before the server serves there is nothing to wind down: the first signal ends the process.
+fn stop_during_startup() -> std::io::Result<impl std::future::Future<Output = ()>> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut term = signal(SignalKind::terminate())?;
+        let mut int = signal(SignalKind::interrupt())?;
+        Ok(async move {
+            tokio::select! {
+                _ = term.recv() => {}
+                _ = int.recv() => {}
+            }
+            eprintln!("neo-server: stopped before serving (signal)");
+            std::process::exit(0);
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(std::future::pending::<()>())
+    }
+}
+
 /// Future that cancels `shutdown` on the first SIGTERM or SIGINT and forces an
 /// immediate non-zero exit on a second one (graceful shutdown stuck).
 ///
@@ -169,6 +191,27 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
              add your Tailscale login to it and restart"
         );
     }
+    let log = Logger::stderr();
+    log_startup_warnings(&config, &home, &log);
+    // Jusqu'à `signal_task` : un standby attend longtemps, et le premier processus d'un conteneur ignore un signal qu'il ne
+    // traite pas (Kubernetes le laisserait 30 s avant de le tuer).
+    let early_stop = tokio::spawn(stop_during_startup()?);
+    // PostgreSQL (`database.url_env`): several servers may share the database, one at a time is
+    // active (high availability); this one waits in standby until it is its turn.
+    let db_url = config.database.postgres_url(&home)?;
+    let leadership = match &db_url {
+        Some(url) => {
+            log.info("database: PostgreSQL (high availability: one active server at a time)");
+            Some(neo_server::ha::wait_for_leadership(url, config.server.listen, &log).await?)
+        }
+        None => None,
+    };
+    // Relue ici : l'autre serveur a pu la changer pendant l'attente, et un serveur en standby n'écrit rien dans le dossier.
+    let config = if leadership.is_some() {
+        Config::load(&home)?
+    } else {
+        config
+    };
     // Ancienne forme du provider par défaut (`llm:`, provider et modèle `default`) : convertie une fois en un
     // provider nommé et `default_provider`. Un échec n'arrête rien : l'ancienne forme continue de marcher.
     let config = match neo_store::default_provider::migrate(&home) {
@@ -185,19 +228,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let config = Arc::new(config);
-
-    let log = Logger::stderr();
-    log_startup_warnings(&config, &home, &log);
-    // PostgreSQL (`database.url_env`): several servers may share the database, one at a time is
-    // active (high availability); this one waits in standby until it is its turn.
-    let db_url = config.database.postgres_url(&home)?;
-    let leadership = match &db_url {
-        Some(url) => {
-            log.info("database: PostgreSQL (high availability: one active server at a time)");
-            Some(neo_server::ha::wait_for_leadership(url, config.server.listen, &log).await?)
-        }
-        None => None,
-    };
     let store = match &db_url {
         Some(url) => Store::open_postgres(url)?,
         None => Store::open(&config.data_dir.join(DB_FILE))?,
@@ -273,6 +303,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // The signal task is detached: after the first signal it keeps waiting
     // for a second one, so it must not be joined with the other tasks.
     tokio::spawn(signal_task(shutdown.clone())?);
+    early_stop.abort();
     // Every other background task lives in this set and ends with `shutdown`.
     let mut tasks: JoinSet<()> = JoinSet::new();
     // The turns belong to the server, not to connections: their supervisor

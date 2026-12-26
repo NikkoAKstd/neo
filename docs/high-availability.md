@@ -11,14 +11,14 @@ This is active/passive, not load balancing: at any moment, a single server runs 
  traffic ─▶ │ server A     │ ───────────────────────▶ │                  │
             │ active       │  (lock held)             │   PostgreSQL     │
             └──────────────┘                          │   (neo database) │
-            ┌──────────────┐  tries again every 3 s   │                  │
+            ┌──────────────┐  waits in line           │                  │
             │ server B     │ ───────────────────────▶ │                  │
-            │ standby      │  (lock refused)          └──────────────────┘
+            │ standby      │  (lock taken)            └──────────────────┘
             └──────────────┘
  /api/health: 200 for both (B answers {"role":"standby"}); everything else: 503 on B
 ```
 
-- **The election**: each server requests a PostgreSQL advisory lock (`pg_try_advisory_lock`) on a dedicated connection. The one that gets it becomes active; the others try again every 3 seconds. PostgreSQL releases the lock as soon as the session holding it ends: process killed, machine off, connection cut.
+- **The election**: each server requests a PostgreSQL advisory lock (`pg_try_advisory_lock`) on a dedicated connection. The one that gets it becomes active; the others wait in line for the lock. PostgreSQL releases it as soon as the session holding it ends (process killed, machine off, connection cut) and gives it to the one that has waited longest.
 - **The standby** already listens on its address (`server.listen`): `/api/health` answers 200 with `"role": "standby"` (the liveness probe does not kill it) and everything else 503 (the readiness probe keeps it out of the traffic). It does not open the database.
 - **Losing the lock**: the active server watches its lock connection (an ended connection is reported at once, and a control query runs every 5 seconds, abandoned after 5 seconds). If it loses it, it stops immediately with exit code **76**: it can no longer guarantee that it is the only active one. The supervisor (systemd, Kubernetes) starts it again, and it comes back on standby.
 - **On the PostgreSQL side**, the lock connection sets TCP keepalives (30 s, then 3 tries 10 s apart): a machine that disappears without closing its connection (network cut, failure) releases the lock in about a minute. The former active server has already stopped by then: it loses its control query after 10 seconds at most. So there are never two active servers.
@@ -29,7 +29,7 @@ Two servers on the same machine, local PostgreSQL 16:
 
 | Failure of the active server | Failover |
 |---|---|
-| process killed (`kill -9`) | the standby is active in **2.6 s** (at the next try, every 3 s) |
+| process killed (`kill -9`) | the standby gets the lock **at once**, then starts: it answers after about **1 s** |
 | lock connection cut on the database side (`pg_terminate_backend`) | the former active stops in **7 ms** (code 76), the other is active in **0.5 s** |
 | network cut or machine off | the former active stops in 10 s at most; the database releases the lock after its keepalives (≈ 1 min) |
 
@@ -77,13 +77,85 @@ The command refuses a destination that already contains data (it names it). The 
 
 ## On Kubernetes
 
-With the [Helm chart](installation/kubernetes-options.md#high-availability-postgresql):
+With the [Helm chart](installation/kubernetes-options.md#high-availability-postgresql). The data volume must be **ReadWriteMany**: you need a StorageClass that allows it (NFS, EFS, Azure Files, Filestore…).
 
-1. create the `neo-postgres` Secret (key `url`);
-2. set `postgresHa: {enabled: true}` in `values.yaml`, then `helm upgrade`;
-3. on an already initialized volume, add `database: {url_env: NEO_DATABASE_URL}` to `config.yaml`.
+**New installation**: create the `neo-postgres` Secret (key `url`), set `postgresHa: {enabled: true}` and `storage: {className: <your ReadWriteMany class>}` in `values.yaml`, then `helm install`.
 
-The chart moves to **2 replicas** (rolling update, `maxUnavailable: 0`), spread over two nodes if possible, with a `PodDisruptionBudget` (`minAvailable: 1`). The probes follow the role: startup and liveness on `/api/health` (200 on standby), readiness on `/api/status` (503 on standby, so only the active one receives traffic). The data volume becomes **ReadWriteMany**: you need a StorageClass that allows it (NFS, EFS, Azure Files, Filestore…).
+**Existing installation**: a volume cannot change its access mode once created, so the data moves to a new one. Create the `neo-postgres` Secret, then this file:
+
+```yaml
+# migrate.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: neo-data-shared, namespace: neo }
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: <your ReadWriteMany class>
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: neo-migrate, namespace: neo }
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: neo
+      image: ghcr.io/nikkoakstd/neo:X.Y.Z
+      command: [sh, -ec, "cp -a /old/. /data/ && neo config set database.url_env NEO_DATABASE_URL && neo db copy-to-postgres"]
+      env:
+        - name: NEO_DATABASE_URL
+          valueFrom: { secretKeyRef: { name: neo-postgres, key: url } }
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+      volumeMounts:
+        - { name: old, mountPath: /old, readOnly: true }
+        - { name: new, mountPath: /data }
+  volumes:
+    - name: old
+      persistentVolumeClaim: { claimName: neo-data }
+    - name: new
+      persistentVolumeClaim: { claimName: neo-data-shared }
+```
+
+Stop neo, run the copy (the old volume is only read), then remove the pod:
+
+```bash
+kubectl -n neo scale deploy/neo --replicas=0
+kubectl -n neo wait --for=delete pod -l app.kubernetes.io/name=neo --timeout=2m
+kubectl apply -f migrate.yaml
+kubectl -n neo wait --for=jsonpath='{.status.phase}'=Succeeded pod/neo-migrate --timeout=10m
+kubectl -n neo logs neo-migrate          # "copied N rows in M tables"
+kubectl -n neo delete pod neo-migrate
+```
+
+Finally, set the new volume in `values.yaml` and run `helm upgrade`:
+
+```yaml
+postgresHa:
+  enabled: true
+storage:
+  existingClaim: neo-data-shared
+```
+
+The old `neo-data` volume is kept: it is your way back.
+
+The chart runs **2 replicas**, spread over two nodes if possible. The probes follow the role: startup and liveness on `/api/health` (200 on standby), readiness on `/api/status` (503 on standby, so only the active one receives traffic). **A single pod is therefore ready**, which is normal: wait for the deployment with `kubectl -n neo wait --for=condition=Available deploy/neo` rather than `rollout status`, which would wait for both.
+
+### Upgrading
+
+`helm upgrade` replaces the standby pods, and the active one keeps serving in the old version: you choose the moment of the switch. Hand over by deleting the pod that is still ready; a pod in the new version takes over at once:
+
+```bash
+kubectl -n neo get pods                  # the ready one (2/2) is the active one
+kubectl -n neo delete pod <the ready one>
+```
+
+Draining a node (`kubectl drain`) does the same thing: the active pod is evicted, the other one takes over.
 
 With the **Tailscale** variant, each pod carries its own Tailscale node: prefer the **Ingress** variant, whose Service follows the readiness probe.
 

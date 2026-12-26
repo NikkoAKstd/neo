@@ -4,7 +4,7 @@
 
 Si vos utilisateurs se connectent plutôt avec l'annuaire de l'entreprise : [Kubernetes + SSO](kubernetes-sso.md).
 
-> **À savoir.** L'image a été construite et lancée, et le chart Helm validé contre les schémas de Kubernetes 1.30. Ce déploiement n'a **jamais tourné sur un vrai cluster**. Essayez-le d'abord hors production.
+> **À savoir.** Le chart tourne sur un vrai cluster avec la variante [SSO d'entreprise](kubernetes-sso.md), mais **cette variante Tailscale n'y a pas encore été essayée**. Essayez-la d'abord hors production.
 
 ## Ce qu'il vous faut
 

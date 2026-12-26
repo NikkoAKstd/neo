@@ -14,17 +14,18 @@ planificateur `cron`, le répartiteur Kanban et les tâches de fond. Les autres 
             ┌──────────────┐  pg_try_advisory_lock    ┌──────────────────┐
  trafic ──▶ │ serveur A    │ ───────────────────────▶ │                  │
             │ actif        │  (verrou tenu)           │   PostgreSQL     │
-            └──────────────┘                          │  (base neo)   │
-            ┌──────────────┐  réessaie toutes les 3 s │                  │
+            └──────────────┘                          │   (base neo)     │
+            ┌──────────────┐  attend son tour         │                  │
             │ serveur B    │ ───────────────────────▶ │                  │
-            │ standby      │  (verrou refusé)         └──────────────────┘
+            │ standby      │  (verrou pris)           └──────────────────┘
             └──────────────┘
  /api/health : 200 pour les deux (B répond {"role":"standby"}) ; tout le reste : 503 chez B
 ```
 
 - **L'élection** : chaque serveur demande un verrou consultatif PostgreSQL (`pg_try_advisory_lock`) sur une connexion
-  dédiée. Celui qui l'obtient devient actif ; les autres réessaient toutes les 3 secondes. PostgreSQL rend le verrou
-  dès que la session qui le tient se termine : processus tué, machine éteinte, connexion coupée.
+  dédiée. Celui qui l'obtient devient actif ; les autres font la queue. PostgreSQL rend le verrou dès que la
+  session qui le tient se termine (processus tué, machine éteinte, connexion coupée) et le donne à celui qui attend depuis
+  le plus longtemps.
 - **Le standby** écoute déjà sur son adresse (`server.listen`) : `/api/health` répond 200 avec `"role": "standby"`
   (la sonde de vie ne le tue pas) et tout le reste 503 (la sonde de disponibilité le tient hors du trafic). Il n'ouvre
   pas la base.
@@ -43,7 +44,7 @@ Deux serveurs sur une même machine, PostgreSQL 16 local :
 
 | Panne de l'actif | Bascule |
 |---|---|
-| processus tué (`kill -9`) | le standby est actif en **2,6 s** (au prochain essai, toutes les 3 s) |
+| processus tué (`kill -9`) | le standby obtient le verrou **aussitôt**, puis démarre : il répond au bout de **1 s** environ |
 | connexion de verrou coupée côté base (`pg_terminate_backend`) | l'ancien actif s'arrête en **7 ms** (code 76), l'autre est actif en **0,5 s** |
 | coupure réseau ou machine éteinte | l'ancien actif s'arrête en 10 s au plus ; la base rend le verrou après ses keepalives (≈ 1 min) |
 
@@ -102,16 +103,93 @@ depuis dans PostgreSQL).
 
 ## Sur Kubernetes
 
-Avec le [chart Helm](installation/kubernetes-options.md#haute-disponibilité-postgresql) :
+Avec le [chart Helm](installation/kubernetes-options.md#haute-disponibilité-postgresql). Le volume de données doit être
+**ReadWriteMany** : il faut une StorageClass qui le permet (NFS, EFS, Azure Files, Filestore...).
 
-1. créez le Secret `neo-postgres` (clé `url`) ;
-2. mettez `postgresHa: {enabled: true}` dans `values.yaml`, puis `helm upgrade` ;
-3. sur un volume déjà initialisé, ajoutez `database: {url_env: NEO_DATABASE_URL}` à `config.yaml`.
+**Nouvelle installation** : créez le Secret `neo-postgres` (clé `url`), mettez `postgresHa: {enabled: true}` et
+`storage: {className: <votre classe ReadWriteMany>}` dans `values.yaml`, puis `helm install`.
 
-Le chart passe à **2 réplicas** (mise à jour progressive, `maxUnavailable: 0`), répartis sur deux nœuds si possible,
-avec un `PodDisruptionBudget` (`minAvailable: 1`). Les sondes suivent le rôle : démarrage et vie sur `/api/health`
-(200 en standby), disponibilité sur `/api/status` (503 en standby, donc seul l'actif reçoit le trafic). Le volume de
-données passe en **ReadWriteMany** : il faut une StorageClass qui le permet (NFS, EFS, Azure Files, Filestore...).
+**Installation existante** : un volume ne change pas de mode d'accès une fois créé, les données passent donc sur un
+nouveau. Créez le Secret `neo-postgres`, puis ce fichier :
+
+```yaml
+# migrate.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: neo-data-shared, namespace: neo }
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: <votre classe ReadWriteMany>
+  resources: { requests: { storage: 5Gi } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: neo-migrate, namespace: neo }
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: neo
+      image: ghcr.io/nikkoakstd/neo:X.Y.Z
+      command: [sh, -ec, "cp -a /old/. /data/ && neo config set database.url_env NEO_DATABASE_URL && neo db copy-to-postgres"]
+      env:
+        - name: NEO_DATABASE_URL
+          valueFrom: { secretKeyRef: { name: neo-postgres, key: url } }
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+      volumeMounts:
+        - { name: old, mountPath: /old, readOnly: true }
+        - { name: new, mountPath: /data }
+  volumes:
+    - name: old
+      persistentVolumeClaim: { claimName: neo-data }
+    - name: new
+      persistentVolumeClaim: { claimName: neo-data-shared }
+```
+
+Arrêtez neo, lancez la copie (l'ancien volume n'est que lu), puis retirez le pod :
+
+```bash
+kubectl -n neo scale deploy/neo --replicas=0
+kubectl -n neo wait --for=delete pod -l app.kubernetes.io/name=neo --timeout=2m
+kubectl apply -f migrate.yaml
+kubectl -n neo wait --for=jsonpath='{.status.phase}'=Succeeded pod/neo-migrate --timeout=10m
+kubectl -n neo logs neo-migrate          # "copied N rows in M tables"
+kubectl -n neo delete pod neo-migrate
+```
+
+Enfin, indiquez le nouveau volume dans `values.yaml` et lancez `helm upgrade` :
+
+```yaml
+postgresHa:
+  enabled: true
+storage:
+  existingClaim: neo-data-shared
+```
+
+L'ancien volume `neo-data` est gardé : c'est votre retour arrière.
+
+Le chart fait tourner **2 réplicas**, répartis sur deux nœuds si possible. Les sondes suivent le rôle : démarrage et vie
+sur `/api/health` (200 en standby), disponibilité sur `/api/status` (503 en standby, donc seul l'actif reçoit le trafic).
+**Un seul pod est donc prêt**, et c'est normal : attendez le déploiement avec
+`kubectl -n neo wait --for=condition=Available deploy/neo` plutôt qu'avec `rollout status`, qui attendrait les deux.
+
+### Mettre à jour
+
+`helm upgrade` remplace les pods en standby, et l'actif continue de servir dans l'ancienne version : vous choisissez le
+moment du passage. Passez la main en supprimant le pod encore prêt ; un pod de la nouvelle version prend aussitôt le
+relais :
+
+```bash
+kubectl -n neo get pods                  # le pod prêt (2/2) est l'actif
+kubectl -n neo delete pod <le pod prêt>
+```
+
+Vider un nœud (`kubectl drain`) fait la même chose : le pod actif est évincé, l'autre prend le relais.
 
 Avec la variante **Tailscale**, chaque pod porte son propre nœud Tailscale : préférez la variante **Ingress**, dont le
 Service suit la sonde de disponibilité.
