@@ -2,7 +2,7 @@
   "name": "neo-vscode",
   "displayName": "Neo",
   "description": "Neo in VS Code: a chat panel, native diffs, and every change under your approval",
-  "version": "1.13.0",
+  "version": "1.16.0",
   "publisher": "nikkoakstd",
   "license": "MIT",
   "private": true,
