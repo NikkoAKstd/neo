@@ -347,6 +347,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Kanban: workers for the ready tasks (recovery of interrupted ones first). Active by default,
     // bounded (`kanban.*`); `kanban.dispatch: false` leaves the boards to be moved by hand.
     tasks.spawn(state.kanban.clone().run());
+    // Matrix mode: the runs a previous server left unfinished go on.
+    if let Some(runs) = state.sessions.fan_out() {
+        runs.resume(&state.governance, &log).await;
+    }
     // Oracle: reports of the work it handed over, morning brief and night pass (nothing while it is off).
     tasks.spawn(state.oracle.clone().run());
     // Rooms that follow a Kanban board: the tasks done, blocked or given up are announced in them.

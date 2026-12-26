@@ -537,9 +537,15 @@ impl DelegationSink for ParentDelivery {
         }
     }
 
-    fn fan_out_finished(&self, parent: String, text: String, delivery: DeliveryTicket) {
+    fn fan_out_finished(
+        &self,
+        parent: String,
+        run: String,
+        text: String,
+        delivery: DeliveryTicket,
+    ) {
         if let Some(layer) = self.layer.upgrade() {
-            deliver(layer, parent, text, delivery);
+            deliver(layer, parent, Some(run), text, delivery);
         }
     }
 
@@ -551,7 +557,7 @@ impl DelegationSink for ParentDelivery {
         // (recorded order: `subagent_delegate.jsonl:46-51`).
         crate::methods::publish_delegation_status(&layer, &report);
         let text = render_report(&report);
-        deliver(layer, report.parent, text, report.delivery);
+        deliver(layer, report.parent, None, text, report.delivery);
     }
 }
 
@@ -564,8 +570,15 @@ pub enum LocalEvent {
     Report { parent: String, text: String },
 }
 
-/// Starts the parent turn that reads `text`, once the session is idle.
-fn deliver(layer: Arc<SessionLayer>, parent: String, text: String, ticket: DeliveryTicket) {
+/// Starts the parent turn that reads `text`, once the session is idle. `run`: the fan-out run it reports,
+/// which a restarted server would report again until then.
+fn deliver(
+    layer: Arc<SessionLayer>,
+    parent: String,
+    run: Option<String>,
+    text: String,
+    ticket: DeliveryTicket,
+) {
     let done = |layer: &SessionLayer, parent: &str| {
         if let Some(sub) = &layer.subagents {
             sub.delivery_done(parent, &ticket);
@@ -579,7 +592,7 @@ fn deliver(layer: Arc<SessionLayer>, parent: String, text: String, ticket: Deliv
     }
     let cancel = ticket.cancel.clone();
     tokio::spawn(async move {
-        crate::methods::deliver_to_parent(
+        let settled = crate::methods::deliver_to_parent(
             layer.clone(),
             parent.clone(),
             text,
@@ -587,6 +600,9 @@ fn deliver(layer: Arc<SessionLayer>, parent: String, text: String, ticket: Deliv
             cancel,
         )
         .await;
+        if let (true, Some(run), Some(runs)) = (settled, run, layer.fan_out()) {
+            runs.forget(&run).await;
+        }
         if let Some(sub) = &layer.subagents {
             sub.delivery_done(&parent, &ticket);
         }

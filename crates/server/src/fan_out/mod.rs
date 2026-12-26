@@ -6,13 +6,15 @@
 //! [`SubagentRegistry`] (same tools, same cards on the parent session, same time limit). An agent that
 //! fails counts as absent: the run goes on without it and says so.
 //!
-//! The run lives in memory: a restart ends it (its tasks are then `interrupted`, readable with
-//! `delegate_task`). `session.interrupt` stops it and nothing is delivered; [`FanOutService::stop`] stops
-//! it and delivers what was done.
+//! A run of the server outlives it (see `saved`): the next one takes it back, the agents that were at work
+//! go on from their own history, and what was done is not paid twice. `session.interrupt` stops a run and
+//! nothing is delivered; [`FanOutService::stop`] stops it and delivers what was done.
 
 mod plan;
+mod saved;
 
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -25,7 +27,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::subagents::{
     cut, prefix, random_hex, ChildResult, DeliveryTicket, Group, SubagentRegistry, SubagentStatus,
-    MAX_SUMMARY_BYTES,
+    MAX_CONTEXT_BYTES, MAX_SUMMARY_BYTES,
 };
 use plan::{Job, Output, Plan};
 
@@ -40,6 +42,15 @@ const DISPATCH_NOTE: &str =
     "The run is working in the background. Its single report re-enters the \
 conversation as a new message when it is over. Results are delivered only after you END YOUR TURN: \
 stop now with a one-line status, and do not redo the work yourself.";
+
+/// What an agent cut by a restart is told, after its own history.
+const GO_ON: &str = "The server restarted while you were working: everything above is what you had \
+already done. Go on from there and do not redo it. A call without a result may or may not have taken \
+effect: check before doing it again. End with your final reply, in the format asked at the beginning.";
+/// The same for an agent whose history is gone: it starts over.
+const START_OVER: &str =
+    "An earlier attempt at this task was cut by a restart of the server: part of \
+it may already be done. Check before changing anything.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AgentStatus {
@@ -69,9 +80,12 @@ struct AgentState {
     seconds: f64,
     tools: usize,
     last_tool: Option<String>,
-    tokens: u64,
+    input_tokens: u64,
+    output_tokens: u64,
     /// Why it did not complete.
     why: Option<String>,
+    /// What it found, for the later phases and the report; dropped once the run is reported.
+    output: Option<Output>,
 }
 
 struct PhaseState {
@@ -79,7 +93,7 @@ struct PhaseState {
     agents: Vec<AgentState>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum RunStatus {
     Running,
     Completed,
@@ -91,27 +105,62 @@ struct RunState {
     status: RunStatus,
     seconds: Option<f64>,
     phases: Vec<PhaseState>,
-    input_tokens: u64,
-    output_tokens: u64,
     /// What the report must say besides the results (a limit reached, items left out).
     notes: Vec<String>,
+    /// Its size was approved.
+    confirmed: bool,
+    /// Restarts of the server since an agent last finished.
+    restarts: u32,
+    /// The server restarted at least once during the run.
+    restarted: bool,
+    /// Why it came back paused, until a person resumes it.
+    held: Option<String>,
+}
+
+impl RunState {
+    /// Tokens read and written by the agents.
+    fn tokens(&self) -> (u64, u64) {
+        self.phases
+            .iter()
+            .flat_map(|p| p.agents.iter())
+            .fold((0, 0), |(i, o), a| {
+                (i + a.input_tokens, o + a.output_tokens)
+            })
+    }
+
+    /// The results of each phase, in the order of its items; empty for one that did not run.
+    fn outputs(&self) -> Vec<Vec<Output>> {
+        self.phases
+            .iter()
+            .map(|p| p.agents.iter().filter_map(|a| a.output.clone()).collect())
+            .collect()
+    }
 }
 
 struct Run {
     id: String,
     parent: String,
-    title: String,
+    plan: Plan,
     started_at: f64,
     started: Instant,
+    /// Seconds it had worked under the previous servers.
+    worked_before: f64,
     /// `stop`: nothing new starts and the running agents end; what is done is still delivered.
     stop: CancellationToken,
     paused: watch::Sender<bool>,
+    /// Held while the run is written to the database (see `saved`); `true` once it left it.
+    saving: tokio::sync::Mutex<bool>,
     state: Mutex<RunState>,
 }
 
 impl Run {
     fn state(&self) -> MutexGuard<'_, RunState> {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Seconds since it started, without those when no server was up.
+    fn elapsed(&self) -> f64 {
+        self.worked_before + self.started.elapsed().as_secs_f64()
     }
 
     fn over(&self) -> bool {
@@ -151,7 +200,7 @@ impl Run {
                             "seconds": seconds.round(),
                             "tool_count": a.tools,
                             "last_tool": a.last_tool,
-                            "tokens": a.tokens,
+                            "tokens": a.input_tokens + a.output_tokens,
                             "why": a.why,
                         })
                     })
@@ -159,9 +208,11 @@ impl Run {
                 json!({"name": p.name, "agents": agents})
             })
             .collect();
+        let (input_tokens, output_tokens) = s.tokens();
+        let notes: Vec<&String> = s.notes.iter().chain(&s.held).collect();
         json!({
             "run_id": self.id,
-            "title": self.title,
+            "title": self.plan.title,
             "status": match s.status {
                 RunStatus::Running if *self.paused.borrow() => "paused",
                 RunStatus::Running => "running",
@@ -170,11 +221,11 @@ impl Run {
                 RunStatus::Failed => "failed",
             },
             "started_at": self.started_at,
-            "seconds": s.seconds.unwrap_or_else(|| self.started.elapsed().as_secs_f64()).round(),
+            "seconds": s.seconds.unwrap_or_else(|| self.elapsed()).round(),
             "phases": phases,
-            "input_tokens": s.input_tokens,
-            "output_tokens": s.output_tokens,
-            "notes": s.notes,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "notes": notes,
         })
     }
 }
@@ -187,6 +238,8 @@ pub struct FanOutService {
     slots: Arc<Semaphore>,
     llm: Arc<Semaphore>,
     runs: Mutex<VecDeque<Arc<Run>>>,
+    /// The runs are saved, for the next server to go on (see `saved`).
+    durable: AtomicBool,
 }
 
 impl FanOutService {
@@ -197,6 +250,7 @@ impl FanOutService {
             registry,
             settings,
             runs: Mutex::default(),
+            durable: AtomicBool::new(false),
         }
     }
 
@@ -231,10 +285,11 @@ impl FanOutService {
     }
 
     /// Stops a run: the agents at work end, the others never start, what is done is delivered.
-    pub fn stop(&self, parent: &str, id: &str) -> bool {
+    pub fn stop(self: &Arc<Self>, parent: &str, id: &str) -> bool {
         match self.find(parent, id).filter(|r| !r.over()) {
             Some(r) => {
                 r.stop.cancel();
+                self.save_soon(r);
                 true
             }
             None => false,
@@ -242,15 +297,33 @@ impl FanOutService {
     }
 
     /// Pauses a run (the agents at work finish, no other starts), or resumes it.
-    pub fn pause(&self, parent: &str, id: &str, on: bool) -> bool {
+    pub fn pause(self: &Arc<Self>, parent: &str, id: &str, on: bool) -> bool {
         match self.find(parent, id).filter(|r| !r.over()) {
             Some(r) => {
+                r.state().held = None;
                 r.paused.send_replace(on);
                 self.publish(&r);
+                self.save_soon(r);
                 true
             }
             None => false,
         }
+    }
+
+    fn save_soon(self: &Arc<Self>, run: Arc<Run>) {
+        let me = self.clone();
+        tokio::spawn(async move {
+            // Over meanwhile: `finish` has the last word.
+            if !run.over() {
+                me.save(&run).await;
+            }
+        });
+    }
+
+    /// The server is stopping, and not the run: the next one takes it from here. What ends now ends
+    /// because of that, and is not written down.
+    fn cut(&self, run: &Run) -> bool {
+        self.registry.stopping() && !run.stop.is_cancelled()
     }
 
     fn publish(&self, run: &Run) {
@@ -282,20 +355,15 @@ impl FanOutService {
         if self.registry.stopping() {
             return Err("subagents are unavailable right now".into());
         }
-        let mut runs = self.runs();
-        if runs.iter().any(|r| r.parent == parent && !r.over()) {
-            return Err(
-                "a run is already at work in this session: wait for its report, or stop it".into(),
-            );
-        }
         let run = Arc::new(Run {
             id: format!("fan_{}", random_hex(4)),
             parent: parent.to_owned(),
-            title: plan.title.clone(),
             started_at: crate::clock::now_secs_f64(),
             started: Instant::now(),
+            worked_before: 0.0,
             stop: CancellationToken::new(),
             paused: watch::Sender::new(false),
+            saving: tokio::sync::Mutex::default(),
             state: Mutex::new(RunState {
                 status: RunStatus::Running,
                 seconds: None,
@@ -307,22 +375,51 @@ impl FanOutService {
                         agents: Vec::new(),
                     })
                     .collect(),
-                input_tokens: 0,
-                output_tokens: 0,
                 notes: Vec::new(),
+                confirmed,
+                restarts: 0,
+                restarted: false,
+                held: None,
             }),
+            plan,
         });
+        let id = run.id.clone();
+        if !self.remember(run.clone()) {
+            return Err(
+                "a run is already at work in this session: wait for its report, or stop it".into(),
+            );
+        }
+        self.work(run);
+        Ok(id)
+    }
+
+    /// Adds a run to the list. `false`: its session already has one at work.
+    fn remember(&self, run: Arc<Run>) -> bool {
+        let mut runs = self.runs();
+        if runs.iter().any(|r| r.parent == run.parent && !r.over()) {
+            return false;
+        }
         if runs.len() >= KEPT_RUNS {
             if let Some(i) = runs.iter().position(|r| r.over()) {
                 runs.remove(i);
             }
         }
-        runs.push_back(run.clone());
-        drop(runs);
-        let ticket = self.registry.open_delivery(parent);
-        let id = run.id.clone();
+        runs.push_back(run);
+        true
+    }
+
+    /// Works on a run in the background until its report is on its way.
+    fn work(self: &Arc<Self>, run: Arc<Run>) {
+        let ticket = self.registry.open_delivery(&run.parent);
         let me = self.clone();
         tokio::spawn(async move {
+            // Taken back with only its report left to deliver.
+            if run.over() {
+                if !me.report(&run, ticket) {
+                    me.forget(&run.id).await;
+                }
+                return;
+            }
             // An interrupt of the session stops the run too.
             let linked = {
                 let (stop, cancel) = (run.stop.clone(), ticket.cancel.clone());
@@ -340,54 +437,96 @@ impl FanOutService {
                     }
                 })
             };
-            let outputs = me.play(&run, &plan, confirmed).await;
+            me.save(&run).await;
+            me.play(&run).await;
             ticker.abort();
             linked.abort();
-            me.finish(&run, &plan, &outputs, ticket);
+            if me.cut(&run) {
+                return me.registry.delivery_done(&run.parent, &ticket);
+            }
+            me.finish(&run, ticket).await;
         });
-        Ok(id)
     }
 
-    /// Plays the phases in order; the results of each, in the order of its items.
-    async fn play(
-        self: &Arc<Self>,
-        run: &Arc<Run>,
-        plan: &Plan,
-        mut confirmed: bool,
-    ) -> Vec<Vec<Output>> {
+    /// Plays the phases in order. A phase already open when the run was taken back keeps its agents: only
+    /// those that had not ended work.
+    async fn play(self: &Arc<Self>, run: &Arc<Run>) {
+        let plan = &run.plan;
         let names: Vec<String> = plan.phases.iter().map(|p| p.name.clone()).collect();
-        let mut outputs: Vec<Vec<Output>> = Vec::with_capacity(plan.phases.len());
         let mut launched = 0usize;
         for (pi, phase) in plan.phases.iter().enumerate() {
-            if run.stop.is_cancelled() {
+            if run.stop.is_cancelled() || self.cut(run) {
                 break;
             }
+            let outputs = run.state().outputs();
             let mut jobs = plan::jobs(phase, &names, &outputs);
-            let room = self.settings.max_agents.saturating_sub(launched);
-            if jobs.len() > room {
-                run.state().notes.push(format!(
-                    "Phase \"{}\": {} of its {} items were left out, a run launches at most {} agents.",
-                    phase.name,
-                    jobs.len() - room,
-                    jobs.len(),
-                    self.settings.max_agents
-                ));
-                jobs.truncate(room);
+            let open = run.state().phases[pi].agents.len();
+            if open > 0 {
+                jobs.truncate(open);
+            } else if !self.open_phase(run, pi, &mut jobs, launched).await {
+                break;
             }
-            // A size nobody could announce at the call: asked now.
-            if !confirmed && launched + jobs.len() > self.settings.confirm_above {
-                let spec = large_run(&run.title, launched + jobs.len());
-                if !self.registry.ask(&run.parent, &spec, &run.stop).await {
-                    run.state().notes.push(format!(
-                        "Phase \"{}\" ({} agents) was not approved: it did not run.",
-                        phase.name,
-                        jobs.len()
-                    ));
-                    break;
+            let (first, count) = (launched, jobs.len());
+            launched += count;
+            let todo: Vec<(usize, Job)> = {
+                let s = run.state();
+                jobs.into_iter()
+                    .enumerate()
+                    .filter(|(i, _)| s.phases[pi].agents[*i].status == AgentStatus::Queued)
+                    .collect()
+            };
+            let mut work = futures::stream::iter(todo.into_iter().map(|(i, job)| {
+                let (me, run) = (self.clone(), run.clone());
+                async move {
+                    me.one(&run, pi, i, first + i, job).await;
+                    if !me.cut(&run) {
+                        me.save_agents(&run, pi, Some(i)).await;
+                    }
                 }
-                confirmed = true;
+            }))
+            .buffer_unordered(self.settings.concurrency);
+            while work.next().await.is_some() {}
+        }
+    }
+
+    /// Lists the agents of a phase that starts, within the limits. `false`: its size was refused.
+    async fn open_phase(&self, run: &Run, pi: usize, jobs: &mut Vec<Job>, launched: usize) -> bool {
+        let name = &run.plan.phases[pi].name;
+        let room = self.settings.max_agents.saturating_sub(launched);
+        let mut left_out = None;
+        if jobs.len() > room {
+            left_out = Some(format!(
+                "Phase \"{name}\": {} of its {} items were left out, a run launches at most {} agents.",
+                jobs.len() - room,
+                jobs.len(),
+                self.settings.max_agents
+            ));
+            jobs.truncate(room);
+        }
+        // A size nobody could announce at the call: asked now.
+        let confirmed = run.state().confirmed;
+        if !confirmed && launched + jobs.len() > self.settings.confirm_above {
+            let spec = large_run(&run.plan.title, launched + jobs.len());
+            let agreed = self.registry.ask(&run.parent, &spec, &run.stop).await;
+            // The card left with the server: the next one asks again.
+            if self.cut(run) {
+                return false;
             }
-            run.state().phases[pi].agents = jobs
+            let mut s = run.state();
+            if !agreed {
+                s.notes.extend(left_out);
+                s.notes.push(format!(
+                    "Phase \"{name}\" ({} agents) was not approved: it did not run.",
+                    jobs.len()
+                ));
+                return false;
+            }
+            s.confirmed = true;
+        }
+        {
+            let mut s = run.state();
+            s.notes.extend(left_out);
+            s.phases[pi].agents = jobs
                 .iter()
                 .map(|j| AgentState {
                     label: j.label.clone(),
@@ -397,24 +536,17 @@ impl FanOutService {
                     seconds: 0.0,
                     tools: 0,
                     last_tool: None,
-                    tokens: 0,
+                    input_tokens: 0,
+                    output_tokens: 0,
                     why: None,
+                    output: None,
                 })
                 .collect();
-            let (first, count) = (launched, jobs.len());
-            launched += count;
-            let mut done: Vec<Option<Output>> = vec![None; count];
-            let mut work = futures::stream::iter(jobs.into_iter().enumerate().map(|(i, job)| {
-                let (me, run) = (self.clone(), run.clone());
-                async move { (i, me.one(&run, pi, i, first + i, job).await) }
-            }))
-            .buffer_unordered(self.settings.concurrency);
-            while let Some((i, out)) = work.next().await {
-                done[i] = out;
-            }
-            outputs.push(done.into_iter().flatten().collect());
         }
-        outputs
+        // The agents first: a phase known without them would be opened, and announced, twice.
+        self.save_agents(run, pi, None).await;
+        self.save(run).await;
+        true
     }
 
     /// One agent, from its turn in the queue to its result.
@@ -424,8 +556,8 @@ impl FanOutService {
         phase: usize,
         i: usize,
         index: usize,
-        job: Job,
-    ) -> Option<Output> {
+        mut job: Job,
+    ) {
         let skip = |why: &str| {
             run.agent(phase, i, |a| {
                 a.status = AgentStatus::Skipped;
@@ -447,17 +579,43 @@ impl FanOutService {
         };
         let _permit = tokio::select! {
             biased;
-            _ = run.stop.cancelled() => { skip("the run was stopped"); return None; }
-            p = turn => p?,
+            _ = run.stop.cancelled() => return skip("the run was stopped"),
+            p = turn => match p {
+                Some(p) => p,
+                None => return,
+            },
         };
+        // Its id before the restart: it had started.
+        let earlier = run.state().phases[phase].agents[i].id.clone();
+        let mut resume = None;
+        if let Some(id) = earlier {
+            if self.already_done(run, phase, i, &id, &job).await {
+                return;
+            }
+            // The worktree of an agent does not come back: its history would name a folder that is gone.
+            if !job.task.worktree {
+                resume = self
+                    .registry
+                    .resumable(&id)
+                    .await
+                    .map(|(_, prior)| prior)
+                    // Cut before its first answer: nothing to go on from.
+                    .filter(|prior| prior.iter().any(|m| m.role == "assistant"))
+                    .map(|prior| (prior, GO_ON.to_owned()));
+            }
+            if resume.is_none() {
+                let context = job.task.context.take().unwrap_or_default();
+                let context = format!("{START_OVER}\n\n{context}");
+                job.task.context = Some(cut(context.trim_end(), MAX_CONTEXT_BYTES).to_owned());
+            }
+        }
         if let Some(why) = self.registry.daily_exhausted(&run.parent).await {
             let mut s = run.state();
             if !s.notes.contains(&why) {
                 s.notes.push(why);
             }
             drop(s);
-            skip("the day's budget is used up");
-            return None;
+            return skip("the day's budget is used up");
         }
         let group = Group {
             delegation_id: run.id.clone(),
@@ -467,14 +625,11 @@ impl FanOutService {
         };
         let launched = self
             .registry
-            .launch(&run.parent, vec![job.task], None, group)
+            .launch(&run.parent, vec![job.task], resume, group)
             .await;
         let mut l = match launched {
             Ok(l) => l,
-            Err(e) => {
-                skip(&e.to_string());
-                return None;
-            }
+            Err(e) => return skip(&e.to_string()),
         };
         let id = l.ids[0].0.clone();
         run.agent(phase, i, |a| {
@@ -482,6 +637,7 @@ impl FanOutService {
             a.id = Some(id.clone());
             a.started = Some(Instant::now());
         });
+        self.save_agents(run, phase, Some(i)).await;
         let mut handle = l.handles.remove(0);
         let result = tokio::select! {
             r = &mut handle => r,
@@ -493,40 +649,71 @@ impl FanOutService {
         let r: ChildResult = match result {
             Ok(r) => r,
             Err(_) => {
-                run.agent(phase, i, |a| {
+                return run.agent(phase, i, |a| {
                     a.status = AgentStatus::Ended(SubagentStatus::Error);
                     a.why = Some("the subagent stopped on an internal error".to_owned());
                 });
-                return None;
             }
         };
-        let tokens = u64::from(r.input_tokens) + u64::from(r.output_tokens);
+        let done = r.status == SubagentStatus::Completed;
+        // What it spent counts, even when the next server takes it back.
         run.agent(phase, i, |a| {
-            a.status = AgentStatus::Ended(r.status);
-            a.seconds = r.duration_seconds;
-            a.tokens = tokens;
-            a.why = match r.status {
-                SubagentStatus::Completed => r.structured_error.clone(),
-                _ => Some(prefix(&r.summary, 300).to_owned()),
-            };
+            a.seconds += r.duration_seconds;
+            a.input_tokens += u64::from(r.input_tokens);
+            a.output_tokens += u64::from(r.output_tokens);
+            if done || !self.cut(run) {
+                a.status = AgentStatus::Ended(r.status);
+                a.why = match r.status {
+                    SubagentStatus::Completed => r.structured_error.clone(),
+                    _ => Some(prefix(&r.summary, 300).to_owned()),
+                };
+                a.output = Output::of(&job.label, &r);
+            }
         });
-        let mut s = run.state();
-        s.input_tokens += u64::from(r.input_tokens);
-        s.output_tokens += u64::from(r.output_tokens);
-        drop(s);
-        Output::of(&job.label, &r)
+        if self.cut(run) {
+            return self.save_agents(run, phase, Some(i)).await;
+        }
+        let moved = done && std::mem::take(&mut run.state().restarts) > 0;
+        if moved {
+            self.save(run).await;
+        }
     }
 
-    fn finish(&self, run: &Run, plan: &Plan, outputs: &[Vec<Output>], ticket: DeliveryTicket) {
-        let some = outputs.iter().any(|o| !o.is_empty());
+    /// The agent had completed when the server went down, before its run could write it: its result is in
+    /// its own task.
+    async fn already_done(&self, run: &Run, phase: usize, i: usize, id: &str, job: &Job) -> bool {
+        let Some(t) = self
+            .registry
+            .task(&run.parent, id)
+            .await
+            .filter(|t| t.status == SubagentStatus::Completed.as_str())
+        else {
+            return false;
+        };
+        run.agent(phase, i, |a| {
+            a.status = AgentStatus::Ended(SubagentStatus::Completed);
+            a.tools = usize::try_from(t.tool_count).unwrap_or_default();
+            a.why = t.structured_error;
+            a.output = Some(Output {
+                label: job.label.clone(),
+                text: t.summary,
+                structured: t.structured.and_then(|s| serde_json::from_str(&s).ok()),
+            });
+        });
+        true
+    }
+
+    async fn finish(&self, run: &Run, ticket: DeliveryTicket) {
         {
             let mut s = run.state();
+            let some = s.outputs().iter().any(|o| !o.is_empty());
             for a in s.phases.iter_mut().flat_map(|p| p.agents.iter_mut()) {
                 if matches!(a.status, AgentStatus::Queued | AgentStatus::Running) {
                     a.status = AgentStatus::Skipped;
                 }
             }
-            s.seconds = Some(run.started.elapsed().as_secs_f64());
+            s.seconds = Some(run.elapsed());
+            s.held = None;
             s.status = if run.stop.is_cancelled() {
                 RunStatus::Stopped
             } else if some {
@@ -536,13 +723,33 @@ impl FanOutService {
             };
         }
         self.publish(run);
-        let stopped = run.stop.is_cancelled();
+        self.save(run).await;
+        if !self.report(run, ticket) {
+            self.forget(&run.id).await;
+        }
+    }
+
+    /// Hands the report of a finished run to its session. `false`: nobody waits for one.
+    fn report(&self, run: &Run, ticket: DeliveryTicket) -> bool {
+        let mut s = run.state();
+        let outputs = s.outputs();
+        let text = report(run, &s, &outputs);
+        for a in s.phases.iter_mut().flat_map(|p| p.agents.iter_mut()) {
+            a.output = None;
+        }
+        let stopped = s.status == RunStatus::Stopped;
+        drop(s);
+        let some = outputs.iter().any(|o| !o.is_empty());
         match self.registry.sink() {
             // Interrupted with its session, or stopped before any result: nothing to tell.
             Some(sink) if !ticket.cancel.is_cancelled() && (some || !stopped) => {
-                sink.fan_out_finished(run.parent.clone(), report(run, plan, outputs), ticket);
+                sink.fan_out_finished(run.parent.clone(), run.id.clone(), text, ticket);
+                true
             }
-            _ => self.registry.delivery_done(&run.parent, &ticket),
+            _ => {
+                self.registry.delivery_done(&run.parent, &ticket);
+                false
+            }
         }
     }
 }
@@ -564,15 +771,16 @@ fn large_run(title: &str, agents: usize) -> ApprovalSpec {
 
 /// The only thing the parent reads of a run. A run that ends on a single agent (the synthesis) reports
 /// what that agent wrote; otherwise the results of the last phase that has some.
-fn report(run: &Run, plan: &Plan, outputs: &[Vec<Output>]) -> String {
-    let s = run.state();
+fn report(run: &Run, s: &RunState, outputs: &[Vec<Output>]) -> String {
+    let plan = &run.plan;
+    let (input_tokens, output_tokens) = s.tokens();
     let agents = || s.phases.iter().flat_map(|p| p.agents.iter());
     let done = agents()
         .filter(|a| a.status == AgentStatus::Ended(SubagentStatus::Completed))
         .count();
     let mut out = format!(
         "[Fan-out report: \"{}\", run {}, {}. {} agent(s), {done} completed, in {} s, {} tokens.]\n",
-        run.title,
+        plan.title,
         run.id,
         match s.status {
             RunStatus::Stopped => "stopped by the user before the end: partial results",
@@ -581,8 +789,13 @@ fn report(run: &Run, plan: &Plan, outputs: &[Vec<Output>]) -> String {
         },
         agents().count(),
         s.seconds.unwrap_or_default().round(),
-        s.input_tokens + s.output_tokens,
+        input_tokens + output_tokens,
     );
+    if s.restarted {
+        out.push_str(
+            "Note: the server restarted during this run. The agents it cut went on from their own history.\n",
+        );
+    }
     for n in &s.notes {
         out.push_str(&format!("Note: {n}\n"));
     }

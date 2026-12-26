@@ -240,7 +240,7 @@ The animation follows the terminal: half blocks in 24 bits or 256 colors, shaded
 
 ![CLI: a dispatch in progress](assets/screenshots/cli/matrix.png)
 
-The prompt comes back once the report is read. Meanwhile, one line per phase shows a sign per agent; Ctrl-C stops the agents and keeps in the conversation what is already done. A delegation (`delegate_task`) still at work at the end of the turn is waited for in the same way.
+The prompt comes back once the report is read. Meanwhile, one line per phase shows a sign per agent; Ctrl-C stops the agents and keeps in the conversation what is already done. A dispatch started from the terminal ends with it; one started on the server survives a restart. A delegation (`delegate_task`) still at work at the end of the turn is waited for in the same way.
 
 ### Code mode: `/code`
 
