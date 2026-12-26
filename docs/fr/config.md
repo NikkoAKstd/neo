@@ -571,6 +571,7 @@ Contrat vérifié le 2026-12-16 par un appel réel : `POST https://openrouter.ai
 |-----|------|--------|-------------|
 | `max_children` | `u8` | `3` | Sous-agents max en parallèle (1..5) |
 | `max_rounds` | `usize` | `50` | Tours d'outils au plus par sous-agent (1..200) |
+| `child_timeout_s` | `u64` | `600` | Durée maximale d'un sous-agent, en secondes (60..14400), y compris ceux du mode Matrix : au-delà il est arrêté. Plancher de config (coûts). Redémarrage requis |
 | `worktrees` | `bool` | `false` | Un sous-agent peut travailler dans sa propre copie Git (*worktree*), avec une carte à chaque fois. Plancher de config |
 | `fallback` | `bool` | `false` | Un sous-agent sur un modèle **moins cher** que celui de son parent (`routing.delegation`, `model:` d'un agent personnalisé) qui **échoue** (erreur du modèle) ou **boucle** (atteint `max_rounds`) est relancé **une fois** sur le modèle du parent, à partir de la même tâche. Ses jetons comptent au prix de chaque modèle (budget et widget Dépenses) ; pas pour un sous-agent avec worktree ; jamais après une interruption ou un délai dépassé. Plancher de config (coûts) |
 | `fan_out.enabled` | `bool` | `true` | Propose le **mode Matrix** (voir plus bas). `false` : il disparaît de la WebUI, de la CLI et des outils |

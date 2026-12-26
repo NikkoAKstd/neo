@@ -755,6 +755,7 @@ select.input { appearance: none; padding-right: 30px; background-image: var(--ch
 
 /* ---- Réglages ---- */
 .stack-lg { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.stack-lg > .cfg-adv { gap: 20px; margin-top: 0; }
 .stack-sm { display: grid; gap: 8px; }
 /* Bloc interne d'un panneau (un compte de harnais…) : ses éléments sont espacés, jamais collés. */
 .panel-sub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }

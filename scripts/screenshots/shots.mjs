@@ -120,6 +120,13 @@ const tab = (name) => async ({ page }) => {
   await page.getByRole("tab", { name }).click().catch(() => page.getByText(name, { exact: true }).first().click());
 };
 
+/** Ouvre le bouton « Avancé » d'un onglet entier (les cartes qu'on règle rarement). */
+const more = async (page) => {
+  const toggle = page.locator(".stack-lg > .cfg-adv > .cfg-adv-toggle");
+  await toggle.waitFor({ timeout: 20_000 });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+};
+
 /** Active ou désactive un plugin depuis la page (même chemin que le bouton des Réglages), puis relit les mods. */
 const setPlugin = (name, on) => ({ page }) =>
   page.evaluate(async ([n, enable]) => {
@@ -865,6 +872,7 @@ export const WEB_SHOTS = [
     await page.waitForTimeout(500);
   } },
   { id: "web/settings-voices", title: "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement", path: "/settings/", viewport: { width: 1280, height: 900 }, before: ({ context }) => context.route("**/api/voices", (route) => route.fulfill({ json: { available: true, models: ["fish-audio/s2.1-pro", "heygen/heygen-voice-1"], voices: [{ id: "voice_demo", name: "ma voix", model: "fish-audio/s2.1-pro", created_at: 1790000000 }] } })), prepare: async ({ page }) => {
+    await more(page);
     await page.getByRole("region", { name: "Voix" }).evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
     await page.waitForTimeout(400);
   } },
@@ -922,13 +930,16 @@ export const WEB_SHOTS = [
     await page.locator(".card-title", { hasText: "Ajouter un fournisseur" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, settleMs: 800 },
   { id: "web/settings-routing", title: "Réglages : routage par usage (modèle des workers Kanban, du triage, du cron, des sous-agents…), écrit dans config.yaml", path: "/settings/", prepare: async ({ page }) => {
+    await more(page);
     await page.locator(".card-title", { hasText: "Routage par usage" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, settleMs: 800 },
   { id: "web/settings-routing-catalog", title: "Réglages : routage par usage, par famille de modèle (texte, vision, génération d'images, génération de vidéos, audio) : ce que chaque usage attend, les modèles adaptés d'abord et le catalogue OpenRouter pour ceux qui ne sont pas de chat", path: "/settings/", before: fakeOpenRouter(), prepare: async ({ page }) => {
+    await more(page);
     await page.getByRole("combobox", { name: /Catalogue : / }).first().waitFor();
     await page.getByRole("heading", { name: "Vision" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, settleMs: 800 },
   { id: "web/settings-routing-mobile", title: "Réglages sur téléphone : routage par usage, les listes de chaque usage sous son nom, sur toute la largeur de la carte", path: "/settings/", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeOpenRouter(), prepare: async ({ page }) => {
+    await more(page);
     await page.getByRole("combobox", { name: /Catalogue : / }).first().waitFor();
     await page.getByRole("heading", { name: "Audio" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, settleMs: 800 },
@@ -1058,14 +1069,17 @@ export const WEB_SHOTS = [
     }, settleMs: 900 },
   { id: "web/settings-models-routing", title: "Réglages : modèles, avec en bas l'écran dédié « Secours et routage automatique »", path: "/settings/", prepare: async ({ page }) => {
       await tab("Modèles")({ page });
+      await more(page);
       await page.locator(".card-title", { hasText: "Secours et routage automatique" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
     }, settleMs: 900 },
   { id: "web/settings-ranking", title: "Réglages : modèles, carte « Classement par capacité » (les listes mettent en haut les plus capables d'après Artificial Analysis ; clé d'API à coller sur place, sinon table intégrée)", path: "/settings/", prepare: async ({ page }) => {
       await tab("Modèles")({ page });
+      await more(page);
       await page.locator(".card-title", { hasText: "Classement par capacité" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
     }, settleMs: 900 },
   { id: "web/settings-system-server", title: "Réglages : système, avec en bas l'écran dédié « Serveur et maintenance » (adresse d'écoute, mises à jour, télémétrie, registres)", path: "/settings/", prepare: async ({ page }) => {
       await tab("Système")({ page });
+      await more(page);
       await page.locator(".card-title", { hasText: "Serveur et maintenance" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
     }, settleMs: 900 },
   { id: "web/settings-studio", title: "Réglages : système, écran dédié « Studio » (draw.io, Mermaid, Excalidraw et ffmpeg se téléchargent depuis leurs sources officielles, empreintes vérifiées)", path: "/settings/", prepare: async ({ page }) => {
@@ -1122,6 +1136,7 @@ export const WEB_SHOTS = [
     }, settleMs: 800 },
   { id: "web/settings-import", title: "Réglages : automatisations, reprise d'un autre agent et projets de départ", path: "/settings/", prepare: async ({ page }) => {
       await tab("Système")({ page });
+      await more(page);
       await page.locator(".panel", { hasText: "Reprendre un autre agent" }).waitFor();
       await page.locator(".panel", { hasText: "Automatisations" }).scrollIntoViewIfNeeded();
     }, settleMs: 800 },

@@ -34,3 +34,16 @@ fn delegation_parses_roundtrips_and_is_bounded() {
         "unknown key"
     );
 }
+
+#[test]
+fn child_timeout_defaults_to_ten_minutes_and_is_bounded() {
+    assert_eq!(Config::default().delegation.child_timeout_s, 600);
+    let cfg = load_yaml("delegation:\n  child_timeout_s: 3600\n").unwrap();
+    assert_eq!(cfg.delegation.child_timeout_s, 3600);
+    for bad in ["59", "14401"] {
+        assert!(matches!(
+            load_yaml(&format!("delegation:\n  child_timeout_s: {bad}\n")),
+            Err(ConfigError::Invalid(m)) if m.contains("delegation.child_timeout_s")
+        ));
+    }
+}

@@ -880,6 +880,7 @@ impl AppState {
                 config.delegation.max_children,
             ));
             sub.set_max_rounds(config.delegation.max_rounds);
+            sub.set_child_timeout(Duration::from_secs(config.delegation.child_timeout_s));
             sub.set_fallback(config.delegation.fallback);
             sub.bind_store(store.clone());
             sub.bind_agents(home.to_path_buf());

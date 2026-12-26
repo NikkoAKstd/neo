@@ -191,6 +191,7 @@ export const META: Record<string, Meta> = {
   "tools.root_socket": e(["Socket du démon root (développement)", "Root daemon socket (development)"], ["Développement seulement.", "Development only."], { ph: ["(aucun)", "(none)"] }),
   "tools.roots": e(["Dossiers de l'hôte accessibles", "Accessible host folders"], ["Dossiers que les outils adressent par @nom/… Vide : rien de l'hôte n'est exposé. Le démon d'outils lit sa propre liste et décide.", "Folders the tools address as @name/… Empty: nothing of the host is exposed. The tools daemon reads its own list and decides."], { kind: "list", ph: ["/chemin/absolu", "/absolute/path"] }),
   "tools.secrets_passthrough": e(["Secrets injectés dans les outils", "Secrets injected into tools"], ["Noms de variables (par exemple GH_TOKEN) dont la valeur, lue dans .env au démarrage, est injectée dans les appels d'outils. Le démon ne reçoit que les noms.", "Variable names (for example GH_TOKEN) whose value, read from .env at startup, is injected into tool calls. The daemon only receives the names."], { kind: "list", ph: ["NOM_DE_VARIABLE", "VARIABLE_NAME"] }),
+  "delegation.child_timeout_s": e(["Durée maximale d'un sous-agent", "Longest a sub-agent may run"], ["Un sous-agent (mode Matrix compris) qui travaille plus longtemps est arrêté. 600 s par défaut, 4 h au plus.", "A sub-agent (Matrix mode's included) that works longer is stopped. 600 s by default, 4 h at most."], { kind: "int", unit: "s", min: 60, max: 14400 }),
   "delegation.fallback": e(["Reprise par un modèle plus capable", "Retry on a stronger model"], ["Un sous-agent sur un modèle moins cher que celui de son parent qui échoue est relancé sur le modèle du parent.", "A sub-agent on a cheaper model than its parent's that fails is retried on the parent's model."]),
   "delegation.fan_out.concurrency": e(["Mode Matrix : agents à la fois", "Matrix mode: agents at a time"], ["Combien de sous-agents d'une dispersion travaillent en même temps.", "How many sub-agents of a fan-out work at the same time."], { kind: "int", min: 1, max: 16 }),
   "delegation.fan_out.confirm_above": e(["Mode Matrix : accord au-delà de", "Matrix mode: ask above"], ["Une dispersion de plus d'agents que ce nombre demande votre accord avant de partir. 0 : toujours.", "A fan-out of more agents than this asks for your approval before it starts. 0: always."], { kind: "int", min: 0, max: 200 }),
@@ -464,31 +465,31 @@ export const META: Record<string, Meta> = {
  */
 export const STANDARD: ReadonlySet<string> = new Set([
   // accès et sécurité
-  "auth.allowed_logins", "auth.operators", "auth.readers", "approvals.mode", "security.redact_tool_output",
+  "auth.allowed_logins", "approvals.mode",
   // modèles et routage
-  "default_model", "routing.auto", "routing.default", "routing.delegation", "fallback.on",
+  "default_model", "routing.auto", "fallback.on",
   // budgets
-  "budget.daily_tokens", "budget.daily_usd", "budget.turn_tokens", "budget.turn_usd",
-  // outils et exécution
-  "tools.enabled", "tools.max_rounds", "tools.max_turn_s", "tools.shell.timeout_s", "tools.network.mode", "tools.roots", "tools.checkpoints.enabled", "delegation.max_children",
+  "budget.daily_tokens", "budget.daily_usd",
+  // outils et exécution (la durée d'un sous-agent : ce qu'on cherche quand le mode Matrix s'arrête)
+  "tools.enabled", "tools.roots", "tools.network.mode", "delegation.child_timeout_s",
   // web et médias
-  "web.search.provider", "web.search.api_key_env", "web.extract.enabled", "media.image.size",
+  "web.search.provider", "web.search.api_key_env",
   // mémoire et contexte
-  "memory.memory_enabled", "memory.user_profile_enabled", "memory.write_approval", "memory.provider", "compression.enabled", "compression.threshold",
+  "memory.memory_enabled", "memory.write_approval",
   // skills
-  "skills.enabled", "skills.agent_create", "skills.hub.enabled", "skills.hub.install_enabled", "skills.curator.enabled",
+  "skills.enabled", "skills.agent_create",
   // serveurs MCP
-  "mcp.enabled", "mcp.max_live", "mcp.call_timeout_s", "mcp.allow_launchers", "mcp.npm_packages", "mcp.osv_check",
+  "mcp.enabled",
   // plugins
-  "plugins.enabled", "plugins.disabled", "plugins.install.enabled",
+  "plugins.enabled", "plugins.install.enabled",
   // automatisation et salons
-  "cron.enabled", "cron.agent.enabled", "kanban.dispatch", "kanban.max_concurrent", "automations", "webhooks.targets", "rooms.enabled",
-  // hooks : les commandes elles-mêmes ; les délais et la modification sont avancés
-  "hooks.session_start", "hooks.session_end", "hooks.pre_llm_call", "hooks.pre_tool_call", "hooks.post_tool_call", "hooks.post_compact", "hooks.turn_end", "hooks.plan_approved", "hooks.notification",
+  "cron.enabled", "kanban.dispatch", "rooms.enabled",
+  // hooks : les deux plus courants ; les autres moments, les délais et la modification sont avancés
+  "hooks.pre_tool_call", "hooks.turn_end",
   // organisation
-  "deployment.mode", "enterprise.admins", "enterprise.default_role", "audit.enabled", "retention.sessions_days",
+  "deployment.mode", "enterprise.admins", "audit.enabled", "retention.sessions_days",
   // serveur et maintenance
-  "server.listen", "interface.reasoning", "interface.share_days", "update.check", "update.auto_install", "backup.enabled", "db_backup.enabled", "telemetry.otlp_endpoint", "metrics.enabled",
+  "server.listen", "update.check", "update.auto_install", "backup.enabled"
 ]);
 
 const ORDER = new Map(Object.keys(META).map((k, i) => [k, i]));
@@ -500,7 +501,7 @@ const ORDER = new Map(Object.keys(META).map((k, i) => [k, i]));
  */
 const SEQUENCE: readonly string[] = [
   // outils : où l'agent peut agir, puis le réseau, puis les limites
-  "tools.enabled", "tools.roots", "tools.network.mode", "tools.shell.timeout_s", "tools.max_rounds", "tools.max_turn_s", "tools.checkpoints.enabled", "delegation.max_children",
+  "tools.enabled", "tools.roots", "tools.network.mode", "delegation.child_timeout_s", "tools.shell.timeout_s", "tools.max_rounds", "tools.max_turn_s", "tools.checkpoints.enabled", "delegation.max_children",
   // modèles : les routes suivent les familles de l'écran Modèles
   "default_model", "fallback.on", "routing.auto", "routing.default", "routing.delegation",
   "fallback.cooldown_secs", "fallback.max_switches",

@@ -92,7 +92,7 @@ The bar's animation is chosen in Settings › Appearance › *Effort animation* 
 
 Just under the effort, the *Matrix mode* switch lets the agent **break the work down**: it first looks for the list of items (files, pages, questions), starts one sub-agent per item, has the findings checked by others, and only brings the synthesis back into the conversation. Useful when the same step applies to many items (audit, migrate, compare, review); for a small task, the agent works alone as usual.
 
-For a single message, write "Matrix mode" in it ("review all the tests in Matrix mode"); `/matrix [on|off]` does the same as the switch. It needs the tools (`tools.enabled`). Each agent is billed like a conversation: `routing.delegation` gives them a cheaper model, and a card asks for your approval beyond 25 agents ([settings](config.md#delegation--sub-agents)).
+For a single message, write "Matrix mode" in it ("review all the tests in Matrix mode"); `/matrix [on|off]` does the same as the switch. It needs the tools (`tools.enabled`). Each agent is billed like a conversation: `routing.delegation` gives them a cheaper model, and a card asks for your approval beyond 25 agents. An agent that works longer than 10 minutes is stopped: raise **Longest a sub-agent may run** (Settings › Configuration › Tools and execution, `delegation.child_timeout_s`, 4 hours at most, then restart) ([settings](config.md#delegation--sub-agents)).
 
 ![Chat: Matrix mode, under the effort](assets/screenshots/web/chat-matrix.png)
 
@@ -563,7 +563,7 @@ All the settings of `config.yaml`, in thirteen themes (administrators only). Eac
 
 - A setting is validated by the server before being written, one at a time, and can return to its default.
 - A setting written but not applied yet carries a "restart pending" badge, and a banner offers to restart.
-- Each theme first shows its common settings; the rest is behind **Advanced**.
+- Each theme first shows its common settings; the rest is behind **Advanced**. The **Models** tab (ranking, model sheets, routing, voice, fallback) and the **System** tab (automations, import, toolsets, server and maintenance) do the same with whole cards.
 - API keys and secrets go in the encrypted vault and are never read back.
 
 ![Settings: configuration editor](assets/screenshots/web/settings-config.png)

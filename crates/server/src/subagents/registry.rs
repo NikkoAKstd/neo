@@ -7,7 +7,7 @@
 //! parent's `session` / `always` answers cover it and its answers cover the
 //! parent. It is not a turn (it takes no `TurnLimiter` permit): a semaphore
 //! of [`CHILD_LLM_PERMITS`] bounds the model calls of all children together.
-//! It ends after [`CHILD_TIMEOUT`] at the latest, when interrupted (by
+//! It ends after `delegation.child_timeout_s` at the latest, when interrupted (by
 //! `interrupt`, by `interrupt_parent`, by server shutdown), and its turn has
 //! the loop's own budget ([`neo_core::MAX_TOOL_ROUNDS`]).
 //!
@@ -36,7 +36,7 @@ use tokio_util::sync::CancellationToken;
 use crate::methods::{HoldGuard, ServerInteraction};
 
 /// Longest a child runs.
-pub const CHILD_TIMEOUT: Duration = Duration::from_secs(600);
+pub const CHILD_TIMEOUT: Duration = Duration::from_secs(neo_store::config::DEFAULT_CHILD_TIMEOUT_S);
 /// Model calls of all children at once.
 pub const CHILD_LLM_PERMITS: usize = 2;
 /// Lines kept per child for `tail`.
@@ -682,6 +682,7 @@ impl SubagentRegistry {
         self.max_rounds.store(rounds.max(1), Ordering::SeqCst);
     }
 
+    /// `delegation.child_timeout_s`: how long one child may run (default [`CHILD_TIMEOUT`]).
     pub fn set_child_timeout(&self, d: Duration) {
         let ms = u64::try_from(d.as_millis()).unwrap_or(u64::MAX).max(1);
         self.child_timeout_ms.store(ms, Ordering::SeqCst);

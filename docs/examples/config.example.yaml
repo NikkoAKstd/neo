@@ -528,6 +528,7 @@ media:
 delegation:
   max_children: 3                       # simultanés par session, 1..=5
   max_rounds: 50                        # tours d'outils par sous-agent, 1..=200
+  child_timeout_s: 600                  # durée maximale d'un sous-agent (mode Matrix compris), en secondes, 60..=14400 ; plancher de config
   fallback: false                       # un sous-agent sur un modèle moins cher (routing.delegation, model: d'un agent) qui échoue ou boucle est relancé UNE fois sur le modèle du parent ; plancher de config
   worktrees: false                      # un sous-agent peut avoir son worktree git (worktree: true ; carte à chaque appel ; plancher de config)
   # Mode Matrix : l'outil `fan_out` disperse un travail entre beaucoup de sous-agents. Il ne s'offre à l'agent que dans une

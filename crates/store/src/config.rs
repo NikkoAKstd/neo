@@ -2388,6 +2388,9 @@ pub const MAX_CHILDREN_RANGE: std::ops::RangeInclusive<usize> = 1..=5;
 /// Allowed values of `delegation.max_rounds`, and its default.
 pub const CHILD_ROUNDS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
 pub const DEFAULT_CHILD_ROUNDS: usize = 50;
+/// Allowed values of `delegation.child_timeout_s`, and its default: the longest one child may run, in seconds.
+pub const CHILD_TIMEOUT_S_RANGE: std::ops::RangeInclusive<u64> = 60..=14_400;
+pub const DEFAULT_CHILD_TIMEOUT_S: u64 = 600;
 
 /// Sub-agent settings. Only the config file changes them: `config.set`
 /// never does.
@@ -2399,6 +2402,9 @@ pub struct DelegationSettings {
     pub max_children: usize,
     /// Tool rounds one child may run in its turn, 1..=200 (default 50).
     pub max_rounds: usize,
+    /// How long one child may run before it is stopped, in seconds, 60..=14400 (default 600): the
+    /// children of `delegate_task`, `explore` and of a fan-out. At the floor of the `config` tool.
+    pub child_timeout_s: u64,
     /// A `delegate_task` task may ask for its own git worktree (`worktree: true`): a branch
     /// `neo/<id>` and a folder `.neo-worktrees/<id>` in the repository the session works in,
     /// created by the tool daemon (no network, no push), with an approval card for the call. A clean
@@ -2419,6 +2425,7 @@ impl Default for DelegationSettings {
         Self {
             max_children: 3,
             max_rounds: DEFAULT_CHILD_ROUNDS,
+            child_timeout_s: DEFAULT_CHILD_TIMEOUT_S,
             worktrees: false,
             fallback: false,
             fan_out: FanOutSettings::default(),
@@ -2436,6 +2443,11 @@ impl DelegationSettings {
         if !CHILD_ROUNDS_RANGE.contains(&self.max_rounds) {
             return Err(ConfigError::Invalid(
                 "delegation.max_rounds must be in 1..=200".into(),
+            ));
+        }
+        if !CHILD_TIMEOUT_S_RANGE.contains(&self.child_timeout_s) {
+            return Err(ConfigError::Invalid(
+                "delegation.child_timeout_s must be in 60..=14400".into(),
             ));
         }
         self.fan_out.validate()

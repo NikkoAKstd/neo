@@ -554,6 +554,7 @@ Never for a scheduled task or a hidden turn, nor for a conversation served by an
 |-----|------|--------|-------------|
 | `max_children` | `u8` | `3` | Sub-agents running in parallel at most (1..5) |
 | `max_rounds` | `usize` | `50` | Tool rounds at most per sub-agent (1..200) |
+| `child_timeout_s` | `u64` | `600` | Longest a sub-agent may run, in seconds (60..14400), Matrix mode's included: beyond that it is stopped. Config floor (cost). Restart required |
 | `worktrees` | `bool` | `false` | A sub-agent can work in its own Git copy (*worktree*), with a card each time. Configuration floor |
 | `fallback` | `bool` | `false` | A sub-agent on a model **cheaper** than its parent's (`routing.delegation`, a custom agent's `model:`) that **fails** (model error) or **loops** (reaches `max_rounds`) is started again **once** on the parent's model, from the same task. Its tokens count at each model's price (budget and Spending widget); not for a sub-agent with a worktree; never after an interruption or a timeout. Configuration floor (costs) |
 | `fan_out.enabled` | `bool` | `true` | Offers **Matrix mode** (see below). `false`: it disappears from the web interface, the CLI and the tools |
