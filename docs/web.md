@@ -13,6 +13,7 @@ The modes are in a bar on the left, with **Dashboard** at the top, then three na
 |---|---|---|
 | **Chat** | `/` | List of conversations (filter, pin, rename, archive, delete), conversation in Markdown, collapsible tools, approval cards and `clarify` questions, Stop button, context used. |
 | **Dashboard** | `/today/` | A dashboard in **widgets**: Now, Current plan, Upcoming, Tasks, Metrics, Spending, Resume, Server, **Log** (the server's latest events). **Customize** adds, removes and orders them, in one or two columns; each widget has its own filters. The layout is saved on the server, so you find it again in another browser. |
+| **The office** | `/office/` | Your agents in pixel art aboard a ship, plugged in or not, and what they are doing now. Opened from the Dashboard. |
 | **Projects** | `/projects/` | Host folders that group conversations, and shared spaces. |
 | **Rooms** | `/rooms/` | Several agents that answer each other through `@handle`. |
 | **Artifacts** | `/artifacts/` | What the agent has produced: documents, pages, images, diagrams, videos. |
@@ -389,6 +390,18 @@ The **Results** tab is the inbox of finished runs: unread ones are counted on th
 **Spending.** The daily register (main agent and sub-agents) in dollars: today against `budget.daily_usd`, then the period per day, model or agent. The cost actually billed, when the provider reports it (OpenRouter), replaces the estimate; a model without a price is listed as "not counted".
 
 ![Dashboard: Spending widget](assets/screenshots/web/today-spending.png)
+
+### The office
+
+**The office**, at the top of the Dashboard (or Ctrl K, "office"), shows your agents in pixel art, live. It is the inside of a ship: each agent has its seat, and a cable to plug in.
+
+![The office: the agents in their seats aboard the ship, with what each one is doing now](assets/screenshots/web/office.png)
+
+- **Plugged in**, eyes closed, code falling on its screen: it is working. The label says what it is doing ("runs a command", "searches the web") and its subagents stand around the seat.
+- **It raises its hand**, screen and lamps orange: it is waiting for your approval or your answer.
+- **Unplugged**, awake, its cup within reach: it is free. Click to give it something to do.
+
+Under each seat, the conversations it is working on; a click opens one. You only see the conversations you may open. Animations stop if your system asks for reduced motion.
 
 ### Monthly report
 

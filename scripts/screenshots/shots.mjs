@@ -140,6 +140,33 @@ const fakeApproval = () => async ({ context }) => {
   });
 };
 
+/** Un bureau au travail : la démo n'a ni outils ni tours longs, la liste des tours en cours est donc écrite ici. */
+const fakeOffice = () => async ({ context }) => {
+  const at = Date.now() / 1000;
+  const turn = (key, profile, title, ago, extra = {}) => ({ session_key: key, profile, title, status: "running", started_at: at - ago, ...extra });
+  const agents = [["default", "Neo"], ["redaction", "Rédaction"], ["developpeur", "Développeur"], ["veille", "Veille"], ["comptes", "Comptes"], ["support", "Support"]];
+  await context.route(/\/api\/profiles$/, (route) => route.fulfill({ json: { profiles: agents.map(([name, display_name]) => ({ name, display_name, is_default: name === "default" })) } }));
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    const asked = new Set();
+    ws.onMessage((m) => {
+      try { const q = JSON.parse(String(m)); if (q.method === "session.active_list") asked.add(q.id); } catch { /* pas du JSON */ }
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (!asked.delete(r.id)) return ws.send(m);
+      ws.send(JSON.stringify({ ...r, result: { sessions: [
+        turn("a", "developpeur", "Refonte du tunnel de commande", 312, { tool: "shell_exec", helpers: 3 }),
+        turn("b", "redaction", "Newsletter de décembre", 48, { tool: "write_file" }),
+        turn("c", "veille", "Veille des dépendances", 95, { tool: "web_search" }),
+        turn("d", "comptes", "Rapprocher les factures", 130, { status: "waiting", waiting_for: "approval" }),
+      ] } }));
+    });
+  });
+};
+
 /** Une interview préparée par l'agent, à la fin de la conversation ouverte (la démo n'a pas d'outils). */
 const INTERVIEW = { id: "5d0c8a71", title: "Refonte du site : vos priorités", who: "Léa" };
 const INTERVIEW_LINK = `/interview/#${INTERVIEW.id}.nhk_${"5e".repeat(32)}`;
@@ -653,6 +680,8 @@ export const WEB_SHOTS = [
   { id: "web/chat-interview", title: "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer", path: "/", waitFor: ".interview-card", before: fakeInterview(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/interview-mobile", title: "La page d'une interview, sur téléphone : répondre à l'agent sans compte", path: INTERVIEW_LINK, waitFor: ".interview", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeInterviewPage(),
     prepare: async ({ page }) => { await page.getByText("Commander", { exact: true }).click(); await page.getByText("Chaleureux", { exact: true }).click(); }, settleMs: 500 },
+  { id: "web/office", title: "Le bureau : les agents dans leur siège à bord du vaisseau, branchés au travail, débranchés quand ils sont libres", path: "/office/", waitFor: ".desk.waiting", viewport: { width: 1280, height: 1000 }, before: fakeOffice(), settleMs: 900 },
+  { id: "web/office-mobile", title: "Le bureau sur téléphone", path: "/office/", waitFor: ".desk.waiting", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeOffice(), settleMs: 900 },
   { id: "web/today-en", title: "Today in English: the page is prerendered in the visitor's language (browser in English, or Settings › Appearance › Language)", path: "/today/", locale: "en-US", english: true, settleMs: 1500 },
   { id: "web/today", title: "Dashboard : tableau de bord en widgets", path: "/today/", settleMs: 1500 },
   { id: "web/today-light", theme: "light", title: "Dashboard, thème clair", path: "/today/", settleMs: 1500 },

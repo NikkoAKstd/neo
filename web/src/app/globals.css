@@ -3586,3 +3586,68 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
 .interview-intro { white-space: pre-line; }
 .interview-send { display: grid; gap: 10px; justify-items: start; }
 .interview-send p { margin: 0; }
+
+/* ---- Le bureau : l'intérieur d'un vaisseau, les agents dans leur siège (Office.tsx) ---- */
+/* Toujours sombre : ses couleurs ne suivent pas le thème. */
+.office {
+  --code: #3ddc84; --steel: #46524f; --glass: #050c08; --amber: #f5b74e;
+  --plate: #0c1512; --plate-text: #b9f5d2; --panel: #0a110e; --raised: #13201a; --text: #e4efe8; --muted: #98aaa0; --line: #24332c; --line-strong: #3f5a4c;
+  border: 1px solid #24332c; border-radius: var(--r-lg); overflow: hidden; background: #0d1412; flex: none; color-scheme: dark;
+}
+.ship-hull { display: block; width: 100%; height: 132px; background: linear-gradient(#0a100e, #17201d 70%, #0d1412); }
+.ship-hull .plate { fill: #1b2522; } .ship-hull .rib { fill: #323e3b; } .ship-hull .rib-light { fill: #55635f; } .ship-hull .rivet { fill: #7b8a85; }
+.ship-hull .pipe.a { fill: #4a4238; } .ship-hull .pipe.b { fill: #2c3a37; } .ship-hull .pipe.c { fill: #1d2725; }
+.ship-hull .hatch { fill: #1a2321; } .ship-hull .wheel { fill: none; stroke: #8a5a3a; stroke-width: 1.6; }
+.ship-hull .dial { fill: #cfd6c8; } .ship-hull .needle { fill: #a3372b; } .ship-hull .vent { fill: #0c1210; }
+.ship-hull .hang { fill: none; stroke: #080c0b; stroke-width: 1.6; }
+.ship-hull .bezel { fill: #3b4744; } .ship-hull .glass { fill: var(--glass); } .ship-hull .desk { fill: #262f2d; }
+.ship-hull .key { fill: #55635f; } .ship-hull .ship-clock { fill: var(--code); }
+.ship-hull:not(.idle) .key.k0 { fill: var(--code); animation: seat-blink 1.7s steps(1) infinite; } .ship-hull:not(.idle) .key.k1 { fill: #b8793a; animation: seat-blink 2.9s steps(1) infinite; }
+.ship-hull .lamp { fill: #2b3634; } .ship-hull.waiting .lamp { fill: var(--amber); animation: seat-blink 1s steps(1) infinite; }
+.office .rain { fill: var(--code); animation: rain 2.4s linear infinite; } .office .rain .head { fill: #d8ffe8; }
+.ship-hull.idle .rain { animation-play-state: paused; opacity: 0.3; }
+.office-floor {
+  list-style: none; margin: 0; padding: 14px 16px 28px; min-height: 300px; display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 28px 12px; align-items: start;
+  /* Un plancher de caillebotis. */
+  background: repeating-linear-gradient(90deg, rgb(0 0 0 / 0.16) 0 3px, transparent 3px 24px), repeating-linear-gradient(#17201e 0 21px, #121a18 21px 24px);
+}
+.desk { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.desk-say { margin: 0; min-height: 32px; display: flex; align-items: flex-end; }
+.desk-say span { padding: 4px 10px; border-radius: var(--r-sm); background: var(--plate); color: var(--plate-text); font-size: 13px; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+.desk.waiting .desk-say span { background: var(--amber); color: #2b211a; }
+.seat-scene { width: 216px; height: 180px; flex: none; overflow: visible; }
+.desk h2 { margin: 6px 0 6px; padding: 2px 10px; max-width: 216px; background: var(--plate); color: var(--plate-text); font-size: 14px; font-weight: 700; border-radius: var(--r-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-work { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; max-width: 232px; min-height: 36px; padding: 6px 10px; margin-top: 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.desk-work > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-work small { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.desk-work:hover { border-color: var(--line-strong); background: var(--raised); }
+.desk-work.free { justify-content: center; color: var(--muted); }
+.desk-note { margin: 6px 0 0; padding: 1px 8px; border-radius: var(--r-sm); background: var(--panel); color: var(--muted); font-size: 12.5px; }
+.seat-shadow { fill: rgb(0 0 0 / 0.45); } .seat-steel { fill: var(--steel); } .seat-edge { fill: #586662; }
+.seat-hide { fill: #6a4b38; } .seat-seam { fill: #48311f; } .seat-fold { fill: rgb(0 0 0 / 0.25); }
+.seat-legs { fill: #2f3a44; } .seat-boots { fill: #11181b; }
+.seat-glow, .seat-cable .plug-light { fill: var(--code); } .waiting .seat-glow, .waiting .plug-light { fill: var(--amber); }
+.seat-cable path { fill: none; } .seat-cable .sheath { stroke: #5d6b67; stroke-width: 3; } .seat-cable .wire { stroke: #0a0f0e; stroke-width: 1; }
+.seat-cable .pulse { stroke: var(--code); stroke-width: 1; stroke-dasharray: 4 7; animation: seat-pulse 0.9s linear infinite; } .waiting .seat-cable .pulse { stroke: var(--amber); animation: none; }
+.seat-cable .plug { fill: #b5bfbb; }
+.seat-cable.loose { transform-origin: 9px 0; animation: seat-swing 4s ease-in-out infinite; }
+.seat-mug path { fill: #e9e4d6; }
+.seat-screen .glass { fill: var(--glass); } .seat-screen .cursor { fill: var(--code); animation: seat-blink 1.2s steps(1) infinite; }
+.seat-screen.waiting .glass { fill: var(--amber); } .seat-screen .mark { fill: #2b211a; }
+.seat-glow { animation: seat-breathe 2.4s ease-in-out infinite; }
+.seat-hand { animation: seat-wave 0.8s steps(1) infinite; }
+.seat-helper { animation: seat-hop 0.9s steps(1) infinite; }
+@keyframes rain { to { transform: translateY(var(--fall)); } }
+@keyframes seat-pulse { to { stroke-dashoffset: -11; } }
+@keyframes seat-swing { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes seat-breathe { 50% { opacity: 0.45; } }
+@keyframes seat-blink { 50% { opacity: 0.25; } }
+@keyframes seat-wave { 0%, 100% { transform: none; } 50% { transform: translateX(1px); } }
+@keyframes seat-hop { 0%, 100% { transform: none; } 50% { transform: translateY(-1px); } }
+@media (max-width: 760px) {
+  .ship-hull { height: 88px; }
+  .office-floor { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 10px; padding: 12px 10px 22px; }
+  .seat-scene { width: 144px; height: 120px; }
+  .desk h2 { max-width: 100%; }
+  .desk-work { min-height: 44px; }
+}

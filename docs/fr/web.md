@@ -13,6 +13,7 @@ Les modes sont dans un bandeau à gauche : **Dashboard** en haut, puis trois gro
 |---|---|---|
 | **Chat** | `/` | Comme l'app : liste des sessions (filtre, épingler, renommer, archiver, supprimer), conversation en Markdown, outils repliables, cartes d'approbation et questions `clarify`, bouton Arrêter, case `yolo`, contexte utilisé. |
 | **Dashboard** | `/today/` | Tableau de bord en **widgets** : Maintenant, Plan en cours, À venir (cron), Tâches (Kanban), Métriques, Dépenses, Reprendre, Serveur, **Journal** (les derniers événements du serveur : fins de tâches planifiées, Kanban terminé ou bloqué, tours en échec, sous-agents ; `GET /api/feed`, bornés aux 1000 plus récents, sans contenu de conversation). « Personnaliser » : ajouter, retirer, ordonner (glisser ou flèches), une ou deux colonnes ; chaque widget a ses filtres (période, mesure, vue et modèles pour les Métriques ; période et vue jour / modèle / agent pour les Dépenses ; colonnes et tableau pour les Tâches…). La disposition est enregistrée sur le serveur (réglages de l'agent par défaut, clé `webui.today_layout`), donc retrouvée d'un navigateur à l'autre ; le navigateur en garde une copie (`neo.today.layout`) pour l'affichage immédiat et hors ligne. |
+| **Le bureau** | `/office/` | Vos agents en pixel art à bord d'un vaisseau, branchés ou non, et ce qu'ils font maintenant. S'ouvre depuis le Dashboard. |
 | **Projets** | `/projects/` | Dossiers de l'hôte regroupant des sessions ; partage entre agents ; déplacer une session. Un projet relié à un **espace partagé** (dossier de travail commun) montre dans sa fiche **qui a accès aux fichiers** (propriétaire, ou invité en lecture seule / lecture et écriture ; un `rw` porte l'avertissement « peut lancer des commandes »). Partager un projet ne fait que le **montrer** : le droit sur les fichiers de l'espace est une invitation, donnée agent par agent dans « Partager » (aucun accès, lecture seule ou lecture et écriture), ses **salons** (créer, ouvrir) et la suppression de l'espace. Un espace sans projet est listé sous « Espaces partagés sans projet » (accès, projets dans cet espace, salons). « Nouvel espace partagé » crée un espace. |
 | **Salons** | `/rooms/` | Plusieurs agents (bots) qui se répondent par `@handle`. Un salon créé depuis un espace renvoie vers lui et **en suit les membres** : un agent invité y entre, un agent exclu (ou qui quitte l'espace) en sort, avec son historique intact. Un salon aux membres choisis à la main, ou créé avant, ne suit pas : un bandeau signale l'agent qui a rejoint l'espace et propose un nouveau salon avec les membres actuels. |
 | **Tâches** | `/kanban/` | Tableaux Kanban : tâches confiées à des agents. |
@@ -211,6 +212,16 @@ Sur téléphone, le tableau du travail est fermé au départ ; l'icône du table
 ![Aide : comment ça s'organise](../assets/screenshots/web/help.png)
 
 **Dashboard.** Le menu montre deux pastilles numérotées : sur **Dashboard**, le nombre d'entrées du journal de notifications (fins de tâches planifiées, Kanban, tours en échec, entrées postées par un script) pas encore marquées comme lues ; sur **Chat**, le nombre de demandes qui attendent votre réponse (un point pulsé indique seulement qu'un tour est en cours). L'infobulle de chaque pastille dit ce qu'elle compte. En bas du menu, « à voir » ou « en échec » n'apparaît que si le diagnostic du serveur signale quelque chose ; un clic ouvre le détail. Les graphiques par jour montrent toute la période, jours sans activité compris (une barre par semaine au-delà de 92 jours). Si le widget Journal n'est pas affiché, un bandeau en haut du Dashboard le dit et propose « Afficher le journal » ou « Tout marquer comme lu » : la pastille s'éteint aussitôt. Les widgets se relisent chaque minute ; une tâche bloquée s'ouvre d'un clic (`/kanban/?id=<tâche>&board=<tableau>`).
+
+**Le bureau.** En haut du Dashboard (ou Ctrl K, « bureau »), vos agents en pixel art, en direct. C'est l'intérieur d'un vaisseau : chaque agent a son siège, et un câble pour se brancher.
+
+![Le bureau : les agents dans leur siège à bord du vaisseau, avec ce que chacun fait maintenant](../assets/screenshots/web/office.png)
+
+- **Branché**, les yeux fermés, le code défile sur son écran : il travaille. L'étiquette dit ce qu'il fait (« lance une commande », « cherche sur le web ») et ses sous-agents sont autour du siège.
+- **Il lève la main**, écran et lampes orange : il attend votre accord ou votre réponse.
+- **Débranché**, réveillé, sa tasse à portée : il est libre. Cliquez pour lui confier un travail.
+
+Sous chaque siège, les conversations sur lesquelles il travaille ; un clic en ouvre une. Vous ne voyez que les conversations que vous pouvez ouvrir. Les animations s'arrêtent si votre système demande moins de mouvement.
 
 ![Dashboard : tableau de bord en widgets](../assets/screenshots/web/today.png)
 
