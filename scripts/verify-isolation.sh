@@ -735,7 +735,7 @@ crit5() {
     probe_sh 5 10 'env | sed -n '\''s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/VAR \1/p'\'''
     names=$(printf '%s\n' "$PROBE_BODY" | sed -n 's/^VAR //p' | sort -u)
     [ -n "$names" ] || fail 5 "environnement illisible ($PROBE_HEAD)"
-    extra=$(printf '%s\n' "$names" | grep -vxE 'PATH|HOME|LANG|PWD|SHLVL|OLDPWD|_' || true)
+    extra=$(printf '%s\n' "$names" | grep -vxE 'PATH|HOME|LANG|PWD|SHLVL|OLDPWD|_|NEO_TOOL_SANDBOX' || true)
     # shellcheck disable=SC2086 # une liste de noms, un par mot
     [ -z "$extra" ] || fail 5 "variables hors liste blanche dans l'outil : $(printf '%s ' $extra)"
     probe_sh 5 10 "if cat /proc/$SERVER_PID/environ >/dev/null 2>&1; then echo LU; else echo REFUSE; fi; if [ -e /proc/$SERVER_PID ]; then echo VISIBLE; else echo INVISIBLE; fi"

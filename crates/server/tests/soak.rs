@@ -361,6 +361,9 @@ async fn finish_turn(c: &mut Client) {
     let mut complete = false;
     loop {
         let f = next_json(c).await;
+        if f["params"]["type"] == "error" {
+            panic!("the turn failed: {}", f["params"]["payload"]);
+        }
         if f["params"]["type"] == "message.complete" {
             complete = true;
         }
@@ -392,7 +395,8 @@ async fn rss_plateaus_over_2000_turns() {
     let turns = soak_turns();
     assert!(turns >= 10, "NEO_SOAK_TURNS must be at least 10");
     let checkpoint = if turns >= 400 { 200 } else { turns / 10 };
-    let fake = FakeLlm::start(short_replies(turns));
+    // More replies than turns: the server also asks the model for the title of each conversation.
+    let fake = FakeLlm::start(short_replies(turns * 2));
     let srv = Server::start(&format!("{}/v1", fake.base_url));
 
     // A handful of sessions (3 per connection) over three connections.
