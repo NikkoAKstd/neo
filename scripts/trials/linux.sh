@@ -86,7 +86,13 @@ isolation() {
         row failed "Isolation of the tools (33 criteria)" "$(grep -E '^ÉCHEC' "$log" | tail -1)"
         printf '\n::group::Isolation, un critère à la fois\n'
         # reset-failed : chaque passage relance neo, systemd finirait par refuser.
-        for c in $(seq 33); do sudo systemctl reset-failed neo neo-tools neo-mcp 2>/dev/null || true; sudo systemctl start neo; wait_server "$ORIGIN"; sudo timeout 240 "$ROOT/scripts/verify-isolation.sh" "$c" 2>&1 </dev/null | grep -E '^(OK|SAUT|ÉCHEC) .*critère [0-9]' || echo "?      critère $c : aucune ligne"; done
+        for c in $(seq 33); do
+            sudo systemctl reset-failed neo neo-tools neo-mcp 2>/dev/null || true
+            sudo systemctl start neo && wait_server "$ORIGIN" || true
+            # shellcheck disable=SC2024
+            sudo timeout 240 "$ROOT/scripts/verify-isolation.sh" "$c" >"$WORK/one.log" 2>&1 </dev/null || true
+            grep -E '^(OK|SAUT|ÉCHEC) .*critère [0-9]' "$WORK/one.log" || { echo "?      critère $c :"; tail -4 "$WORK/one.log"; }
+        done
         printf '::endgroup::\n'
         echo "::error::$WHERE : isolation"
         exit 1
