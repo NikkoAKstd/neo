@@ -481,8 +481,8 @@ jobs:
   # Installe ce qui vient d'être publié sur des machines neuves : Linux, Kubernetes, puis Mac quand ses archives (et, pour une
   # version stable, la formule Homebrew) sont là. Rien ne l'attend : la version est déjà sortie.
   try-linux:
-    needs: [plan, linux, linux-arm64, image]
-    if: needs.plan.outputs.publish == 'true' && !github.event.repository.private
+    needs: [plan, linux, linux-arm64, image, chart] # le chart : version stable seulement, sauté sinon
+    if: ${{ !cancelled() && needs.linux.result == 'success' && needs.linux-arm64.result == 'success' && needs.image.result == 'success' && needs.chart.result != 'failure' && needs.plan.outputs.publish == 'true' && !github.event.repository.private }}
     permissions: { contents: write }
     uses: ./.github/workflows/trials.yml
     with: { tag: "${{ needs.plan.outputs.tag }}", part: linux, publish: true }

@@ -72,7 +72,15 @@ commands_on() { # VERSION
 in_pod() { is_version "$1" kubectl -n neo exec deploy/neo -c neo -- neo-server; }
 install_previous() { helm install neo "$CHARTS" --version "${PREVIOUS#v}" -n neo -f "$WORK/values.yaml"; ready; commands_on "${PREVIOUS#v}"; in_pod "${PREVIOUS#v}"; }
 # Une préversion n'a pas de chart publié : celui de ses sources, avec l'image publiée.
-upgrade() { helm upgrade neo "$ROOT/deploy/helm/neo" -n neo -f "$WORK/values.yaml" --set "image.tag=$VERSION"; ready; commands_on "$VERSION"; in_pod "$VERSION"; }
+upgrade() {
+    case $TAG in
+        *-rc.*) helm upgrade neo "$ROOT/deploy/helm/neo" -n neo -f "$WORK/values.yaml" --set "image.tag=$VERSION" ;;
+        *) helm upgrade neo "$CHARTS" --version "$VERSION" -n neo -f "$WORK/values.yaml" ;;
+    esac
+    ready
+    commands_on "$VERSION"
+    in_pod "$VERSION"
+}
 through_forward() { # commande… : le serveur n'écoute qu'en loopback du pod
     local pid rc=0
     kubectl -n neo port-forward deploy/neo 19119:9119 >"$WORK/forward.log" 2>&1 &

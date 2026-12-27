@@ -2348,7 +2348,7 @@ crit29() {
     esac
     command -v python3 >/dev/null 2>&1 || fail 29 "python3 absent : les sondes réseau en ont besoin"
     # Le serveur demande `open` : le plafond du démon doit l'emporter.
-    p4_shell '{"mode":"open"}' "echo ran > p4-ran.txt; cat /proc/net/dev; $P4_PYTHON_ONE"
+    p4_shell '{"mode":"open"}' "echo ran > p4-ran.txt; cat /proc/self/net/dev; $P4_PYTHON_ONE"
     if p4_refused_closed 29; then
         ok 29 "plafond $mode : le démon REFUSE l'appel quand le serveur demande open (échec fermé)"
         return 0
