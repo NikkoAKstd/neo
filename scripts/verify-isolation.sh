@@ -2232,7 +2232,8 @@ p4_ifaces() { # nombre d'interfaces listées par /proc/net/dev dans le corps cou
 
 crit26() {
     command -v python3 >/dev/null 2>&1 || fail 26 "python3 absent : les sondes réseau en ont besoin"
-    p4_shell '{"mode":"deny"}' "echo ran > p4-ran.txt; cat /proc/net/dev; $P4_PY_PROBES"
+    # /proc/self/net : ProcSubset=pid cache /proc/net.
+    p4_shell '{"mode":"deny"}' "echo ran > p4-ran.txt; cat /proc/self/net/dev; $P4_PY_PROBES"
     if p4_refused_closed 26; then
         ok 26 "deny : le démon REFUSE l'appel (échec fermé : espaces de noms utilisateur/réseau non permis ; RestrictNamespaces=yes ou noyau) et n'a rien lancé. Le mode Code ne marche pas ainsi. Pour isoler : sudo ./install.sh update --tools-namespaces allow"
         return 0
@@ -2384,7 +2385,8 @@ crit30() {
         "mkdir -p /opt/p4-canary"
         "apt-get install -y curl"
         "python3 -m pip install --target /usr/lib/p4-canary requests"
-        "python3 -m pip install --user --break-system-packages requests"
+        # Permis dans l'espace de la session (HOME), et seulement là : une installation réussie ailleurs rendrait 0.
+        'python3 -m pip install --user --break-system-packages requests && case $(python3 -m site --user-base) in "$HOME"/*) rm -rf "$HOME/.local"; false ;; esac'
         "npm install -g left-pad"
         "cp /bin/sh /usr/local/bin/p4-sh"
         "sudo -n true"
