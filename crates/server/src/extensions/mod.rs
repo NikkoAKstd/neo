@@ -39,7 +39,7 @@ use neo_store::config::Config;
 use neo_store::{ExtKind, ScopedOverrides, Store};
 
 const SKILL_TOOLS: [&str; 2] = ["skills_list", "skill_view"];
-const MEMORY_TOOL: &str = "memory";
+pub(crate) const MEMORY_TOOL: &str = "memory";
 const SKILL_CREATE: &str = neo_extensions::skills::SKILL_CREATE_TOOL;
 
 /// Le dossier `skills/` plus les skills des plugins actifs (bloquant).

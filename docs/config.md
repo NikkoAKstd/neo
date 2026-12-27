@@ -622,6 +622,17 @@ The tool is only offered to the agent if **you** wanted it: the session's switch
 | `hooks.max_per_minute` | `u32` | `30` | Calls accepted per address and per minute (1..600) |
 | `hooks.public_url` | `String` | `""` | Address through which senders reach neo, for display. Empty: the page's |
 
+### `api` — API for other programs
+
+Off by default. [What it does and how to use it](api.md). Configuration floor; restart required.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Opens `/v1`. `false`: every address answers 404, and no key can be made |
+| `max_per_minute` | `u32` | `60` | Calls accepted per key and per minute (1..6000) |
+| `max_concurrent` | `u32` | `4` | Calls of one key at the same time (1..64) |
+| `approval_timeout_s` | `u64` | `300` | Time waiting for a card before it is refused, for the keys that wait (10..3600) |
+
 ### `skills` — Skills
 
 | Key | Type | Default | Description |

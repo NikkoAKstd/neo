@@ -6,6 +6,8 @@
 
 mod agent_runs;
 pub use agent_runs::{NewRun, RunRecord, RunStatus, StepRecord, StepStatus};
+pub mod api_config;
+mod api_keys;
 mod approval_rules;
 mod artifact_live;
 mod auth;
@@ -74,6 +76,7 @@ pub use trace_spans::{SpanRow, TraceSummary};
 mod upstream_import;
 mod usage;
 
+pub use api_keys::{ApiKey, NewApiKey, MAX_API_KEYS};
 pub use approval_rules::{ApprovalHabit, ApprovalRule, MAX_APPROVAL_RULES};
 pub use artifact_live::ArtifactLive;
 pub use artifacts::{

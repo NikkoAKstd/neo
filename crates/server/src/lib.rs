@@ -42,6 +42,7 @@ pub mod methods;
 pub mod model_check;
 pub mod model_ranking;
 pub mod month_report;
+pub mod openai_api;
 pub mod oracle;
 pub mod plugins;
 pub mod policy;

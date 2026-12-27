@@ -23,6 +23,7 @@ En [mode entreprise](../enterprise.md), ce qu'une personne possède est hors de 
 | Images envoyées dans le chat | qui connaît leur nom (128 bits aléatoires) ; listées nulle part | `uploads.rs` |
 | Artefacts | le propriétaire de la conversation qui les a produits | `rest/artifacts.rs` ; l'outil de l'agent reste dans les siens |
 | `USER.md`, règles d'approbation, voix | le login qui demande | `rest/memory.rs`, `rest/approval_rules.rs`, `voices.rs` |
+| Clés de l'[API](../api.md) | le login qui les a créées ; une clé n'ouvre que `/v1`, pour les agents qu'elle nomme | `rest/api_keys.rs`, `openai_api.rs` |
 | Téléphones et navigateurs prévenus | le login qui les a abonnés | `push_audience` |
 | Journal de notifications | une entrée sur une conversation la suit ; les autres sont à l'équipe | `rest/feed.rs` |
 | Recherche par l'agent (`session_search`) | le propriétaire de sa conversation | `owner_scope` |

@@ -614,6 +614,14 @@ impl ServerInteraction {
         self.always_shape(session, spec)
     }
 
+    /// Whether an approval given for good stands in for this card in this session: never for a call that read
+    /// text from outside.
+    pub fn standing(&self, session: &str, spec: &ApprovalSpec) -> bool {
+        spec.tainted_by.is_empty()
+            && self.is_always(&spec.pattern_key)
+            && self.always_applies_in(session, spec)
+    }
+
     /// Whether this exact `pattern_key` is approved for good.
     pub fn is_always(&self, key: &str) -> bool {
         self.always().iter().any(|k| k == key)
@@ -765,10 +773,7 @@ impl ServerInteraction {
         if let Some(d) = self.gate(session, spec) {
             return d;
         }
-        if spec.tainted_by.is_empty()
-            && self.is_always(&spec.pattern_key)
-            && self.always_applies_in(session, spec)
-        {
+        if self.standing(session, spec) {
             return ApprovalDecision::Once;
         }
         if let Some(front) = self.front() {
@@ -1073,7 +1078,7 @@ impl TurnInteraction for ParkingInteraction {
         if let Some(d) = self.inner.gate(session, spec) {
             return d;
         }
-        if self.inner.is_always(&spec.pattern_key) && self.inner.always_applies(spec) {
+        if self.inner.standing(session, spec) {
             return ApprovalDecision::Once;
         }
         drop(self.permit.lock().unwrap_or_else(|p| p.into_inner()).take());

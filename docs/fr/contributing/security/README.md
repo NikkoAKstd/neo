@@ -25,6 +25,7 @@ Chaque page décrit ce qu'un attaquant peut tenter, ce qui l'arrête, le test qu
 | Hub de skills, curateur | [hub de skills](threat-model-skills-hub.md) |
 | Plugins : installation, activation | [plugins](threat-model-plugins.md) |
 | Webhooks entrants (`/api/hooks/`) | [webhooks entrants](threat-model-inbound-webhooks.md) |
+| API pour d'autres programmes (`/v1/`) | [API](threat-model-api.md) |
 | Agenda et e-mails d'Oracle | [agenda et e-mails](threat-model-day.md) |
 | Liens de lecture d'une conversation (`/share/`) | [conversation partagée](threat-model-shared-conversation.md) |
 | Mémoire externe, délégation en arrière-plan, webhooks | [mémoire externe et webhooks](threat-model-memory-webhooks.md) |

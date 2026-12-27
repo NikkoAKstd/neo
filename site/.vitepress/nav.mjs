@@ -30,6 +30,7 @@ const GROUPS = [
     ["skills", "Skills, MCP and memory", "Skills, MCP et mémoire"],
     ["mcp-serve", "Access for another agent", "Accès pour un autre agent"],
     ["webhooks", "Inbound webhooks", "Webhooks entrants"],
+    ["api", "API for other programs", "API pour d'autres programmes"],
   ]],
   ["Configure and run", "Configurer et administrer", [
     ["config", "Configuration", "Configuration"],

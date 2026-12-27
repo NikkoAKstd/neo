@@ -641,6 +641,14 @@ cron:
     max_per_minute: 30                  # appels acceptés par adresse et par minute, 1..=600
     public_url: ""                      # adresse vue par les émetteurs ("https://hooks.example.com"), pour l'affichage
 
+# --- API compatible OpenAI (`/v1`) : d'autres programmes appellent les agents, avec une clé créée dans Réglages > Agents.
+#     Au plancher de l'outil `config`. Redémarrage nécessaire. Voir docs/fr/api.md. ---
+api:
+  enabled: false                        # false : toute adresse /v1 répond 404, et aucune clé ne se crée
+  max_per_minute: 60                    # appels acceptés par clé et par minute, 1..=6000
+  max_concurrent: 4                     # appels d'une clé en même temps, 1..=64
+  approval_timeout_s: 300               # attente d'une carte, pour les clés qui attendent, 10..=3600
+
 # --- Kanban : la boucle qui lance les workers (tâches `ready` assignées). Rechargé à chaud, sauf
 #     `dispatch` (au redémarrage). ---
 kanban:

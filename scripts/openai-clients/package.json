@@ -1,0 +1,9 @@
+{
+  "name": "neo-openai-clients",
+  "private": true,
+  "description": "The official OpenAI JavaScript client, called against neo's /v1 (crates/server/tests/openai_clients.rs)",
+  "type": "module",
+  "dependencies": {
+    "openai": "7.82.1"
+  }
+}

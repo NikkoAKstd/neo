@@ -10,6 +10,7 @@ pub mod access_log;
 mod agent_import;
 mod ai_edit;
 mod analytics;
+mod api_keys;
 mod approval_rules;
 mod artifact_live;
 mod artifacts;
@@ -336,6 +337,11 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/sessions/{id}/approval", post(push::answer_approval))
         .route("/api/approvals/rules", get(approval_rules::list))
+        .route("/api/api-keys", get(api_keys::list).post(api_keys::create))
+        .route(
+            "/api/api-keys/{id}",
+            axum::routing::delete(api_keys::remove),
+        )
         .route(
             "/api/approvals/rules/{id}",
             axum::routing::delete(approval_rules::remove),

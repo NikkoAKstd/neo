@@ -34,6 +34,7 @@ Going further on Kubernetes: [tools, MCP, backups, high availability](installati
 | [Tracing](tracing.md) | follow a request through model calls, tools and sub-agents |
 | [Asking your documents](documents.md) | PDFs and notes in a project, answers that cite the page |
 | [Inbound webhooks](webhooks.md) | an alert, a form or a deployment starts a task |
+| [API for other programs](api.md) | a chat app, an editor or a script calls your agents, in the OpenAI format |
 | [Skills, MCP and memory](skills.md) | teach the agent your procedures, connect your services |
 
 ### Configure and run

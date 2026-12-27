@@ -187,6 +187,35 @@ const fakeInterrupted = () => async ({ context }) => {
   });
 };
 
+/** Trois clés d'API : la clé affichée est fixe, pour que l'image ne change pas d'une génération à l'autre. */
+async function fakeApiKeys(context) {
+  const day = 86_400;
+  const now = Math.floor(Date.now() / 1000);
+  const key = (id, name, agents, more) => ({ id, name, agents, wait_cards: false, memory: false, created_at: now - 20 * day, expires_at: null, last_used_at: null, ...more });
+  const keys = [key("k2", "Éditeur de code", ["coder"], { wait_cards: true, expires_at: now + 70 * day - 60, last_used_at: now - 7200 }), key("k3", "Script du matin", ["veille"], { memory: true })];
+  await context.route(/\/api\/api-keys$/, async (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: { enabled: true, keys } });
+    const body = route.request().postDataJSON();
+    keys.unshift(key("k1", body.name, body.agents, { created_at: now, expires_at: now + 90 * day }));
+    await route.fulfill({ json: { key: "sk-neo-3f9a1c7e5b2d8f04a6c1e9b7d3f5a2c8e4b6d0f1a3c5e7b9", row: keys[0] } });
+  });
+}
+
+/** Réglages › Agents : une clé d'API est créée, puis le formulaire s'ouvre pour la suivante. */
+async function newApiKey(page, t = { panel: "Clés d'API", add: "Nouvelle clé", name: "Nom de la clé", named: "Messagerie de l'équipe", make: "Créer la clé", copy: "Copiez la clé" }) {
+  await page.getByRole("tab", { name: "Agents" }).click();
+  const panel = page.getByRole("region", { name: t.panel });
+  await panel.getByRole("button", { name: t.add }).click();
+  await panel.getByLabel(t.name).fill(t.named);
+  await panel.getByRole("checkbox").first().check();
+  await panel.getByRole("button", { name: t.make }).click();
+  await panel.getByText(t.copy).waitFor();
+  await panel.getByRole("button", { name: t.add }).click();
+  // Le port du serveur de démonstration change à chaque fois.
+  await panel.locator("p code").first().evaluate((el) => void (el.textContent = "https://neo.example.com/v1"));
+  await panel.evaluate((el) => el.scrollIntoView({ block: "start" }));
+}
+
 /** Un graphe de sous-agents coupé en route, tel que `workflow.list` le rend (données fictives). */
 const fakeWorkflow = () => async ({ context }) => {
   const task = (id, needs, status, extra = {}) => ({ id, needs, status, attempts: status === "pending" ? 0 : 1, verified: false, error: null, ...extra });
@@ -943,6 +972,7 @@ export const WEB_SHOTS = [
     await page.waitForSelector("text=Ajouter une étape de lecture des tests");
     await page.waitForTimeout(500);
   } },
+  { id: "web/api-keys", title: "Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre", path: "/settings/", viewport: { width: 1280, height: 1000 }, before: ({ context }) => fakeApiKeys(context), prepare: ({ page }) => newApiKey(page), settleMs: 600 },
   { id: "web/settings-voices", title: "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement", path: "/settings/", viewport: { width: 1280, height: 900 }, before: ({ context }) => context.route("**/api/voices", (route) => route.fulfill({ json: { available: true, models: ["fish-audio/s2.1-pro", "heygen/heygen-voice-1"], voices: [{ id: "voice_demo", name: "ma voix", model: "fish-audio/s2.1-pro", created_at: 1790000000 }] } })), prepare: async ({ page }) => {
     await more(page);
     await page.getByRole("region", { name: "Voix" }).evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
@@ -1276,6 +1306,9 @@ WEB_SHOTS.push(
   english("web/workspaces", "A project linked to a shared workspace, in English: who has access, and rooms", { waitFor: undefined, prepare: async ({ page }) => {
     await page.getByRole("heading", { name: /equipe/ }).last().evaluate((el) => el.scrollIntoView({ block: "start" }));
   } }),
+  english("web/api-keys", "Settings › Agents, in English: the API keys, the one just made and the form for another", {
+    prepare: ({ page }) => newApiKey(page, { panel: "API keys", add: "New key", name: "Name of the key", named: "Team chat", make: "Create the key", copy: "Copy the key" }),
+  }),
   english("web/rooms", "Rooms, in English: several agents answering each other with @handle"),
   english("web/oracle", "Oracle, in English: the conversation, and the work handed to sessions"),
   english("web/kanban", "Tasks, in English: the Kanban board"),

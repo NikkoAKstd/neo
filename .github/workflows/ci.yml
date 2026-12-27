@@ -94,6 +94,13 @@ jobs:
             --test sandbox --test netns_isolation --test neo_tools_module --test execute_code --test execute_code_state \
             --test process_tool
           cargo test -p neo-cli --test e2e a_benchmark
+      # `/v1` avec les clients officiels d'OpenAI, installés aux versions et empreintes figées (scripts/openai-clients).
+      - name: Clients OpenAI officiels contre l'API de neo
+        run: |
+          npm ci --ignore-scripts --prefix scripts/openai-clients
+          python3 -m venv "$RUNNER_TEMP/openai"
+          "$RUNNER_TEMP/openai/bin/pip" install -q --require-hashes -r scripts/openai-clients/requirements.txt
+          PATH="$RUNNER_TEMP/openai/bin:$PATH" cargo test -p neo-server --test openai_clients -- --ignored
 
   # Les frontières de sécurité, une menace par test (docs/contributing/security-tests.md) : à part, pour qu'un échec se
   # voie pour ce qu'il est. Ceux qui demandent des espaces de noms : job `test` et security.yml.

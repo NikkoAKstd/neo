@@ -62,7 +62,7 @@ const MAX_VALUE_DEPTH: usize = 6;
 ///   comme `approval`) et quand on bascule de l'un à l'autre : un choix de l'administrateur, pas de
 ///   l'agent. La liste `models.allowed` d'un profil est dans `profiles/<id>/config.yaml`, que l'outil
 ///   n'atteint pas.
-pub const FLOOR_DOC: [&str; 33] = [
+pub const FLOOR_DOC: [&str; 34] = [
     "auth",
     "deployment",
     "database",
@@ -94,6 +94,7 @@ pub const FLOOR_DOC: [&str; 33] = [
     "model_ranking",
     "plugins",
     "webhooks",
+    "api",
     "rooms",
     "code",
 ];
@@ -221,6 +222,7 @@ pub fn floor_reason(segs: &[String]) -> Option<&'static str> {
         ["webhooks", ..] => Some(
             "outgoing webhooks (where events are sent, which secret signs them): a human's choice",
         ),
+        ["api", ..] => Some("the API other programs call (whether it is open, how much they may ask): a human's choice"),
         ["memory", "consolidation", ..] => Some(
             "the periodic memory review (it sends the memory's text to a model)",
         ),
@@ -428,6 +430,9 @@ pub fn floor_diff(old: &Config, new: &Config) -> Option<String> {
     }
     if old.webhooks != new.webhooks {
         return Some("webhooks".into());
+    }
+    if old.api != new.api {
+        return Some("api".into());
     }
     if old.memory.consolidation != new.memory.consolidation {
         return Some("memory.consolidation".into());

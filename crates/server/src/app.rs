@@ -181,6 +181,8 @@ pub struct AppState {
     /// Oracle (see `crate::oracle`); its loop ([`crate::oracle::Oracle::run`]) delivers the reports and runs the
     /// morning brief and the night pass (`main` drives it; test servers spawn it when they need it).
     pub oracle: Arc<crate::oracle::Oracle>,
+    /// The programs that call the API (see `crate::openai_api`).
+    pub api: Arc<crate::openai_api::ApiState>,
     /// The supervisor's loop, until whoever runs the server takes it with
     /// [`AppState::take_supervisor_loop`] and drives it.
     supervisor_loop: Arc<Mutex<Option<SupervisorLoop>>>,
@@ -494,6 +496,7 @@ impl AppState {
             updater: Arc::default(),
             kanban,
             oracle,
+            api: Arc::default(),
             supervisor_loop: Arc::new(Mutex::new(Some(supervisor_loop))),
             ws: WsConfig::default(),
             watchdog,
@@ -1799,6 +1802,8 @@ pub(crate) fn unlogged_router(state: AppState) -> Router {
         .merge(crate::rest::scim::routes())
         // Webhooks entrants : l'appelant prouve qu'il connaît le secret de l'adresse (voir `hook_auth`).
         .merge(crate::rest::hooks::public_routes())
+        // API compatible OpenAI : la clé de l'appelant, qui n'ouvre que ces adresses (voir `openai_api`).
+        .merge(crate::openai_api::routes())
         // Liens de lecture d'une conversation : le secret du lien, pas une identité (voir `rest::shares`).
         .merge(crate::rest::shares::public_routes())
         // Les questions de l'agent à quelqu'un sans compte : de même (voir `interview`).

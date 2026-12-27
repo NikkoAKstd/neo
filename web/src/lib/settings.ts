@@ -438,6 +438,14 @@ export type ApprovalRule = { id: string; profile: string; place: string; command
 export const getApprovalRules = () => apiJson<{ rules: ApprovalRule[] }>("/api/approvals/rules");
 export const removeApprovalRule = (id: string) => apiJson(`/api/approvals/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
 
+/** Une clé de l'API compatible OpenAI (`/v1`). Les dates sont en secondes. */
+export type ApiKey = { id: string; name: string; agents: string[]; wait_cards: boolean; memory: boolean; created_at: number; expires_at: number | null; last_used_at: number | null };
+export type NewApiKey = { name: string; agents: string[]; expires_in_days?: number; wait_cards: boolean; memory: boolean };
+export const apiKeys = () => apiJson<{ enabled: boolean; keys: ApiKey[] }>("/api/api-keys");
+/** `key` n'est que dans cette réponse. */
+export const createApiKey = (body: NewApiKey) => apiJson<{ key: string; row: ApiKey }>("/api/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const deleteApiKey = (id: string) => apiJson(`/api/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+
 export const getRole = () => apiJson<{ role: "admin" | "operator" | "reader" }>("/api/role");
 
 export type EngineLimits = { memory_mb: number; nice: number; timeout_secs: number };

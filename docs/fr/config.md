@@ -637,6 +637,17 @@ Un sous-agent **interrompu** (redémarrage du serveur compris), **en échec** ou
 | `hooks.max_per_minute` | `u32` | `30` | Appels acceptés par adresse et par minute (1..600) |
 | `hooks.public_url` | `String` | `""` | Adresse par laquelle les émetteurs joignent neo, pour l'affichage. Vide : celle de la page |
 
+### `api` — API pour d'autres programmes
+
+Fermée par défaut. [Ce qu'elle fait et comment s'en servir](api.md). Au plancher de la configuration ; redémarrage nécessaire.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Ouvre `/v1`. `false` : toute adresse répond 404, et aucune clé ne se crée |
+| `max_per_minute` | `u32` | `60` | Appels acceptés par clé et par minute (1..6000) |
+| `max_concurrent` | `u32` | `4` | Appels d'une clé en même temps (1..64) |
+| `approval_timeout_s` | `u64` | `300` | Attente d'une carte avant son refus, pour les clés qui attendent (10..3600) |
+
 ### `skills` — Skills
 
 | Clé | Type | Défaut | Description |

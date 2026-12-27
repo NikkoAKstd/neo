@@ -265,6 +265,10 @@ async fn delete_inner(app: &AppState, name: &str) -> Result<Json<Value>, RestErr
         .await
         .map_err(|_| RestError::internal())?;
     app.store
+        .forget_profile_api_keys(&canon)
+        .await
+        .map_err(|_| RestError::internal())?;
+    app.store
         .clear_profile_extensions(&canon)
         .await
         .map_err(|_| RestError::internal())?;

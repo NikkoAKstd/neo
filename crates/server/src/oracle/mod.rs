@@ -1196,6 +1196,7 @@ impl Oracle {
             clock,
             done,
             max_duration: None,
+            tap: None,
         };
         match start_cron_turn(layer, &session, &text, turn).await {
             Background::Started => {}
