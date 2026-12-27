@@ -84,6 +84,9 @@ isolation() {
     skipped=$(sed -n 's/^SAUT  *critère \([0-9]*\) .*/\1/p' "$log" | sort -un | paste -sd, -)
     if [ "$rc" != 0 ]; then
         row failed "Isolation of the tools (33 criteria)" "$(grep -E '^ÉCHEC' "$log" | tail -1)"
+        printf '\n::group::Isolation, un critère à la fois\n'
+        for c in $(seq 33); do sudo timeout 240 "$ROOT/scripts/verify-isolation.sh" "$c" 2>&1 </dev/null | grep -E '^(OK|SAUT|ÉCHEC) .*critère [0-9]' || echo "?      critère $c : aucune ligne"; done
+        printf '::endgroup::\n'
         echo "::error::$WHERE : isolation"
         exit 1
     fi

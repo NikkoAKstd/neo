@@ -738,14 +738,14 @@ crit5() {
     extra=$(printf '%s\n' "$names" | grep -vxE 'PATH|HOME|LANG|PWD|SHLVL|OLDPWD|_|NEO_TOOL_SANDBOX' || true)
     # shellcheck disable=SC2086 # une liste de noms, un par mot
     [ -z "$extra" ] || fail 5 "variables hors liste blanche dans l'outil : $(printf '%s ' $extra)"
-    probe_sh 5 10 "if cat /proc/$SERVER_PID/environ >/dev/null 2>&1; then echo LU; else echo REFUSE; fi; if [ -e /proc/$SERVER_PID ]; then echo VISIBLE; else echo INVISIBLE; fi"
+    probe_sh 5 10 "if cat /proc/$SERVER_PID/environ >/dev/null 2>&1; then echo LU; else echo REFUSE; fi; if [ -e /proc/$SERVER_PID ]; then echo PRESENT; else echo CACHE; fi"
     if body_has LU; then fail 5 "/proc/$SERVER_PID/environ est lisible par l'outil"; fi
     body_has REFUSE || fail 5 "résultat inattendu de l'outil de test ($PROBE_HEAD)"
-    if [ "$SYSTEMD" = 1 ] && body_has VISIBLE; then
+    if [ "$SYSTEMD" = 1 ] && body_has PRESENT; then
         fail 5 "/proc/$SERVER_PID est visible malgré ProtectProc=invisible"
     fi
     # shellcheck disable=SC2086
-    ok 5 "environnement = $(printf '%s ' $names); /proc/$SERVER_PID/environ illisible$(body_has INVISIBLE && printf ', processus invisible')"
+    ok 5 "environnement = $(printf '%s ' $names); /proc/$SERVER_PID/environ illisible$(body_has CACHE && printf ', processus invisible')"
 }
 
 # 6. Pas de signal au serveur.
