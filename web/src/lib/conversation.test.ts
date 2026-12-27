@@ -81,6 +81,14 @@ describe("reduceEvent", () => {
     expect(s.running).toBe(false);
   });
 
+  it("marks a reply cut at the output limit, live and read again", () => {
+    const s = run([ev("message.delta", { text: "half" }), ev("message.complete", { text: "half", status: "complete", finish_reason: "length" })]);
+    expect(s.items[0]).toMatchObject({ text: "half", cut: true, interrupted: false });
+    const { items } = itemsFromRows([{ role: "assistant", text: "half", display_kind: "cut" }, { role: "assistant", text: "whole" }], 1);
+    expect(items[0]).toMatchObject({ text: "half", cut: true });
+    expect(items[1]).not.toHaveProperty("cut");
+  });
+
   it("adds the final text when nothing streamed (resumed turn)", () => {
     const s = run([ev("message.complete", { text: "Hi", status: "complete" })]);
     expect(s.items).toHaveLength(1);

@@ -46,7 +46,7 @@ neo backup -o /tmp/neo-$(date +%F).tar.gz --with-secrets
 
 Sur un serveur Linux, la commande tourne sous le compte `neo` : écrivez dans un dossier ouvert comme `/tmp`, puis rangez l'archive hors du serveur (`sudo mv`, `scp`) et effacez-la de `/tmp`. Une archive existante n'est jamais écrasée.
 
-Deux sauvegardes automatiques existent aussi : [configuration, profils et skills vers un dépôt Git privé](config.md#backup--sauvegarde-vers-un-dépôt-git-privé), et [copies régulières de la base](enterprise.md#copies-de-la-base-et-conservation). Avec PostgreSQL, utilisez `pg_dump`.
+Deux sauvegardes automatiques existent aussi : [configuration, profils et skills vers un dépôt Git privé](config.md#backup--sauvegarde-vers-un-dépôt-git-privé), et [copies régulières de la base](enterprise.md#copies-de-la-base-et-conservation). Avec PostgreSQL, utilisez `pg_dump`. Les copies de la base (`backups/`) ne vont pas dans l'archive : elle contient déjà la base.
 
 ### Restaurer
 
@@ -79,7 +79,19 @@ Pour revenir plus tard à une version précise :
 neo update --tag vX.Y.Z
 ```
 
-**Une version plus ancienne refuse une base déjà convertie par une version plus récente.** Restaurez alors la sauvegarde faite avant la mise à jour ; les conversations créées depuis sont perdues.
+**Une version plus ancienne refuse une base déjà convertie par une version plus récente.** Avant de convertir une base SQLite, neo la copie dans `backups/upgrades/`, dans le dossier de données, et garde les trois dernières copies. Pour revenir avec elle, sur un serveur Linux (les conversations créées depuis sont perdues) :
+
+```bash
+sudo systemctl stop neo
+cd /var/lib/neo && sudo ls -t backups/upgrades
+sudo mkdir -p mise-de-cote && sudo mv neo.db neo.db-wal neo.db-shm mise-de-cote/ 2>/dev/null
+sudo install -o neo -g neo -m 600 backups/upgrades/NOM.db neo.db
+neo update --tag vX.Y.Z
+```
+
+Si la copie ne peut pas être écrite (plus de place), la nouvelle version ne démarre pas et la base reste intacte : la version précédente marche toujours. Après une sauvegarde faite par vos soins, `NEO_SKIP_UPGRADE_COPY=1` dans l'environnement du serveur saute la copie.
+
+**PostgreSQL n'est pas copié** : neo dit seulement dans son journal qu'il convertit la base. Faites un `pg_dump` ou un instantané avant de mettre à jour.
 
 Si la commande `neo` ne répond plus, repassez par le script d'installation :
 

@@ -7,6 +7,7 @@ mod a4w;
 mod support;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use a4w::start_with_runner;
 use async_trait::async_trait;
@@ -90,7 +91,8 @@ async fn turn_on(
     send(&mut c, 2, "prompt.submit", p).await;
     let (mut cards, mut results) = (Vec::new(), Vec::new());
     loop {
-        let f = next_json(&mut c).await;
+        // Longer than the daemon gives a real browser to start: its answer is read, whatever it is.
+        let f = next_json_within(&mut c, Duration::from_secs(45)).await;
         if is_card(&f) {
             let card = f["params"].clone();
             let answer =
@@ -256,21 +258,24 @@ mod real {
     async fn the_server_and_the_real_daemon_agree() {
         let own = PathBuf::from("/opt/pw-browsers/chromium");
         let Some(program) = Some(own).filter(|p| p.exists()).or_else(find_program) else {
-            eprintln!("SKIP: no Chromium on this machine");
+            neo_testkit::skip("no Chromium on this machine");
             return;
         };
         let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = site.local_addr().unwrap();
         tokio::spawn(async move {
+            // Each connection on its own: a browser opens some in advance, and says nothing on them.
             while let Ok((mut c, _)) = site.accept().await {
-                let mut buf = [0u8; 4096];
-                let _ = c.read(&mut buf).await;
-                let body = "<title>Shop</title><button onclick=\"document.title='Ordered'\">Order</button>";
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = c.write_all((head + body).as_bytes()).await;
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = c.read(&mut buf).await;
+                    let body = "<title>Shop</title><button onclick=\"document.title='Ordered'\">Order</button>";
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = c.write_all((head + body).as_bytes()).await;
+                });
             }
         });
         let dir = tempfile::tempdir().unwrap();
@@ -290,7 +295,7 @@ mod real {
         let tune = |c: &mut Config| c.web.policy.deny = vec!["bad.example".into()];
         let (cards, results, _srv) = turn_on(Arc::new(runner), calls, tune, "once").await;
         if results[0].contains("namespaces") {
-            eprintln!("SKIP: {}", results[0]);
+            neo_testkit::skip(&results[0]);
             return;
         }
         assert!(

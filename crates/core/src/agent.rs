@@ -171,6 +171,22 @@ fn closing_with(text: String, fallback: String) -> String {
         }
     }
 }
+/// Times a reply stopped at the model's output limit is asked to go on, before it is kept as incomplete.
+const MAX_CONTINUATIONS: usize = 2;
+
+/// `display_kind` of an assistant message the model could not finish: it reached its output limit.
+pub const DISPLAY_CUT: &str = "cut";
+
+/// Asks for the rest of a reply stopped at the output limit. Never stored.
+const CONTINUE_REPLY: &str = "[system note: your reply above was cut off because it reached the output limit. \
+Continue it exactly where it stopped: do not repeat what is already written, do not apologize, do not start over. \
+What you write is joined to it as is.]";
+
+/// The answer to a call the output limit cut off: what is missing of it is unknown, so it never runs.
+const CUT_CALL: &str = "error: this call was cut off because your reply reached the output limit, so it did not \
+run. Sending it again as it was will be cut again: do the work in smaller steps (for a long file, write a first \
+part, then add the others with separate calls).";
+
 /// Nested requests queued per running call; the agent serves one at a time,
 /// so a tool issuing more waits (backpressure).
 const NESTED_QUEUE: usize = 1;
@@ -516,6 +532,15 @@ fn cap_tool_output_cut(s: String, max: usize) -> (String, bool) {
     (out, true)
 }
 
+fn plain_message(role: &str, content: &str) -> ChatMessage {
+    ChatMessage {
+        role: role.to_owned(),
+        content: content.to_owned(),
+        tool_calls: None,
+        tool_call_id: None,
+    }
+}
+
 /// Arguments of a call: a JSON object (an empty text counts as `{}`).
 fn parse_args(raw: &str) -> Result<Value, String> {
     if raw.trim().is_empty() {
@@ -532,6 +557,8 @@ fn parse_args(raw: &str) -> Result<Value, String> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextAnswer {
     pub text: String,
+    /// The model stopped at its output limit: `text` is incomplete.
+    pub cut: bool,
     pub elapsed: Duration,
     /// Prompt and completion tokens; both 0 when the provider reported none.
     pub prompt: u32,
@@ -592,6 +619,8 @@ pub enum TurnOutcome {
         assistant_row_id: i64,
         row_ids: Vec<i64>,
         usage: Option<TurnUsage>,
+        /// The reply is incomplete: the model reached its output limit, and again when asked to go on.
+        cut: bool,
     },
     /// Cancelled, or the events receiver was dropped. Any partial text was
     /// persisted with `interrupted = true`; `assistant_row_id` is its global
@@ -643,6 +672,9 @@ pub enum AgentError {
     EmptyReply,
     #[error("reply too large")]
     ReplyTooLarge,
+    /// The model reached its output limit before it wrote anything (its thinking counts in it).
+    #[error("the model reached its output limit before it answered")]
+    OutputLimit,
     #[error("the last stored message is not a user message")]
     MissingUserMessage,
     /// A `pre_llm_call` hook refused the turn before any request was sent (the reason is the
@@ -883,6 +915,10 @@ struct TurnState {
     usage_reported: bool,
     /// `(prompt, completion, cost, cached)` of the last model call, until the loop has taken it.
     fresh_usage: Option<(u32, u32, u64, u32)>,
+    /// What the model already wrote of a reply that is being continued (see [`MAX_CONTINUATIONS`]).
+    carried: String,
+    /// The closing reply is incomplete: the model reached its output limit.
+    cut: bool,
     /// Per `(tool, arguments)` of this turn: the last result (hashed) and how often it came back.
     seen: std::collections::HashMap<(String, String), (u64, u32)>,
 }
@@ -926,6 +962,8 @@ enum Round {
         text: String,
         calls: Vec<PendingCall>,
         reasoning: Reasoning,
+        /// The model stopped at its output limit: the text, or the last call, is unfinished.
+        cut: bool,
     },
     /// The turn ends with this result (already persisted and reported).
     End(Result<TurnOutcome, AgentError>),
@@ -1114,6 +1152,7 @@ fn describe(e: &LlmError) -> String {
         LlmError::NotAllowed(_) => "this model is not allowed for this profile",
         LlmError::Decode(_) => "the provider sent an unreadable response",
         LlmError::Truncated => "the provider's stream ended unexpectedly",
+        LlmError::OutputLimit => "the model reached its output limit before it finished",
         LlmError::FallbackExhausted { .. } => "every configured model failed",
     }
     .to_string()
@@ -1413,43 +1452,59 @@ impl Agent {
         if let Some(s) = &mut span {
             s.set("gen_ai.request.model", model);
         }
-        let mut stream = self
-            .llm
-            .stream_routed(
-                ChatRequest {
-                    messages,
-                    model: model.to_owned(),
-                    tools: None,
-                    reasoning_effort: None,
-                    ..ChatRequest::default()
-                },
-                &ctx,
-            )
-            .await?;
         let mut out = String::new();
         let mut used = TurnUsage::default();
-        while let Some(chunk) = stream.next().await {
-            match chunk? {
-                LlmChunk::ContentDelta(d) => out.push_str(&d),
-                LlmChunk::Usage {
-                    prompt,
-                    completion,
-                    cost_nusd,
-                    cached,
-                } => {
-                    used.prompt = used.prompt.saturating_add(prompt);
-                    used.completion = used.completion.saturating_add(completion);
-                    used.cost_nusd = used.cost_nusd.saturating_add(cost_nusd);
-                    used.cached = used.cached.saturating_add(cached);
-                    used.calls += 1;
-                }
-                _ => {}
+        let mut continued = 0usize;
+        let cut = loop {
+            let mut asked = messages.clone();
+            if !out.is_empty() {
+                asked.push(plain_message("assistant", &out));
+                asked.push(plain_message("user", CONTINUE_REPLY));
             }
-        }
+            let req = ChatRequest {
+                messages: asked,
+                model: model.to_owned(),
+                ..ChatRequest::default()
+            };
+            let mut stream = self.llm.stream_routed(req, &ctx).await?;
+            let (before, mut cut) = (out.len(), false);
+            while let Some(chunk) = stream.next().await {
+                match chunk? {
+                    LlmChunk::ContentDelta(d) => out.push_str(&d),
+                    LlmChunk::Finish(reason) => cut |= crate::llm::is_output_limit(&reason),
+                    LlmChunk::Usage {
+                        prompt,
+                        completion,
+                        cost_nusd,
+                        cached,
+                    } => {
+                        used.prompt = used.prompt.saturating_add(prompt);
+                        used.completion = used.completion.saturating_add(completion);
+                        used.cost_nusd = used.cost_nusd.saturating_add(cost_nusd);
+                        used.cached = used.cached.saturating_add(cached);
+                        used.calls += 1;
+                    }
+                    _ => {}
+                }
+            }
+            let wrote = !out[before..].trim().is_empty();
+            if !cut || !wrote || continued >= MAX_CONTINUATIONS {
+                break cut;
+            }
+            continued += 1;
+        };
         if let Some(mut s) = span {
             s.set("gen_ai.usage.input_tokens", used.prompt);
             s.set("gen_ai.usage.output_tokens", used.completion);
-            s.end(SpanStatus::Ok);
+            s.end(if cut {
+                SpanStatus::Error
+            } else {
+                SpanStatus::Ok
+            });
+        }
+        // Half a summary, half a JSON answer: the caller would take it for the whole.
+        if cut {
+            return Err(LlmError::OutputLimit);
         }
         Ok((out, used))
     }
@@ -1507,10 +1562,14 @@ impl Agent {
                     out.completion = completion;
                     out.cost_nusd = cost_nusd;
                 }
+                LlmChunk::Finish(reason) => out.cut |= crate::llm::is_output_limit(&reason),
                 _ => {}
             }
         }
         out.elapsed = started.elapsed();
+        if out.cut && out.text.trim().is_empty() {
+            return Err(describe(&LlmError::OutputLimit));
+        }
         if out.text.trim().is_empty() {
             return Err("empty reply from the model".to_owned());
         }
@@ -1610,10 +1669,16 @@ impl Agent {
         };
         let mut stream = self.llm.stream_values(model, messages, &ctx).await?;
         let mut out = String::new();
+        let mut cut = false;
         while let Some(chunk) = stream.next().await {
-            if let LlmChunk::ContentDelta(d) = chunk? {
-                out.push_str(&d);
+            match chunk? {
+                LlmChunk::ContentDelta(d) => out.push_str(&d),
+                LlmChunk::Finish(reason) => cut |= crate::llm::is_output_limit(&reason),
+                _ => {}
             }
+        }
+        if cut {
+            out.push_str("\n[incomplete: the model reached its output limit]");
         }
         Ok(out)
     }
@@ -1876,6 +1941,7 @@ impl Agent {
         text: String,
         st: &mut TurnState,
     ) -> Result<Option<i64>, RepoError> {
+        let text = std::mem::take(&mut st.carried) + &text;
         if text.is_empty() {
             return Ok(None);
         }
@@ -2339,69 +2405,99 @@ impl Agent {
                 .plan_model
                 .as_ref()
                 .filter(|_| !self.child && self.plan.is_on(session));
-            let req = ChatRequest {
-                messages: merge_consecutive_users(messages.clone()),
-                notes: sent_notes.clone(),
-                model: planner.cloned().unwrap_or_else(|| snap.model.clone()),
-                tools: offer.then(|| tool_defs.clone()),
-                reasoning_effort: if planner.is_some() {
-                    None
-                } else {
-                    snap.reasoning_effort.clone()
-                },
-                fast: snap.fast && planner.is_none(),
-                reasoning: thoughts.clone(),
-                images: shown.iter().cloned().collect(),
-                effort_routed,
-                ..ChatRequest::default()
-            };
-            let round = self
-                .stream_round(session, req, rounds, &cancel, &events, st)
-                .await;
-            let (text, mut calls, mut reasoning) = match round {
-                (
-                    Round::Reply {
-                        text,
-                        calls,
-                        reasoning,
+            // `carried`: what the model already wrote of this reply, which it is asked to go on with.
+            let request = |carried: &str| {
+                let mut asked = messages.clone();
+                if !carried.is_empty() {
+                    asked.push(plain_message("assistant", carried));
+                    asked.push(plain_message("user", CONTINUE_REPLY));
+                }
+                ChatRequest {
+                    messages: merge_consecutive_users(asked),
+                    notes: sent_notes.clone(),
+                    model: planner.cloned().unwrap_or_else(|| snap.model.clone()),
+                    tools: offer.then(|| tool_defs.clone()),
+                    reasoning_effort: if planner.is_some() {
+                        None
+                    } else {
+                        snap.reasoning_effort.clone()
                     },
-                    s,
-                ) => {
-                    st = s;
-                    (text, calls, reasoning)
+                    fast: snap.fast && planner.is_none(),
+                    reasoning: thoughts.clone(),
+                    images: shown.iter().cloned().collect(),
+                    effort_routed,
+                    ..ChatRequest::default()
                 }
-                (Round::End(r), _) => return r,
             };
-            if let Some((p, c, cost, cached)) = st.fresh_usage.take() {
-                anchor = Some(UsageAnchor {
-                    prompt: u64::from(p),
-                    completion: u64::from(c),
-                    messages: body_len,
-                });
-                let _ = self
-                    .repo
-                    .record_usage(
-                        session,
-                        UsageUpdate {
-                            model: routed_model.clone(),
-                            tier: routed_tier.clone(),
-                            prompt: u64::from(p),
-                            completion: u64::from(c),
-                            cost_nusd: cost,
-                            cached: u64::from(cached),
-                            anchor_rows: rows_len,
-                        },
-                    )
+            let mut continued = 0usize;
+            let (text, mut calls, mut reasoning, cut) = loop {
+                let req = request(&st.carried);
+                let round = self
+                    .stream_round(session, req, rounds, &cancel, &events, st)
                     .await;
-            }
-
-            if budget_stop.is_none() {
-                if let Some(l) = budget.as_ref().and_then(|b| b.exceeded(&st.usage)) {
-                    budget_stop = Some(l);
-                    self.budgets.mark_hit(session, l);
+                let (text, calls, reasoning, cut) = match round {
+                    (
+                        Round::Reply {
+                            text,
+                            calls,
+                            reasoning,
+                            cut,
+                        },
+                        s,
+                    ) => {
+                        st = s;
+                        (text, calls, reasoning, cut)
+                    }
+                    (Round::End(r), _) => return r,
+                };
+                if let Some((p, c, cost, cached)) = st.fresh_usage.take() {
+                    anchor = Some(UsageAnchor {
+                        prompt: u64::from(p),
+                        completion: u64::from(c),
+                        messages: body_len,
+                    });
+                    let _ = self
+                        .repo
+                        .record_usage(
+                            session,
+                            UsageUpdate {
+                                model: routed_model.clone(),
+                                tier: routed_tier.clone(),
+                                prompt: u64::from(p),
+                                completion: u64::from(c),
+                                cost_nusd: cost,
+                                cached: u64::from(cached),
+                                anchor_rows: rows_len,
+                            },
+                        )
+                        .await;
                 }
+
+                if budget_stop.is_none() {
+                    if let Some(l) = budget.as_ref().and_then(|b| b.exceeded(&st.usage)) {
+                        budget_stop = Some(l);
+                        self.budgets.mark_hit(session, l);
+                    }
+                }
+                // Nothing written this time: asking again would spend the same for nothing.
+                let go_on = cut
+                    && calls.is_empty()
+                    && !text.trim().is_empty()
+                    && continued < MAX_CONTINUATIONS
+                    && budget_stop.is_none();
+                if !go_on {
+                    break (text, calls, reasoning, cut);
+                }
+                continued += 1;
+                st.carried.push_str(&text);
+            };
+            let text = std::mem::take(&mut st.carried) + &text;
+            // The calls come in order: only the last one can be unfinished.
+            if let (true, Some(last)) = (cut, calls.last_mut()) {
+                last.refused = Some(CUT_CALL.to_owned());
             }
             if calls.is_empty() || !offer {
+                st.cut = cut;
                 // After the cap: a plain-text tool call, or no text, is replaced by the notice.
                 let text = if capped {
                     match budget_stop {
@@ -2460,7 +2556,11 @@ impl Agent {
                     .collect();
                 let _ = j.intent(session, &intents).await;
             }
-            if let Some(first) = calls.first() {
+            if let Some(first) = calls
+                .first()
+                // Signed for a conversation that held the request to go on, which is not kept.
+                .filter(|_| continued == 0 || !reasoning.tied_to_the_conversation())
+            {
                 reasoning.notes = sent_notes;
                 thoughts.insert(first.id.clone(), reasoning);
             }
@@ -2615,12 +2715,7 @@ impl Agent {
             None => None,
             Some(gate) => tokio::select! {
                 biased;
-                _ = cancel.cancelled() => {
-                    return (
-                        Round::End(Ok(Self::interrupted(events, st, None))),
-                        TurnState::default(),
-                    )
-                }
+                _ = cancel.cancelled() => return self.stopped(session, events, st).await,
                 p = gate.clone().acquire_owned() => p.ok(),
             },
         };
@@ -2707,20 +2802,12 @@ impl Agent {
                     reason: reason.to_string(),
                 };
                 if let Sent::Stop = Self::send(events, cancel, ev).await {
-                    return (
-                        Round::End(Ok(Self::interrupted(events, st, None))),
-                        TurnState::default(),
-                    );
+                    return self.stopped(session, events, st).await;
                 }
             }
         }
         let mut stream = match opened {
-            None => {
-                return (
-                    Round::End(Ok(Self::interrupted(events, st, None))),
-                    TurnState::default(),
-                )
-            }
+            None => return self.stopped(session, events, st).await,
             Some(Ok(s)) => s,
             Some(Err(e)) => {
                 if let Some(span) = span {
@@ -2740,6 +2827,7 @@ impl Agent {
             ..Reasoning::default()
         };
         let mut acc: BTreeMap<usize, CallAcc> = BTreeMap::new();
+        let mut cut = false;
         loop {
             let next = tokio::select! {
                 biased;
@@ -2753,7 +2841,7 @@ impl Agent {
             match next {
                 None => {}
                 Some(Ok(LlmChunk::ContentDelta(d))) => {
-                    if text.len() + d.len() > MAX_ASSISTANT_TEXT_BYTES {
+                    if st.carried.len() + text.len() + d.len() > MAX_ASSISTANT_TEXT_BYTES {
                         drop(stream);
                         if let Some(span) = span {
                             span.end(SpanStatus::Error);
@@ -2828,7 +2916,12 @@ impl Agent {
                         s.set("neo.cost_nusd", cost_nusd);
                     }
                 }
-                Some(Ok(LlmChunk::Finish(_))) => {}
+                Some(Ok(LlmChunk::Finish(reason))) => {
+                    cut |= crate::llm::is_output_limit(&reason);
+                    if let Some(s) = &mut span {
+                        s.set("gen_ai.response.finish_reasons", prefix(&reason, 64));
+                    }
+                }
                 Some(Err(e)) => {
                     drop(stream);
                     if let Some(span) = span {
@@ -2877,9 +2970,26 @@ impl Agent {
                 text,
                 calls,
                 reasoning,
+                cut,
             },
             st,
         )
+    }
+
+    /// The turn was stopped before this call answered: what an unfinished reply already holds is kept.
+    async fn stopped(
+        &self,
+        session: &str,
+        events: &mpsc::Sender<AgentEvent>,
+        mut st: TurnState,
+    ) -> (Round, TurnState) {
+        match self.persist_partial(session, String::new(), &mut st).await {
+            Ok(id) => (
+                Round::End(Ok(Self::interrupted(events, st, id))),
+                TurnState::default(),
+            ),
+            Err(r) => (Round::End(Err(r.into())), st),
+        }
     }
 
     /// Persists the closing reply and completes the turn.
@@ -2891,6 +3001,15 @@ impl Agent {
         cancel: &CancellationToken,
         events: &mpsc::Sender<AgentEvent>,
     ) -> Result<TurnOutcome, AgentError> {
+        if text.trim().is_empty() && st.cut {
+            let e = AgentError::OutputLimit;
+            let why = format!(
+                "{e}: its thinking counts in that limit. Lower the effort, or declare a higher \
+                 max_output_tokens for this model"
+            );
+            let _ = Self::send(events, cancel, AgentEvent::Error(why)).await;
+            return Err(e);
+        }
         if text.is_empty() {
             let _ = Self::send(
                 events,
@@ -2907,14 +3026,14 @@ impl Agent {
                     role: "assistant".into(),
                     content: text.clone(),
                     interrupted: false,
-                    display_kind: None,
+                    display_kind: st.cut.then(|| DISPLAY_CUT.to_owned()),
                     tool_calls_json: None,
                     tool_call_id: None,
                 },
                 &mut st,
             )
             .await?;
-        // The reply is complete and persisted: whether the consumer still
+        // The reply is over and persisted: whether the consumer still
         // receives this last event does not change the outcome.
         let usage = st.usage();
         let _ = Self::send(
@@ -2923,6 +3042,7 @@ impl Agent {
             AgentEvent::MessageComplete {
                 text,
                 usage: usage.map(|u| (u.prompt, u.completion)),
+                cut: st.cut,
             },
         )
         .await;
@@ -2933,6 +3053,7 @@ impl Agent {
             assistant_row_id,
             row_ids: st.rows,
             usage,
+            cut: st.cut,
         })
     }
 

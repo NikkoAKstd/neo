@@ -423,6 +423,42 @@ async fn an_abandoned_or_overtaken_run_is_not_resumed() {
     assert!(r.get("error").is_some(), "{r}");
 }
 
+/// The server stopped between the claim of a resume and its turn: the run is not lost.
+#[tokio::test]
+async fn a_resume_that_never_started_can_be_asked_again() {
+    use neo_store::RunStatus;
+    let first = start(vec![(
+        "go",
+        vec![tool_call("r1", "read_file", json!({"path": "a.txt"}))],
+    )])
+    .await;
+    hang(&first, "read_file");
+    let (c, _rt, stored) = go(&first).await;
+    eventually("the read starts", || executed(&first, "read_file") == 1).await;
+    drop(c);
+    let srv = next_server(first, false, vec![]).await;
+    let mut c = connect(&srv).await;
+    let run = list(&mut c, &stored).await[0]["run_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let store = srv.state.store.clone();
+    assert!(store
+        .run_set_status(&run, RunStatus::Interrupted, RunStatus::Resumed, None)
+        .await
+        .unwrap());
+    drop(c);
+
+    let srv = next_server(srv, false, vec![("go", vec![text("done")])]).await;
+    let mut c = connect(&srv).await;
+    assert_eq!(list(&mut c, &stored).await[0]["status"], "interrupted");
+    resume(&mut c, &stored, &run).await;
+    // Gone on with this time: another start does not reopen it.
+    let srv = next_server(srv, false, vec![]).await;
+    let (record, _) = srv.state.store.run_get(&run).await.unwrap().unwrap();
+    assert_eq!(record.status, RunStatus::Resumed);
+}
+
 #[tokio::test]
 async fn recovering_twice_writes_nothing_twice() {
     let (srv, mut c, stored) = crash_during_write(vec![("go", vec![text("unused")])]).await;

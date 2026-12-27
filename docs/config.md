@@ -500,11 +500,21 @@ The table (`crates/core/src/effort_table.rs`) comes from [models.dev](https://mo
 
 `xhigh` and `max` are only sent if you choose them: they do not count in the scale of the last four lines. When the middle or the lowest level can only be `high`, neo sends `none` if the model accepts it (example: `none`, `high`, `xhigh`). Unknown levels: `low` without a choice, otherwise the level requested, capped at `high`. A provider that refuses an effort you did not choose (400 or 422) receives the request without it. Nothing is sent to a model the catalog says has no reasoning.
 
-**Anthropic's API.** The effort goes in `output_config.effort`, only when the levels are known; at `xhigh` and `max`, the answer can reach 64,000 tokens instead of 16,384, because thinking counts in it. A `max_output_tokens` declared on the model (Settings → Models) replaces both values. Anthropic's OpenAI-compatible address ignores the effort: prefer `kind: anthropic-messages`.
+**Anthropic's API.** The effort goes in `output_config.effort`, only when the levels are known. Anthropic's OpenAI-compatible address ignores the effort: prefer `kind: anthropic-messages`.
 
 **External harnesses.** The level you choose is passed to the program (`--effort` for Claude Code, `model_reasoning_effort` for Codex, `--variant` for OpenCode, `--reasoning-effort` for Copilot). Without a choice, or without known levels, nothing is passed: it keeps its own setting. Codex's `ultra` and `persistent` modes are not offered: they change its way of working, not only the effort; put them in `args` if needed.
 
 During a turn's tool loop, the reasoning is sent back to OpenRouter, DeepSeek and Moonshot; it is not recorded.
+
+### `models.<alias>.max_output_tokens` — The longest answer
+
+Thinking counts in this limit. Declared on a model (Settings → Models), it is sent to every provider; one that refuses it (400 or 422) receives the request without it. Without it, nothing is sent and the provider applies its own limit, except on Anthropic's API, which requires one: neo then asks for what Anthropic publishes for the model, up to 64,000 tokens, or 16,384 (64,000 at `xhigh` and `max`) when nothing is published.
+
+When a model reaches the limit:
+
+- **an answer** is continued on its own, twice at most, and kept as a single message. If it is still not finished, it is marked *incomplete* in the conversation, in the report of a scheduled task or of a sub-agent, and in the JSON output (`finish_reason: "length"`);
+- **a tool call** cut before its end never runs: the model is told to work in smaller steps;
+- **a summary**, and any other answer neo reads itself, is refused: a conversation is never replaced by half a summary.
 
 ### `compression.prune_tool_results` — Lighter long conversations
 

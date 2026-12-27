@@ -91,7 +91,7 @@ pub(super) async fn compress_stored(
     let after = layer.store.load_messages(&id).await.map_err(store_error)?;
     let visible: Vec<MessageRecord> = after
         .into_iter()
-        .filter(|m| m.display_kind.is_none())
+        .filter(|m| m.display_kind.as_deref() != Some("hidden"))
         .collect();
     Ok(json!({
         "status": "compressed",

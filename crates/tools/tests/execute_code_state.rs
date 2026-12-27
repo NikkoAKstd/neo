@@ -67,7 +67,7 @@ fn call(home: &Path, key: &str, code: &str, reset: bool) -> String {
 
 fn have_python() -> bool {
     if find_python().is_none() {
-        eprintln!("python3 not found: skipped");
+        neo_testkit::skip("python3 not found");
         return false;
     }
     true

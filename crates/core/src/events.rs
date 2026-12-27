@@ -39,6 +39,8 @@ pub enum AgentEvent {
     MessageComplete {
         text: String,
         usage: Option<(u32, u32)>,
+        /// The reply is incomplete: the model reached its output limit, and again when asked to go on.
+        cut: bool,
     },
     /// The provider rate limited (HTTP 429) the model call: the agent waits `retry_in_s` seconds, then
     /// tries again (`attempt` of `max`).

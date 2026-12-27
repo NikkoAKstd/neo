@@ -4,7 +4,7 @@
 
 [Docker Sandboxes](https://docs.docker.com/sandboxes/) (`sbx`) fait tourner un agent dans une petite machine virtuelle, avec son propre système de fichiers et un pare-feu tenu par votre poste.
 
-> **À savoir.** Le kit a été construit et essayé dans une machine virtuelle Linux. Il n'a **pas encore tourné avec `sbx` sur un Mac** : voir [ce qui a été essayé](#ce-qui-a-été-essayé-et-ce-qui-ne-la-pas-été).
+> **À savoir.** Le kit tourne avec `sbx` sur un Mac. Tous les points n'y ont pas été vérifiés : voir [ce qui a été essayé](#ce-qui-a-été-essayé-et-ce-qui-ne-la-pas-été).
 
 ```
  votre Mac                                          sandbox « neo » (microVM)
@@ -51,13 +51,33 @@
    sbx exec -u root neo neo-sandbox password
    ```
 
+   Le navigateur reste ensuite connecté un an. Seul sur votre poste ? Vous pouvez aussi [vous passer de mot de passe](#sans-mot-de-passe).
+
 Le dossier donné à l'étape 3 est partagé **en écriture**. Donnez un projet, pas votre dossier personnel. Il n'y a qu'un dossier par sandbox ; pour en changer, `sbx rm neo`, puis la même commande avec l'autre dossier.
 
 ## Vérifier que ça marche
 
 1. `sbx exec -u root neo neo-sandbox status` montre les trois services en marche.
-2. Ouvrez <http://localhost:4180>, entrez le mot de passe et envoyez un message.
+2. Ouvrez <http://localhost:4180>, entrez le mot de passe (s'il y en a un) et envoyez un message.
 3. Demandez à l'agent de lancer `id` : une carte d'approbation s'affiche, puis le résultat.
+
+## Sans mot de passe
+
+Pour un seul utilisateur, sur son propre poste :
+
+```bash
+sbx exec -u root neo neo-sandbox password --off
+```
+
+<http://localhost:4180> s'ouvre alors directement. Le choix est gardé dans le volume. Pour revenir : `neo-sandbox password`, qui crée un nouveau mot de passe.
+
+Ce que vous abandonnez :
+
+- **Tout programme de votre poste peut piloter neo**, donc lire et modifier votre projet. Les conteneurs qui le joignent par `host.docker.internal` aussi, et un autre compte du même ordinateur.
+- **Gardez le port publié sur votre seul poste** (`--publish 4180:4180`, comme plus haut). Ne le publiez jamais sur votre réseau : qui atteint le port entre.
+- Les sites web ouverts dans votre navigateur restent dehors : la page ne répond qu'à `localhost`, `127.0.0.1` ou `[::1]`, et refuse une requête venue d'un autre site. Les commandes de l'agent ne l'atteignent pas non plus.
+
+Pour servir neo sous un nom, derrière un proxy ou un Ingress, utilisez [une connexion unique](#un-vrai-nom-et-un-sso-ingress) : sans mot de passe, tout autre nom est refusé. Ce mode n'a pas encore été essayé avec `sbx`.
 
 ## S'en servir
 
@@ -238,9 +258,9 @@ Le kit a été construit avec le constructeur de Docker (`docker/sandbox-kit:3`,
 fichiers lancé dans une machine virtuelle Linux x86-64 avec les droits et les cgroups d'un conteneur privilégié : services,
 connexion par mot de passe dans un vrai navigateur, CLI, `neo acp`, commandes confinées, écriture dans un projet partagé.
 
-**Il n'a pas encore tourné avec `sbx` sur un Mac.** Restent donc à y vérifier : l'injection de la clé par le proxy de Docker, le
-droit `privileged` et les cgroups dans la microVM, les droits d'écriture sur le dossier partagé, la compilation arm64 et Zed.
-`neo-sandbox status` et `logs` disent où regarder. La connexion par un fournisseur d'identité n'a été suivie que jusqu'à la
+**Il a depuis tourné avec `sbx` sur un Mac, et fonctionne.** Ces points n'y ont pas été vérifiés un par un : l'injection de la
+clé par le proxy de Docker, le droit `privileged` et les cgroups dans la microVM, les droits d'écriture sur le dossier partagé, et
+Zed. `neo-sandbox status` et `logs` disent où regarder. Le mode sans mot de passe n'a été essayé que hors de `sbx`. La connexion par un fournisseur d'identité n'a été suivie que jusqu'à la
 redirection vers lui.
 
 ## Et ensuite

@@ -65,7 +65,8 @@ common=(
     -w /src
 )
 # Settings that keep the build small (CI sets them: the integration test binaries fill a runner disk otherwise).
-for v in CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CARGO_INCREMENTAL; do
+# NEO_REQUIRE_ALL_TESTS: a test that lacks something fails instead of skipping itself (second step only, below).
+for v in CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CARGO_INCREMENTAL NEO_REQUIRE_ALL_TESTS; do
     if [ -n "${!v:-}" ]; then
         common+=(-e "$v=${!v}")
     fi
@@ -98,9 +99,15 @@ exec docker run --rm ${plat_args[@]+"${plat_args[@]}"} "${common[@]}" \
         # Every step runs, and the failures are reported together at the end (a failing first step must not hide
         # what the next ones would show).
         rc=0
-        cargo test --locked --no-fail-fast "$@" || rc=1
+        # Without NEO_REQUIRE_ALL_TESTS: this image has no desktop and no OCR, the `test` job of the CI does.
+        env -u NEO_REQUIRE_ALL_TESTS cargo test --locked --no-fail-fast "$@" || rc=1
         # One command, on the workspace: with `-p`, the features differ and neo-server is compiled again.
-        # `browser` says SKIP without a Chromium in the image.
+        # `browser` needs a Chromium, which the image lacks. Without the network, that test says SKIP; with
+        # NEO_REQUIRE_ALL_TESTS set (CI), it fails.
+        if ! command -v chromium >/dev/null; then
+            { apt-get update -qq && apt-get install -y -qq --no-install-recommends chromium; } >/dev/null 2>&1 ||
+                echo "linux-test.sh: chromium could not be installed" >&2
+        fi
         cargo test --locked --no-fail-fast --workspace \
             --test shell_limits --test execute_code --test browser --test mcp_daemon --test e2e_tools \
             -- --ignored || rc=1

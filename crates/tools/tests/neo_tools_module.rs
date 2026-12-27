@@ -17,7 +17,7 @@ fn neo_tools_module_python_tests() {
     {
         Ok(o) => o,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("python3 not found: neo_tools module tests skipped");
+            neo_testkit::skip("python3 not found");
             return;
         }
         Err(e) => panic!("cannot run python3: {e}"),

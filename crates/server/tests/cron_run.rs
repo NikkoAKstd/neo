@@ -622,6 +622,23 @@ async fn deliver_origin_posts_the_reply_in_the_origin_conversation() {
 }
 
 #[tokio::test]
+async fn a_report_cut_at_the_output_limit_says_so() {
+    let cut = |t: &str| neo_testkit::Scripted::OutputLimit {
+        text: t.into(),
+        calls: vec![],
+    };
+    let srv = cron_srv(vec![("job-c1", vec![cut("the "), cut("ne"), cut("w")])]).await;
+    let origin = origin_session(&srv, "/work/proj").await;
+    let job = delivering_job(&srv, "origin", "job-c1: digest", &origin).await;
+    runs_until(&srv.state.store, &job.id, finished).await;
+    let got = contents(&srv, &origin).await;
+    assert!(
+        got[0].contains("the new\n\n[incomplete: the model reached its output limit]"),
+        "{got:?}"
+    );
+}
+
+#[tokio::test]
 async fn deliver_new_opens_a_conversation_in_the_same_folder() {
     let srv = cron_srv(vec![("job-d2", vec![text("fresh report")])]).await;
     let origin = origin_session(&srv, "/work/proj").await;

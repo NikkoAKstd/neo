@@ -215,6 +215,7 @@ réservée à un administrateur ou, pour un scraper, à `Authorization: Bearer <
 | `neo_access_denied_total`, `neo_rate_limited_total` | counter | Refus de rôle / cloisonnement, 429 |
 | `neo_audit_events_total` | counter | Entrées d'audit écrites |
 | `neo_db_backups_total`, `neo_db_backup_failures_total` | counter | Copies de la base |
+| `neo_db_errors_total` | counter | Opérations de la base en échec (disque plein, fichier abîmé, connexion perdue) ; le journal dit lesquelles |
 | `neo_sessions_purged_total` | counter | Sessions supprimées par la rétention |
 
 Pour les traces, voir `telemetry` (OpenTelemetry) dans [config.md](config.md).

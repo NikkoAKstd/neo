@@ -10,7 +10,8 @@ name: Release
 #
 # Linux x86_64, Linux arm64 et les deux macOS se compilent EN MÊME TEMPS : chacun écrit la version de son côté
 # (scripts/release-commit.sh, même commit partout). Le job `linux` crée la release ; les autres y joignent leurs fichiers
-# quand elle existe (scripts/release-attach.sh). L'image Docker prend les binaires des deux archives Linux.
+# quand elle existe (scripts/release-attach.sh). Rien ne sort avant que la CI du même commit soit verte
+# (scripts/release-wait-ci.sh) : la compilation, elle, n'attend pas. L'image Docker prend les binaires des deux archives Linux.
 #
 # Une version = archives Linux et macOS (x86_64 et arm64) + extension VS Code + get.sh + sommes de contrôle, et l'image
 # Docker (amd64 et arm64) sur ghcr.io.
@@ -61,8 +62,9 @@ jobs:
     needs: plan
     if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120 # la compilation, puis l'attente de la CI
     permissions:
+      actions: read # où en est la CI
       contents: write # créer la release et y joindre les archives
     steps:
       - uses: actions/checkout@v7
@@ -121,6 +123,13 @@ jobs:
           path: dist/*
           retention-days: 14
 
+      # Sur un dépôt privé, ci.yml ne lance rien de lui-même : il n'y a rien à attendre.
+      - name: Attendre la CI
+        if: needs.plan.outputs.publish == 'true' && !github.event.repository.private
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-wait-ci.sh "$GITHUB_SHA"
+
       - name: Publier la release
         if: needs.plan.outputs.publish == 'true'
         env:
@@ -146,7 +155,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 180 # la compilation, puis l'attente de la release
     permissions:
       actions: read # où en est le job `linux`
       contents: write
@@ -327,7 +336,7 @@ jobs:
       matrix:
         arch: [aarch64, x86_64]
     runs-on: macos-latest # Apple Silicon ; la cible x86_64 se compile depuis ce runner (macos-14 était refusé : « configuration not supported »)
-    timeout-minutes: 60
+    timeout-minutes: 180 # la compilation, puis l'attente de la release
     permissions:
       actions: read # où en est le job `linux`
       contents: write

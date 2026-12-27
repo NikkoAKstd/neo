@@ -142,6 +142,7 @@ async fn turn_streams_events_and_persists_user_and_assistant_messages() {
                 cost_nusd: 0,
                 cached: 0,
             }),
+            cut: false,
         }
     );
     assert_eq!(
@@ -152,7 +153,8 @@ async fn turn_streams_events_and_persists_user_and_assistant_messages() {
             AgentEvent::MessageDelta("lo".into()),
             AgentEvent::MessageComplete {
                 text: "Hello".into(),
-                usage: Some((10, 2))
+                usage: Some((10, 2)),
+                cut: false,
             },
         ]
     );

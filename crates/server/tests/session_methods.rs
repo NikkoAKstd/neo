@@ -1133,6 +1133,7 @@ fn resolve_terminal_derives_the_terminal_from_the_return_value() {
         assistant_row_id: 7,
         row_ids: vec![7],
         usage: None,
+        cut: false,
     }));
     let cut = TurnEnd::Returned(Ok(TurnOutcome::Interrupted {
         assistant_row_id: None,
@@ -1153,7 +1154,8 @@ fn resolve_terminal_derives_the_terminal_from_the_return_value() {
         resolve_terminal(None, "full reply", &done),
         Terminal::Complete {
             text: "full reply".into(),
-            usage: None
+            usage: None,
+            cut: false,
         }
     );
     // Interrupted without the Interrupted event.
@@ -1421,6 +1423,7 @@ async fn driver_emits_one_complete_when_core_returns_completed_without_the_event
                 assistant_row_id: 0,
                 row_ids: vec![0],
                 usage: None,
+                cut: false,
             })
         },
     })

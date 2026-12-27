@@ -1,6 +1,5 @@
-//! A confined command: its folder and the system, no network, nothing of this process. Skipped with
-//! a note where the machine cannot confine a command (no Landlock, or no user namespaces), unless
-//! `NEO_REQUIRE_SANDBOX` is set, as in the CI step that allows them.
+//! A confined command: its folder and the system, no network, nothing of this process. Skipped
+//! (`neo_testkit::skip`) where the machine cannot confine a command (no Landlock, or no user namespaces).
 #![cfg(target_os = "linux")]
 
 use std::path::Path;
@@ -26,8 +25,7 @@ fn sh(sandbox: &Sandbox, cwd: &Path, script: &str) -> (bool, String) {
 #[test]
 fn a_confined_command_has_its_folder_and_nothing_else() {
     if let Err(why) = Sandbox::check() {
-        assert!(std::env::var_os("NEO_REQUIRE_SANDBOX").is_none(), "{why}");
-        eprintln!("skipped: {why}");
+        neo_testkit::skip(why);
         return;
     }
     let dir = tempfile::tempdir().unwrap();

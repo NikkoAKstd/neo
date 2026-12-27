@@ -34,7 +34,7 @@
     <input type="password" id="password" name="password" autocomplete="current-password" required autofocus>
     <button>Se connecter</button>
   </form>
-  <p class="help">Pour en créer un nouveau, sur le Mac :<br><code>sbx exec -u root neo neo-sandbox password</code></p>
+  <p class="help">Pour en créer un nouveau, sur le Mac :<br><code>sbx exec -u root neo neo-sandbox password</code><br>Pour ne plus en avoir besoin : ajoutez <code>--off</code>.</p>
   {{ else }}
   <form method="get" action="{{.ProxyPrefix}}/start">
     <input type="hidden" name="rd" value="{{.Redirect}}">

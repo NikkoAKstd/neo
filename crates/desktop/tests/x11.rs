@@ -1,4 +1,5 @@
-//! With a real X server (`Xvfb`) and a real program (`xterm`). Without them the tests say so and pass.
+//! With a real X server (`Xvfb`) and a real program (`xterm`). Without them the tests are skipped
+//! (`neo_testkit::skip`).
 #![cfg(target_os = "linux")]
 
 use std::io::Read;
@@ -34,7 +35,7 @@ impl Display {
             .iter()
             .all(|p| Path::new(p).exists())
         {
-            eprintln!("skipped: Xvfb and xterm are needed");
+            neo_testkit::skip("Xvfb and xterm are needed");
             return None;
         }
         let dir = std::env::temp_dir().join(format!("neo-x11-{name}-{}", std::process::id()));

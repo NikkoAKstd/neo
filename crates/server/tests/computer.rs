@@ -348,7 +348,7 @@ async fn the_server_and_the_real_daemon_agree() {
         .iter()
         .all(|p| std::path::Path::new(p).exists())
     {
-        eprintln!("SKIP: Xvfb and xterm are needed");
+        neo_testkit::skip("Xvfb and xterm are needed");
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -382,7 +382,7 @@ async fn the_server_and_the_real_daemon_agree() {
     ];
     let (cards, results, srv) = turn(Arc::new(runner), calls, |_| {}, "session").await;
     if results[0].contains("namespaces") {
-        eprintln!("SKIP: {}", results[0]);
+        neo_testkit::skip(&results[0]);
         return;
     }
     assert_eq!(cards.len(), 1);

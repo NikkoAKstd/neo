@@ -32,6 +32,8 @@ scripts/ci-local.sh --keep-going        # goes to the end and sums up the failur
 
 On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job), and runs the tests of the database and the server on PostgreSQL, shared between two machines (`scripts/test-shard.sh`); the `postgres` check sums them up.
 
+A test that lacks something on your machine (a browser, `Xvfb` and `xterm`, `tesseract`, user namespaces) prints `SKIP` and passes. The CI installs what they need and sets `NEO_REQUIRE_ALL_TESTS=1`, which makes such a test fail instead. In a new test, use `neo_testkit::skip`.
+
 You need the version of Rust in `rust-toolchain.toml` and Node 22. `target/` can exceed 50 GB: see [`CLAUDE.md`](../../CLAUDE.md).
 
 Tests of the database on PostgreSQL:
@@ -77,6 +79,8 @@ The number is written in a commit that only the tag carries: on the branches, `C
 
 `release.yml` publishes the Linux archives (x86_64 and arm64), the macOS archives (Apple Silicon and Intel), the VS Code extension, `get.sh` and the checksums. The notes are the titles of the commits, sorted by type.
 
+Nothing is published before the CI of the same commit is green (`scripts/release-wait-ci.sh`); the archives are built meanwhile. If the CI fails, nothing goes out: once it has been run again with success, use *Re-run failed jobs* on the Release run.
+
 This is also the time to refresh what neo knows about the models, with `scripts/model-table/gen_efforts.py` (effort levels), `gen_vision.py` (models without vision) and `gen_prices.py` (prices): the server never fetches them by itself.
 
 The extension is also published to the Visual Studio Marketplace (publisher `nikkoakstd`), for stable versions only. No token is stored: the Marketplace trusts this repository and the file `release.yml` ("Trusted Publishing"), so renaming that file stops the publication. If it fails, run the `marketplace` job again by itself. The extension is called "Neo Agent" there: the Marketplace refuses a display name already in use, and "Neo" is. Open VSX is not used for now: its step is skipped as long as the secret `OVSX_PAT` does not exist. Stable releases also write the Homebrew formula (`scripts/homebrew-formula.sh`) to `<owner>/homebrew-tap` when the secret `HOMEBREW_TAP_TOKEN` exists; the tap repository does not exist yet. With a Homebrew installation, `neo update` and the web interface point to `brew upgrade neo`. Stable releases also publish the Docker Sandboxes kit to `ghcr.io/<owner>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, built from the two Linux archives), to be made public once too. Stable releases also push the Helm chart to `oci://ghcr.io/<owner>/charts/neo` (a second package to make public once). It also calls `docker.yml`, which pushes the Docker image to `ghcr.io/<owner>/neo` for amd64 and arm64; `latest` only follows stable versions. The package has to be made public once, by the owner, in its GitHub settings. `docker.yml` can still be run by hand.
@@ -121,6 +125,7 @@ Compiling directly on the server: `deploy/build-on-vps.sh`, to run as root on th
 | `scripts/screenshots/capture.mjs --check` | consistency of the screenshots |
 | `scripts/next-version.sh` | computes the next version from the commit titles |
 | `scripts/release-notes.sh`, `scripts/bump-version.sh` | release notes; writes the version in the files |
+| `scripts/release-wait-ci.sh` | waits for the CI of the commit before publishing |
 | `scripts/check-pr.sh` | title and target branch of a pull request |
 | `.github/dependabot.yml` | updates of the dependencies |
 | `deploy/get.sh`, `deploy/install.sh` | installation and update |

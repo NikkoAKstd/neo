@@ -137,7 +137,7 @@ fn program() -> Option<PathBuf> {
         .filter(|p| p.exists())
         .or_else(find_program);
     if p.is_none() {
-        eprintln!("SKIP: no Chromium on this machine");
+        neo_testkit::skip("no Chromium on this machine");
     }
     p
 }
@@ -174,7 +174,7 @@ async fn rig_with(cgroups: Option<Delegation>) -> Option<Rig> {
         .raw(json!({"action": "open", "url": "http://shop.example/"}))
         .await;
     if first.content.contains("namespaces") {
-        eprintln!("SKIP: {}", first.content);
+        neo_testkit::skip(&first.content);
         return None;
     }
     assert!(first.ok, "{}", first.content);

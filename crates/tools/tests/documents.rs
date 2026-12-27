@@ -324,9 +324,13 @@ const SCANNED: &[u8] = include_bytes!("fixtures/scan.pdf");
 /// Whether the machine can read pictures; the rest of what these tests say does not depend on it.
 fn can_read_scans() -> bool {
     match neo_tools::daemon::ocr::languages_here() {
-        Ok(l) => l.contains("fra"),
+        Ok(l) if l.contains("fra") => true,
+        Ok(l) => {
+            neo_testkit::skip(format!("tesseract has no French here ({l})"));
+            false
+        }
         Err(why) => {
-            eprintln!("reading scanned pages is not tested: {why}");
+            neo_testkit::skip(format!("reading scanned pages is not tested: {why}"));
             false
         }
     }

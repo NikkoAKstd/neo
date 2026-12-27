@@ -313,6 +313,25 @@ pub(crate) fn anthropic_levels(catalog: &Value) -> BTreeMap<String, Levels> {
     out
 }
 
+/// La plus longue réponse de chaque modèle du même catalogue (`max_tokens`), par identifiant et par
+/// identifiant sans sa date.
+pub(crate) fn anthropic_limits(catalog: &Value) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    let data = catalog.get("data").and_then(Value::as_array);
+    for m in data.into_iter().flatten() {
+        let id = m.get("id").and_then(Value::as_str);
+        let max = m.get("max_tokens").and_then(Value::as_u64);
+        let (Some(id), Some(max @ 1..)) = (id, max) else {
+            continue;
+        };
+        if let Some(name) = undated(id) {
+            out.entry(name.to_owned()).or_insert(max);
+        }
+        out.insert(id.to_owned(), max);
+    }
+    out
+}
+
 /// Les niveaux de `model` chez le service `host` d'après le catalogue téléchargé, sinon la table intégrée (`effort_table.rs`), pour un
 /// provider qui ne les publie pas : l'exception du service, sinon ceux du modèle. Un modèle daté
 /// (`gpt-x-2026-10-01`) est cherché aussi sans sa date.

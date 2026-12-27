@@ -116,7 +116,7 @@ Back up first with `neo backup`.
 - **Mac**: `neo update --tag vX.Y.Z`.
 - **Linux**: add `--tag vX.Y.Z` after `--download-only`.
 
-An older version refuses a database already converted by a newer one. You then need to restore the backup made before: `neo restore <archive> --force`.
+An older version refuses a database already converted by a newer one. neo keeps a copy from before each conversion in `~/.neo/backups/upgrades/`: stop neo, set aside `neo.db`, `neo.db-wal` and `neo.db-shm`, and put the copy in place of `neo.db`. Or restore your backup: `neo restore <archive> --force`.
 
 ## Uninstalling
 

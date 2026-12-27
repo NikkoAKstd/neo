@@ -21,14 +21,14 @@ Not sure? To try it in a few minutes: [local machine](local.md). For everyday us
 | Isolated agent tools (files, commands, code) | yes | optional | yes | no: in the editor, they run under your account |
 | Scheduled tasks, Kanban, rooms | yes | yes | yes | only while `neo-server` is running |
 | Updating | `neo update` | new image | new kit | `neo update` on a Mac, by hand on Linux |
-| Already tried in real conditions | yes | partly: on a single-node K3s cluster, with the SSO variant | **no**: never run with `sbx` on a Mac | yes |
+| Already tried in real conditions | yes | partly: on a single-node K3s cluster, with the SSO variant | yes: with `sbx` on a Mac | yes |
 
 *Isolated tools*: the agent's commands run in a separate program, under another user, with no access to your keys or to neo's data.
 
 ## What you need in every case
 
 - **A language model**: an API key (OpenRouter by default, Anthropic, OpenAI or any compatible API), or a local model such as Ollama. See [`config.md`](../config.md#providers--model-providers).
-- **A way to prove who you are**, for the web interface: Tailscale, the company directory, or a password (Docker Sandboxes). The server only listens on its own machine and refuses anyone missing from `auth.allowed_logins`.
+- **A way to prove who you are**, for the web interface: Tailscale, the company directory, or a password (Docker Sandboxes, where a single user on their own machine can [turn it off](docker-sandboxes.md#without-a-password)). The server only listens on its own machine and refuses anyone missing from `auth.allowed_logins`.
 
 > The Docker image alone is not an installation mode: the server only listens on the container's local address, so `docker run -p` does not make it reachable. It needs a neighbor that checks identity, which the Kubernetes and Docker Sandboxes modes provide.
 

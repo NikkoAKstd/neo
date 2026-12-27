@@ -365,6 +365,19 @@ impl Store {
     }
 
     /// The runs a previous server left as `running`, the oldest first.
+    /// The runs marked `resumed` that no later run points to: the program stopped, or the database
+    /// failed, between the claim and the turn. They wait to be gone on with again. Returns how many.
+    pub async fn runs_reopen_unresumed(&self) -> Result<usize> {
+        self.write(move |conn| {
+            Ok(conn.execute(
+                "UPDATE agent_runs SET status = 'interrupted', updated_at = ?1 WHERE status = 'resumed' \
+                 AND NOT EXISTS (SELECT 1 FROM agent_runs n WHERE n.resumed_from = agent_runs.id)",
+                params![now_ms()],
+            )?)
+        })
+        .await
+    }
+
     pub async fn runs_left_running(&self) -> Result<Vec<RunRecord>> {
         self.read(move |conn| {
             let mut st = conn.prepare(&format!(

@@ -986,7 +986,7 @@ async fn a_python_repl_under_pty_keeps_its_variables_between_writes() {
         .iter()
         .any(|p| std::path::Path::new(p).exists())
     {
-        eprintln!("python3 is not installed: skipped");
+        neo_testkit::skip("python3 is not installed");
         return;
     }
     let e = env();
