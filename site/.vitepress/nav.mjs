@@ -53,6 +53,9 @@ const GROUPS = [
     ["contributing/documentation", "Writing documentation", "Écrire la documentation"],
   ]],
 ];
+    ["contributing/supply-chain", "Verifying a release", "Vérifier une version"],
+    ["contributing/tenant-isolation", "Isolation between accounts", "Isolation entre comptes"],
+    ["contributing/security-tests", "Security tests", "Tests de sécurité"],
 
 // En français seulement, comme dans docs/.
 const FRENCH_ONLY = [

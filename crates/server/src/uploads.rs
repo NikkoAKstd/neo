@@ -13,7 +13,7 @@
 //!
 //! Écarts assumés : une image n'est jamais redimensionnée ni recodée ; les images d'envoi ne sont
 //! pas rattachées à un profil ni à une session (n'importe quelle session de ce serveur peut les
-//! lire si elle en connaît le nom, qui contient 32 bits aléatoires) ; au plus [`KEEP_IMAGES`]
+//! lire si elle en connaît le nom, qui contient 128 bits aléatoires) ; au plus [`KEEP_IMAGES`]
 //! images sont gardées (les plus anciennes sont supprimées).
 
 use std::fs;
@@ -126,14 +126,14 @@ pub fn store_image(
     let kind = sniff_image(data).ok_or(UploadError::NotAnImage)?;
     let dir = images_dir(data_dir);
     fs::create_dir_all(&dir).map_err(|_| UploadError::Storage)?;
-    let mut salt = [0u8; 4];
+    let mut salt = [0u8; 16];
     rng(&mut salt).map_err(|_| UploadError::Storage)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let name = format!(
-        "dashboard_{stamp}_{:08x}_{}.{}",
-        u32::from_be_bytes(salt),
+        "dashboard_{stamp}_{:032x}_{}.{}",
+        u128::from_be_bytes(salt),
         stem_of(filename),
         kind.extension()
     );
@@ -243,7 +243,8 @@ mod tests {
         // The type comes from the bytes (PNG), not from the `.jpeg` the client wrote.
         assert_eq!(kind, ImageKind::Png);
         assert!(
-            name.starts_with("dashboard_") && name.ends_with("_abababab_My_Photo.png"),
+            name.starts_with("dashboard_")
+                && name.ends_with(&format!("_{}_My_Photo.png", "ab".repeat(16))),
             "{name}"
         );
         assert!(valid_image_name(&name));

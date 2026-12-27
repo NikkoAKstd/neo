@@ -364,7 +364,7 @@ pub(super) async fn approval_pending(
 /// serveur par une requête plutôt que par une trame de réponse.
 pub(super) async fn request_answer(
     layer: Arc<SessionLayer>,
-    _ctx: Ctx,
+    ctx: Ctx,
     params: Value,
 ) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
@@ -373,6 +373,6 @@ pub(super) async fn request_answer(
     let (Some(id), Some(result)) = (id, result) else {
         return Err(RpcError::new(4002, "id and an object result required"));
     };
-    let answered = approvals::answer_request(&layer, &RpcId::Str(id), result);
+    let answered = approvals::answer_request(&layer, &ctx, &RpcId::Str(id), result).await;
     Ok(json!({ "status": if answered { "ok" } else { "expired" } }))
 }
