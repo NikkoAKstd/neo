@@ -712,6 +712,8 @@ mcp_servers:
     tools:
       include: []     # [] = all, otherwise the list of allowed tools
       exclude: []     # tools to exclude
+      ask: []         # tools that ask at each call
+      allow: []       # tools called without a card
 ```
 
 | Key | Type | Required | Description |
@@ -724,6 +726,11 @@ mcp_servers:
 | `headers` | `Map<String,String>` | no | HTTP headers (with `${VAR}`) |
 | `tools.include` | `Vec<String>` | no | Tools to expose ([] = all) |
 | `tools.exclude` | `Vec<String>` | no | Tools to hide |
+| `tools.ask` | `Vec<String>` | no | Tools that show a card at each call, whatever `require_approval` says; « always » is not offered |
+| `tools.allow` | `Vec<String>` | no | Tools called without a card (`exclude`, then `ask`, win; ignored for a plugin) |
+| `network` | `bool` | no | stdio only: `false` = started without any network, or not at all (default `true`) |
+
+Which rule wins, and what happens when a right is taken back: [rights of MCP servers and tools](administration/mcp-permissions.md).
 
 > **Prefer HTTP to stdio**: no local memory, no process of ours, natural isolation. See the [threat model of skills, MCP and memory](fr/contributing/security/threat-model-skills-mcp-memory.md) (in French).
 
@@ -799,7 +806,7 @@ Three levels, from the widest to the narrowest; a tool is only offered to an age
 2. **Per agent, decided by the administrator**: `mcp.agent_tools.<agent>: ["server/tool", "server/*"]`. An agent missing from the table has all the remaining tools. Web interface: Settings › MCP, limits and security of the MCP servers (JSON setting `mcp.agent_tools`); each agent's card (Settings › Agents) summarizes the result.
 3. **Per agent, chosen by the agent**: `tools.mcp_tools: ["server/tool", …]` in the profile's `config.yaml`. It can only narrow level 2 (a tool the administrator has not given it stays absent); `[]`: no MCP tool. Web interface: agent builder › MCP servers.
 
-The lists are read when a conversation is created: an open conversation keeps its tools. An unreadable list offers nothing (never "everything").
+The lists are read when a conversation is created: an open conversation gets no new tool. They are judged again at each call: a tool taken away is refused there too. An unreadable list offers nothing (never "everything").
 
 ### Harnesses under a dedicated uid (`engines`)
 

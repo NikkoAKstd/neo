@@ -7,6 +7,7 @@ use neo_core::{ApprovalSpec, DynamicTools, Tool, ToolCtx, ToolOutput};
 use serde_json::{json, Value};
 
 use super::content::render_redacted;
+use super::defs::ToolGrant;
 use super::pool::McpPool;
 use super::{mcp_tool_name, redact, ServerCall, ServerRequests, MCP_OUTPUT_MAX_BYTES};
 
@@ -19,15 +20,33 @@ pub trait McpHost: Send + Sync {
     fn requests(&self, server: &str, session_id: &str, call_id: &str) -> Arc<dyn ServerRequests>;
 }
 
+/// Ce que l'hôte accorde à la conversation qui appelle, jugé à CHAQUE appel : la liste d'outils d'une conversation est
+/// figée à sa création, un droit retiré depuis doit pourtant s'appliquer.
+#[async_trait]
+pub trait McpGate: Send + Sync {
+    /// Pourquoi cette conversation ne peut plus appeler cet outil ; `None` : elle le peut.
+    async fn refusal(&self, server: &str, tool: &str, session_id: &str) -> Option<String>;
+}
+
 /// Trouve l'outil vivant d'un outil figé (`provider_key` = `mcp:<serveur>:<outil>`).
 pub struct McpDynamicTools {
     pool: Arc<McpPool>,
     host: Option<Arc<dyn McpHost>>,
+    gate: Option<Arc<dyn McpGate>>,
 }
 
 impl McpDynamicTools {
     pub fn new(pool: Arc<McpPool>) -> Self {
-        McpDynamicTools { pool, host: None }
+        McpDynamicTools {
+            pool,
+            host: None,
+            gate: None,
+        }
+    }
+
+    pub fn with_gate(mut self, gate: Arc<dyn McpGate>) -> Self {
+        self.gate = Some(gate);
+        self
     }
 
     /// Avec un hôte : les serveurs qui ont déclaré l'élicitation ou le sampling peuvent
@@ -52,9 +71,10 @@ impl DynamicTools for McpDynamicTools {
             name: mcp_tool_name(server, tool),
             server: server.to_string(),
             tool: tool.to_string(),
-            require_approval: def.require_approval,
+            grant: def.grant(tool).0,
             secrets: def.secrets,
             host: self.host.clone(),
+            gate: self.gate.clone(),
         }))
     }
 }
@@ -65,9 +85,10 @@ pub struct McpTool {
     name: String,
     server: String,
     tool: String,
-    require_approval: bool,
+    grant: ToolGrant,
     secrets: Vec<String>,
     host: Option<Arc<dyn McpHost>>,
+    gate: Option<Arc<dyn McpGate>>,
 }
 
 #[async_trait]
@@ -85,18 +106,25 @@ impl Tool for McpTool {
         })
     }
 
-    /// une carte par appel sauf `require_approval: false` ; clé = nom de l'outil.
+    /// Une carte selon [`ToolGrant`] ; clé = nom de l'outil. Un outil éteint n'en demande pas : l'appel est refusé.
     fn approval(&self, args: &Value) -> Option<ApprovalSpec> {
-        if !self.require_approval {
-            return None;
-        }
+        let each_time = match self.grant {
+            ToolGrant::Off | ToolGrant::Allow => return None,
+            ToolGrant::AskEachTime => true,
+            ToolGrant::Ask => false,
+        };
         let command = redact(&format!("{} {args}", self.name), &self.secrets);
         Some(ApprovalSpec {
             command: cut(&command, MCP_APPROVAL_COMMAND_MAX),
             description: format!("MCP {} : {}", self.server, self.tool),
-            pattern_key: self.name.clone(),
-            allow_session: true,
-            allow_permanent: true,
+            // Une autre clé : un « toujours » donné avant que l'outil passe dans `tools.ask` ne vaut plus.
+            pattern_key: if each_time {
+                format!("{}:ask", self.name)
+            } else {
+                self.name.clone()
+            },
+            allow_session: !each_time,
+            allow_permanent: !each_time,
             tainted_by: Vec::new(),
         })
     }
@@ -106,6 +134,19 @@ impl Tool for McpTool {
     }
 
     async fn call(&self, ctx: ToolCtx, args: Value) -> Result<ToolOutput, String> {
+        // Relu ici : la carte a pu attendre des minutes, le droit être retiré entre-temps.
+        if let Some(gate) = &self.gate {
+            if let Some(why) = gate
+                .refusal(&self.server, &self.tool, &ctx.session_id)
+                .await
+            {
+                return Err(why);
+            }
+        }
+        match self.pool.def(&self.server) {
+            Some(d) if d.grant(&self.tool).0 != ToolGrant::Off => {}
+            _ => return Err(not_granted(&self.server, &self.tool)),
+        }
         let server_call = self.host.as_ref().map(|h| ServerCall {
             handler: h.requests(&self.server, &ctx.session_id, &ctx.call_id),
         });
@@ -121,6 +162,14 @@ impl Tool for McpTool {
             Err(e) => Err(redact(&e.to_string(), &self.secrets)),
         }
     }
+}
+
+/// Ce que le modèle lit quand un outil lui a été retiré.
+pub fn not_granted(server: &str, tool: &str) -> String {
+    format!(
+        "the tool '{tool}' of MCP server '{server}' has been switched off by the administrator: \
+         do not call it again in this conversation"
+    )
 }
 
 /// `s` en `max` octets au plus, `…` compris s'il est coupé.

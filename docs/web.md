@@ -608,6 +608,10 @@ Install a skill, propose the curator's changes (approve, refuse, restore, with t
 
 ![Settings: MCP tools, one switch per tool](assets/screenshots/web/settings-mcp-tools.png)
 
+Next to each tool, its approval: the server's rule, a card at each call, or never a card. **Effective grants** sums up what the server may do and the key that decides it: [rights of MCP servers and tools](administration/mcp-permissions.md).
+
+![Settings: the grants of an MCP server](assets/screenshots/web/settings-mcp-grants.png)
+
 ![Settings: agents with their MCP servers and tools](assets/screenshots/web/settings-agents-mcp.png)
 
 **An agent does not see a server's tools?** They are frozen in a conversation when it is **created**, from the latest test. A server that gives none says so in red: *never tested*, *configuration changed since the test*, *server down*, or *tools too heavy for the budget* (`mcp.max_schema_bytes_per_session`).

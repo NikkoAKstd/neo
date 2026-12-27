@@ -23,9 +23,9 @@ use async_trait::async_trait;
 use neo_core::{DynamicTools, FrozenTool};
 use neo_extensions::mcp::{
     config_hash, http_client, redact, Health, HealthInfo, HealthSettings, HttpTransport,
-    McpDynamicTools, McpEnablement, McpError, McpLauncher, McpObserver, McpPool, McpServerDef,
-    McpToolCache, McpToolInfo, McpTransport, McpTransportKind, OnError, OsvChecker, OsvOutcome,
-    PoolSettings, ToolPins,
+    McpDynamicTools, McpEnablement, McpError, McpGate, McpLauncher, McpObserver, McpPool,
+    McpServerDef, McpToolCache, McpToolInfo, McpTransport, McpTransportKind, OnError, OsvChecker,
+    OsvOutcome, PoolSettings, ToolGrant, ToolPins,
 };
 use neo_store::config::{read_secret, resolve_refs, validate_mcp_server, Config, McpServerEntry};
 use neo_store::profiles::ProfileRegistry;
@@ -68,6 +68,9 @@ fn canonical_entry(e: &McpServerEntry) -> Value {
     }
     if e.sampling {
         v["sampling"] = json!(true);
+    }
+    if !e.network {
+        v["network"] = json!(false);
     }
     v
 }
@@ -148,6 +151,9 @@ pub fn server_def(
         timeout: e.timeout_s.map(Duration::from_secs).unwrap_or_default(),
         include: e.tools.include.clone(),
         exclude: e.tools.exclude.clone(),
+        ask: e.tools.ask.clone(),
+        allow: e.tools.allow.clone(),
+        network: e.network,
         config_hash: config_hash(&canonical_entry(e)),
         error: error.map(|m| redact(&m, &secrets)),
         secrets,
@@ -287,7 +293,14 @@ impl McpLauncher for StdioLauncher {
                 })?;
                 lock(&self.exits).remove(&def.name);
                 let handle = daemon
-                    .start(&daemon_name(&def.name), command, args, env, self.limits)
+                    .start(
+                        &daemon_name(&def.name),
+                        command,
+                        args,
+                        env,
+                        self.limits,
+                        def.network,
+                    )
                     .await
                     .map_err(|code| start_error(&code))?;
                 Ok(Box::new(StdioTransport {
@@ -338,6 +351,11 @@ fn start_error(code: &str) -> McpError {
             McpError::Unavailable("the MCP daemon is unreachable".into())
         }
         "timeout" => McpError::Timeout("start"),
+        "mcp_network_refused" => McpError::Unavailable(
+            "network: false cannot be applied here, so the server was not started (see \
+             docs/administration/mcp-servers.md, network)"
+                .into(),
+        ),
         // Codes du démon (`mcp_not_absolute`, `mcp_not_executable`, `mcp_launcher`, …) : des
         // identifiants fixes, sans donnée de la requête.
         other => {
@@ -380,6 +398,16 @@ impl ToolLimits {
                 .as_ref()
                 .is_none_or(|l| mcp_pattern_allows(l, server, tool))
     }
+}
+
+/// Les noms des secrets qu'une valeur du fichier référence (`${NOM}`), jamais leur valeur.
+fn secret_names(raw: &str) -> Vec<String> {
+    let names = RefCell::new(Vec::new());
+    let _ = resolve_refs(raw, |n| {
+        names.borrow_mut().push(n.to_owned());
+        Some(String::new())
+    });
+    names.into_inner()
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -716,6 +744,8 @@ pub struct ServerRow {
     /// Pourquoi un serveur activé ne leur en donne aucun : `untested`, `stale`, `health:<état>` ou
     /// `budget:<octets du serveur>:<octets restants>`.
     pub left_out: Option<String>,
+    /// Ce qui est accordé au serveur et à ses outils, et ce qui en décide.
+    pub grants: Value,
     /// Ses outils dépassent le budget : les conversations les chargent à la demande.
     pub on_demand: bool,
 }
@@ -730,6 +760,8 @@ pub enum TestOutcome {
 struct Loaded {
     entries: BTreeMap<String, McpServerEntry>,
     defs: Vec<McpServerDef>,
+    /// Ceux du `mcp_servers` de l'humain ; les autres viennent d'un plugin.
+    mine: std::collections::BTreeSet<String>,
 }
 
 /// A server of a PROFILE is named `<profile>.<server>` in the pool: the name of a global server has
@@ -777,6 +809,64 @@ pub struct McpService {
     /// Élicitation et sampling : le serveur hôte de la session.
     host: RwLock<Option<Arc<dyn neo_extensions::mcp::McpHost>>>,
     osv: OsvSlot,
+    /// Pour dire les limites, tenues ailleurs.
+    call_timeout: Duration,
+    memory_max_mb: u64,
+    governance: std::sync::OnceLock<Arc<crate::governance::Governance>>,
+}
+
+/// Why a call is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Withheld {
+    ServerOff,
+    ServerGone,
+    ToolOff,
+    /// Not granted to this agent: `mcp.agent_tools`, `tools.mcp_tools` or the servers of its profile.
+    NotThisAgent,
+}
+
+impl Withheld {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Withheld::ServerOff => "server_off",
+            Withheld::ServerGone => "server_gone",
+            Withheld::ToolOff => "tool_off",
+            Withheld::NotThisAgent => "not_this_agent",
+        }
+    }
+}
+
+#[async_trait]
+impl McpGate for McpService {
+    async fn refusal(&self, server: &str, tool: &str, session_id: &str) -> Option<String> {
+        let id = neo_store::SessionId(session_id.to_owned());
+        // A conversation that cannot be read has no agent, so no grant.
+        let Ok(session) = self.store.get_session(&id).await else {
+            return Some(format!(
+                "the grants of this conversation cannot be read: '{tool}' of MCP server '{server}' was not called"
+            ));
+        };
+        let why = self.withheld(&session.profile, server, tool).await?;
+        if let Some(g) = self.governance.get() {
+            let owner = self.store.session_owner(&id).await.ok().flatten();
+            g.audit(
+                owner.as_deref().unwrap_or("server"),
+                "mcp.tool.call",
+                &format!("{server}/{tool}"),
+                "denied",
+                json!({"reason": why.as_str(), "agent": session.profile, "session": session_id}),
+            );
+        }
+        Some(match why {
+            Withheld::ServerOff => McpError::Disabled(server.to_owned()).to_string(),
+            Withheld::ServerGone => McpError::Unknown(server.to_owned()).to_string(),
+            Withheld::ToolOff => neo_extensions::mcp::not_granted(server, tool),
+            Withheld::NotThisAgent => format!(
+                "the tool '{tool}' of MCP server '{server}' is not granted to this agent: \
+                 do not call it again in this conversation"
+            ),
+        })
+    }
 }
 
 /// Pourquoi une autorisation OAuth est refusée.
@@ -887,6 +977,7 @@ impl McpService {
             loaded: RwLock::new(Loaded {
                 entries: all_servers,
                 defs,
+                mine: config.mcp_servers.keys().cloned().collect(),
             }),
             profile_mcp: RwLock::new(BTreeMap::new()),
             exits,
@@ -896,6 +987,9 @@ impl McpService {
             oauth,
             host: RwLock::new(None),
             osv,
+            call_timeout: Duration::from_secs(m.call_timeout_s),
+            memory_max_mb: m.memory_max_mb,
+            governance: std::sync::OnceLock::new(),
         });
         // The servers the profiles declare (their own `mcp_servers`), known before any session.
         svc.sync_all_profiles();
@@ -913,10 +1007,10 @@ impl McpService {
     }
 
     /// Les outils `mcp__…` du noyau (avec `mcp.enabled` seulement).
-    pub fn dynamic_tools(&self) -> Option<Arc<dyn DynamicTools>> {
+    pub fn dynamic_tools(self: &Arc<Self>) -> Option<Arc<dyn DynamicTools>> {
         let host = self.host.read().unwrap_or_else(|p| p.into_inner()).clone();
         self.pool.as_ref().map(|p| {
-            let mut t = McpDynamicTools::new(p.clone());
+            let mut t = McpDynamicTools::new(p.clone()).with_gate(self.clone());
             if let Some(h) = host {
                 t = t.with_host(h);
             }
@@ -1078,8 +1172,14 @@ impl McpService {
             Some(p) => Some(p.frozen_report_where(|n| !is_profile_key(n)).await),
             None => None,
         };
+        let agents = self.agent_lists().await;
         let mut rows = Vec::new();
         for (d, e) in pairs {
+            let listed = match &self.pool {
+                Some(p) => p.cached_tools(&d.name).await,
+                None => Vec::new(),
+            };
+            let grants = self.grants(&d, &e, &listed, &agents);
             let enabled = self.enablement.is_enabled(&d.name);
             let global = !is_profile_key(&d.name);
             let offered = match &report {
@@ -1166,6 +1266,7 @@ impl McpService {
                 pending_changes: pending,
                 offered,
                 left_out,
+                grants,
                 on_demand: global
                     && report
                         .as_ref()
@@ -1173,6 +1274,94 @@ impl McpService {
             });
         }
         rows
+    }
+
+    /// `mcp.agent_tools` : les agents que l'administrateur a limités, et à quoi. `None` : illisible, donc rien d'accordé.
+    async fn agent_lists(&self) -> Option<BTreeMap<String, Vec<String>>> {
+        let home = self.home.clone();
+        tokio::task::spawn_blocking(move || Config::load(&home).ok().map(|c| c.mcp.agent_tools))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// Les droits effectifs d'un serveur, chacun avec ce qui en décide. Des noms seulement : aucune valeur de secret.
+    fn grants(
+        &self,
+        d: &McpServerDef,
+        e: &McpServerEntry,
+        listed: &[McpToolInfo],
+        agents: &Option<BTreeMap<String, Vec<String>>>,
+    ) -> Value {
+        let source = match d.name.split_once('.') {
+            Some((profile, _)) => format!("profile:{profile}"),
+            None if self.is_mine(&d.name) => "config".to_owned(),
+            None => "plugin".to_owned(),
+        };
+        let stdio = d.is_stdio();
+        let mut credentials: Vec<String> = e
+            .env
+            .values()
+            .chain(e.headers.values())
+            .chain(&e.args)
+            .flat_map(|v| secret_names(v))
+            .collect();
+        credentials.extend(e.oauth.iter().filter_map(|o| o.client_secret_env.clone()));
+        credentials.sort();
+        credentials.dedup();
+        let timeout = if d.timeout.is_zero() {
+            self.call_timeout
+        } else {
+            d.timeout
+        };
+        let mut limits = json!({
+            "timeout_s": timeout.as_secs(),
+            "output_bytes": neo_extensions::mcp::MCP_OUTPUT_MAX_BYTES,
+        });
+        if stdio {
+            limits["memory_mb"] = json!(self.memory_max_mb);
+            limits["processes"] = json!(MCP_TASKS_MAX);
+        }
+        let limited: Vec<Value> = agents
+            .iter()
+            .flatten()
+            .map(|(agent, l)| {
+                let tools: Vec<&str> = l
+                    .iter()
+                    .filter_map(|p| p.split_once('/'))
+                    .filter(|(s, _)| *s == d.name)
+                    .map(|(_, t)| t)
+                    .collect();
+                json!({"agent": agent, "tools": tools})
+            })
+            .collect();
+        json!({
+            "source": source,
+            // Un programme local agit depuis la machine ; un serveur distant reçoit ce qu'on lui envoie.
+            "runs": if stdio { "local" } else { "remote" },
+            "network": !stdio || d.network,
+            "files": if stdio { "own_folder" } else { "none" },
+            "approval": if d.require_approval { "ask" } else { "allow" },
+            "credentials": credentials,
+            "oauth": d.oauth,
+            "elicitation": d.elicitation,
+            "sampling": d.sampling,
+            "limits": limits,
+            "tools": listed.iter().map(|t| {
+                let (g, from) = d.grant(&t.name);
+                json!({"name": t.name, "grant": g.as_str(), "from": from})
+            }).collect::<Vec<_>>(),
+            "limited_agents": limited,
+        })
+    }
+
+    /// Un serveur du `mcp_servers` de l'humain (sinon : d'un plugin).
+    fn is_mine(&self, name: &str) -> bool {
+        self.loaded
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .mine
+            .contains(name)
     }
 
     /// OAuth : un jeton valide (ou rafraîchissable) est gardé pour ce serveur.
@@ -1429,6 +1618,42 @@ impl McpService {
         .unwrap_or_else(|_| ToolLimits::none())
     }
 
+    /// Why the agent `profile` may not use this tool now. The rule is the one of a new conversation
+    /// ([`McpService::frozen_tools`]): an open one keeps its list of tools, not the right to call them.
+    pub async fn withheld(&self, profile: &str, server: &str, tool: &str) -> Option<Withheld> {
+        self.load_state().await;
+        self.sync_profile(profile);
+        if !self.enablement.is_enabled(server) {
+            return Some(Withheld::ServerOff);
+        }
+        let Some(def) = self.pool.as_ref().and_then(|p| p.def(server)) else {
+            return Some(Withheld::ServerGone);
+        };
+        let prefix = profile_prefix(profile);
+        let own = self
+            .profile_mcp
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains_key(profile);
+        // An agent with servers of its own has only those; nobody has those of another agent.
+        if own != server.starts_with(&prefix) || (!own && is_profile_key(server)) {
+            return Some(Withheld::NotThisAgent);
+        }
+        if def.grant(tool).0 == ToolGrant::Off {
+            return Some(Withheld::ToolOff);
+        }
+        let plain = server.strip_prefix(&prefix).unwrap_or(server);
+        if !self.tool_limits(profile).await.allows(plain, tool) {
+            return Some(Withheld::NotThisAgent);
+        }
+        None
+    }
+
+    /// Where refused calls are recorded.
+    pub fn set_governance(&self, g: Arc<crate::governance::Governance>) {
+        let _ = self.governance.set(g);
+    }
+
     /// The tools of a global server as last listed (what a test stores), for the pickers.
     pub async fn cached_tools(&self, server: &str) -> Vec<neo_extensions::mcp::McpToolInfo> {
         match &self.pool {
@@ -1531,6 +1756,7 @@ impl McpService {
         *self.loaded.write().unwrap_or_else(|p| p.into_inner()) = Loaded {
             entries: servers,
             defs,
+            mine: cfg.mcp_servers.keys().cloned().collect(),
         };
         self.sync_clients();
         self.log()

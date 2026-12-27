@@ -453,6 +453,9 @@ impl AppState {
         let db_path = config.data_dir.join(DB_FILE);
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
+        if let Some(m) = extensions.as_ref().and_then(|e| e.mcp()) {
+            m.set_governance(governance.clone());
+        }
         if let Some(p) = sessions.push.get() {
             p.web().set_governance(governance.clone());
         }
@@ -1078,10 +1081,10 @@ impl AppState {
             config.fallback.rate_limit_retries,
             config.fallback.rate_limit_max_wait_secs,
         )
+        .with_transient_retries(config.fallback.transient_retries)
         .with_taint(
             config.security.taint_policy(),
             config.security.taint_tools.clone(),
-        .with_transient_retries(config.fallback.transient_retries)
         );
         if config.security.redact_tool_output {
             agent = agent
@@ -1439,12 +1442,12 @@ pub(crate) fn fallback_observer(log: Logger) -> FallbackObserver {
             FallbackEvent::Switched { from, to, reason } => {
                 format!("model {from} failed ({reason}); retrying with {to}")
             }
-            FallbackEvent::Exhausted { tried, reason } => format!(
-                "every model in the fallback chain failed (last: {reason}; {} tried: {})",
-                tried.len(),
             FallbackEvent::Skipped { model, why } => {
                 format!("fallback model {model} not tried ({why})")
             }
+            FallbackEvent::Exhausted { tried, reason } => format!(
+                "every model in the fallback chain failed (last: {reason}; {} tried: {})",
+                tried.len(),
                 tried.join(", ")
             ),
         };
@@ -1661,10 +1664,10 @@ fn llm_client(config: &Config, home: &Path) -> ModelRouter {
         .and_then(|r| r.with_fallbacks(fallbacks))
         .and_then(|r| r.with_settings(config.fallback_settings()))
         .map(|r| r.with_windows(config.model_windows()))
+        .map(|r| r.with_caps(config.model_caps()))
         .map(|r| r.with_observer(fallback_observer(Logger::stderr())))
         .expect("config validated: providers, fallbacks and fallback settings exist")
 }
-        .map(|r| r.with_caps(config.model_caps()))
 
 /// Current unix time in seconds.
 /// Set when a client asked the server to restart (`POST /api/server/restart`): `main` then exits with

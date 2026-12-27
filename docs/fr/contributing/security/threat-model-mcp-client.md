@@ -20,9 +20,15 @@ serveur d'autorisation et le texte qu'ils renvoient sont des **sources non fiabl
 | « Rug pull » (description ou schéma changé après approbation) | empreinte par outil, outil changé/nouveau non figé tant qu'il n'est pas ré-approuvé ; base prise à la première utilisation, renouvelée au changement de configuration | `mcp_drift.rs` |
 | Paquet malveillant lancé par `npx`/`uvx` | contrôle OSV : `MAL-*` bloque ; hôte fixe `api.osv.dev` ; panne = `deny` par défaut ; verdicts en cache 0600 | `mcp_osv.rs`, `mcp_health_oauth.rs` |
 | Serveur de plugin qui s'octroie OAuth / élicitation / sampling | `plugin_server_def` : tout forcé à faux, approbation par appel forcée | `plugin_servers_keep_approval_...` |
+| Droit retiré (serveur, outil, agent) mais encore utilisable dans une conversation ouverte | droits rejugés à CHAQUE appel, après la carte (`McpGate`) ; conversation ou liste illisible = refus ; refus au journal d'audit ; l'appel en cours se termine | `mcp_grants.rs` : `a_right_taken_back_...`, `a_call_already_running_...`, `a_conversation_that_cannot_be_read_has_no_grant` |
+| Serveur d'un agent appelé par un autre | un serveur de profil n'est accordé qu'à ce profil, au gel de la conversation et à l'appel | `the_servers_of_an_agent_are_out_of_reach_of_the_others` |
+| Outil dangereux couvert par un ancien « toujours » | `tools.ask` : carte à chaque appel, sous une autre clé, sans « toujours » | `a_tool_can_ask_each_time_...` |
+| Serveur qui se dit inoffensif (`readOnlyHint`) | les annotations ne sont pas lues ; seule la configuration décide (`McpServerDef::grant`) | `mcp_tool.rs` : `the_first_rule_that_applies_decides` |
+| Programme stdio qui exfiltre | `network: false` : espace de noms réseau vide, sinon refus de lancer (jamais de repli) | `a_server_without_network_reaches_nothing` |
 | Un agent règle ces options lui-même | `mcp.*` et `mcp_servers.*` au plancher de l'outil `config` | `floor_keys_are_refused_for_set_and_unset` (clés ajoutées) |
 
-Risques restants : jetons OAuth en clair sur disque (0600) jusqu'au branchement du coffre ; le
+Risques restants : les serveurs stdio partagent un compte (dossier et secrets lisibles entre eux) ;
+jetons OAuth en clair sur disque (0600) jusqu'au branchement du coffre ; le
 contrôle OSV ne voit que le premier paquet nommé et ne couvre pas les dépendances transitives ; le
 plafond de jetons du sampling est une coupe de la réponse ; la ré-approbation d'un outil ne protège
 pas contre un serveur qui change son COMPORTEMENT sans changer sa description.

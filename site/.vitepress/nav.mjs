@@ -39,24 +39,26 @@ const GROUPS = [
     ["administration/network-and-packages", "Network and packages", "Réseau et paquets"],
     ["administration/compact-output", "Shortened command output", "Sorties de commandes raccourcies"],
     ["administration/mcp-servers", "MCP servers", "Serveurs MCP"],
+    ["administration/mcp-permissions", "Rights of MCP servers", "Droits des serveurs MCP"],
+    ["administration/provider-failures", "When a provider fails", "Quand un fournisseur échoue"],
     ["administration/credential-commands", "Commands with credentials", "Commandes à identifiants"],
     ["administration/verify-isolation", "Check the isolation", "Vérifier l'isolation"],
     ["enterprise", "Enterprise mode", "Mode entreprise"],
     ["high-availability", "High availability", "Haute disponibilité"],
     ["migration", "Updates and backups", "Mises à jour et sauvegardes"],
+    ["recovery", "Disaster recovery", "Reprise après incident"],
     ["troubleshooting", "Troubleshooting", "Dépannage"],
   ]],
-    ["recovery", "Disaster recovery", "Reprise après incident"],
   ["Contribute", "Contribuer", [
     ["contributing/", "Where to start", "Par où commencer"],
     ["contributing/architecture", "Architecture", "Architecture"],
     ["contributing/ci-cd", "Checks and releases", "Vérifications et releases"],
-    ["contributing/documentation", "Writing documentation", "Écrire la documentation"],
-  ]],
-];
     ["contributing/supply-chain", "Verifying a release", "Vérifier une version"],
     ["contributing/tenant-isolation", "Isolation between accounts", "Isolation entre comptes"],
     ["contributing/security-tests", "Security tests", "Tests de sécurité"],
+    ["contributing/documentation", "Writing documentation", "Écrire la documentation"],
+  ]],
+];
 
 // En français seulement, comme dans docs/.
 const FRENCH_ONLY = [

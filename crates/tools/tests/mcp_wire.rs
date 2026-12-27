@@ -35,6 +35,7 @@ fn start_req() -> Request {
         args: vec!["--stdio".into()],
         env: BTreeMap::from([("API_KEY".to_string(), "s3cret".to_string())]),
         limits: limits(),
+        network: true,
     }
 }
 

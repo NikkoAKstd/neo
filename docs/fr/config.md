@@ -723,6 +723,8 @@ mcp_servers:
     tools:
       include: []     # [] = tous, sinon liste outils autorisés
       exclude: []     # outils à exclure
+      ask: []         # outils qui demandent à chaque appel
+      allow: []       # outils appelés sans carte
 ```
 
 | Clé | Type | Requis | Description |
@@ -735,6 +737,11 @@ mcp_servers:
 | `headers` | `Map<String,String>` | non | Headers HTTP (avec `${VAR}`) |
 | `tools.include` | `Vec<String>` | non | Outils à exposer ([] = tous) |
 | `tools.exclude` | `Vec<String>` | non | Outils à cacher |
+| `tools.ask` | `Vec<String>` | non | Outils qui affichent une carte à chaque appel, quoi que dise `require_approval` ; « toujours » n'est pas proposé |
+| `tools.allow` | `Vec<String>` | non | Outils appelés sans carte (`exclude`, puis `ask`, l'emportent ; ignoré pour un plugin) |
+| `network` | `bool` | non | stdio seulement : `false` = lancé sans aucun réseau, ou pas du tout (`true` par défaut) |
+
+Quelle règle l'emporte, et ce qui se passe quand un droit est retiré : [droits des serveurs et des outils MCP](administration/mcp-permissions.md).
 
 > **Préférer HTTP à stdio** : pas de mémoire locale, pas de processus à nous, isolation naturelle. Voir `docs/fr/contributing/security/threat-model-skills-mcp-memory.md`.
 
@@ -922,7 +929,7 @@ Trois niveaux, du plus large au plus étroit ; un outil n'est proposé à un age
 2. **Par agent, décidé par l'administrateur** : `mcp.agent_tools.<agent>: ["serveur/outil", "serveur/*"]`. Un agent absent de la table a tous les outils restants. WebUI : Réglages › MCP, « Limites et sécurité des serveurs MCP » (réglage JSON `mcp.agent_tools`) ; la carte de chaque agent (Réglages › Agents) en résume le résultat.
 3. **Par agent, choisi par l'agent** : `tools.mcp_tools: ["serveur/outil", …]` dans la `config.yaml` du profil. Il ne fait que restreindre le niveau 2 (un outil que l'administrateur ne lui a pas donné reste absent) ; `[]` : aucun outil MCP. WebUI : constructeur d'agent › Serveurs MCP.
 
-Les listes sont lues à la création d'une conversation : une conversation ouverte garde ses outils. Une liste illisible n'offre rien (jamais « tout »).
+Les listes sont lues à la création d'une conversation : une conversation ouverte n'en reçoit pas de nouveaux. Elles sont rejugées à chaque appel : un outil retiré y est refusé aussi. Une liste illisible n'offre rien (jamais « tout »).
 
 ## Harnais sous un uid dédié (`engines`)
 

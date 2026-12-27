@@ -79,6 +79,8 @@ Si vous utilisez aussi `--mcp-allow-launchers`, mettez les deux options dans **u
 - Un serveur ajouté ou modifié : *Réglages › MCP*, puis une **nouvelle** conversation ; ou `sudo systemctl restart neo`.
 - Un réglage `mcp.*` : redémarrage nécessaire.
 
+- Un droit retiré (serveur ou outil éteint, agent limité) : dès l'appel suivant, **conversations ouvertes comprises**. Voir [droits des serveurs et des outils MCP](mcp-permissions.md).
+
 ## 7. Vérifier
 
 ```bash

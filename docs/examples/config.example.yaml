@@ -856,6 +856,9 @@ mcp_servers:
     tools:
       include: []                       # noms d'outils gardés (vide : tous)
       exclude: []                       # noms d'outils retirés
+      ask: []                           # une carte à CHAQUE appel, sans « toujours »
+      allow: []                         # jamais de carte ; exclude puis ask l'emportent
+    network: true                       # serveur `command` : false = lancé sans aucun réseau, ou pas du tout
     auth: null                          # null | oauth (url https seulement ; pas avec un en-tête Authorization)
     oauth: null                         # client OAuth pré-enregistré (client_id, client_secret_env, scope…)
     elicitation: false                  # le serveur peut poser des questions (carte `question`, jamais de réponse auto)

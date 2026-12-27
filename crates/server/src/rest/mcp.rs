@@ -85,6 +85,8 @@ pub(crate) fn rest_row(r: &ServerRow) -> Value {
         "offered_tools": r.offered,
         "left_out": r.left_out,
         "on_demand": r.on_demand,
+        // Les droits effectifs, chacun avec ce qui en décide (docs/administration/mcp-permissions.md).
+        "grants": r.grants,
     });
     if let Some(e) = &r.error {
         row["error"] = json!(e);
@@ -1008,6 +1010,8 @@ pub(super) async fn tools(State(app): State<AppState>, headers: HeaderMap, uri: 
                     })).collect::<Vec<_>>(),
                     "include": inc,
                     "exclude": exc,
+                    "ask": e.tools.ask,
+                    "allow": e.tools.allow,
                 }));
             }
             let agents: Vec<Value> = app
@@ -1023,8 +1027,9 @@ pub(super) async fn tools(State(app): State<AppState>, headers: HeaderMap, uri: 
     )
 }
 
-/// `PUT /api/mcp/servers/{name}/tools {exclude: [tool, ..]}` : the tools of this server switched
-/// off for every agent (`mcp_servers.<name>.tools.exclude`). Nothing else of the entry changes.
+/// `PUT /api/mcp/servers/{name}/tools {exclude?, ask?, allow?: [tool, ..]}` : the tools of this server switched
+/// off for every agent, those that ask each time and those that never ask (`mcp_servers.<name>.tools`). A list that
+/// is not sent stays as it is, like the rest of the entry.
 pub(super) async fn set_server_tools(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -1041,24 +1046,49 @@ pub(super) async fn set_server_tools(
             if !exists(&app, &name) {
                 return Err(not_found(&name));
             }
-            let mut exclude = string_list(&obj, "exclude")?
-                .ok_or_else(|| RestError::bad_request("exclude is required"))?;
-            if exclude.len() > 256 || !exclude.iter().all(|t| valid_tool_name(t)) {
-                return Err(RestError::bad_request(
-                    "exclude: at most 256 valid MCP tool names",
-                ));
+            let home = home_of(&app);
+            let cfg = neo_store::config::Config::load(&home).map_err(|_| RestError::internal())?;
+            let mut tools = cfg
+                .mcp_servers
+                .get(&name)
+                .map(|e| e.tools.clone())
+                .ok_or_else(|| not_found(&name))?;
+            let mut sent = json!({});
+            for (key, list) in [
+                ("exclude", &mut tools.exclude),
+                ("ask", &mut tools.ask),
+                ("allow", &mut tools.allow),
+            ] {
+                let Some(mut l) = string_list(&obj, key)? else {
+                    continue;
+                };
+                if l.len() > 256 || !l.iter().all(|t| valid_tool_name(t)) {
+                    return Err(RestError::bad_request(&format!(
+                        "{key}: at most 256 valid MCP tool names"
+                    )));
+                }
+                l.sort();
+                l.dedup();
+                sent[key] = json!(l);
+                *list = l;
             }
-            exclude.sort();
-            exclude.dedup();
-            let n = exclude.len();
+            if sent == json!({}) {
+                return Err(RestError::bad_request("exclude, ask or allow is required"));
+            }
+            // Loading the file would refuse the whole server for it.
+            if let Some(t) = tools.allow.iter().find(|t| tools.ask.contains(t)) {
+                return Err(RestError::bad_request(&format!(
+                    "{t} cannot be both in ask and in allow"
+                )));
+            }
             write_key(
                 &app,
                 &who,
                 &name,
-                &format!("mcp_servers.{name}.tools.exclude"),
-                neo_store::config_edit::EditOp::Set(json!(exclude)),
+                &format!("mcp_servers.{name}.tools"),
+                neo_store::config_edit::EditOp::Set(json!(tools)),
                 "mcp.server.tools",
-                json!({"excluded": n}),
+                sent,
             )
             .await
         }
@@ -1104,6 +1134,7 @@ pub(super) async fn set_agent_tools(
                 }
             }
             let n = list.as_ref().map(Vec::len);
+            let sent = map.get(&profile).cloned();
             write_key(
                 &app,
                 &who,
@@ -1111,7 +1142,7 @@ pub(super) async fn set_agent_tools(
                 "mcp.agent_tools",
                 neo_store::config_edit::EditOp::Set(json!(map)),
                 "mcp.agent.tools",
-                json!({"tools": n}),
+                json!({"tools": n, "list": sent}),
             )
             .await
         }

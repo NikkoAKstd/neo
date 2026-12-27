@@ -366,9 +366,10 @@ export const fakeMcp = (oauth = false, approveAfter = Infinity, base = "https://
     });
   }
   const tool = (name, description, enabled = true) => ({ name, description, enabled });
+  const grants = { source: "config", runs: "local", network: false, files: "own_folder", approval: "ask", credentials: ["CARNET_TOKEN"], oauth: false, elicitation: false, sampling: false, limits: { timeout_s: 60, output_bytes: 51_200, memory_mb: 128, processes: 64 }, tools: [], limited_agents: [{ agent: "coder", tools: ["chercher_contact"] }] };
   await context.route("**/api/mcp/servers", (route) => route.request().method() !== "GET" ? route.continue() : route.fulfill({ json: { servers: [
-    { name: "drawio", transport: "http", url: "https://mcp.exemple.fr/mcp", enabled: true, connected: true, health: "healthy", status: "connected" },
-    { name: "carnet", transport: "stdio", command: "/usr/local/bin/carnet-mcp", enabled: true, connected: false, health: "idle", status: "idle" },
+    { name: "drawio", transport: "http", url: "https://mcp.exemple.fr/mcp", enabled: true, connected: true, health: "healthy", status: "connected", grants: { ...grants, runs: "remote", credentials: ["DRAWIO_TOKEN"], tools: [], limited_agents: [] } },
+    { name: "carnet", transport: "stdio", command: "/usr/local/bin/carnet-mcp", enabled: true, connected: false, health: "idle", status: "idle", grants },
     ...(oauth ? [{ name: "notion", transport: "http", url: "https://mcp.notion.com/mcp", enabled: true, connected: signedIn, health: signedIn ? "healthy" : "idle", status: signedIn ? "connected" : "idle", auth: "oauth", needs_auth: !signedIn }] : []),
   ] } }));
   await context.route("**/api/mcp/tools", (route) => route.fulfill({ json: {
@@ -379,7 +380,7 @@ export const fakeMcp = (oauth = false, approveAfter = Infinity, base = "https://
         tool("search_shapes", "Cherche des formes dans les bibliothèques draw.io."),
         tool("get_drawio_reference", "Renvoie la référence du format XML.", false),
       ] },
-      { name: "carnet", include: [], exclude: [], tools: [
+      { name: "carnet", include: [], exclude: [], ask: ["ajouter_contact"], allow: ["chercher_contact"], tools: [
         tool("chercher_contact", "Cherche un contact par nom."),
         tool("ajouter_contact", "Ajoute un contact au carnet."),
       ] },
@@ -1018,6 +1019,13 @@ export const WEB_SHOTS = [
     await page.getByRole("tab", { name: "MCP" }).click();
     await page.locator("details.tool-pick summary", { hasText: "Outils (3 sur 4" }).click();
     await page.locator(".rows li", { hasText: "drawio" }).first().evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
+  }, settleMs: 800 },
+  { id: "web/settings-mcp-grants", title: "Réglages : les droits d'un serveur MCP, chacun avec la clé qui en décide, et la règle d'approbation de chaque outil", path: "/settings/", before: fakeMcp(), prepare: async ({ page }) => {
+    await page.getByRole("tab", { name: "MCP" }).click();
+    const row = page.locator(".rows li", { hasText: "carnet" }).first();
+    await row.locator("details.tool-pick summary", { hasText: "Outils (2 sur 2" }).click();
+    await row.locator("details.tool-pick summary", { hasText: "Droits effectifs" }).click();
+    await row.evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
   }, settleMs: 800 },
   { id: "web/settings-mcp-oauth", title: "Réglages : un serveur MCP qui demande une autorisation (OAuth) a son bouton « Autoriser » ; la page du fournisseur s'ouvre dans un onglet et l'écran attend le retour", path: "/settings/", before: fakeMcp(true), prepare: async ({ page }) => {
     await page.getByRole("tab", { name: "MCP" }).click();

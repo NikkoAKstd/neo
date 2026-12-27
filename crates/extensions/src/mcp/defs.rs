@@ -56,6 +56,12 @@ pub struct McpServerDef {
     pub timeout: Duration,
     pub include: Vec<String>,
     pub exclude: Vec<String>,
+    /// Outils qui demandent un accord à chaque appel, sans « toujours » possible.
+    pub ask: Vec<String>,
+    /// Outils appelés sans carte.
+    pub allow: Vec<String>,
+    /// Faux : un serveur stdio est lancé sans aucun réseau.
+    pub network: bool,
     /// [`config_hash`] de la définition **non résolue**.
     pub config_hash: String,
     /// Valeurs résolues des secrets : toute erreur ou sortie en est expurgée.
@@ -71,7 +77,50 @@ pub struct McpServerDef {
     pub sampling: bool,
 }
 
+/// Ce que la configuration accorde à un outil. Le premier qui s'applique l'emporte : éteint, à demander chaque fois,
+/// accordé, puis la règle du serveur. Rien de ce que le serveur dit de lui-même (`readOnlyHint`…) n'entre ici.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolGrant {
+    /// `tools.exclude`, ou absent d'un `tools.include`.
+    Off,
+    /// `tools.ask` : une carte à chaque appel.
+    AskEachTime,
+    /// `require_approval` : une carte, que « pour la session » ou « toujours » dispense ensuite.
+    Ask,
+    /// `tools.allow`, ou `require_approval: false`.
+    Allow,
+}
+
+impl ToolGrant {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ToolGrant::Off => "off",
+            ToolGrant::AskEachTime => "ask_each_time",
+            ToolGrant::Ask => "ask",
+            ToolGrant::Allow => "allow",
+        }
+    }
+}
+
 impl McpServerDef {
+    /// Ce qui est accordé à `tool`, et la clé de configuration qui en décide.
+    pub fn grant(&self, tool: &str) -> (ToolGrant, &'static str) {
+        let lists = |l: &[String]| l.iter().any(|t| t == tool);
+        if lists(&self.exclude) {
+            (ToolGrant::Off, "tools.exclude")
+        } else if !self.include.is_empty() && !lists(&self.include) {
+            (ToolGrant::Off, "tools.include")
+        } else if lists(&self.ask) {
+            (ToolGrant::AskEachTime, "tools.ask")
+        } else if lists(&self.allow) {
+            (ToolGrant::Allow, "tools.allow")
+        } else if self.require_approval {
+            (ToolGrant::Ask, "require_approval")
+        } else {
+            (ToolGrant::Allow, "require_approval")
+        }
+    }
+
     pub fn is_stdio(&self) -> bool {
         matches!(self.transport, McpTransportKind::Stdio { .. })
     }
@@ -81,6 +130,7 @@ impl McpServerDef {
     /// `mcp_servers`, le déclare).
     pub fn restricted_to_plugin(mut self) -> Self {
         self.require_approval = true;
+        self.allow.clear();
         self.oauth = false;
         self.elicitation = false;
         self.sampling = false;
@@ -98,6 +148,9 @@ impl fmt::Debug for McpServerDef {
             .field("timeout", &self.timeout)
             .field("include", &self.include)
             .field("exclude", &self.exclude)
+            .field("ask", &self.ask)
+            .field("allow", &self.allow)
+            .field("network", &self.network)
             .field("config_hash", &self.config_hash)
             .field("secrets", &self.secrets.len())
             .field("oauth", &self.oauth)

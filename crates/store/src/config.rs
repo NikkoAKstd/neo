@@ -858,7 +858,7 @@ fn validate_engine(name: &str, p: &ProviderEntry) -> Result<(), ConfigError> {
         || !p.query.is_empty()
         || p.timeout_s.is_some()
     {
-        return bad("an external harness takes command, args and env only (no base_url, key, oauth, headers or query)");
+        return bad("an external harness takes command, args and env only (no base_url, key, oauth, headers, query or timeout_s: see limits)");
     }
     let plain = |t: &str| t.len() <= 512 && !t.chars().any(char::is_control);
     if !plain(&p.command) || p.command.contains(char::is_whitespace) {
@@ -3586,6 +3586,16 @@ impl McpSettings {
 pub struct McpToolFilter {
     pub include: Vec<String>,
     pub exclude: Vec<String>,
+    /// Outils dont CHAQUE appel demande un accord, même avec `require_approval: false` et sans « toujours » possible.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ask: Vec<String>,
+    /// Outils appelés sans carte. `exclude`, puis `ask` l'emportent.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<String>,
+}
+
+fn yes(b: &bool) -> bool {
+    *b
 }
 
 /// Une entrée de `mcp_servers`.
@@ -3612,6 +3622,9 @@ pub struct McpServerEntry {
     /// Le serveur peut demander une complétion au modèle : une carte d'approbation à
     /// chaque demande. Désactivé par défaut.
     pub sampling: bool,
+    /// Faux : le programme (stdio) est lancé sans aucun réseau.
+    #[serde(skip_serializing_if = "yes")]
+    pub network: bool,
 }
 
 impl Default for McpServerEntry {
@@ -3630,6 +3643,7 @@ impl Default for McpServerEntry {
             oauth: None,
             elicitation: false,
             sampling: false,
+            network: true,
         }
     }
 }
@@ -3769,6 +3783,23 @@ pub fn validate_mcp_server(
             return Err("MCP timeout_s must be in 5..=600".into());
         }
     }
+    for (key, l) in [("ask", &e.tools.ask), ("allow", &e.tools.allow)] {
+        if l.len() > 256
+            || !l
+                .iter()
+                .all(|t| valid_mcp_tool_pattern(&format!("s/{t}")) && t != "*")
+        {
+            return Err(format!("MCP tools.{key}: at most 256 names of tools"));
+        }
+    }
+    if let Some(t) = e.tools.allow.iter().find(|t| e.tools.ask.contains(t)) {
+        return Err(format!(
+            "MCP tool {t} is both in tools.ask and in tools.allow"
+        ));
+    }
+    if !e.network && e.url.is_some() {
+        return Err("network: false is only for stdio servers (command)".into());
+    }
     if let Some(url) = &e.url {
         if !url.starts_with("https://") {
             return Err("MCP url must use https".into());
@@ -3824,6 +3855,11 @@ pub fn validate_mcp_server(
         }
         if !e.headers.is_empty() {
             return Err("headers are only for HTTP servers".into());
+        }
+        if !e.network && MCP_LAUNCHERS.contains(&base.as_str()) {
+            return Err(format!(
+                "network: false needs a program already installed: {base} downloads it at each start"
+            ));
         }
         if e.args.len() > 32 || e.args.iter().any(|a| a.len() > 1024) {
             return Err("MCP args: at most 32 entries of 1024 bytes".into());
@@ -4353,7 +4389,41 @@ impl Config {
             per_model,
             cooldown: std::time::Duration::from_secs(self.fallback.cooldown_secs),
             max_switches: self.fallback.max_switches,
+            cheapest_first: self.fallback.order == "cheapest",
         }
+    }
+
+    /// Ce que chaque modèle déclaré sait faire et coûte, pour choisir un secours : ce que la
+    /// configuration dit, et les modèles que la table intégrée sait aveugles.
+    pub fn model_caps(&self) -> BTreeMap<String, neo_core::llm::ModelCaps> {
+        self.effective_models()
+            .into_iter()
+            .map(|(n, m)| {
+                let vision = m
+                    .supports_vision
+                    .or_else(|| {
+                        let l = m.input_modalities.as_ref()?;
+                        Some(l.iter().any(|x| x == "image"))
+                    })
+                    .or_else(|| neo_core::model_meta::known_blind(&m.model).then_some(false));
+                let price = m
+                    .price_input
+                    .zip(m.price_output)
+                    .map(|(input, output)| input + output);
+                let meta = neo_core::model_meta::resolve_meta(&m.model, &m.explicit_meta());
+                (
+                    n,
+                    neo_core::llm::ModelCaps {
+                        // Une fenêtre supposée n'est pas une raison d'écarter un modèle.
+                        window: (meta.context_source != neo_core::model_meta::MetaSource::Default)
+                            .then_some(meta.context_window),
+                        vision,
+                        tools: m.supports_tools,
+                        price,
+                    },
+                )
+            })
+            .collect()
     }
 
     /// Fenêtre de contexte de chaque modèle déclaré (pour choisir un secours à plus grande fenêtre).
@@ -4389,43 +4459,9 @@ impl Config {
             });
         out
     }
-            cheapest_first: self.fallback.order == "cheapest",
 
     /// Le nom du provider par défaut quand il est déclaré (`default_provider`), `None` pour l'ancienne forme.
     pub fn default_provider_name(&self) -> Option<&str> {
-    /// Ce que chaque modèle déclaré sait faire et coûte, pour choisir un secours : ce que la
-    /// configuration dit, et les modèles que la table intégrée sait aveugles.
-    pub fn model_caps(&self) -> BTreeMap<String, neo_core::llm::ModelCaps> {
-        self.effective_models()
-            .into_iter()
-            .map(|(n, m)| {
-                let vision = m
-                    .supports_vision
-                    .or_else(|| {
-                        let l = m.input_modalities.as_ref()?;
-                        Some(l.iter().any(|x| x == "image"))
-                    })
-                    .or_else(|| neo_core::model_meta::known_blind(&m.model).then_some(false));
-                let price = m
-                    .price_input
-                    .zip(m.price_output)
-                    .map(|(input, output)| input + output);
-                let meta = neo_core::model_meta::resolve_meta(&m.model, &m.explicit_meta());
-                (
-                    n,
-                    neo_core::llm::ModelCaps {
-                        // Une fenêtre supposée n'est pas une raison d'écarter un modèle.
-                        window: (meta.context_source != neo_core::model_meta::MetaSource::Default)
-                            .then_some(meta.context_window),
-                        vision,
-                        tools: m.supports_tools,
-                        price,
-                    },
-                )
-            })
-            .collect()
-    }
-
         self.default_provider
             .as_deref()
             .filter(|n| self.providers.contains_key(*n))

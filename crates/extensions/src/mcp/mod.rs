@@ -26,7 +26,7 @@ mod transport;
 
 pub use client::{ClientCaps, McpClient, McpToolInfo, ServerCall, ServerRequests};
 pub use content::{render_call_result, McpCallResult};
-pub use defs::{config_hash, McpServerDef, McpTransportKind};
+pub use defs::{config_hash, McpServerDef, McpTransportKind, ToolGrant};
 pub use elicit::{parse_elicitation, ElicitField, ElicitForm, ElicitKind, ElicitRefusal};
 pub use health::{Health, HealthInfo, HealthSettings, McpObserver, DEGRADED_AFTER, LAST_ERROR_MAX};
 pub use http::{http_client, HttpTransport, McpAuth};
@@ -42,7 +42,7 @@ pub use pool::{
 };
 pub use sampling::{parse_sampling, SamplingLimiter, SamplingRequest, SamplingSettings};
 pub use schema_guard::{tool_fingerprint, Drift, DriftKind, ToolPins};
-pub use tool::{McpDynamicTools, McpHost, McpTool, MCP_APPROVAL_COMMAND_MAX};
+pub use tool::{not_granted, McpDynamicTools, McpGate, McpHost, McpTool, MCP_APPROVAL_COMMAND_MAX};
 pub use transport::{parse_message, McpTransport};
 
 pub use neo_core::{
