@@ -71,7 +71,14 @@ jobs:
       - run: scripts/trials/linux.sh "${{ needs.versions.outputs.tag }}" "${{ needs.versions.outputs.previous }}"
       - name: Journaux des services
         if: failure()
-        run: sudo journalctl --no-pager -n 200 -u neo -u neo-tools -u neo-mcp
+        run: |
+          sudo journalctl --no-pager -n 200 -u neo -u neo-tools -u neo-mcp
+          sudo systemctl show neo-tools -p ProtectProc -p ProcSubset -p MainPID -p User -p Group -p SupplementaryGroups
+          pid=$(systemctl show neo-tools -p MainPID --value); server=$(systemctl show neo -p MainPID --value)
+          sudo grep ' /proc' "/proc/$pid/mountinfo"; sudo grep -E '^(Uid|Gid|Groups|Cap|NoNew)' "/proc/$pid/status"
+          ls -ld "/proc/$server"; mount | grep '^proc'
+          sudo nsenter -t "$pid" -m setpriv --reuid neo-tools --regid neo-tools --clear-groups sh -c "ls -ld /proc/$server; ls /proc | grep -c '^[0-9]'" || true
+          for p in invisible ptraceable; do echo "== $p"; sudo systemd-run --quiet --pipe --wait -p User=nobody -p ProtectProc=$p sh -c "grep ' /proc ' /proc/self/mountinfo; ls -ld /proc/1 /proc/$server; ls /proc | grep -c '^[0-9]'"; done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
