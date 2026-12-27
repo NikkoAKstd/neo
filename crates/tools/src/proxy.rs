@@ -138,6 +138,17 @@ pub trait EnvScope: Send + Sync {
     }
 }
 
+/// The search by meaning in the documents (`semantic` of the server): it has the model and the vectors, the daemon has
+/// the text. Never an error: whatever goes wrong, the search by words answers.
+#[async_trait::async_trait]
+pub trait ByMeaning: Send + Sync {
+    /// Completes the arguments of a search in the documents, as they would be sent to the daemon.
+    async fn rank(&self, session_id: &str, args: &mut Value) -> Option<String>;
+}
+
+/// The server's own arguments of `search_files`: never the model's.
+const INDEX_ARGS: [&str; 3] = ["index", "document", "near"];
+
 /// Added to the `shell_exec` description when `cli_run` exists.
 const CLI_HINT: &str =
     " This shell holds no credentials (no GH_TOKEN, no SSH key): authenticated git or gh \
@@ -173,6 +184,8 @@ pub struct ProxyTool {
     cli_hint: bool,
     /// `tools.shell.compact_output`: the daemon may shorten the output of the model's commands.
     compact: bool,
+    /// `search_files` in the documents also ranks by meaning.
+    meaning: Option<Arc<dyn ByMeaning>>,
 }
 
 /// `cwd` argument of a command: a string of a reasonable size, when present.
@@ -256,6 +269,7 @@ pub fn proxy_tools_with_roots(
             env_scope: None,
             cli_hint: false,
             compact: false,
+            meaning: None,
         })
         .collect()
 }
@@ -283,6 +297,12 @@ impl ProxyTool {
     /// this and its own ceiling.
     pub fn with_net(mut self, net: NetSettings) -> ProxyTool {
         self.net = net;
+        self
+    }
+
+    /// With the search by meaning, for `search_files` in the documents.
+    pub fn with_meaning(mut self, meaning: Option<Arc<dyn ByMeaning>>) -> ProxyTool {
+        self.meaning = meaning;
         self
     }
 
@@ -411,6 +431,7 @@ impl ProxyTool {
                 env_scope: None,
                 cli_hint: false,
                 compact: false,
+                meaning: None,
             })
     }
 
@@ -1047,6 +1068,9 @@ impl Tool for ProxyTool {
         if let Value::Object(m) = &mut args {
             // The environment is the server's choice (see `call`), never the model's.
             m.remove("envk");
+            if self.kind == Kind::SearchFiles {
+                INDEX_ARGS.iter().for_each(|a| drop(m.remove(*a)));
+            }
         }
         if self.kind == Kind::ShellExec {
             let net = match self.roots.as_ref().and_then(|r| r.net_for(session)) {
@@ -1367,6 +1391,15 @@ impl Tool for ProxyTool {
                 }
             }
         }
+        let mut said = None;
+        if let (Kind::SearchFiles, "documents", Some(by)) =
+            (self.kind, str_arg(&args, "target"), &self.meaning)
+        {
+            tokio::select! {
+                s = by.rank(&ctx.session_id, &mut args) => said = s,
+                () = ctx.cancel.cancelled() => {}
+            }
+        }
         let limits = self.limits(&args);
         // The client gives every call a unique wire id, and handles `ctx.cancel`:
         // it tells the daemon, then waits (bounded) for the final result, which
@@ -1383,6 +1416,12 @@ impl Tool for ProxyTool {
                 &ctx.cancel,
             )
             .await
+            .map(|mut o| {
+                if let Some(s) = said {
+                    o.content.push_str(&format!("\n[{s}]"));
+                }
+                o
+            })
             .map_err(|e| e.to_string())
     }
 }

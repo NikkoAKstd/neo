@@ -2057,6 +2057,12 @@ impl ProfileWorkspaces {
 /// checks of the doctor and of the code mode).
 const INTERNAL_SESSIONS: &[&str] = &["roots", "fs-host", "doctor"];
 
+/// A route of the tools that is not a conversation: the files of a project, or a probe of the server.
+pub(crate) fn is_internal(session: &str) -> bool {
+    INTERNAL_SESSIONS.contains(&session)
+        || session.starts_with(neo_tools::client::PROJECT_FILES_PREFIX)
+}
+
 /// Sessions remembered before the memory is emptied (it refills on use).
 const WORKSPACE_CACHE_MAX: usize = 4096;
 

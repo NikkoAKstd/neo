@@ -20,6 +20,8 @@ mod code_issues;
 mod code_reviews;
 mod compaction;
 mod copy_pg;
+mod semantic;
+pub mod semantic_config;
 pub use copy_pg::CopyReport;
 pub mod artifacts;
 pub mod config;
@@ -41,7 +43,7 @@ pub mod hooks_config;
 pub mod http_tools;
 mod inspect;
 pub mod interface_config;
-pub use inspect::{database_in_use, inspect_database, DatabaseReport};
+pub use inspect::{database_in_use, inspect_database, leave_out_index, DatabaseReport};
 mod interviews;
 mod kanban;
 pub mod legacy;
@@ -124,6 +126,7 @@ pub use scim::{
     MAX_SCIM_MEMBERS,
 };
 pub use search::{search_text, ArtifactHit, TaskHit};
+pub use semantic::{SemanticDoc, SemanticFolder, SemanticTotals};
 pub use upstream_import::{
     read_upstream_sessions, UpstreamSession, MAX_UPSTREAM_MESSAGES, MAX_UPSTREAM_SESSIONS,
 };

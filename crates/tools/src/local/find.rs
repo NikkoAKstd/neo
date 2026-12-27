@@ -404,6 +404,7 @@ pub(super) fn documents(
         n("limit"),
         n("offset").unwrap_or(0),
         max_output,
+        &[],
         &|| cancel.is_cancelled(),
     )?;
     if more_files {

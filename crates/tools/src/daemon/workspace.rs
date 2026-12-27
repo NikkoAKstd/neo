@@ -205,6 +205,8 @@ pub struct SearchSpec {
     pub mode: SearchMode,
     /// Context lines before and after each match (at most [`CONTEXT_MAX`]).
     pub context: usize,
+    /// Hits at most. `None`: [`SEARCH_HITS_MAX`].
+    pub most: Option<usize>,
 }
 
 pub const CONTEXT_MAX: usize = 10;

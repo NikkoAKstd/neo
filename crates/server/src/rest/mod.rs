@@ -39,6 +39,7 @@ mod provider_balance;
 mod providers;
 mod push;
 pub(crate) mod scim;
+mod semantic;
 mod server_config;
 mod session_import;
 mod studio;
@@ -343,6 +344,7 @@ pub fn routes() -> Router<AppState> {
             "/api/chat/accounts/{id}",
             axum::routing::post(chat::confirm).delete(chat::remove),
         )
+        .route("/api/semantic", get(semantic::status).post(semantic::pause))
         .route("/api/api-keys", get(api_keys::list).post(api_keys::create))
         .route(
             "/api/api-keys/{id}",

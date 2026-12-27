@@ -204,6 +204,8 @@ pub struct AppState {
     pub curator: Option<Arc<crate::curator::Curator>>,
     /// Periodic memory review (proposals and their approval); its loop is [`crate::memory_curator::MemoryCurator::run`].
     pub memory_curator: Option<Arc<crate::memory_curator::MemoryCurator>>,
+    /// Search by meaning in the documents (`semantic`): `None` while it is off.
+    pub semantic: Option<Arc<crate::semantic::Semantic>>,
     /// The secret vault, the resolution of secrets by name and the masking of the values the server
     /// knows. Never gives a value to a response, an event or a log.
     pub secrets: Arc<crate::secrets::Secrets>,
@@ -509,6 +511,7 @@ impl AppState {
             db_path,
             curator,
             memory_curator,
+            semantic: None,
             secrets,
             governance,
         }
@@ -702,6 +705,10 @@ impl AppState {
         let roots_view: Arc<dyn RootsView> = roots.clone();
         let live = crate::config_tool::LiveReload::new(&config);
         let link = Arc::new(crate::agent_tools::AgentLink::default());
+        let semantic = tools.clone().and_then(|client| {
+            let (home, redact) = (home.to_path_buf(), secrets.redact_fn());
+            crate::semantic::Semantic::new(config.clone(), home, store.clone(), client, redact)
+        });
         let mut registry = ToolRegistry::new();
         let mut subagents = None;
         let computers = Arc::new(crate::computer::Computers::new(
@@ -748,6 +755,9 @@ impl AppState {
                     );
                     Arc::new(e) as _
                 });
+            let meaning = semantic
+                .clone()
+                .map(|s| s as Arc<dyn neo_tools::proxy::ByMeaning>);
             for p in
                 proxy_tools_with_roots(client.clone(), t.shell.timeout_s, Some(roots_view.clone()))
             {
@@ -756,6 +766,7 @@ impl AppState {
                     .with_proc(proc_policy.clone())
                     .with_files(file_policy.clone())
                     .with_site(site_policy.clone())
+                    .with_meaning(meaning.clone())
                     .with_compact_output(t.shell.compact_output)
                     .with_cli_hint(
                         !t.credentials.is_empty() || any_profile_declares_credentials(&config),
@@ -1193,7 +1204,7 @@ impl AppState {
         }
         let (journal, agent) = Journal::attach(&store, &config, agent);
         let agent = Arc::new(agent);
-        AppState::assemble(
+        let mut state = AppState::assemble(
             store,
             config,
             agent,
@@ -1210,7 +1221,9 @@ impl AppState {
             secrets,
             models,
             journal,
-        )
+        );
+        state.semantic = semantic;
+        state
     }
 }
 

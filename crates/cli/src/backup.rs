@@ -154,6 +154,12 @@ pub async fn backup_in(
             messages: report.messages,
         });
         unsound = report.problems;
+        // A damaged copy is kept as it is.
+        if let (true, Ok(n @ 1..)) = (unsound.is_empty(), neo_store::leave_out_index(&snapshot)) {
+            manifest.skipped.push(format!(
+                "{ROOT}/{DB_FILE}: the index of the search by meaning, {n} documents (neo makes it again)"
+            ));
+        }
     }
     let written = write_archive(home, &target, &snapshot, manifest, with_secrets);
     let (entries, total, manifest) = match written {

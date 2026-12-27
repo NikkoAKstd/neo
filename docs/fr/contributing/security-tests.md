@@ -74,6 +74,9 @@ Ces tests ne prouvent pas que neo est invulnérable. Ils complètent les [modèl
 | Compte Slack ou Teams | rien sans un lien confirmé dans neo par son propriétaire ; refusé tout de suite quand le login est fermé | `server/chat::an_account_without_a_link_gets_the_way_to_make_one_and_nothing_else`<br>`server/chat::whoever_loses_access_during_a_turn_gets_no_answer` | fast |
 | Faux appel au nom de Teams | signature, émetteur, application, validité, adresse et annuaire vérifiés avant tout le reste | `server/chat::only_a_token_of_microsoft_for_this_app_is_believed` | fast |
 | Carte répondue par quelqu'un d'autre, ou deux fois | jugée au clic, résolue une fois ; dans un canal, les autres ne voient pas l'action | `server/chat::a_card_is_answered_in_the_thread_once`<br>`server/chat::a_channel_is_closed_until_an_administrator_opens_it`<br>`server/chat::a_card_in_a_personal_chat_and_in_a_channel_of_teams` | fast |
+| Documents trouvés par le sens | seuls ceux que la conversation peut lire sont comparés ; un dossier non accordé n'existe pas, indexé ou non | `server/semantic::a_search_sees_only_what_its_session_may_read`<br>`tools/execute_code_tool::a_model_cannot_ask_for_the_index_of_the_documents` | fast |
+| Texte des documents envoyé dehors | rien avant qu'un administrateur ait nommé la machine ; secrets connus masqués | `server/semantic::nothing_leaves_for_a_machine_that_was_not_named`<br>`server/semantic::known_secrets_do_not_leave`<br>`server/semantic::off_by_default_and_for_administrators` | fast |
+| Ce qui est supprimé reste dans l'index | document, conversation ou compte : ses vecteurs partent | `server/semantic::what_changes_is_followed_and_what_goes_leaves_nothing` | fast |
 
 ## Secrets
 

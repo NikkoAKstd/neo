@@ -4,7 +4,7 @@ Drop PDFs or notes into a project and ask your question: the agent searches the 
 
 ![An answer drawn from the project's documents, each source linking to its page](assets/screenshots/web/chat-citations.png)
 
-Nothing leaves for the search: no index to build, no service to connect. Only the passages found are given to the model you chose, as with any file the agent reads.
+By default nothing leaves for the search: no index to build, no service to connect. Only the passages found are given to the model you chose, as with any file the agent reads.
 
 ## Adding documents
 
@@ -36,7 +36,84 @@ The same search works with `neo` and in [your editor](editors.md), on the folder
 | **Number** | 1,000 documents per search; beyond that, the agent has to target a subfolder |
 | **Left out** | hidden folders, `node_modules`, `target`, `vendor`, `dist` and Python environments |
 
-The search is on **words**: accents, capitals, plurals and common endings in French and English are ignored. It does not know synonyms; the agent rephrases when a first try finds nothing.
+The search is on **words**: accents, capitals, plurals and common endings in French and English are ignored. It does not know synonyms; the agent rephrases when a first try finds nothing, and you can add a [search by meaning](#search-by-meaning).
+
+## Search by meaning
+
+Looking for "time off" does not find a page about "annual leave". With this option, off by default, neo **also** looks for what means the same as the question. The words stay: both rankings are merged, and an exact name or number is still found first. Citations do not change.
+
+It needs an **embedding model**, which turns a text into numbers that can be compared. Any provider with an OpenAI-compatible `/v1/embeddings` address will do. An administrator turns it on.
+
+### Everything on your machine, with Ollama
+
+1. Get the model: `ollama pull bge-m3`.
+2. In `config.yaml`:
+
+   ```yaml
+   providers:
+     local:
+       kind: openai-compatible
+       base_url: http://127.0.0.1:11434/v1
+       api_key_env: ""
+   semantic:
+     enabled: true
+     provider: local
+     model: bge-m3
+   ```
+3. Restart neo. *Settings › System* shows the index, and pauses it.
+
+![Settings, System: the model, what is indexed and the pause button](assets/screenshots/web/semantic-en.png)
+
+### With a model on another machine
+
+**All the text of the documents searched is sent to that machine**, not only the passages found. neo asks you to confirm it: write the machine's name again in `semantic.send_to`. Until it is the one of the provider's address, nothing leaves, and searches go by words. This holds for any address other than `localhost`, even in your own network.
+
+```yaml
+semantic:
+  enabled: true
+  provider: mistral
+  model: mistral-embed
+  send_to: api.mistral.ai
+  usd_per_million: 0.1      # for the spending; the provider's price
+```
+
+The secrets neo knows are masked before sending.
+
+### What happens then
+
+- **The index is made in the background**, folder by folder, from the first search in a folder. Until a document is in it, it is searched by words, and the result says so.
+- **It follows your files**: every ten minutes, and at each search that meets a new document. Only the passages that changed are sent again. A deleted document leaves the index at the next pass. So do the documents only a deleted conversation or account led to, and the folders nobody searched for 30 days.
+- **Rights come first**: a search only compares the documents that its conversation may read.
+- **The model is down, slow or changed?** The words answer, and the result says that the meaning was not used. A change of model makes the index again.
+- **Spending** appears with the rest, under the model's name followed by "(search by meaning)". The index stops at `max_tokens_per_day` and goes on the next day.
+- **Backups** leave the index out, and say so: neo makes it again. Turning the option off erases it at the next start.
+- Conversations and memory are still searched by words, and so are documents in a terminal or an editor that works on your own machine.
+
+All the settings: [`semantic`](config.md#semantic--search-by-meaning).
+
+### What to expect
+
+Measured on neo's own documentation: 144 documents, 69 questions in English and French. The figure is how often the right passage is among the 8 given to the agent, by words alone, then with the meaning too.
+
+| Questions | By words | With `bge-m3` | With `e5-small` |
+|---|---|---|---|
+| Asked in other words (34) | 53 % | 79 % | 65 % |
+| An exact name (22) | 100 % | 100 % | 100 % |
+| A number (13) | 100 % | 100 % | 100 % |
+
+The choice of the model matters. `e5-small` finds more, but puts the right passage in first place less often than words alone on questions asked in other words (26 % against 32 %); `bge-m3` does so more often (50 %).
+
+On 1,000 short documents (2,984 passages), with 2 CPUs for neo and the model together:
+
+| | `bge-m3` | `e5-small` |
+|---|---|---|
+| Making the index | 6 min 20 | 1 min 30 |
+| Room in the database | 4 MiB | 1.4 MiB |
+| Memory of neo | 49 MiB, 6 more | 47 MiB, 3 more |
+| Memory of the model, in its own program | 1.3 GiB | 0.7 GiB |
+| A search (by words alone: 50 ms) | 180 ms | 130 ms |
+
+A server with 1 GiB of memory holds neo and its index, but not `bge-m3` beside them: run the model on another machine. Models were run in their 8-bit versions; yours may be slower, and give slightly different results. [How to measure on your documents](https://github.com/NikkoAKstd/neo/blob/main/scripts/semantic/README.md).
 
 ## Scanned PDFs
 

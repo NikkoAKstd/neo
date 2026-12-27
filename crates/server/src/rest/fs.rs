@@ -410,11 +410,19 @@ pub(super) async fn search_documents(
             (ROOT_SESSION.to_owned(), path)
         }
     };
-    let args = json!({"target": "documents", "pattern": query, "path": path, "limit": limit});
+    let mut args = json!({"target": "documents", "pattern": query, "path": path, "limit": limit});
+    let said = match &app.semantic {
+        Some(s) => neo_tools::proxy::ByMeaning::rank(&**s, &session, &mut args).await,
+        None => None,
+    };
     let (out, within) = (DOCUMENTS_OUTPUT, DOCUMENTS_TIMEOUT_S);
-    call_within(app, &session, "search_files", args, out, within)
+    let mut text = call_within(app, &session, "search_files", args, out, within)
         .await
-        .map_err(tool_failure)
+        .map_err(tool_failure)?;
+    if let Some(s) = said {
+        text.push_str(&format!("\n[{s}]"));
+    }
+    Ok(text)
 }
 
 pub(super) fn uuid_like() -> String {

@@ -421,6 +421,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(c) = &state.memory_curator {
         tasks.spawn(c.clone().run());
     }
+    match &state.semantic {
+        Some(s) => drop(tasks.spawn(s.clone().run(shutdown.clone()))),
+        // Turned off: nothing of the documents stays in the index.
+        None => drop(state.store.semantic_clear(None).await),
+    }
     tasks.spawn(run_token_purge(
         state.auth.clone(),
         shutdown.clone(),

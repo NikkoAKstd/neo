@@ -396,6 +396,12 @@ struct SearchArgs {
     literal: Option<bool>,
     /// Case-insensitive matching.
     ignore_case: Option<bool>,
+    /// The server's own, for its search by meaning in the documents (the proxy drops what a model writes here).
+    /// `list`: the documents from the `offset`-th one; `texts`: the passages of the document `document`, from the `offset`-th one.
+    index: Option<String>,
+    document: Option<String>,
+    /// The passages closest in meaning, best first.
+    near: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -571,6 +577,8 @@ fn search_documents(
         pattern: "*".into(),
         glob: Some(library::GLOB.into()),
         mode: SearchMode::Names,
+        // One more tells that some were left out; many are in folders that are not searched.
+        most: Some(20 * library::DOCUMENTS_MAX),
         ..SearchSpec::default()
     };
     let found = ws.search_with(rel, &spec, stop).map_err(|e| describe(&e))?;
@@ -604,12 +612,33 @@ fn search_documents(
             })
         })
         .collect();
+    match a.index.as_deref() {
+        None => {}
+        Some("list") => {
+            let all = library::list(&sources, a.offset.unwrap_or(0), max_output);
+            return Ok((all.to_string(), false));
+        }
+        Some("texts") => {
+            let wanted = a.document.as_deref().unwrap_or_default();
+            let s = sources.iter().find(|s| s.name == wanted);
+            let s = s.ok_or("no such document")?;
+            let from = a.offset.unwrap_or(0);
+            let got = library::texts(s, from, max_output, &|| stop.check().is_err())?;
+            return Ok((got.to_string(), false));
+        }
+        Some(_) => return Err("invalid arguments: `index` must be list or texts".into()),
+    }
+    let near = a.near.iter().flatten();
+    let near: Vec<u64> = near
+        .filter_map(|id| u64::from_str_radix(id, 16).ok())
+        .collect();
     let (mut out, more) = library::search(
         &a.pattern,
         &sources,
         a.limit,
         a.offset.unwrap_or(0),
         max_output,
+        &near,
         &|| stop.check().is_err(),
     )?;
     if left_out > 0 || found.truncated {
@@ -770,6 +799,7 @@ fn run(
             let limit = a.limit.unwrap_or(50).clamp(1, SEARCH_HITS_MAX);
             let offset = a.offset.unwrap_or(0);
             let mut spec = SearchSpec {
+                most: None,
                 pattern: a.pattern.clone(),
                 regex: !a.literal.unwrap_or(false) && !target_files,
                 icase: a.ignore_case.unwrap_or(false),
