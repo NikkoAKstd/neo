@@ -17,7 +17,7 @@ What an MCP server and its tools may do is written in the configuration, never i
 | Secrets | none | `env`, `headers`: `${NAME}`, one by one |
 | Ask the person a question | no | `elicitation` |
 | Call the model | no | `sampling`, with a card each time |
-| Time, memory, size of replies | 60 s, 128 MB, 50 KB | `timeout_s`, `mcp.call_timeout_s`, `mcp.memory_max_mb` |
+| Time, memory, size of replies | 120 s, 128 MB, 50 KB | `timeout_s`, `mcp.call_timeout_s`, `mcp.memory_max_mb` |
 
 A server declared by a **plugin** gets less: a card per call always, no OAuth, no question, no sampling, and no tool exempted from the card.
 

@@ -17,7 +17,7 @@ Ce qu'un serveur MCP et ses outils peuvent faire est écrit dans la configuratio
 | Secrets | aucun | `env`, `headers` : `${NOM}`, un par un |
 | Poser une question à la personne | non | `elicitation` |
 | Appeler le modèle | non | `sampling`, avec une carte à chaque fois |
-| Temps, mémoire, taille des réponses | 60 s, 128 Mo, 50 Ko | `timeout_s`, `mcp.call_timeout_s`, `mcp.memory_max_mb` |
+| Temps, mémoire, taille des réponses | 120 s, 128 Mo, 50 Ko | `timeout_s`, `mcp.call_timeout_s`, `mcp.memory_max_mb` |
 
 Un serveur déclaré par un **plugin** reçoit moins : toujours une carte par appel, pas d'OAuth, pas de question, pas de sampling, et aucun outil dispensé de carte.
 
