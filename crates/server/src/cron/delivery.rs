@@ -54,6 +54,26 @@ fn report(
     }
 }
 
+/// What the run answered; an answer the output limit cut says so.
+async fn last_reply(svc: &CronService, run_session: &str) -> Option<String> {
+    let (msgs, _) = svc
+        .store
+        .last_messages(&SessionId(run_session.to_owned()), 8)
+        .await
+        .ok()?;
+    let m = msgs
+        .iter()
+        .rev()
+        .find(|m| m.role == Role::Assistant && !m.content.trim().is_empty())?;
+    if m.display_kind.as_deref() == Some(neo_core::DISPLAY_CUT) {
+        return Some(format!(
+            "{}\n\n[incomplete: the model reached its output limit]",
+            m.content.trim_end()
+        ));
+    }
+    Some(m.content.clone())
+}
+
 /// Delivers the outcome of the run held by session `run_session` (best effort: a failure is
 /// logged, the run's outcome is already recorded).
 pub(super) async fn deliver(
@@ -82,18 +102,7 @@ pub(super) async fn deliver(
         return;
     }
     let log = &svc.layer.log;
-    let reply = match svc
-        .store
-        .last_messages(&SessionId(run_session.to_owned()), 8)
-        .await
-    {
-        Ok((msgs, _)) => msgs
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::Assistant && !m.content.trim().is_empty())
-            .map(|m| m.content.clone()),
-        Err(_) => None,
-    };
+    let reply = last_reply(svc, run_session).await;
     let Some(text) = report(job, state, error, reply.as_deref()) else {
         return;
     };
@@ -136,18 +145,7 @@ async fn deliver_to_room(
     room_id: &str,
 ) {
     let log = &svc.layer.log;
-    let reply = match svc
-        .store
-        .last_messages(&SessionId(run_session.to_owned()), 8)
-        .await
-    {
-        Ok((msgs, _)) => msgs
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::Assistant && !m.content.trim().is_empty())
-            .map(|m| m.content.clone()),
-        Err(_) => None,
-    };
+    let reply = last_reply(svc, run_session).await;
     let Some(text) = report(job, state, error, reply.as_deref()) else {
         return;
     };

@@ -62,9 +62,15 @@ pub fn event_json(ev: &AgentEvent) -> Value {
             "type": "tool_complete", "id": tool_id, "name": name,
             "duration_s": duration_s, "result": result, "error": error
         }),
-        AgentEvent::MessageComplete { text, usage } => json!({
-            "type": "message_complete", "text": text, "usage": usage_json(*usage)
-        }),
+        AgentEvent::MessageComplete { text, usage, cut } => {
+            let mut v = json!({
+                "type": "message_complete", "text": text, "usage": usage_json(*usage)
+            });
+            if *cut {
+                v["finish_reason"] = json!("length");
+            }
+            v
+        }
         AgentEvent::RateLimited {
             retry_in_s,
             attempt,
@@ -121,6 +127,8 @@ pub struct Collected {
     pub tool_errors: u32,
     pub error: Option<String>,
     pub interrupted: bool,
+    /// The reply is incomplete: the model reached its output limit.
+    pub cut: bool,
 }
 
 pub struct JsonRenderer {
@@ -149,9 +157,10 @@ impl JsonRenderer {
 
     pub fn handle(&mut self, ev: AgentEvent) {
         match &ev {
-            AgentEvent::MessageComplete { text, usage } => {
+            AgentEvent::MessageComplete { text, usage, cut } => {
                 self.got.text = text.clone();
                 self.got.usage = *usage;
+                self.got.cut = *cut;
             }
             AgentEvent::ToolComplete { error, .. } => {
                 self.got.tool_calls += 1;
@@ -188,6 +197,9 @@ pub fn result_json(
         "tool_errors": got.tool_errors,
         "duration_ms": duration_ms as u64,
     });
+    if got.cut {
+        v["finish_reason"] = json!("length");
+    }
     if let Some(e) = &got.error {
         v["error"] = json!(e);
     }
@@ -208,8 +220,16 @@ mod tests {
         let v = event_json(&AgentEvent::MessageComplete {
             text: "ok".into(),
             usage: Some((3, 4)),
+            cut: false,
         });
         assert_eq!(v["usage"]["completion_tokens"], 4);
+        assert!(v.get("finish_reason").is_none());
+        let v = event_json(&AgentEvent::MessageComplete {
+            text: "o".into(),
+            usage: None,
+            cut: true,
+        });
+        assert_eq!(v["finish_reason"], "length");
     }
 
     #[test]
@@ -223,5 +243,9 @@ mod tests {
         assert_eq!(ok["structured_output"]["a"], 1);
         let bad = result_json("s1", "schema_mismatch", &got, 12, None);
         assert_eq!(bad["is_error"], true);
+        assert!(ok.get("finish_reason").is_none());
+        let cut = Collected { cut: true, ..got };
+        let v = result_json("s1", "success", &cut, 12, None);
+        assert_eq!(v["finish_reason"], "length");
     }
 }

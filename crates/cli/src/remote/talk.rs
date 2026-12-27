@@ -600,7 +600,11 @@ impl Talk {
             Some(m) => {
                 let text = m["text"].as_str().unwrap_or_default().trim_end().to_owned();
                 self.show_rest(view, &text);
-                view.handle(AgentEvent::MessageComplete { text, usage: None });
+                view.handle(AgentEvent::MessageComplete {
+                    text,
+                    usage: None,
+                    cut: m["display_kind"] == neo_core::DISPLAY_CUT,
+                });
                 TurnEnd::Completed { usage: None }
             }
             None => {
@@ -844,6 +848,7 @@ fn event(kind: &str, p: &Value) -> Option<AgentEvent> {
             AgentEvent::MessageComplete {
                 text: text("text"),
                 usage: n("prompt").zip(n("completion")),
+                cut: p["finish_reason"] == "length",
             }
         }
         "error" => AgentEvent::Error(text("message")),

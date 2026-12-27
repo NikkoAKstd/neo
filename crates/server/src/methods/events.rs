@@ -49,6 +49,8 @@ pub enum Terminal {
     Complete {
         text: String,
         usage: Option<(u32, u32)>,
+        /// Incomplete: the model reached its output limit.
+        cut: bool,
     },
     /// Cancelled (interrupt or server shutdown); `text` is the partial reply.
     Interrupted { text: String },
@@ -164,10 +166,11 @@ impl EventMapper {
                 "tool.complete",
                 tool_complete_payload(tool_id, name, args, *duration_s, result, *error),
             )),
-            AgentEvent::MessageComplete { text, usage } => {
+            AgentEvent::MessageComplete { text, usage, cut } => {
                 Some(Mapped::Terminal(Terminal::Complete {
                     text: text.clone(),
                     usage: *usage,
+                    cut: *cut,
                 }))
             }
             // The app's compaction edges (`HermesClient.StatusUpdateKind`): `compacting` while the
@@ -421,6 +424,7 @@ pub fn fixed_error_message(e: &AgentError) -> &'static str {
         AgentError::Llm(_) => "the provider request failed",
         AgentError::EmptyReply => "empty reply from the model",
         AgentError::ReplyTooLarge => "reply too large",
+        AgentError::OutputLimit => "the model reached its output limit before it answered",
         AgentError::MissingUserMessage => "internal error",
         AgentError::Blocked(_) => "the turn was blocked by a hook",
     }
@@ -459,9 +463,10 @@ pub fn resolve_terminal(captured: Option<Terminal>, streamed: &str, end: &TurnEn
         return t;
     }
     match end {
-        TurnEnd::Returned(Ok(TurnOutcome::Completed { .. })) => Terminal::Complete {
+        TurnEnd::Returned(Ok(TurnOutcome::Completed { cut, .. })) => Terminal::Complete {
             text: streamed.to_owned(),
             usage: None,
+            cut: *cut,
         },
         TurnEnd::Returned(Ok(TurnOutcome::Interrupted { .. })) => Terminal::Interrupted {
             text: streamed.to_owned(),
@@ -586,7 +591,7 @@ fn row_ids(f: &TurnFacts<'_>) -> Vec<i64> {
 pub fn terminal_event(t: &Terminal, f: &TurnFacts<'_>) -> (&'static str, Value) {
     let u = f.user_row_id;
     match t {
-        Terminal::Complete { text, usage } => {
+        Terminal::Complete { text, usage, cut } => {
             // The core's turn usage; the event's sums when the outcome is lost.
             let reported = f.usage.or_else(|| {
                 usage.map(|(prompt, completion)| TurnUsage {
@@ -620,17 +625,19 @@ pub fn terminal_event(t: &Terminal, f: &TurnFacts<'_>) -> (&'static str, Value) 
             if let Some(a) = f.assistant_row_id {
                 persisted["final_assistant_row_id"] = json!(a);
             }
-            (
-                "message.complete",
-                json!({
-                    // Trimmed as recorded (the deltas end with a space, the
-                    // complete text does not); the stored message is untouched.
-                    "text": text.trim(),
-                    "usage": usage,
-                    "status": "complete",
-                    "persisted_turn": persisted,
-                }),
-            )
+            let mut payload = json!({
+                // Trimmed as recorded (the deltas end with a space, the
+                // complete text does not); the stored message is untouched.
+                "text": text.trim(),
+                "usage": usage,
+                "status": "complete",
+                "persisted_turn": persisted,
+            });
+            // Only on a cut reply: the ordinary payload keeps the recorded shape.
+            if *cut {
+                payload["finish_reason"] = json!("length");
+            }
+            ("message.complete", payload)
         }
         Terminal::Interrupted { text } => {
             // The user row is always persisted (before the turn starts); the

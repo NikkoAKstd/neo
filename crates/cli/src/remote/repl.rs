@@ -398,7 +398,7 @@ async fn history(talk: &Talk, n: usize) -> Result<()> {
     let rows = talk.messages().await?;
     let shown: Vec<&Value> = rows
         .iter()
-        .filter(|m| m["display_kind"].is_null())
+        .filter(|m| m["display_kind"] != "hidden")
         .collect();
     for m in &shown[shown.len().saturating_sub(n)..] {
         let text = |k: &str| truncate(&one_line(m[k].as_str().unwrap_or_default()), 300);

@@ -798,12 +798,17 @@ pub async fn run_turn(
         .await?;
     row_ids.push(row);
     let _ = events
-        .send(AgentEvent::MessageComplete { text, usage })
+        .send(AgentEvent::MessageComplete {
+            text,
+            usage,
+            cut: false,
+        })
         .await;
     Ok(TurnOutcome::Completed {
         assistant_row_id: row,
         row_ids,
         usage: usage_out,
+        cut: false,
     })
 }
 

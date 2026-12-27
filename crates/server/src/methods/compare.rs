@@ -51,6 +51,8 @@ struct Answer {
     model: String,
     text: String,
     done: bool,
+    /// The model reached its output limit: `text` is incomplete.
+    cut: bool,
     error: Option<String>,
     seconds: f64,
     input: u32,
@@ -70,6 +72,7 @@ impl Answer {
                 (None, false) => "running",
             },
             "error": self.error,
+            "cut": self.cut,
             "seconds": self.seconds,
             "input_tokens": self.input,
             "output_tokens": self.output,
@@ -346,6 +349,7 @@ impl One {
             match answer {
                 Ok(r) => {
                     a.text = r.text;
+                    a.cut = r.cut;
                     a.seconds = (r.elapsed.as_secs_f64() * 10.0).round() / 10.0;
                     a.input = r.prompt;
                     a.output = r.completion;
@@ -469,7 +473,8 @@ pub(super) async fn keep(
         .await
         .map_err(store_error)?;
     let written = async {
-        let answer_row = row(Role::Assistant, &answer.text);
+        let mut answer_row = row(Role::Assistant, &answer.text);
+        answer_row.display_kind = answer.cut.then(|| neo_core::DISPLAY_CUT.to_owned());
         layer.store.append_message(&stored, answer_row).await?;
         layer.store.set_session_model(&stored, &answer.model).await
     };

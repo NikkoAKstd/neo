@@ -252,6 +252,7 @@ impl LlmError {
             },
             LlmError::Decode(_) => "decode".into(),
             LlmError::Truncated => "stream_truncated".into(),
+            LlmError::OutputLimit => "output_limit".into(),
             LlmError::FallbackExhausted { models, last } => {
                 format!("fallback_exhausted tried={} last={last}", models.len())
             }

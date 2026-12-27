@@ -530,6 +530,9 @@ pub(crate) fn responses_body(req: &ChatRequest) -> Value {
     if let Some(t) = req.service_tier.as_deref().filter(|t| !t.is_empty()) {
         body["service_tier"] = Value::from(t);
     }
+    if let Some(n) = req.max_output_tokens {
+        body["max_output_tokens"] = Value::from(n);
+    }
     body
 }
 

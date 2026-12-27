@@ -378,6 +378,7 @@ function ItemView({ item, reasoning, fresh, step, session, onBranch, pinned, onP
           {item.route && <div className="msg-route">{routeLabel(item.route)}</div>}
           {item.text && !item.streaming && <AnswerActions text={item.text} step={step} onBranch={onBranch} pinned={pinned} onPin={onPin} onRegenerate={onRegenerate} />}
           {item.interrupted && <div className="muted small">{tr("— interrompu")}</div>}
+          {item.cut && <div className="muted small">{tr("— réponse incomplète : le modèle a atteint sa limite de sortie. Demandez-lui de continuer.")}</div>}
         </div>
       );
     case "tool":

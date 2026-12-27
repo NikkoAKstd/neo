@@ -9,8 +9,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::reasoning::{
-    anthropic_levels, catalog_levels, keep_sent_notes, levels_in, nearest, pick, replay,
-    set_effort, table_levels, Asked, Dialect, EffortScale, Levels,
+    anthropic_levels, anthropic_limits, catalog_levels, keep_sent_notes, levels_in, nearest, pick,
+    replay, set_effort, table_levels, Asked, Dialect, EffortScale, Levels,
 };
 use super::sse::SseParser;
 use super::wire::{self, ApiFormat, WireState};
@@ -189,8 +189,9 @@ pub struct ChatRequest {
     /// after everything else, past the cached prefix: the next request reads that prefix again
     /// whether the text is still there, has changed or is gone.
     pub notes: Option<String>,
-    /// The longest answer declared for the model (`max_output_tokens`), set by the router: what a
-    /// Messages request asks for instead of [`super::ANTHROPIC_MAX_TOKENS`] and its deep-effort room.
+    /// The longest answer declared for the model (`max_output_tokens`), set by the router and sent to every
+    /// provider. A Messages request, which must carry a limit, asks for the one the provider publishes
+    /// when none is declared.
     pub max_output_tokens: Option<u64>,
 }
 
@@ -200,11 +201,19 @@ const LEVELS_RETRY: Duration = Duration::from_secs(300);
 const LEVELS_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_LEVELS_BYTES: usize = 8 * 1024 * 1024;
 
-/// The levels published by the provider, and when they must be read again.
-type LevelsCache = Option<(
-    std::time::Instant,
-    std::sync::Arc<std::collections::BTreeMap<String, Levels>>,
-)>;
+/// What a provider publishes of its models.
+#[derive(Default)]
+struct Published {
+    levels: std::collections::BTreeMap<String, Levels>,
+    /// The longest answer of each model (Anthropic).
+    max_output: std::collections::BTreeMap<String, u64>,
+}
+
+/// The catalog of the provider, and when it must be read again.
+type LevelsCache = Option<(std::time::Instant, std::sync::Arc<Published>)>;
+
+/// The names of the output limit in the request bodies.
+const LIMIT_FIELDS: [&str; 3] = ["max_tokens", "max_completion_tokens", "max_output_tokens"];
 
 /// The `reasoning_effort` a chosen level becomes on a model that declares the `levels` it accepts:
 /// the nearest one, the lower of two at the same distance (`medium` on low/high is `low`). `None`
@@ -246,6 +255,7 @@ pub enum LlmChunk {
         /// (256 KiB): the call is refused, its arguments are dropped.
         too_large: bool,
     },
+    /// Why the reply ended, in the words of Chat Completions; see [`is_output_limit`].
     Finish(String),
     Usage {
         prompt: u32,
@@ -256,6 +266,14 @@ pub enum LlmChunk {
         /// Part of `prompt` the provider read from its prompt cache; 0 when it reports none.
         cached: u32,
     },
+}
+
+/// Whether a finish reason says the reply was cut at the output limit: `length`, or the provider's own
+/// word when a gateway passes it on.
+pub fn is_output_limit(reason: &str) -> bool {
+    ["length", "max_tokens", "max_output_tokens", "model_length"]
+        .iter()
+        .any(|r| reason.eq_ignore_ascii_case(r))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -298,6 +316,28 @@ fn may_blame_effort(detail: Option<&str>) -> bool {
             .iter()
             .any(|w| d.contains(w))
     })
+}
+
+/// Whether a refusal is about the output limit: it names the field.
+fn blames_limit(detail: Option<&str>) -> bool {
+    detail.is_some_and(|d| {
+        let d = d.to_ascii_lowercase();
+        LIMIT_FIELDS.iter().any(|f| d.contains(f))
+    })
+}
+
+/// The name of the output limit in a Chat Completions request: OpenAI refuses the older `max_tokens` on
+/// its reasoning models, most other services only know that one.
+fn limit_field(base_url: &str) -> &'static str {
+    let host = reqwest::Url::parse(base_url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .unwrap_or_default();
+    if host == "api.openai.com" || host.ends_with(".openai.azure.com") {
+        "max_completion_tokens"
+    } else {
+        "max_tokens"
+    }
 }
 
 /// Longest provider reason kept, in characters.
@@ -369,6 +409,9 @@ pub enum LlmError {
     Decode(String),
     #[error("stream ended without finish or [DONE]")]
     Truncated,
+    /// The model stopped at its output limit, and again when asked to go on: the answer is incomplete.
+    #[error("the model reached its output limit before it finished")]
+    OutputLimit,
     /// Every model of a fallback chain failed with a fallback trigger (names, in the order tried;
     /// `last` is the reason of the last failure).
     #[error("every model in the fallback chain failed (last: {last}): {}", models.join(", "))]
@@ -396,7 +439,7 @@ impl LlmError {
                     | super::FallbackReason::Timeout
                     | super::FallbackReason::Network
             ),
-            LlmError::NotAllowed(_) | LlmError::Decode(_) => false,
+            LlmError::NotAllowed(_) | LlmError::Decode(_) | LlmError::OutputLimit => false,
         }
     }
 }
@@ -406,6 +449,8 @@ impl LlmError {
 pub struct LlmClient {
     /// See [`Self::published_levels`].
     levels: std::sync::Arc<tokio::sync::Mutex<LevelsCache>>,
+    /// Models whose provider refused the output limit declared for them.
+    refuses_limit: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     /// Models whose provider refused the default reasoning effort.
     refuses_effort: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<String>>>,
     http: reqwest::Client,
@@ -507,8 +552,8 @@ impl KeyPool {
 /// The public catalog at `url` (no key is sent); `None` when it cannot be read.
 async fn read_levels(
     rb: reqwest::RequestBuilder,
-    parse: fn(&Value) -> std::collections::BTreeMap<String, Levels>,
-) -> Option<std::collections::BTreeMap<String, Levels>> {
+    parse: fn(&Value) -> Published,
+) -> Option<Published> {
     let mut r = rb.send().await.ok()?.error_for_status().ok()?;
     let mut raw = Vec::new();
     while let Some(chunk) = r.chunk().await.ok()? {
@@ -517,8 +562,8 @@ async fn read_levels(
         }
         raw.extend_from_slice(&chunk);
     }
-    let levels = parse(&serde_json::from_slice(&raw).ok()?);
-    (!levels.is_empty()).then_some(levels)
+    let read = parse(&serde_json::from_slice(&raw).ok()?);
+    (!read.levels.is_empty() || !read.max_output.is_empty()).then_some(read)
 }
 
 impl LlmClient {
@@ -531,6 +576,7 @@ impl LlmClient {
             .expect("reqwest client (rustls) must build");
         LlmClient {
             levels: Default::default(),
+            refuses_limit: Default::default(),
             refuses_effort: Default::default(),
             http,
             cfg,
@@ -616,6 +662,14 @@ impl LlmClient {
         match self.format {
             ApiFormat::AnthropicMessages => {
                 let mut body = wire::anthropic_body(&req);
+                // The limit declared for the model wins; else what the provider says it can write.
+                let room = match req.max_output_tokens {
+                    Some(n) => Some(n),
+                    None => self.published_room(&req.model).await,
+                };
+                if let Some(n) = room {
+                    body["max_tokens"] = n.into();
+                }
                 wire::with_cache_markers(&mut body, self.format);
                 wire::add_notes(&mut body, self.format, notes.as_deref());
                 // Without published or declared levels nothing is sent: several models refuse the field.
@@ -626,8 +680,8 @@ impl LlmClient {
                 let asked = asked_of(&req);
                 if let Some(e) = pick(asked, &levels) {
                     wire::set_anthropic_effort(&mut body, &e);
-                    // The limit declared for the model wins over the room a deep effort takes.
-                    if let Some(n) = req.max_output_tokens {
+                    // Both win over the room a deep effort takes.
+                    if let Some(n) = room {
                         body["max_tokens"] = n.into();
                     }
                 }
@@ -662,6 +716,9 @@ impl LlmClient {
         });
         if let Some(tools) = req.tools.filter(|t| !t.is_empty()) {
             body["tools"] = Value::Array(tools);
+        }
+        if let Some(n) = req.max_output_tokens {
+            body[limit_field(&self.cfg.base_url)] = n.into();
         }
         let dialect = Dialect::of(&self.cfg.base_url);
         if let Some(e) = &effort {
@@ -756,7 +813,10 @@ impl LlmClient {
         let messages = self.format == ApiFormat::AnthropicMessages;
         let openrouter = Dialect::of(&self.cfg.base_url) == Dialect::OpenRouter;
         if openrouter || (messages && !self.vertex) {
-            let published = self.catalog_of_provider(model, !openrouter).await;
+            let published = self
+                .catalog_of_provider(!openrouter)
+                .await
+                .map_or(Levels::Unknown, |c| levels_in(&c.levels, model));
             if openrouter || published != Levels::Unknown {
                 return published;
             }
@@ -772,20 +832,39 @@ impl LlmClient {
         table_levels(host, model.split('@').next().unwrap_or(model))
     }
 
-    /// The levels of `model` in the catalog of the provider: OpenRouter's, or the one of the Anthropic API
-    /// (`anthropic`). It is read once, then every [`LEVELS_TTL`]. A failed read keeps the last one.
-    async fn catalog_of_provider(&self, model: &str, anthropic: bool) -> Levels {
+    /// The room a Messages request asks for when no limit is declared: what the provider publishes for
+    /// `model`, up to the room of a deep effort. `None`: it publishes nothing.
+    async fn published_room(&self, model: &str) -> Option<u64> {
+        if self.format != ApiFormat::AnthropicMessages || self.vertex {
+            return None;
+        }
+        let read = self.catalog_of_provider(true).await?;
+        let n = read.max_output.get(model).copied()?;
+        Some(n.min(wire::ANTHROPIC_DEEP_MAX_TOKENS))
+    }
+
+    /// The catalog of the provider: OpenRouter's, or the one of the Anthropic API (`anthropic`). It is
+    /// read once, then every [`LEVELS_TTL`]. A failed read keeps the last one.
+    async fn catalog_of_provider(&self, anthropic: bool) -> Option<std::sync::Arc<Published>> {
         let mut cache = self.levels.lock().await;
         let now = std::time::Instant::now();
         if cache.as_ref().is_none_or(|(until, _)| *until <= now) {
             let url = format!("{}/models", self.cfg.base_url.trim_end_matches('/'));
             let read = async {
                 if !anthropic {
-                    return read_levels(self.http.get(&url), catalog_levels).await;
+                    let parse = |v: &Value| Published {
+                        levels: catalog_levels(v),
+                        ..Published::default()
+                    };
+                    return read_levels(self.http.get(&url), parse).await;
                 }
                 let key = self.key_pool.as_ref().and_then(|p| p.pick());
                 let rb = self.http.get(&url).query(&[("limit", "1000")]);
-                read_levels(self.authorized(rb, key).await.ok()?, anthropic_levels).await
+                let parse = |v: &Value| Published {
+                    levels: anthropic_levels(v),
+                    max_output: anthropic_limits(v),
+                };
+                read_levels(self.authorized(rb, key).await.ok()?, parse).await
             };
             let read = tokio::time::timeout(LEVELS_TIMEOUT, read).await;
             *cache = Some(match read {
@@ -796,9 +875,7 @@ impl LlmClient {
                 ),
             });
         }
-        cache
-            .as_ref()
-            .map_or(Levels::Unknown, |(_, c)| levels_in(c, model))
+        cache.as_ref().map(|(_, c)| c.clone())
     }
 
     /// [`Self::open`] for a body whose reasoning effort nobody chose: a provider that refuses the
@@ -842,9 +919,11 @@ impl LlmClient {
         messages.iter_mut().for_each(neutralize_value);
         match self.format {
             ApiFormat::AnthropicMessages => {
-                return self
-                    .open(wire::anthropic_body_values(model, &messages))
-                    .await
+                let mut body = wire::anthropic_body_values(model, &messages);
+                if let Some(n) = self.published_room(model).await {
+                    body["max_tokens"] = n.into();
+                }
+                return self.open(body).await;
             }
             ApiFormat::OpenAiResponses => {
                 return self
@@ -867,16 +946,51 @@ impl LlmClient {
         self.open(body).await
     }
 
+    /// [`Self::open_keyed`]; a provider that refuses the output limit declared for a model (the field, or a
+    /// value above its own) gets the request again without, and that model is not sent it any more. A
+    /// Messages request keeps its limit: the format requires one.
     async fn open(
         &self,
-        body: Value,
+        mut body: Value,
+    ) -> Result<BoxStream<'static, Result<LlmChunk, LlmError>>, LlmError> {
+        let limited = LIMIT_FIELDS.iter().any(|f| body.get(f).is_some());
+        if self.format == ApiFormat::AnthropicMessages || !limited {
+            return self.open_keyed(&body).await;
+        }
+        let model = body["model"].as_str().unwrap_or_default().to_owned();
+        let refused = self.refuses_limit.lock().is_ok_and(|s| s.contains(&model));
+        if !refused {
+            match self.open_keyed(&body).await {
+                Err(LlmError::Status {
+                    code: 400 | 422,
+                    ref detail,
+                    ..
+                }) if blames_limit(detail.0.as_deref()) => {}
+                other => return other,
+            }
+        }
+        if let Some(o) = body.as_object_mut() {
+            for f in LIMIT_FIELDS {
+                o.remove(f);
+            }
+        }
+        let r = self.open_keyed(&body).await;
+        if let (Ok(_), Ok(mut s)) = (&r, self.refuses_limit.lock()) {
+            s.insert(model);
+        }
+        r
+    }
+
+    async fn open_keyed(
+        &self,
+        body: &Value,
     ) -> Result<BoxStream<'static, Result<LlmChunk, LlmError>>, LlmError> {
         if let Some(pool) = &self.key_pool {
             // One try per key at most: a refused key cools down and the next one is used.
             let mut tried = 0;
             loop {
                 let key = pool.pick();
-                let r = self.open_once(&body, key.clone()).await;
+                let r = self.open_once(body, key.clone()).await;
                 tried += 1;
                 let code = match &r {
                     Err(LlmError::Status { code, .. }) => Some(*code),
@@ -889,11 +1003,11 @@ impl LlmClient {
                 }
             }
         }
-        let first = self.open_once(&body, None).await;
+        let first = self.open_once(body, None).await;
         if let (Some(ts), Err(LlmError::Status { code: 401, .. })) = (&self.token_source, &first) {
             // The token may have been revoked before its expiry: one more try with a fresh one.
             ts.invalidate().await;
-            return self.open_once(&body, None).await;
+            return self.open_once(body, None).await;
         }
         first
     }

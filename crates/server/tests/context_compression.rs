@@ -390,6 +390,38 @@ async fn compression_can_be_turned_off_and_short_chats_are_left_alone() {
     assert!(status_kinds(&frames).is_empty());
 }
 
+/// Half a summary would replace the messages it does not cover.
+#[tokio::test]
+async fn a_summary_cut_at_the_output_limit_leaves_the_conversation_whole() {
+    let cut = || neo_testkit::Scripted::OutputLimit {
+        text: "HALF A SUMMARY ".into(),
+        calls: vec![],
+    };
+    let srv = start_with(
+        vec![
+            ("Conversation to summarize", vec![cut(), cut(), cut()]),
+            ("TAILMARK0", vec![text("final reply")]),
+        ],
+        declare,
+    )
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, stored) = long_chat(&srv, &mut c, 8).await;
+    let frames = prompt(&mut c, &rt, "the real question").await;
+    let done = frames
+        .iter()
+        .rfind(|f| is_event(f, "message.complete"))
+        .unwrap();
+    assert_eq!(done["params"]["payload"]["text"], "final reply");
+    assert_eq!(srv.fake.requests_for("Conversation to summarize").len(), 3);
+    let id = SessionId(stored);
+    let rows = srv.state.store.load_messages(&id).await.unwrap();
+    assert!(rows[0].content.starts_with("question 0"));
+    assert!(rows.iter().all(|m| !m.content.contains("HALF A SUMMARY")));
+    let usage = srv.state.store.session_usage(&id).await.unwrap();
+    assert_eq!(usage.compressions, 0);
+}
+
 #[tokio::test]
 async fn a_failing_summary_model_lets_the_turn_finish() {
     // aucun script pour le résumé : HTTP 500
@@ -504,4 +536,35 @@ async fn without_a_title_slot_the_derived_title_stays_and_no_call_is_made() {
         Some("recycle all my glass jars please")
     );
     assert!(srv.fake.requests_for("You name chat sessions").is_empty());
+}
+
+/// What the client is told, and what a later reading of the conversation finds.
+#[tokio::test]
+async fn a_reply_that_stays_incomplete_is_marked_for_the_client_and_in_the_store() {
+    let cut = |t: &str| neo_testkit::Scripted::OutputLimit {
+        text: t.into(),
+        calls: vec![],
+    };
+    let srv = start_with(vec![("hello", vec![cut("a"), cut("b"), cut("c")])], declare).await;
+    let mut c = connect(&srv).await;
+    let (rt, stored) = create(&mut c).await;
+    let frames = prompt(&mut c, &rt, "hello").await;
+    let done = &frames
+        .iter()
+        .rfind(|f| is_event(f, "message.complete"))
+        .unwrap()["params"]["payload"];
+    assert_eq!(done["text"], "abc");
+    assert_eq!(done["status"], "complete");
+    assert_eq!(done["finish_reason"], "length");
+    let (code, v) = rest(
+        &srv,
+        "GET",
+        &format!("/api/sessions/{stored}/messages"),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    let last = v["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["finish_reason"], "length");
+    assert_eq!(last["display_kind"], "cut");
 }

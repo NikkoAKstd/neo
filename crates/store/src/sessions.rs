@@ -327,6 +327,18 @@ const SESSION_COLS: &str =
     "id, title, model, system_prompt, tools_json, mcp_tools_json, cwd, profile, pinned, archived, unread, hidden, \
      created_at, updated_at";
 
+/// Only `None`, "hidden" and, on an assistant message, [`neo_core::DISPLAY_CUT`] are ever stored: a
+/// peer-controlled string must not reach the column.
+fn check_display_kind(m: &NewMessage) -> Result<()> {
+    match m.display_kind.as_deref() {
+        None | Some("hidden") => Ok(()),
+        Some(neo_core::DISPLAY_CUT) if m.role == Role::Assistant => Ok(()),
+        Some(_) => Err(StoreError::InvalidContent(
+            "display_kind must be absent, \"hidden\" or, for an assistant message, \"cut\"".into(),
+        )),
+    }
+}
+
 /// SQL condition on a `messages m` row: not marked hidden.
 const NOT_HIDDEN_MSG: &str = "(m.display_kind IS NULL OR m.display_kind <> 'hidden')";
 
@@ -527,11 +539,7 @@ impl Store {
             if let Some(t) = &m.msg.tool_call_id {
                 check_text("tool_call_id", t)?;
             }
-            if m.msg.display_kind.as_deref().is_some_and(|k| k != "hidden") {
-                return Err(StoreError::InvalidContent(
-                    "display_kind must be absent or \"hidden\"".into(),
-                ));
-            }
+            check_display_kind(&m.msg)?;
         }
         let (id, profile) = (id.to_owned(), profile.to_owned());
         self.write(move |conn| {
@@ -644,15 +652,7 @@ impl Store {
         if let Some(t) = &msg.tool_call_id {
             check_text("tool_call_id", t)?;
         }
-        // Only `None` and "hidden" are ever stored: a peer-controlled string
-        // must not reach the column.
-        if let Some(k) = &msg.display_kind {
-            if k != "hidden" {
-                return Err(StoreError::InvalidContent(
-                    "display_kind must be absent or \"hidden\"".into(),
-                ));
-            }
-        }
+        check_display_kind(&msg)?;
         let id = id.0.clone();
         self.write(move |conn| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

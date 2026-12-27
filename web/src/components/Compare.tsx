@@ -131,6 +131,7 @@ export function ComparePanel({ compare, nameOf, onKeep, onClose }: {
             <div className="cmp-text">
               {a.text ? <Markdown text={a.text} /> : a.status === "running" && <span className="muted"><span className="spinner" aria-hidden="true" /> {tr("Réflexion…")}</span>}
               {a.error && <p className="cmp-error" role="status">{providerErrorText(a.error)}</p>}
+              {a.cut && <p className="muted small">{tr("— réponse incomplète : le modèle a atteint sa limite de sortie.")}</p>}
             </div>
             {a.status === "done" && (
               <footer>

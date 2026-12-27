@@ -8,8 +8,8 @@ mod sse;
 mod wire;
 
 pub use client::{
-    expand_vars, provider_detail, wire_effort, wire_effort_with, ChatMessage, ChatRequest,
-    ErrorClass, KeyList, KeyPool, KeySource, LlmChunk, LlmClient, LlmConfig, LlmError,
+    expand_vars, is_output_limit, provider_detail, wire_effort, wire_effort_with, ChatMessage,
+    ChatRequest, ErrorClass, KeyList, KeyPool, KeySource, LlmChunk, LlmClient, LlmConfig, LlmError,
     ProviderDetail, VarSource, PROVIDER_DETAIL_MAX,
 };
 pub use oauth::{ClientCredentials, Grant, OAuthParams, SecretSource, TokenError, TokenSource};
