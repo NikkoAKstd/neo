@@ -1,0 +1,46 @@
+name: Attest image
+
+# Signe une image (ou un chart) déjà poussée, par son empreinte, et la vérifie aussitôt. Appelé par docker.yml et
+# release.yml. À part pour la même raison qu'attest-files.yml : le droit de signer n'est donné à aucun job qui construit.
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: "Nom complet sans étiquette, ex. ghcr.io/nikkoakstd/neo"
+        type: string
+        required: true
+      digest:
+        description: "sha256:…"
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # l'attestation est rangée à côté de l'image
+      id-token: write
+      attestations: write
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/attest@v4
+        with:
+          subject-name: ${{ inputs.name }}
+          subject-digest: ${{ inputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Vérifier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.name }}@${{ inputs.digest }}
+        run: |
+          gh attestation verify "oci://$REF" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/attest-image.yml" --source-digest "$GITHUB_SHA"

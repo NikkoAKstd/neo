@@ -80,6 +80,9 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           # Poussée sans étiquette : le job `tags` réunit les deux architectures.
           outputs: ${{ inputs.push && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', steps.image.outputs.name) || 'type=docker,name=neo:check' }}
+          # Nomenclature et provenance de BuildKit, rangées dans l'index de l'image : la signature de l'index les couvre.
+          sbom: ${{ inputs.push }}
+          provenance: ${{ inputs.push && 'mode=max' || 'false' }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       - name: L'image démarre
@@ -106,6 +109,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       packages: write
+    outputs:
+      name: ${{ steps.tags.outputs.name }}
+      digest: ${{ steps.tags.outputs.digest }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -119,6 +125,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Étiquettes
+        id: tags
         env:
           TAG: ${{ inputs.tag }}
         run: |
@@ -134,3 +141,22 @@ jobs:
           sources=()
           for d in *; do sources+=("$image@sha256:$d"); done
           docker buildx imagetools create "${tags[@]}" "${sources[@]}"
+          digest=$(docker buildx imagetools inspect "$image:$name" --format '{{json .Manifest}}' | jq -r .digest)
+          # Chaque architecture a gardé sa nomenclature.
+          for p in linux/amd64 linux/arm64; do
+            docker buildx imagetools inspect "$image@$digest" --format "{{json (index .SBOM \"$p\").SPDX}}" | jq -e '.packages | length > 0' >/dev/null
+          done
+          { echo "name=$image"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+
+  attest:
+    needs: tags
+    if: ${{ inputs.push && !github.event.repository.private }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/attest-image.yml
+    with:
+      name: ${{ needs.tags.outputs.name }}
+      digest: ${{ needs.tags.outputs.digest }}

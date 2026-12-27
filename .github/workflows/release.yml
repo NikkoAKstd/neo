@@ -15,6 +15,8 @@ name: Release
 #
 # Une version = archives Linux et macOS (x86_64 et arm64) + extension VS Code + get.sh + sommes de contrôle, et l'image
 # Docker (amd64 et arm64) sur ghcr.io.
+# Chaque fichier et chaque image part avec sa nomenclature (scripts/sbom.mjs) et une provenance signée puis vérifiée par
+# attest-files.yml et attest-image.yml, seuls à pouvoir signer. Vérifier soi-même : docs/contributing/supply-chain.md.
 # Installation : `curl -fsSL …/releases/latest/download/get.sh | sudo bash`, puis `neo update` (deploy/get.sh).
 
 on:
@@ -107,6 +109,7 @@ jobs:
           cd dist
           for f in neo-*-x86_64-linux.tar.gz; do
             sha256sum "$f" | tee "$f.sha256"
+            node ../scripts/sbom.mjs --target x86_64-unknown-linux-gnu --name "$f" --out "$f.cdx.json"
           done
           cp ../deploy/get.sh get.sh
           ls -l
@@ -146,7 +149,7 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::$TAG est déjà publiée"; exit 1; fi
           git push -qf origin "refs/tags/$TAG"
           # shellcheck disable=SC2086
-          gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/get.sh \
+          gh release create "$TAG" dist/*-x86_64-linux.tar.gz dist/*-x86_64-linux.tar.gz.sha256 dist/*-x86_64-linux.tar.gz.cdx.json dist/get.sh \
             --title "$TAG" --notes-file notes.md --verify-tag $kind
 
   # Linux arm64 : compilé sur un runner arm64, qui lance les binaires avant de les publier. Comme macOS, jamais bloquant
@@ -189,7 +192,10 @@ jobs:
           target/aarch64-unknown-linux-gnu/release/neo --version
           target/aarch64-unknown-linux-gnu/release/neo-server --version
           mkdir -p smoke && tar xzf dist/neo-*-aarch64-linux.tar.gz -C smoke rtk && smoke/rtk/rtk --version
-          cd dist && for f in neo-*-aarch64-linux.tar.gz; do sha256sum "$f" | tee "$f.sha256"; done
+          cd dist && for f in neo-*-aarch64-linux.tar.gz; do
+            sha256sum "$f" | tee "$f.sha256"
+            node ../scripts/sbom.mjs --target aarch64-unknown-linux-gnu --name "$f" --out "$f.cdx.json"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: neo-linux-arm64
@@ -200,7 +206,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: scripts/release-attach.sh "$TAG" dist/*-aarch64-linux.tar.gz dist/*-aarch64-linux.tar.gz.sha256
+        run: scripts/release-attach.sh "$TAG" dist/*-aarch64-linux.tar.gz dist/*-aarch64-linux.tar.gz.sha256 dist/*-aarch64-linux.tar.gz.cdx.json
+
+  # Signatures, une par plateforme pour que Linux n'attende pas macOS. Sur un dépôt privé, GitHub ne garde pas d'attestation.
+  attest-linux:
+    needs: [plan, linux]
+    if: needs.plan.outputs.publish == 'true' && !github.event.repository.private
+    permissions: { contents: write, id-token: write, attestations: write }
+    uses: ./.github/workflows/attest-files.yml
+    with: { tag: "${{ needs.plan.outputs.tag }}", artifact: neo-linux }
+  attest-linux-arm64:
+    needs: [plan, linux-arm64]
+    if: needs.plan.outputs.publish == 'true' && !github.event.repository.private
+    permissions: { contents: write, id-token: write, attestations: write }
+    uses: ./.github/workflows/attest-files.yml
+    with: { tag: "${{ needs.plan.outputs.tag }}", artifact: neo-linux-arm64 }
+  attest-macos:
+    needs: [plan, macos]
+    if: needs.plan.outputs.publish == 'true' && !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, x86_64]
+    permissions: { contents: write, id-token: write, attestations: write }
+    uses: ./.github/workflows/attest-files.yml
+    with: { tag: "${{ needs.plan.outputs.tag }}", artifact: "neo-macos-${{ matrix.arch }}" }
+  attest-vscode:
+    needs: [plan, vscode]
+    if: needs.plan.outputs.publish == 'true' && !github.event.repository.private
+    permissions: { contents: write, id-token: write, attestations: write }
+    uses: ./.github/workflows/attest-files.yml
+    with: { tag: "${{ needs.plan.outputs.tag }}", artifact: neo-vscode }
 
   # Image Docker (ghcr.io/<propriétaire>/neo), pour le déploiement Kubernetes, faite des deux archives Linux : rien n'est
   # recompilé. `latest` : versions stables seulement. À la main : construite et essayée, pas publiée.
@@ -210,6 +246,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # pour attest-image.yml seulement : les jobs qui construisent ne le reçoivent pas
+      attestations: write
     uses: ./.github/workflows/docker.yml
     with:
       tag: ${{ needs.plan.outputs.tag }}
@@ -225,6 +263,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      name: ${{ steps.publish.outputs.name }}
+      digest: ${{ steps.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -236,12 +277,21 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - env:
+      - id: publish
+        env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
+          name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo-sandbox
           gh release download "$TAG" -D release -p "neo-$TAG-*-linux.tar.gz" -p "neo-$TAG-*-linux.tar.gz.sha256"
-          scripts/docker-sandbox-publish.sh "$TAG" release "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/neo-sandbox"
+          scripts/docker-sandbox-publish.sh "$TAG" release "$name"
+          { echo "name=$name"; echo "digest=$(cat dist/docker-sandbox/digest)"; } >> "$GITHUB_OUTPUT"
+  attest-sandbox-kit:
+    needs: sandbox-kit
+    if: ${{ !github.event.repository.private }}
+    permissions: { contents: read, packages: write, id-token: write, attestations: write }
+    uses: ./.github/workflows/attest-image.yml
+    with: { name: "${{ needs.sandbox-kit.outputs.name }}", digest: "${{ needs.sandbox-kit.outputs.digest }}" }
 
   # Chart Helm (oci://ghcr.io/<propriétaire>/charts/neo), versions stables seulement, après l'image qu'il désigne.
   chart:
@@ -252,17 +302,31 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      name: ${{ steps.push.outputs.name }}
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.tag }}
-      - env:
+      - id: push
+        env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm package deploy/helm/neo --version "$VERSION" --app-version "$VERSION" -d dist
-          helm push "dist/neo-$VERSION.tgz" "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
+          charts=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts
+          helm push "dist/neo-$VERSION.tgz" "oci://$charts" 2>&1 | tee push.log
+          digest=$(sed -n 's/^Digest: *\(sha256:[0-9a-f]\{64\}\)$/\1/p' push.log)
+          [ -n "$digest" ] || { echo "::error::helm push n'a pas rendu d'empreinte"; exit 1; }
+          { echo "name=$charts/neo"; echo "digest=$digest"; } >> "$GITHUB_OUTPUT"
+  attest-chart:
+    needs: chart
+    if: ${{ !github.event.repository.private }}
+    permissions: { contents: read, packages: write, id-token: write, attestations: write }
+    uses: ./.github/workflows/attest-image.yml
+    with: { name: "${{ needs.chart.outputs.name }}", digest: "${{ needs.chart.outputs.digest }}" }
 
   # Extension VS Code : un .vsix joint à la release déjà publiée ; comme macOS, jamais bloquant.
   vscode:
@@ -289,10 +353,19 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: mkdir -p ../../dist && npm run package
+      - run: |
+          cd ../../dist
+          sha256sum neo-vscode.vsix > neo-vscode.vsix.sha256
+          node ../scripts/sbom.mjs --target vscode --name neo-vscode.vsix --out neo-vscode.vsix.cdx.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: neo-vscode
+          path: dist/neo-vscode.vsix*
+          retention-days: 14
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: gh release upload "$TAG" ../../dist/neo-vscode.vsix --clobber
+        run: gh release upload "$TAG" ../../dist/neo-vscode.vsix* --clobber
       # Pas utilisé pour le moment : sauté tant que le secret n'existe pas.
       - name: Publier sur Open VSX
         if: ${{ !contains(needs.plan.outputs.tag, '-rc.') && env.OVSX_PAT != '' }}
@@ -359,7 +432,10 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Archive macOS
-        run: scripts/package-release-macos.sh --target ${{ matrix.arch }}-apple-darwin
+        run: |
+          scripts/package-release-macos.sh --target ${{ matrix.arch }}-apple-darwin
+          cd dist
+          for f in *-macos.tar.gz; do node ../scripts/sbom.mjs --target ${{ matrix.arch }}-apple-darwin --name "$f" --out "$f.cdx.json"; done
       - uses: actions/upload-artifact@v7
         with:
           name: neo-macos-${{ matrix.arch }}
@@ -370,7 +446,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
-        run: scripts/release-attach.sh "$TAG" dist/*-macos.tar.gz dist/*-macos.tar.gz.sha256
+        run: scripts/release-attach.sh "$TAG" dist/*-macos.tar.gz dist/*-macos.tar.gz.sha256 dist/*-macos.tar.gz.cdx.json
 
   # Formule Homebrew : versions stables seulement, et seulement si le secret HOMEBREW_TAP_TOKEN (écriture sur le dépôt
   # <propriétaire>/homebrew-tap) existe. Sans lui, rien n'est fait.
