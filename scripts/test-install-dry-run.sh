@@ -126,6 +126,8 @@ for l in 'ListenStream=/run/neo/engine.sock' 'SocketUser=neo' 'SocketGroup=neo' 
 done
 # Les listes d'adresses refusées sont les mêmes que celles de l'unité MCP.
 check "unité engine : mêmes IPAddressDeny que l'unité MCP" test "$(grep '^IPAddressDeny=' "$EU")" = "$(grep '^IPAddressDeny=' "$MU")"
+# Le dossier n'existe pas sur un Ubuntu neuf : il est créé avant d'y copier le fichier.
+check "sysusers : dossier créé avant la copie" awk '/install -d .*\/etc\/sysusers\.d$/ { d = NR } /install -m 0644 .*\/etc\/sysusers\.d\/neo\.conf$/ { f = NR } END { exit !(d && f && d < f) }' <<<"$OUT"
 check "sysusers : neo-engine déclaré" grep -qE '^u +neo-engine ' "$ROOT/deploy/sysusers.d/neo.conf"
 contains "engine : unité installée" "$OUT" '/etc/systemd/system/neo-engine.service'
 check "outils : état MCP masqué à shell_exec" grep -qE '^InaccessiblePaths=.* -/var/lib/neo-mcp( |$)' "$ROOT/deploy/neo-tools.service"

@@ -1,18 +1,28 @@
 #!/usr/bin/env bash
-# Essai d'une version publiée sur un serveur Linux neuf (systemd), comme le ferait une personne : installation de la version
-# stable précédente, mise à jour, isolation, retour arrière, puis reprise d'une sauvegarde après effacement complet.
+# Essai d'une version publiée sur un serveur Linux neuf (systemd), comme le ferait une personne. Deux parcours, chacun sur sa
+# machine :
+#   fresh   installation, isolation, sauvegarde, effacement complet, réinstallation, restauration ;
+#   update  installation de la version stable précédente, mise à jour, retour arrière.
 #
-# Usage : NEO_THROWAWAY=1 WHERE="Linux x86_64" scripts/trials/linux.sh vX.Y.Z[-rc.N] vPRÉCÉDENTE
+# Usage : NEO_THROWAWAY=1 WHERE="Linux x86_64" SCENARIO=fresh|update scripts/trials/linux.sh vX.Y.Z[-rc.N] vPRÉCÉDENTE
 # Sans Tailscale : l'en-tête qu'il pose est simulé depuis la machine elle-même. Voir docs/contributing/real-conditions.md.
 set -euo pipefail
 # shellcheck source=scripts/trials/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 [ -n "$PREVIOUS" ] || die "la version stable précédente est requise"
+case ${SCENARIO:-} in fresh | update) ;; *) die "SCENARIO=fresh ou update" ;; esac
 [ ! -e /var/lib/neo ] || die "neo est déjà installé ici"
 ORIGIN=http://127.0.0.1:9119
 KEEP=/var/tmp/neo-trial # les sauvegardes, hors du dossier de données
 RELEASES=https://github.com/${GITHUB_REPOSITORY:-NikkoAKstd/neo}/releases/download
 
+# Une version publiée ne se corrige plus : ses défauts connus sont contournés ici, et DITS dans le tableau.
+known_defects() { # TAG
+    if [ "$(printf '%s\nv1.19.0\n' "${1%%-*}" | sort -V | tail -1)" = v1.19.0 ] && [ ! -d /etc/sysusers.d ]; then
+        sudo install -d -m 0755 /etc/sysusers.d
+        row skipped "Installer of $1 on a system without /etc/sysusers.d" "known to fail, fixed in the next version: folder created by hand"
+    fi
+}
 install_version() { # TAG : la commande de la documentation, avec le get.sh de cette version
     curl -fsSL "$RELEASES/$1/get.sh" | sudo env NEO_LLM_KEY=trial bash -s -- --tag "$1" -- --yes --tailscale-login trial@example.com
 }
@@ -25,8 +35,8 @@ use_fake_model() {
 talk_tool() { NEO_TOOLS_UID=$(id -u neo-tools) talk tool "$1"; }
 versions() { is_version "$1" neo; is_version "$1" neo-server; }
 update_to() { neo update --tag "$1" -- --yes; wait_server "$ORIGIN"; versions "${1#v}"; }
-first_talk() { use_fake_model; talk page; talk say before-update; }
-all_back() { talk kept before-update tool-before-update after-update; talk_tool after-restore; }
+first_talk() { use_fake_model; talk page; talk say first; }
+all_back() { talk kept first with-tools; talk_tool "again-$RANDOM"; }
 backup() { sudo neo backup --with-secrets -o "$KEEP/$1.tar.gz"; sudo neo restore "$KEEP/$1.tar.gz" --check; }
 restore() { # ARCHIVE, comme docs/recovery.md
     sudo systemctl stop neo
@@ -56,7 +66,8 @@ roll_back() { # docs/migration.md : la copie faite avant la conversion, puis l'a
 }
 purge() {
     (cd "$WORK/kit" && sudo env NEO_CONFIRM_PURGE=oui ./install.sh uninstall --purge --yes)
-    [ ! -e /var/lib/neo ] || { echo "/var/lib/neo est encore là"; return 1; }
+    case ${SCENARIO:-} in fresh | update) ;; *) die "SCENARIO=fresh ou update" ;; esac
+[ ! -e /var/lib/neo ] || { echo "/var/lib/neo est encore là"; return 1; }
     ! command -v neo || { echo "la commande neo est encore là"; return 1; }
     echo "plus rien de neo sur la machine"
 }
@@ -84,20 +95,28 @@ isolation() {
 model_start
 sudo rm -rf "$KEEP"
 sudo install -d -m 0777 "$KEEP"
-try "Install $PREVIOUS with the documented command" install_version "$PREVIOUS"
-try "Web page and conversation" first_talk
-try "Approved command, run as another user" talk_tool tool-before-update
-try "Update to $TAG with neo update" update_to "$TAG"
-try "Conversations kept after the update" talk kept before-update tool-before-update
-try "Conversation and approved command after the update" talk_tool after-update
-try "install.sh check" installer_check
-try "neo doctor" sudo neo doctor
-isolation
-try "Backup, then restore --check" backup new
-try "Roll back to $PREVIOUS" roll_back
-try "Conversations of before the update are there" talk kept before-update tool-before-update
-try "Uninstall and erase everything" purge
-try "Install $TAG on the clean machine" install_version "$TAG"
-try "Restore the backup on it" restore new
-try "Conversations and tools are back" all_back
+if [ "$SCENARIO" = fresh ]; then
+    known_defects "$TAG"
+    try "Install $TAG with the documented command" install_version "$TAG"
+    try "Programs of the right version" versions "$VERSION"
+    try "Web page and conversation" first_talk
+    try "Approved command, run as another user" talk_tool with-tools
+    try "install.sh check" installer_check
+    try "neo doctor" sudo neo doctor
+    isolation
+    try "Backup, then restore --check" backup new
+    try "Uninstall and erase everything" purge
+    try "Install again" install_version "$TAG"
+    try "Restore the backup on the clean machine" restore new
+    try "Conversations and tools are back" all_back
+else
+    known_defects "$PREVIOUS"
+    try "Install $PREVIOUS" install_version "$PREVIOUS"
+    try "Web page and conversation" first_talk
+    try "Approved command, run as another user" talk_tool with-tools
+    try "Update to $TAG with neo update" update_to "$TAG"
+    try "Conversations kept, tools work" all_back
+    try "Roll back to $PREVIOUS" roll_back
+    try "Conversations of before the update are there, tools work" all_back
+fi
 printf '\nTout est passé : %s\n' "$TRIAL_REPORT"

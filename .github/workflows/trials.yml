@@ -47,14 +47,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x86_64, os: ubuntu-latest }
-          - { arch: arm64, os: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.os }}
+        arch: [x86_64, arm64]
+        scenario: [fresh, update]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 40
     env:
-      WHERE: Linux server, ${{ matrix.arch }}
-      TRIAL_REPORT: ${{ github.workspace }}/report/linux-${{ matrix.arch }}.tsv
+      WHERE: Linux server, ${{ matrix.arch }}, ${{ matrix.scenario }}
+      SCENARIO: ${{ matrix.scenario }}
+      TRIAL_REPORT: ${{ github.workspace }}/report/linux-${{ matrix.arch }}-${{ matrix.scenario }}.tsv
       GH_TOKEN: ${{ github.token }} # get.sh interroge l'API : sans jeton, l'adresse partagée des machines est vite limitée
     steps:
       - uses: actions/checkout@v7
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: trial-linux-${{ matrix.arch }}
+          name: trial-linux-${{ matrix.arch }}-${{ matrix.scenario }}
           path: report/*.tsv
           retention-days: 14
 
@@ -136,7 +136,7 @@ jobs:
       - id: table
         run: |
           expected=()
-          [ "$PART" = macos ] || expected+=("Linux server, x86_64" "Linux server, arm64" "Kubernetes (kind), SSO variant")
+          [ "$PART" = macos ] || expected+=("Linux server, "{x86_64,arm64}", "{fresh,update} "Kubernetes (kind), SSO variant")
           [ "$PART" = linux ] || expected+=("Mac, Apple Silicon")
           TRIAL_DETAILS=1 node scripts/trials/report.mjs "$TAG" reports "${expected[@]}" >> "$GITHUB_STEP_SUMMARY"
           { echo 'table<<END_OF_TABLE'; node scripts/trials/report.mjs "$TAG" reports "${expected[@]}"; echo END_OF_TABLE; } >> "$GITHUB_OUTPUT"
