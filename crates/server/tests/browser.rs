@@ -262,15 +262,18 @@ mod real {
         let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = site.local_addr().unwrap();
         tokio::spawn(async move {
+            // Each connection on its own: a browser opens some in advance, and says nothing on them.
             while let Ok((mut c, _)) = site.accept().await {
-                let mut buf = [0u8; 4096];
-                let _ = c.read(&mut buf).await;
-                let body = "<title>Shop</title><button onclick=\"document.title='Ordered'\">Order</button>";
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = c.write_all((head + body).as_bytes()).await;
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 4096];
+                    let _ = c.read(&mut buf).await;
+                    let body = "<title>Shop</title><button onclick=\"document.title='Ordered'\">Order</button>";
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = c.write_all((head + body).as_bytes()).await;
+                });
             }
         });
         let dir = tempfile::tempdir().unwrap();

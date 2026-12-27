@@ -222,6 +222,16 @@ impl Editor {
             .collect()
     }
 
+    /// The commands offered: sent after the answer that opens the session, at a moment of its own.
+    async fn commands(&mut self) -> String {
+        loop {
+            if let Some(u) = self.updates("available_commands_update").first() {
+                return u["availableCommands"].to_string();
+            }
+            self.receive().await;
+        }
+    }
+
     fn asked(&self, method: &str) -> Vec<Value> {
         self.seen
             .iter()
@@ -419,8 +429,7 @@ async fn commands_and_settings_are_offered_and_work() {
     let bad = json!({"sessionId": sid, "configId": "model", "value": "nope"});
     assert!(e.request("session/set_config_option", bad).await.is_err());
 
-    let known = e.updates("available_commands_update");
-    let names = known[0]["availableCommands"].to_string();
+    let names = e.commands().await;
     assert!(names.contains("\"compact\"") && !names.contains("\"quit\""));
     // A command of neo answers by itself.
     e.say(&sid, "/title Hello").await.unwrap();
@@ -517,8 +526,7 @@ async fn an_editor_that_takes_questions_gets_them_and_others_only_single_choices
     assert_eq!(e.updates("tool_call")[0]["title"], "Ask: Which ones?");
     assert!(e.fake.requests()[1].to_string().contains("a, b"));
     // Without the tools of the daemon, there is no Matrix mode to offer.
-    let known = e.updates("available_commands_update");
-    assert!(!known[0]["availableCommands"].to_string().contains("matrix"));
+    assert!(!e.commands().await.contains("matrix"));
 
     let mut e = editor(script(), all_caps(), |_| ()).await;
     let sid = e.open().await;

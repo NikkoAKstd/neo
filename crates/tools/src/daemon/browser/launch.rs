@@ -117,7 +117,11 @@ pub(in crate::daemon) fn quiet_arguments(profile: &Path) -> Vec<String> {
         "--disable-sync",
         "--disable-features=Translate,MediaRouter,OptimizationHints,InterestFeedContentSuggestions,\
          AutofillServerCommunication,CertificateTransparencyComponentUpdater,PasswordLeakDetection,\
-         OptimizationGuideModelDownloading,OnDeviceModel,SafeBrowsingRealTimeUrlLookupEnabled",
+         OptimizationGuideModelDownloading,OnDeviceModel,SafeBrowsingRealTimeUrlLookupEnabled,\
+         NetworkTimeServiceQuerying,AimEnabled",
+        // Google Chrome (not Chromium) asks this address for the accounts of the profile at every start.
+        // It refuses to open that port: nothing leaves. The pages of accounts.google.com are unaffected.
+        "--gaia-url=http://127.0.0.1:1",
         "--metrics-recording-only",
         "--mute-audio",
         "--password-store=basic",
