@@ -34,7 +34,7 @@ Clients of the WebSocket API use `trace.list {session_id}` and `trace.get {sessi
 | `chat <model>` | tokens (and those read from cache), cost, retries, fallback model |
 | `tool <name>` | read-only or not; `via` for a call made by a script |
 | `approval <name>` | the decision; its duration is the wait for you |
-| `rate limit wait` | the attempt |
+| `wait before a retry` | the attempt |
 | `subagent <n>` | model, tokens, cost, outcome, whether it was run again on the parent's model |
 | `output schema` | whether a structured answer fitted its schema |
 | `compaction` | a summary of the context |

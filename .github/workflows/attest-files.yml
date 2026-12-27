@@ -1,0 +1,82 @@
+name: Attest release files
+
+# Signe les fichiers d'une release et les vérifie aussitôt. Appelé par release.yml, une fois par plateforme.
+#
+# Un workflow à part, et non une étape des jobs qui compilent : le droit de signer (`id-token`, `attestations`) n'est donné
+# qu'ici, où aucun code du dépôt ni d'une dépendance ne s'exécute. La signature nomme ce fichier, attest-files.yml : c'est
+# lui que l'on exige en vérifiant (docs/contributing/supply-chain.md) ; le renommer change la commande de vérification.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      artifact:
+        description: "L'artefact de cette exécution qui porte les fichiers publiés"
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # joindre les signatures à la release
+      id-token: write # l'identité de signature, éphémère : aucune clé n'est gardée
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+          path: files
+      # On signe ce que les gens téléchargent, pas une copie : chaque fichier publié est comparé à celui qui a été construit.
+      - name: Les fichiers publiés sont ceux qui ont été construits
+        id: files
+        run: |
+          set -euo pipefail
+          mkdir published
+          for f in files/*; do
+            n=${f##*/}
+            gh release download "$TAG" -D published -p "$n"
+            cmp "$f" "published/$n"
+          done
+          cd published
+          for s in *.sha256; do sha256sum -c "$s"; done
+          sbom=$(ls ./*.cdx.json) # un seul par artefact : sinon l'étape échoue plus bas
+          subject=${sbom%.cdx.json}
+          [ -f "$subject" ] || { echo "::error::$sbom ne décrit aucun fichier publié"; exit 1; }
+          { echo "sbom=published/${sbom#./}"; echo "subject=published/${subject#./}"; } >> "$GITHUB_OUTPUT"
+      - name: Provenance
+        id: provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: published/*
+      - name: Nomenclature
+        id: sbom
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ steps.files.outputs.subject }}
+          sbom-path: ${{ steps.files.outputs.sbom }}
+      # Les signatures voyagent avec la release : la vérification marche aussi sans l'API de GitHub (`--bundle`).
+      - name: Vérifier, puis joindre les signatures
+        env:
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM: ${{ steps.sbom.outputs.bundle-path }}
+          SUBJECT: ${{ steps.files.outputs.subject }}
+        run: |
+          set -euo pipefail
+          bundle=${SUBJECT##*/}.sigstore.jsonl
+          cat "$PROVENANCE" "$SBOM" > "$bundle"
+          verify() { gh attestation verify "$@" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/attest-files.yml" --source-digest "$GITHUB_SHA"; }
+          for f in published/*; do verify "$f" --bundle "$bundle"; done
+          verify "$SUBJECT" --bundle "$bundle" --predicate-type https://cyclonedx.org/bom
+          # Un fichier changé d'un octet doit être refusé, sinon la vérification ne prouve rien.
+          cp "$SUBJECT" changed && printf x >> changed
+          if verify changed --bundle "$bundle"; then echo "::error::un fichier modifié passe la vérification"; exit 1; fi
+          gh release upload "$TAG" "$bundle" --clobber

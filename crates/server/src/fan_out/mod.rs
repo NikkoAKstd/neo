@@ -284,6 +284,31 @@ impl FanOutService {
         self.runs().iter().any(|r| r.parent == parent && !r.over())
     }
 
+    /// The sessions that have a run at work.
+    pub fn parents_at_work(&self) -> Vec<String> {
+        self.runs()
+            .iter()
+            .filter(|r| !r.over())
+            .map(|r| r.parent.clone())
+            .collect()
+    }
+
+    /// Pauses every run of a session, saying why.
+    pub fn hold(self: &Arc<Self>, parent: &str, why: &str) {
+        let runs: Vec<Arc<Run>> = self
+            .runs()
+            .iter()
+            .filter(|r| r.parent == parent && !r.over())
+            .cloned()
+            .collect();
+        for r in runs {
+            r.state().held = Some(why.to_owned());
+            r.paused.send_replace(true);
+            self.publish(&r);
+            self.save_soon(r);
+        }
+    }
+
     /// Stops a run: the agents at work end, the others never start, what is done is delivered.
     pub fn stop(self: &Arc<Self>, parent: &str, id: &str) -> bool {
         match self.find(parent, id).filter(|r| !r.over()) {

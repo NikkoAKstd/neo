@@ -103,7 +103,7 @@ async fn a_late_refusal_of_a_send_is_not_the_failure_of_a_new_start() {
     let (client, mut fake, _dir) = setup().await;
     let env = BTreeMap::new();
     let first = {
-        let start = client.start("files", "/bin/cat", &[], &env, limits());
+        let start = client.start("files", "/bin/cat", &[], &env, limits(), true);
         let serve = async {
             let seq = fake.start_seq("files").await;
             fake.send(Response::McpStarted {
@@ -130,7 +130,7 @@ async fn a_late_refusal_of_a_send_is_not_the_failure_of_a_new_start() {
     // A restart; the daemon's late `mcp_unknown` for the send arrives
     // before the answer to the start, and so does a start refusal that is
     // not for this start (another seq).
-    let start = client.start("files", "/bin/cat", &[], &env, limits());
+    let start = client.start("files", "/bin/cat", &[], &env, limits(), true);
     let serve = async {
         let seq = fake.start_seq("files").await;
         fake.send(Response::McpError {
@@ -162,7 +162,7 @@ async fn a_late_refusal_of_a_send_is_not_the_failure_of_a_new_start() {
 async fn a_start_refusal_is_matched_by_its_seq() {
     let (client, mut fake, _dir) = setup().await;
     let env = BTreeMap::new();
-    let start = client.start("a", "/bin/cat", &[], &env, limits());
+    let start = client.start("a", "/bin/cat", &[], &env, limits(), true);
     let serve = async {
         let seq = fake.start_seq("a").await;
         fake.send(Response::McpError {
@@ -176,7 +176,7 @@ async fn a_start_refusal_is_matched_by_its_seq() {
     let (r, ()) = tokio::join!(start, serve);
     assert_eq!(r.err().as_deref(), Some("mcp_limit"));
     // The name is free again at once.
-    let start = client.start("a", "/bin/cat", &[], &env, limits());
+    let start = client.start("a", "/bin/cat", &[], &env, limits(), true);
     let serve = async {
         let seq = fake.start_seq("a").await;
         fake.send(Response::McpStarted {
@@ -193,7 +193,7 @@ async fn a_start_answered_after_its_timeout_is_stopped_and_frees_the_name() {
     let (client, mut fake, _dir) = setup().await;
     let env = BTreeMap::new();
     // No answer within the 2 s of `caps()`.
-    let start = client.start("slow", "/bin/cat", &[], &env, limits());
+    let start = client.start("slow", "/bin/cat", &[], &env, limits(), true);
     let serve = async { fake.start_seq("slow").await };
     let (r, seq) = tokio::join!(start, serve);
     assert_eq!(r.err().as_deref(), Some("timeout"));
@@ -208,7 +208,7 @@ async fn a_start_answered_after_its_timeout_is_stopped_and_frees_the_name() {
     .await;
     // (the client reads it in the background)
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let start = client.start("slow", "/bin/cat", &[], &env, limits());
+    let start = client.start("slow", "/bin/cat", &[], &env, limits(), true);
     let serve = async {
         let seq = fake.start_seq("slow").await;
         fake.send(Response::McpStarted {

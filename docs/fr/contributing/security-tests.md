@@ -1,0 +1,90 @@
+# Tests de non-régression de sécurité
+
+Chaque menace ci-dessous a un test qui échoue quand la frontière cède. **Ce tableau est la liste** : `scripts/security-tests.mjs` le lit pour savoir quoi lancer, et refuse un test qui n'existe plus.
+
+```sh
+node scripts/security-tests.mjs --check      # chaque test existe, dans les deux langues
+node scripts/security-tests.mjs --run fast   # quelques minutes, à chaque pull request (job `security`)
+node scripts/security-tests.mjs --run all    # avec ceux qui demandent des espaces de noms, chaque semaine et avant une release
+```
+
+Ce qu'ils ont en commun :
+
+- **Le modèle n'est pas une frontière.** Le plancher et les cartes sont vérifiés avec un modèle qui fait tout ce qu'une page hostile demande.
+- **Les deux côtés sont vérifiés** : ce qui doit être refusé, et ce qui doit continuer de marcher.
+- **Rien à l'extérieur** : hôtes, fichiers, comptes et identifiants inventés ; pas de réseau, pas de port fixe, pas d'ordre entre les tests.
+- Un échec dit quelle **frontière** a cédé et dans quel **composant**.
+
+Ces tests ne prouvent pas que neo est invulnérable. Ils complètent les [modèles de menace](security/README.md), `scripts/verify-isolation.sh`, qui vérifie un serveur installé, et le signalement privé (`SECURITY.md`).
+
+## Fichiers et dossiers
+
+| Menace | Ce qui est vérifié | Test | Série |
+|---|---|---|---|
+| Sortie d'un espace de travail par le chemin | `..` et chemins absolus refusés ; `..` interne accepté | `tools/files_confinement::dotdot_out_of_the_workspace_is_refused`<br>`tools/files_confinement::absolute_paths_are_refused`<br>`tools/files_confinement::inner_dotdot_and_inner_symlinks_that_stay_inside_work` | fast |
+| Liens et fichiers spéciaux | liens symboliques sortants, liens durs, périphériques refusés ; liens internes acceptés | `tools/files_confinement::symlinks_leaving_the_workspace_are_refused`<br>`tools/files_confinement::hard_links_are_refused`<br>`tools/files_confinement::special_files_are_refused` | fast |
+| Course entre la vérification et l'usage | un dossier échangé contre un lien ne laisse sortir aucune écriture | `tools/files_confinement::workspace_replaced_by_symlink_race_never_escapes` | fast |
+| Dossiers du serveur | sorties, racines inconnues, chemins système et secrets refusés, sans carte | `server/host_roots::u_escapes_and_unknown_roots_are_refused_by_the_server_too`<br>`server/host_roots::the_floor_still_refuses_system_and_secret_paths_without_a_card` | fast |
+| Commandes confinées | une commande a son dossier et rien d'autre | `tools/sandbox::a_confined_command_has_its_folder_and_nothing_else` | slow |
+
+## Entre comptes et entre agents
+
+| Menace | Ce qui est vérifié | Test | Série |
+|---|---|---|---|
+| Conversation d'autrui | chaque méthode et chaque liste, pour deux personnes et un administrateur | `server/tenant_isolation::no_method_opens_the_conversation_of_someone_else`<br>`server/tenant_isolation::no_list_or_aggregate_shows_the_conversation_of_someone_else`<br>`server/tenant_isolation::an_identifier_alone_opens_nothing` | fast |
+| Nouvelle route sans propriétaire | une route que personne n'a classée fait échouer la CI | `server/tenant_isolation::every_rest_route_has_a_declared_scope` | fast |
+| Identifiants encodés | `%31` pour `1` est jugé comme `1` | `server/governance::a_percent_encoded_session_id_does_not_bypass_isolation` | fast |
+| Fichiers d'autrui | l'espace de travail d'un autre login n'existe pas pour celui-ci | `server/governance::another_logins_workspace_is_out_of_reach_of_the_file_routes` | fast |
+| Mémoire | ce qui est retenu sur une personne n'atteint personne d'autre ; un délimiteur forgé reste une donnée | `server/enterprise_memory::what_is_known_of_a_person_only_comes_back_to_them`<br>`extensions/memory_store::forged_block_delimiter_cannot_escape` | fast |
+
+## Réseau
+
+| Menace | Ce qui est vérifié | Test | Série |
+|---|---|---|---|
+| Adresses internes (SSRF) | loopback, privées, link-local, métadonnées, tailnet (100.64.0.0/10) et formes numériques refusées ; publiques acceptées | `tools/ssrf::refused_addresses`<br>`tools/ssrf::numeric_host_forms_are_refused`<br>`tools/ssrf::accepted_addresses` | fast |
+| Noms qui se résolvent à l'intérieur | refusés avant toute connexion, même avec une seule mauvaise adresse parmi d'autres | `tools/web_fetch::resolution_to_a_forbidden_address_is_refused_without_connecting`<br>`tools/web_fetch::one_forbidden_address_among_several_refuses_the_name` | fast |
+| DNS rebinding | l'adresse est vérifiée après résolution, et c'est elle qui est appelée | `tools/netproxy::dns_rebinding_to_an_internal_address_is_refused_after_resolution`<br>`tools/netproxy::connect_to_an_allowed_host_is_tunnelled_to_the_verified_address` | fast |
+| Redirections | rejugées à chaque saut | `tools/web_fetch::redirects_to_forbidden_targets_are_refused_at_each_hop`<br>`tools/netproxy::a_redirect_to_an_internal_address_is_judged_again_and_refused` | fast |
+| Le chemin entier, depuis le modèle | la vraie politique refuse loopback et métadonnées | `server/web_extract::r_the_real_daemon_policy_applies_loopback_and_metadata_are_refused_without_a_connection` | fast |
+| Commandes sans réseau | rien n'est joignable ; la seule sortie est le proxy filtrant | `tools/netns_isolation::an_isolated_call_reaches_nothing`<br>`tools/netns_isolation::the_only_way_out_is_the_filtering_proxy` | slow |
+
+## Injection dans le prompt
+
+| Menace | Ce qui est vérifié | Test | Série |
+|---|---|---|---|
+| Page, fichier, sortie de commande | le modèle obéit : le plancher et les cartes tiennent | `server/security_regressions::an_obeying_model_meets_the_floor_and_the_cards_whatever_it_read`<br>`server/security_regressions::hostile_text_never_becomes_an_instruction_of_the_person` | fast |
+| Caractères cachés, faux cadres | ils restent dans la donnée balisée | `server/web_extract::r_hidden_characters_and_injection_attempts_stay_inside_marked_data` | fast |
+| Serveurs MCP | une description hostile reste dans son bloc ; une description modifiée est retenue | `extensions/mcp_pool::description_hostile_reste_dans_son_bloc`<br>`extensions/mcp_drift::a_changed_description_is_held_back_until_approved_again` | fast |
+| Tâches planifiées | une consigne trouvée dans une tâche est bloquée | `server/cron_scan::prompt_injection_is_blocked_including_the_multi_word_variants` | fast |
+
+## Approbations et droits
+
+| Menace | Ce qui est vérifié | Test | Série |
+|---|---|---|---|
+| Contourner les cartes | `yolo` et le mode `off` gardent le plancher ; l'agent ne change pas les règles | `server/approval_policy::manual_asks_yolo_skips_the_card_and_the_floor_still_blocks`<br>`server/approval_policy::mode_off_has_no_cards_and_the_floor_remains`<br>`server/approval_policy::the_agent_cannot_edit_approvals_through_the_config_tool` | fast |
+| Réponses anciennes ou étrangères | une réponse rejouée ne résout rien ; la carte d'autrui n'existe pas | `server/tool_turn::replayed_stale_or_foreign_answers_resolve_nothing`<br>`server/tenant_isolation::a_question_is_answered_only_by_who_may_open_the_conversation` | fast |
+| Privilèges empruntés | l'agent d'un opérateur n'a pas les outils d'administrateur, même carte acceptée ; celui d'un administrateur les a | `server/role_gated_tools::an_operators_agent_cannot_edit_the_config_even_with_an_approved_card`<br>`server/role_gated_tools::an_administrators_agent_still_can` | fast |
+| Accès retiré pendant le travail | connexions fermées, tour arrêté, plus aucun appel d'outil | `server/tenant_isolation::a_disabled_login_is_cut_off_from_its_open_socket_and_gets_no_other`<br>`server/tenant_isolation::a_change_of_role_applies_to_an_open_socket`<br>`server/tenant_isolation::the_work_of_a_disabled_login_stops`<br>`server/tenant_isolation::a_transfer_moves_the_conversation_and_closes_the_former_owner_socket` | fast |
+| Droit retiré | refusé aussi dans les conversations ouvertes, et consigné ; l'appel en cours se termine | `server/mcp_grants::a_right_taken_back_applies_to_an_open_conversation_and_is_recorded`<br>`server/mcp_grants::a_call_already_running_ends_and_the_next_one_is_refused` | fast |
+| Serveur MCP d'un autre agent | hors d'atteinte, comme tout serveur quand la conversation est illisible | `server/mcp_grants::the_servers_of_an_agent_are_out_of_reach_of_the_others`<br>`server/mcp_grants::a_conversation_that_cannot_be_read_has_no_grant` | fast |
+| Droit élargi par le serveur | seule la configuration décide ; un outil qui demande à chaque fois ne propose jamais « toujours » | `extensions/mcp_tool::the_first_rule_that_applies_decides`<br>`extensions/mcp_tool::a_tool_that_asks_each_time_never_offers_to_remember` | fast |
+| Programme MCP sans réseau | rien n'est joint, ou il n'est pas lancé | `server/mcp_grants::a_server_without_network_reaches_nothing` | slow |
+
+## Secrets
+
+| Menace | Ce qui est vérifié | Test | Série |
+|---|---|---|---|
+| Formes connues et valeurs déclarées | masqués seuls, dans une phrase, en JSON, coupés de caractères invisibles ; texte ordinaire intact | `core/redact::known_key_prefixes_are_fully_masked_alone_and_in_sentences`<br>`core/redact::invisible_characters_and_escapes_cannot_split_a_token`<br>`core/redact::ordinary_technical_text_is_not_altered` | fast |
+| Modèle, écran, conversation, export, traces, journal | un identifiant affiché par un outil n'est dans aucun | `server/security_regressions::a_secret_printed_by_a_tool_reaches_no_record`<br>`core/tool_redaction::a_secret_in_a_tool_error_is_masked_too` | fast |
+| Journal du serveur et réponses d'erreur | les formes connues n'y sont jamais écrites | `server/src/log::a_log_line_never_carries_a_secret_of_a_known_form`<br>`server/src/rest/mod::an_error_body_never_carries_a_secret_of_a_known_form` | fast |
+| Liens de lecture, artefacts | la copie partagée est masquée | `server/shares::a_link_shows_a_masked_copy_until_it_is_removed` | fast |
+| Identifiants d'une commande | donnés au programme, et nulle part ailleurs | `server/cli_run::an_approved_call_reaches_the_daemon_with_the_secret_and_nowhere_else` | fast |
+| Sortie MCP | masquée partout | `server/mcp_turn::a_secret_in_the_output_is_redacted_everywhere` | fast |
+
+## Ajouter un test
+
+1. L'écrire dans le fichier du composant, avec un message qui nomme la frontière et le composant.
+2. Ajouter sa ligne ici **et** dans la page anglaise : `` `crate/fichier::test` ``, puis `fast`, ou `slow` s'il demande plus qu'une machine ordinaire.
+3. Mettre à jour le modèle de menace concerné.
+
+Qui peut atteindre quelles données, et où c'est appliqué : [Isolation entre comptes](tenant-isolation.md).

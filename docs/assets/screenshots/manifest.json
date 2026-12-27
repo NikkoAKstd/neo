@@ -743,6 +743,13 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/settings-mcp-grants": {
+      "file": "web/settings-mcp-grants.png",
+      "title": "Réglages : les droits d'un serveur MCP, chacun avec la clé qui en décide, et la règle d'approbation de chaque outil",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
     "web/settings-mcp-oauth": {
       "file": "web/settings-mcp-oauth.png",
       "title": "Réglages : un serveur MCP qui demande une autorisation (OAuth) a son bouton « Autoriser » ; la page du fournisseur s'ouvre dans un onglet et l'écran attend le retour",

@@ -46,18 +46,19 @@ pub struct ConnState {
     /// The profile the connection's ticket named: requests that name none are for it.
     default_profile: std::sync::OnceLock<String>,
     /// The role of the login (`auth.readers`, `auth.operators`); administrator when never set.
-    role: std::sync::OnceLock<neo_store::config::Role>,
+    /// Refreshed at every message ([`Guard::admit`]): a role is not a property of the socket.
+    role: Mutex<Option<neo_store::config::Role>>,
 }
 
 impl ConnState {
     pub fn set_role(&self, role: neo_store::config::Role) {
-        let _ = self.role.set(role);
+        *self.role.lock().unwrap_or_else(|p| p.into_inner()) = Some(role);
     }
 
     pub fn role(&self) -> neo_store::config::Role {
         self.role
-            .get()
-            .copied()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
             .unwrap_or(neo_store::config::Role::Admin)
     }
 
@@ -346,6 +347,9 @@ impl Ctx {
 /// (audit log).
 #[async_trait::async_trait]
 pub trait Guard: Send + Sync {
+    /// May this login still talk to the server? Asked before anything else, for every message: the ticket only
+    /// proved it when the socket opened. Refreshes the role the message is judged with.
+    async fn admit(&self, ctx: &Ctx, method: &str) -> Result<(), RpcError>;
     /// `false`: the method is refused (`your role does not allow this`).
     async fn allow(&self, ctx: &Ctx, method: &str, params: &Value) -> bool;
     /// Called once the method ran (or was refused).
@@ -369,6 +373,13 @@ impl Dispatcher {
         self.handlers.insert(method.to_owned(), h);
     }
 
+    /// The names of the methods, sorted.
+    pub fn methods(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.handlers.keys().cloned().collect();
+        names.sort();
+        names
+    }
+
     /// Sets the check run around every method (see [`Guard`]).
     pub fn set_guard(&mut self, g: Arc<dyn Guard>) {
         self.guard = Some(g);
@@ -385,8 +396,14 @@ impl Dispatcher {
             mut params,
         } = req;
         bind_profile(&ctx, &method, &mut params);
-        let role = ctx.state.role();
         let guard = self.guard.clone();
+        if let Some(g) = &guard {
+            if let Err(e) = g.admit(&ctx, &method).await {
+                log_failure(&method, e.code);
+                return id.map(|id| response_err(Some(id), e));
+            }
+        }
+        let role = ctx.state.role();
         let allowed = match (&guard, self.handlers.contains_key(&method)) {
             (Some(g), true) if crate::roles::ws_allowed(role, &method) => {
                 g.allow(&ctx, &method, &params).await

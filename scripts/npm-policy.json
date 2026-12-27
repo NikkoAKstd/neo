@@ -1,0 +1,19 @@
+{
+  "//": "Règles et exceptions des paquets npm livrés (web, extension VS Code), vérifiées par scripts/check-npm.mjs. Celles des crates sont dans deny.toml. Mode d'emploi : docs/contributing/supply-chain.md.",
+  "licenses": ["MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Zlib", "Unicode-3.0", "BlueOak-1.0.0"],
+  "licenseExceptions": [
+    {
+      "package": "@img/sharp-*",
+      "license": "LGPL-3.0-or-later",
+      "reason": "libvips, le redimensionneur d'images facultatif de Next.js : il ne sert qu'au serveur de Next, l'interface de neo est un export statique et ne le contient pas.",
+      "until": "2027-12-31"
+    },
+    {
+      "package": "caniuse-lite",
+      "license": "CC-BY-4.0",
+      "reason": "Une table de données lue à la compilation par Next.js ; rien n'en est livré.",
+      "until": "2027-12-31"
+    }
+  ],
+  "advisories": []
+}

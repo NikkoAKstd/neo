@@ -285,10 +285,10 @@ pub enum ErrorClass {
     Other,
 }
 
-/// The provider's reason for refusing a request, as [`provider_detail`] cleaned it. Two errors that differ
-/// only by it are equal: the class and the status decide what happens, this only explains.
+/// What the provider said when it refused a request: its reason, as [`provider_detail`] cleaned it, and in how
+/// many seconds to come back ([`LlmError::retry_after`]). Two errors that differ only by it are equal.
 #[derive(Debug, Clone, Default)]
-pub struct ProviderDetail(pub Option<String>);
+pub struct ProviderDetail(pub Option<String>, pub Option<u32>);
 
 impl PartialEq for ProviderDetail {
     fn eq(&self, _: &Self) -> bool {
@@ -422,6 +422,15 @@ pub enum LlmError {
 }
 
 impl LlmError {
+    /// In how many seconds the provider asked to come back, when it did.
+    pub fn retry_after(&self) -> Option<u32> {
+        match self {
+            LlmError::Throttled { retry_after_s } => Some(*retry_after_s),
+            LlmError::Status { detail, .. } => detail.1,
+            _ => None,
+        }
+    }
+
     /// A failure that may well not happen again: a network cut, a timeout, a rate limit, a server
     /// error, a stream cut short. A rejected key, an oversized context or a refused model will fail
     /// the same way every time.
@@ -1049,7 +1058,7 @@ impl LlmClient {
         };
         let status = resp.status();
         if !status.is_success() {
-            let retry_after = retry_after_s(resp.headers());
+            let retry_after = retry_after_s(resp.headers(), std::time::SystemTime::now());
             let body = read_capped(resp.bytes_stream(), idle).await;
             if let (429, Some(retry_after_s)) = (status.as_u16(), retry_after) {
                 return Err(LlmError::Throttled { retry_after_s });
@@ -1057,7 +1066,7 @@ impl LlmClient {
             return Err(LlmError::Status {
                 code: status.as_u16(),
                 class: classify(status.as_u16(), &body),
-                detail: ProviderDetail(provider_detail(&body)),
+                detail: ProviderDetail(provider_detail(&body), retry_after),
             });
         }
         let state = State {
@@ -1208,11 +1217,7 @@ fn parse_event(
 ) -> Result<bool, LlmError> {
     let v: Value = serde_json::from_str(data).map_err(|e| LlmError::Decode(e.to_string()))?;
     if let Some(err) = v.get("error") {
-        let msg = err
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown");
-        return Err(LlmError::Decode(format!("provider error: {msg}")));
+        return Err(wire::provider_error(err));
     }
     let mut finished = false;
     if let Some(choice) = v.get("choices").and_then(|c| c.get(0)) {
@@ -1329,18 +1334,70 @@ async fn read_capped(
     out
 }
 
-/// The `Retry-After` of a response in whole seconds (rounded up, at most a day); an HTTP date or
-/// anything else that is not a number of seconds is ignored.
-fn retry_after_s(h: &reqwest::header::HeaderMap) -> Option<u32> {
-    let v = h.get(reqwest::header::RETRY_AFTER)?.to_str().ok()?.trim();
-    let secs: f64 = v
-        .parse()
-        .ok()
-        .filter(|s: &f64| s.is_finite() && *s >= 0.0)?;
-    Some(secs.ceil().min(86_400.0) as u32)
+/// When the provider says to come back, in whole seconds (rounded up, at most a day): `Retry-After` (seconds
+/// or an HTTP date), `retry-after-ms`, else the reset of the limit that ran out: `x-ratelimit-reset-requests`
+/// and `-tokens` (OpenAI: `6m0s`), `x-ratelimit-reset` (OpenRouter: a Unix time). What cannot be read is
+/// ignored.
+fn retry_after_s(h: &reqwest::header::HeaderMap, now: std::time::SystemTime) -> Option<u32> {
+    let get = |name: &str| h.get(name).and_then(|v| v.to_str().ok()).map(str::trim);
+    let number = |v: &str| v.parse::<f64>().ok().filter(|s| s.is_finite() && *s >= 0.0);
+    let whole = |secs: f64| secs.ceil().min(86_400.0) as u32;
+    let until = |t: std::time::SystemTime| {
+        t.duration_since(now)
+            .map_or(0.0, |d: Duration| d.as_secs_f64())
+    };
+    if let Some(ms) = get("retry-after-ms").and_then(number) {
+        return Some(whole(ms / 1000.0));
+    }
+    if let Some(v) = get("retry-after") {
+        let secs = number(v).or_else(|| httpdate::parse_http_date(v).ok().map(until));
+        if let Some(s) = secs {
+            return Some(whole(s));
+        }
+    }
+    let spent = ["requests", "tokens"]
+        .into_iter()
+        .filter(|k| get(&format!("x-ratelimit-remaining-{k}")).and_then(number) == Some(0.0))
+        .filter_map(|k| get(&format!("x-ratelimit-reset-{k}")).and_then(go_duration))
+        .reduce(f64::max);
+    if let Some(s) = spent {
+        return Some(whole(s));
+    }
+    if get("x-ratelimit-remaining").and_then(number) == Some(0.0) {
+        // A Unix time, in seconds or in milliseconds.
+        let at = get("x-ratelimit-reset")
+            .and_then(number)
+            .filter(|t| *t > 1e9)?;
+        let at = if at > 1e11 { at / 1000.0 } else { at };
+        let at = std::time::UNIX_EPOCH.checked_add(Duration::try_from_secs_f64(at).ok()?)?;
+        return Some(whole(until(at)));
+    }
+    None
 }
 
-fn classify(code: u16, body: &[u8]) -> ErrorClass {
+/// `1s`, `6m0s`, `20ms`, `1h2m3.5s`, in seconds.
+fn go_duration(v: &str) -> Option<f64> {
+    let (mut total, mut rest) = (0.0, v);
+    while !rest.is_empty() {
+        let digits = rest.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+        let n: f64 = rest[..digits].parse().ok()?;
+        rest = &rest[digits..];
+        let end = rest
+            .find(|c: char| c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        total += n * match &rest[..end] {
+            "h" => 3600.0,
+            "m" => 60.0,
+            "s" => 1.0,
+            "ms" => 0.001,
+            _ => return None,
+        };
+        rest = &rest[end..];
+    }
+    (!v.is_empty()).then_some(total)
+}
+
+pub(crate) fn classify(code: u16, body: &[u8]) -> ErrorClass {
     match code {
         429 => ErrorClass::RateLimited,
         500..=599 => ErrorClass::Server,
@@ -1400,24 +1457,6 @@ mod detail_tests {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn retry_after_is_read_in_seconds() {
-        let h = |v: &str| {
-            let mut m = reqwest::header::HeaderMap::new();
-            m.insert(reqwest::header::RETRY_AFTER, v.parse().unwrap());
-            super::retry_after_s(&m)
-        };
-        assert_eq!(h("12"), Some(12));
-        assert_eq!(h(" 1.2 "), Some(2));
-        assert_eq!(h("999999"), Some(86_400));
-        assert_eq!(h("Wed, 21 Oct 2026 07:28:00 GMT"), None);
-        assert_eq!(h("-3"), None);
-        assert_eq!(
-            super::retry_after_s(&reqwest::header::HeaderMap::new()),
-            None
-        );
-    }
-
     use super::*;
 
     fn ev(tool_calls: Value) -> String {
@@ -1699,5 +1738,78 @@ mod role_tag_tests {
             }
             assert!(raw.contains("&lt;tool&gt;"), "{raw}");
         }
+    }
+}
+
+#[cfg(test)]
+mod retry_after_tests {
+    use super::*;
+
+    fn after(headers: &[(&str, &str)]) -> Option<u32> {
+        let mut h = reqwest::header::HeaderMap::new();
+        for (k, v) in headers {
+            h.insert(
+                reqwest::header::HeaderName::from_bytes(k.as_bytes()).unwrap(),
+                v.parse().unwrap(),
+            );
+        }
+        // Sun, 06 Nov 1994 08:49:37 GMT
+        retry_after_s(&h, std::time::UNIX_EPOCH + Duration::from_secs(784_111_777))
+    }
+
+    #[test]
+    fn every_way_a_provider_says_when_to_come_back_is_read() {
+        assert_eq!(after(&[]), None);
+        assert_eq!(after(&[("retry-after", "7")]), Some(7));
+        assert_eq!(after(&[("retry-after", "1.2")]), Some(2));
+        assert_eq!(
+            after(&[("retry-after", "Sun, 06 Nov 1994 08:50:07 GMT")]),
+            Some(30)
+        );
+        // A date gone by: now.
+        assert_eq!(
+            after(&[("retry-after", "Sun, 06 Nov 1994 08:00:00 GMT")]),
+            Some(0)
+        );
+        assert_eq!(
+            after(&[("retry-after-ms", "1500"), ("retry-after", "60")]),
+            Some(2)
+        );
+        assert_eq!(
+            after(&[
+                ("x-ratelimit-remaining-requests", "0"),
+                ("x-ratelimit-reset-requests", "6m0s"),
+                ("x-ratelimit-remaining-tokens", "12"),
+                ("x-ratelimit-reset-tokens", "2h"),
+            ]),
+            Some(360)
+        );
+        for at in ["784111797", "784111797000"] {
+            // Too old to be a time today: ignored, like any number that is not one.
+            assert_eq!(
+                after(&[("x-ratelimit-remaining", "0"), ("x-ratelimit-reset", at)]),
+                (at.len() > 9).then_some(20)
+            );
+        }
+        assert_eq!(after(&[("retry-after", "999999999")]), Some(86_400));
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_ignored() {
+        for h in [
+            ("retry-after", "soon"),
+            ("retry-after", "-3"),
+            ("retry-after", "NaN"),
+            ("retry-after-ms", "x"),
+            ("x-ratelimit-reset-requests", "1s"),
+            ("x-ratelimit-reset", "1741305600000"),
+        ] {
+            assert_eq!(after(&[h]), None, "{h:?}");
+        }
+        for bad in ["", "5", "s", "1y", "1.2.3s"] {
+            assert_eq!(go_duration(bad), None, "{bad}");
+        }
+        assert_eq!(go_duration("1h2m3.5s"), Some(3723.5));
+        assert_eq!(go_duration("20ms"), Some(0.02));
     }
 }

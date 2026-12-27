@@ -349,6 +349,7 @@ impl McpDaemonClient {
         args: &[String],
         env: &BTreeMap<String, String>,
         limits: McpLimits,
+        network: bool,
     ) -> Result<McpStdioHandle, String> {
         let (stx, srx) = oneshot::channel();
         let (mtx, mrx) = mpsc::channel(self.caps.inbox.max(1));
@@ -385,6 +386,7 @@ impl McpDaemonClient {
             args: args.to_vec(),
             env: env.clone(),
             limits,
+            network,
         };
         if let Err(e) = self.inner.send(&req) {
             lock(&self.inner.state).servers.remove(server);

@@ -48,7 +48,7 @@ impl Manual {
                 "this server runs from a Docker image: update the image and recreate the container"
             }
             Self::DockerSandbox => {
-                "this server runs in a Docker sandbox: rebuild the kit on the host and recreate the sandbox \
+                "this server runs in a Docker sandbox: recreate it on the host from the latest published kit \
                  (docs/installation/docker-sandboxes.md)"
             }
             Self::Homebrew => "neo was installed with Homebrew: run `brew upgrade neo`",

@@ -504,7 +504,7 @@ mod mcp {
         let mut also = Vec::new();
         for a in run.also {
             match client
-                .start(&a.server, &a.command, &a.args, &a.env, a.limits)
+                .start(&a.server, &a.command, &a.args, &a.env, a.limits, true)
                 .await
             {
                 Ok(h) => {
@@ -519,7 +519,7 @@ mod mcp {
         }
         let s = run.start;
         let h = match client
-            .start(&s.server, &s.command, &s.args, &s.env, s.limits)
+            .start(&s.server, &s.command, &s.args, &s.env, s.limits, true)
             .await
         {
             Ok(h) => h,

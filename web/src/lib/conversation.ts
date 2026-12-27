@@ -254,6 +254,22 @@ export function providerErrorText(raw: string): string {
  * Applique un événement du serveur à la session vivante. Ceux des autres sessions sont ignorés, y compris quand aucune
  * n'est ouverte : un tour qui tourne ailleurs ne doit rien écrire dans l'écran d'une nouvelle conversation.
  */
+/** Pourquoi un appel est retenté (`status.update`, `reason`) ; {0} : les secondes, {1}/{2} : l'essai. */
+function retryText(reason: string): string {
+  switch (reason) {
+    case "server_error":
+      return "Erreur du fournisseur : nouvelle tentative dans {0} s ({1}/{2})…";
+    case "timeout":
+      return "Le fournisseur ne répond pas : nouvelle tentative dans {0} s ({1}/{2})…";
+    case "network":
+      return "Fournisseur injoignable : nouvelle tentative dans {0} s ({1}/{2})…";
+    case "stream_truncated":
+      return "Réponse interrompue : nouvelle tentative dans {0} s ({1}/{2})…";
+    default:
+      return "Débit limité par le fournisseur (HTTP 429) : nouvelle tentative dans {0} s ({1}/{2})…";
+  }
+}
+
 export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
   if (e.session_id && e.session_id !== s.liveId) return s;
   const p = obj(e.payload);
@@ -293,17 +309,12 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
         const tier = str(p.tier);
         return tier ? { ...s, pendingRoute: { tier, effort: str(p.effort) || undefined, fallback: p.fallback ? true : undefined } } : s;
       }
-      // Appel limité par le fournisseur (429) : le serveur attend puis réessaie tout seul.
+      // Appel limité par le fournisseur (429), ou échec passager : le serveur attend puis réessaie tout seul.
       if (str(p.kind) !== "rate_limited") return s;
       return {
         ...s,
         running: true,
-        status: tr(
-          "Débit limité par le fournisseur (HTTP 429) : nouvelle tentative dans {0} s ({1}/{2})…",
-          String(p.retry_in_s ?? ""),
-          String(p.attempt ?? ""),
-          String(p.max ?? ""),
-        ),
+        status: tr(retryText(str(p.reason)), String(p.retry_in_s ?? ""), String(p.attempt ?? ""), String(p.max ?? "")),
       };
     case "thinking.delta":
       return { ...s, status: str(p.text) };

@@ -40,14 +40,14 @@ pub use agent::{
     StoredUsage, TextAnswer, ToolProbe, TurnContext, TurnOutcome, TurnRouter, TurnUsage,
     UsageUpdate, DISPLAY_CUT, MAX_ASSISTANT_TEXT_BYTES, MAX_PATTERN_KEY_BYTES,
     MAX_SESSION_APPROVALS, MAX_TOOL_OUTPUT_BYTES, MAX_TOOL_OUTPUT_CEILING_BYTES, MAX_TOOL_ROUNDS,
-    RATE_LIMIT_MAX_WAIT_S, RATE_LIMIT_RETRIES, TOOL_CANCEL_GRACE,
+    RATE_LIMIT_MAX_WAIT_S, RATE_LIMIT_RETRIES, TOOL_CANCEL_GRACE, TRANSIENT_RETRIES,
 };
 pub use approval::{ApprovalMode, ApprovalPolicy, CronMode, PackagesMode, PolicyRefusal};
 pub use ephemeral::{
     ephemeral_message_limit, EphemeralRepo, SessionSteering, SteerError, SteerInbox,
     EPHEMERAL_MAX_BYTES, EPHEMERAL_MAX_MESSAGES, MAX_STEER_BYTES, MAX_STEER_QUEUE, SUBAGENT_TOOLS,
 };
-pub use events::AgentEvent;
+pub use events::{retry_cause, AgentEvent};
 pub use interaction::{
     ApprovalDecision, ClarifyTool, NoInteraction, Question, TurnInteraction, MAX_CLARIFY_CHOICES,
     MAX_CLARIFY_QUESTIONS,

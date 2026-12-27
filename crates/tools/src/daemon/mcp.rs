@@ -189,6 +189,7 @@ struct StartReq {
     args: Vec<String>,
     env: BTreeMap<String, String>,
     limits: McpLimits,
+    network: bool,
 }
 
 fn check_request(r: &StartReq) -> Result<(), &'static str> {
@@ -435,10 +436,17 @@ impl McpDaemon {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         let procs_fd = procs.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
-        // SAFETY: `child_setup` only makes async-signal-safe system calls
-        // and does not allocate.
+        let network = r.network;
+        // SAFETY: `child_setup` and `child_net` only make async-signal-safe system calls
+        // and do not allocate.
         unsafe {
-            cmd.pre_exec(move || child_setup(procs_fd));
+            cmd.pre_exec(move || {
+                child_setup(procs_fd)?;
+                if network {
+                    return Ok(());
+                }
+                without_network()
+            });
         }
         let spawned = cmd.spawn();
         drop(cmd);
@@ -450,7 +458,13 @@ impl McpDaemon {
                     "neo-toolrunner: cannot start MCP server `{}`: {e}",
                     r.server
                 );
-                Err("mcp_spawn_failed")
+                // The one failure an administrator causes by a setting: named apart.
+                let refused = matches!(e.raw_os_error(), Some(libc::EPERM | libc::ENOSPC));
+                Err(if !network && refused {
+                    "mcp_network_refused"
+                } else {
+                    "mcp_spawn_failed"
+                })
             }
         }
     }
@@ -489,6 +503,17 @@ impl McpDaemon {
             l.stop.cancel();
         }
     }
+}
+
+/// Nothing to reach, not even the host's loopback: an empty network namespace. Between fork and exec.
+#[cfg(target_os = "linux")]
+fn without_network() -> io::Result<()> {
+    super::netns::child_net(super::netns::ChildNet::Isolated)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn without_network() -> io::Result<()> {
+    Err(io::Error::from_raw_os_error(libc::EPERM))
 }
 
 /// `close_range` flag (linux/close_range.h).
@@ -940,6 +965,7 @@ async fn handle(stream: UnixStream, daemon: Arc<McpDaemon>) {
                 args,
                 env,
                 limits,
+                network,
             } => {
                 let req = StartReq {
                     server,
@@ -947,6 +973,7 @@ async fn handle(stream: UnixStream, daemon: Arc<McpDaemon>) {
                     args,
                     env,
                     limits,
+                    network,
                 };
                 let name = req.server.clone();
                 match daemon.start(req).await {

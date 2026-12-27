@@ -79,6 +79,8 @@ If you also use `--mcp-allow-launchers`, put both options in **a single** system
 - A server added or changed: *Settings › MCP*, then a **new** conversation; or `sudo systemctl restart neo`.
 - An `mcp.*` setting: a restart is needed.
 
+- A right taken away (server or tool off, agent limited): at the next call, **open conversations included**. See [rights of MCP servers and tools](mcp-permissions.md).
+
 ## 7. Checking
 
 ```bash

@@ -213,6 +213,7 @@ Each turn is traced: model calls, tools, approvals, retries, sub-agents. The tra
 | `oauth.subject_token_type` | `String?` | `null` | `subject_token_type` of the exchange (default: JWT) |
 | `headers` | `Map` | `{}` | Fixed headers sent with each request (gateways); `${VAR}` is replaced with a secret; if a variable is missing, nothing is sent |
 | `query` | `Map` | `{}` | Fixed query parameters (Azure's `api-version`); same `${VAR}` |
+| `timeout_s` | `u32?` | `60` | Longest wait, in seconds (5..900): for the start of the answer, then for each silence in the middle of it. The length of an answer is not limited. Raise it for a slow local model |
 | `oauth.auth_method` | `String` | `client_secret_basic` | `client_secret_basic` (HTTP Basic) or `client_secret_post` (in the body) |
 | `api_key_envs` | `[String]` | `[]` | Additional keys (accounts) of the same provider, by variable NAME (7 at most; with `api_key_env`, without `oauth`). When the current key reaches its usage limit (`429`, `402`) or is refused (`401`, `403`), the request is sent again with the next one; the refused key rests for 15 min (usage) or 60 min (credentials); if all are resting, the one that comes back first is tried. On the configuration floor like `api_key_env` |
 | `command` | `String` | **required** (harness) | External harness only: executable of the CLI (`claude`, `codex`, `kimi`), without spaces |
@@ -574,6 +575,10 @@ Never for a scheduled task or a hidden turn, nor for a conversation served by an
 | `max_switches` | `usize` | `4` | Switches at most per call (0..4) |
 | `rate_limit_retries` | `u32` | `2` | When the provider answers "too many requests" (429) and no fallback took over, how many times the turn waits and tries again (0..10) |
 | `rate_limit_max_wait_secs` | `u32` | `30` | Longest wait accepted before such a try (1..600): a longer `Retry-After` ends the turn with the error |
+| `transient_retries` | `u32` | `2` | Provider error (5xx), network, or answer cut before its first word, and no fallback took over: how many times to try again, waiting longer each time (0..5). After a timeout: once at most |
+| `order` | `String` | `listed` | `listed`: the fallbacks in the order of the list; `cheapest`: from the cheapest to the dearest (`price_input` + `price_output`, unknown prices last) |
+
+A fallback that is known to be unable to take the request (window, images, tools) is skipped. What each failure triggers, step by step: [When a provider fails](administration/provider-failures.md).
 
 Config floor. Applied when the server restarts.
 
@@ -707,6 +712,8 @@ mcp_servers:
     tools:
       include: []     # [] = all, otherwise the list of allowed tools
       exclude: []     # tools to exclude
+      ask: []         # tools that ask at each call
+      allow: []       # tools called without a card
 ```
 
 | Key | Type | Required | Description |
@@ -719,6 +726,11 @@ mcp_servers:
 | `headers` | `Map<String,String>` | no | HTTP headers (with `${VAR}`) |
 | `tools.include` | `Vec<String>` | no | Tools to expose ([] = all) |
 | `tools.exclude` | `Vec<String>` | no | Tools to hide |
+| `tools.ask` | `Vec<String>` | no | Tools that show a card at each call, whatever `require_approval` says; « always » is not offered |
+| `tools.allow` | `Vec<String>` | no | Tools called without a card (`exclude`, then `ask`, win; ignored for a plugin) |
+| `network` | `bool` | no | stdio only: `false` = started without any network, or not at all (default `true`) |
+
+Which rule wins, and what happens when a right is taken back: [rights of MCP servers and tools](administration/mcp-permissions.md).
 
 > **Prefer HTTP to stdio**: no local memory, no process of ours, natural isolation. See the [threat model of skills, MCP and memory](fr/contributing/security/threat-model-skills-mcp-memory.md) (in French).
 
@@ -794,7 +806,7 @@ Three levels, from the widest to the narrowest; a tool is only offered to an age
 2. **Per agent, decided by the administrator**: `mcp.agent_tools.<agent>: ["server/tool", "server/*"]`. An agent missing from the table has all the remaining tools. Web interface: Settings › MCP, limits and security of the MCP servers (JSON setting `mcp.agent_tools`); each agent's card (Settings › Agents) summarizes the result.
 3. **Per agent, chosen by the agent**: `tools.mcp_tools: ["server/tool", …]` in the profile's `config.yaml`. It can only narrow level 2 (a tool the administrator has not given it stays absent); `[]`: no MCP tool. Web interface: agent builder › MCP servers.
 
-The lists are read when a conversation is created: an open conversation keeps its tools. An unreadable list offers nothing (never "everything").
+The lists are read when a conversation is created: an open conversation gets no new tool. They are judged again at each call: a tool taken away is refused there too. An unreadable list offers nothing (never "everything").
 
 ### Harnesses under a dedicated uid (`engines`)
 

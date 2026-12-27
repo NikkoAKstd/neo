@@ -14,8 +14,8 @@ pub use client::{
 };
 pub use oauth::{ClientCredentials, Grant, OAuthParams, SecretSource, TokenError, TokenSource};
 pub use provider::{
-    FallbackEvent, FallbackObserver, FallbackReason, FallbackSettings, LlmProvider, ModelRoute,
-    ModelRouter, ReloadableProvider, RouteCtx, RouteObserver, RoutePolicy, RouterError,
+    FallbackEvent, FallbackObserver, FallbackReason, FallbackSettings, LlmProvider, ModelCaps,
+    ModelRoute, ModelRouter, ReloadableProvider, RouteCtx, RouteObserver, RoutePolicy, RouterError,
     DEFAULT_COOLDOWN, MAX_COOLDOWN, MAX_FALLBACKS,
 };
 pub(crate) use reasoning::undated;

@@ -44,6 +44,14 @@ pub const MCP_MAX_MESSAGE_BYTES: usize = 983_040;
 /// [`Response::McpExited`].
 pub const MCP_STDERR_TAIL: usize = 8192;
 
+fn yes() -> bool {
+    true
+}
+
+fn is_yes(b: &bool) -> bool {
+    *b
+}
+
 /// Resource limits of one stdio MCP server (its sub-cgroup).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -107,6 +115,9 @@ pub enum Request {
         args: Vec<String>,
         env: std::collections::BTreeMap<String, String>,
         limits: McpLimits,
+        /// `false`: in an empty network namespace, or not at all.
+        #[serde(default = "yes", skip_serializing_if = "is_yes")]
+        network: bool,
     },
     /// MCP role only: one message written as a line to the server's stdin.
     /// The daemon does not interpret it.
@@ -345,8 +356,10 @@ impl std::fmt::Debug for Request {
                 args,
                 env,
                 limits,
+                network,
             } => f
                 .debug_struct("McpStart")
+                .field("network", network)
                 .field("server", server)
                 .field("seq", seq)
                 .field("command", command)

@@ -18,17 +18,19 @@
 ## What you need
 
 - [`sbx`](https://docs.docker.com/sandboxes-cli/install/) 0.47 or later. On a Mac: `brew trust docker/tap && brew install docker/tap/sbx`, then `sbx login`.
-- Docker Desktop, to assemble the kit: neo is compiled for your machine, which takes a while the first time.
-- A copy of the neo repository.
 - An OpenRouter key.
+
+Nothing to clone or compile: each stable release publishes the kit, ready to run, for Apple Silicon and Intel ([`ghcr.io/nikkoakstd/neo-sandbox`](https://github.com/nikkoakstd/neo/pkgs/container/neo-sandbox)). To run a neo you have changed: [building the kit yourself](#building-the-kit-yourself).
 
 ## Installing
 
-1. **Assemble the kit**, in the repository:
+1. **Allow the source of the kit**, once. `sbx` only takes kits from Docker Hub until you add another source:
 
    ```bash
-   scripts/docker-sandbox.sh        # result: dist/docker-sandbox/neo
+   sbx settings set kit.allowedSources '["docker.io/","ghcr.io/nikkoakstd/"]'
    ```
+
+   This value replaces the whole list: if you have already allowed other sources (`sbx settings get kit.allowedSources`), keep them in it.
 
 2. **Give your keys to Docker.** They stay on your machine; neo only sees a substitute:
 
@@ -40,7 +42,7 @@
 3. **Start the sandbox** with your project's folder:
 
    ```bash
-   sbx run -d --name neo --publish 4180:4180 ./dist/docker-sandbox/neo ~/my-project
+   sbx run -d --pull always --name neo --publish 4180:4180 ghcr.io/nikkoakstd/neo-sandbox:latest ~/my-project
    ```
 
    `sbx` shows what the kit asks for and waits for your approval: the keys, the reachable hosts, the volume, and an elevated right **inside the virtual machine** (`privileged`). That right is used to isolate each of the agent's commands; if you refuse it, everything works except commands.
@@ -103,31 +105,18 @@ In Zed, open the folder you gave to `sbx run`: it has the same path on both side
 
 This is not a Zed extension, on purpose: Zed [dropped agent extensions](https://zed.dev/docs/extensions/agent-servers.html) in version 1.5.0, in favor of the [ACP registry](https://agentclientprotocol.com/registry). neo is not published there yet (the entry is ready, see [`docs/editors.md`](../editors.md#acp-registry)).
 
-## The published kit
-
-From the next stable release, the kit is also published ready to run, for Apple Silicon and Intel: no clone, no build. It needs `sbx` 0.45 or later, and `sbx` only takes kits from Docker Hub until you allow another source (this setting replaces the whole list):
-
-```bash
-sbx settings set kit.allowedSources '["docker.io/","ghcr.io/nikkoakstd/"]'
-sbx run ghcr.io/nikkoakstd/neo-sandbox:latest --name neo --publish 4180:4180 ~/my-project
-```
-
-To update it: `sbx rm neo`, then the same `sbx run` command (`sbx run` with the name of an existing sandbox reuses it). This has not been tried with `sbx` yet.
-
 ## Updating
 
-If the build runs out of memory (`rustc` killed, on an 8 GB machine): `scripts/docker-sandbox.sh -- --build-arg CARGO_BUILD_JOBS=1`.
-
-Neither `neo update` nor the web interface can update a sandbox: the web interface announces a new version and says so. On your machine:
+Neither `neo update` nor the web interface can update a sandbox: the web interface announces a new version and says so. On your machine, remove the sandbox and start it again from the latest kit:
 
 ```bash
-git pull
-scripts/docker-sandbox.sh
 sbx rm neo
-sbx run -d --name neo --publish 4180:4180 ./dist/docker-sandbox/neo ~/my-project
+sbx run -d --pull always --name neo --publish 4180:4180 ghcr.io/nikkoakstd/neo-sandbox:latest ~/my-project
 ```
 
-Keep the same name, `neo`: the volume, and so your conversations and settings, is picked up again.
+- **Keep the same name**, `neo`: the volume, and so your conversations and settings, is picked up again.
+- **Keep `sbx rm neo`**: with the name of an existing sandbox, `sbx run` restarts it as it is.
+- **Keep `--pull always`**: without it, `sbx` can reuse the `latest` it has already downloaded.
 
 ## Rolling back
 
@@ -138,7 +127,7 @@ sbx exec -u root neo neo backup -o /tmp/neo.tar.gz --with-secrets
 sbx exec -u root neo cat /tmp/neo.tar.gz > neo.tar.gz      # contains your keys
 ```
 
-Then, to go back, put the repository on the old version (`git checkout vX.Y.Z`) and repeat the update steps. An older version refuses a database already converted: you then need to start from an empty volume and restore the backup.
+Then, to go back, repeat the update steps with the number of the old version instead of `latest`: `ghcr.io/nikkoakstd/neo-sandbox:X.Y.Z`. The published kits start at 1.15.0. An older version refuses a database already converted: you then need to start from an empty volume and restore the backup.
 
 ## Uninstalling
 
@@ -154,7 +143,7 @@ Your project, on your machine, is not touched. The remaining volume is deleted w
 On your own machine alone, the published port is enough: you do not need an Ingress. To serve neo under a name, over HTTPS, with your identity provider's sign-in, the sign-in page switches from the password to OIDC, with the same variables as the [Kubernetes + SSO installation](kubernetes-sso.md#recipes-per-provider-ssoenv):
 
 ```bash
-cp deploy/docker-sandbox/sso.env.example sso.env     # fill it in
+curl -fsSL https://raw.githubusercontent.com/nikkoakstd/neo/main/deploy/docker-sandbox/sso.env.example -o sso.env     # fill it in
 sbx exec -i -u root neo neo-sandbox sso you@example.com < sso.env
 ```
 
@@ -213,6 +202,20 @@ sbx policy log neo                           # what Docker's firewall refused
 - **The agent has no shell**: `neo-sandbox logs` mentions cgroup. The `privileged` right was refused; create the sandbox again.
 - **Zed cannot find `sbx`**: give its full path (`which sbx`).
 
+## Building the kit yourself
+
+For a neo you have changed, or a version without a published kit (a release candidate `X.Y.Z-rc.N`, or anything before 1.15.0). You need Docker Desktop and a copy of the repository; neo is compiled for your machine, which takes a while the first time:
+
+```bash
+git clone https://github.com/nikkoakstd/neo && cd neo
+scripts/docker-sandbox.sh        # result: dist/docker-sandbox/neo
+sbx run -d --name neo --publish 4180:4180 ./dist/docker-sandbox/neo ~/my-project
+```
+
+The rest does not change; step 1 of the installation is not needed. To update: `git pull`, `scripts/docker-sandbox.sh`, `sbx rm neo`, then the same `sbx run`.
+
+If the build runs out of memory (`rustc` killed, on an 8 GB machine): `scripts/docker-sandbox.sh -- --build-arg CARGO_BUILD_JOBS=1`.
+
 ## Coming from Hermes-rust
 
 Before version 1.0, the kit and the sandbox were called `hermes`, and the volume `/var/lib/hermes`. The new kit creates a `neo` sandbox with an empty volume: copy a backup and the vault key into it, then keep the old sandbox until you have checked everything.
@@ -237,7 +240,7 @@ The web page's password has to be created again (`neo-sandbox password`), as do 
 
 The kit was built with Docker's builder (`docker/sandbox-kit:3`, which validates `neo.yaml`), then its file system was run in an x86-64 Linux virtual machine with the rights and cgroups of a privileged container: services, password sign-in in a real browser, CLI, `neo acp`, confined commands, writing in a shared project.
 
-**It has since run with `sbx` on a Mac, and works.** These points have not been checked one by one there: the key inserted by Docker's proxy, the `privileged` right and cgroups in the microVM, write permissions on the shared folder, and Zed. `neo-sandbox status` and `logs` say where to look. The mode without a password was tried outside `sbx` only. Sign-in through an identity provider was only followed up to the redirection to it.
+**It has since run with `sbx` on a Mac, and works.** These points have not been checked one by one there: the key inserted by Docker's proxy, the `privileged` right and cgroups in the microVM, write permissions on the shared folder, and Zed. `neo-sandbox status` and `logs` say where to look. The mode without a password was tried outside `sbx` only. Of the published kit, what was checked is the image: public, for both architectures. Sign-in through an identity provider was only followed up to the redirection to it.
 
 ## Next steps
 

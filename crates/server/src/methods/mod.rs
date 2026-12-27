@@ -1515,6 +1515,76 @@ impl SessionLayer {
             .is_some_and(|r| r.iter().any(|n| n == name))
     }
 
+    /// May whoever is behind `ctx` open the STORED session `stored`?
+    pub(crate) async fn may_open(&self, ctx: &Ctx, stored: &str) -> bool {
+        match self.governance.get() {
+            Some(g) => {
+                g.can_access_session(&ctx.identity.login, ctx.state.role(), stored)
+                    .await
+            }
+            None => true,
+        }
+    }
+
+    /// Each time what a login may do changes, stops what works for the accounts that are closed, until `shutdown`.
+    pub async fn watch_access(self: Arc<Self>, shutdown: tokio_util::sync::CancellationToken) {
+        let Some(g) = self.governance.get().cloned() else {
+            return;
+        };
+        let mut changes = g.changes();
+        loop {
+            tokio::select! {
+                _ = shutdown.cancelled() => return,
+                r = changes.changed() => if r.is_err() { return },
+            }
+            self.stop_closed_accounts().await;
+        }
+    }
+
+    /// Stops the turns, sub-agents, fan-outs and workflows of the conversations whose owner may not enter any more,
+    /// and withdraws their cards: no other tool is called for them. Nothing new starts either (see
+    /// `governance::owner_closed`).
+    pub async fn stop_closed_accounts(&self) {
+        let mut at_work: std::collections::BTreeSet<String> = self
+            .registry
+            .running_turns()
+            .into_iter()
+            .map(|(s, _)| s.stored_id)
+            .collect();
+        if let Some(sub) = &self.subagents {
+            at_work.extend(sub.running_by_parent().into_iter().map(|(p, _)| p));
+        }
+        at_work.extend(self.fan_out().iter().flat_map(|f| f.parents_at_work()));
+        at_work.extend(self.workflows().iter().flat_map(|w| w.parents_at_work()));
+        for stored in at_work {
+            let id = SessionId(stored.clone());
+            if !crate::governance::owner_closed(&self.store, &self.root_config, &id).await {
+                continue;
+            }
+            self.prompt_queue.clear(&stored);
+            // Held, not lost: opened again, the account finds them where they were.
+            if let Some(f) = self.fan_out() {
+                f.hold(
+                    &stored,
+                    "Paused: the account it belongs to is closed. Resume it to go on.",
+                );
+            }
+            if let Some(w) = self.workflows() {
+                w.cancel_all(&stored);
+            }
+            match self.registry.session_by_stored(&stored) {
+                Some(s) => session::interrupt_turn(self, &s),
+                None => {
+                    if let Some(sub) = &self.subagents {
+                        sub.interrupt_parent(&stored);
+                    }
+                }
+            }
+            self.log
+                .info("access: work stopped in a conversation whose account is closed");
+        }
+    }
+
     /// Interrupts the turn running for the STORED session `stored` (a Kanban worker that is
     /// reclaimed, reassigned or terminated): open cards are withdrawn first and the sub-agents of
     /// the session stop, like `session.interrupt`. `false` when no turn runs.
@@ -1708,6 +1778,44 @@ impl SessionGuard {
 
 #[async_trait::async_trait]
 impl crate::ws::dispatch::Guard for SessionGuard {
+    async fn admit(&self, ctx: &Ctx, method: &str) -> Result<(), RpcError> {
+        use crate::governance::Denied;
+        let login = &ctx.identity.login;
+        let Some(g) = self.0.governance.get() else {
+            return Ok(());
+        };
+        if login == crate::auth::LOCAL_LOGIN {
+            return Ok(());
+        }
+        // The pointer and the frames of a shared screen come by the dozen per second: they do not count.
+        let admitted = if method.starts_with("computer.") {
+            match g.may_enter(login).await {
+                true => Ok(()),
+                false => Err(Denied::Disabled),
+            }
+        } else {
+            g.admit(login).await
+        };
+        match admitted {
+            Ok(()) => {
+                ctx.state.set_role(g.role(login).await);
+                Ok(())
+            }
+            Err(Denied::RateLimited) => Err(RpcError::new(
+                codes::OVERLOADED,
+                "too many requests: try again in a minute",
+            )),
+            Err(Denied::Unavailable) => Err(RpcError::new(
+                codes::INTERNAL,
+                "access could not be checked: try again",
+            )),
+            Err(Denied::Disabled | Denied::NotProvisioned) => Err(RpcError::new(
+                codes::INVALID_REQUEST,
+                "this login no longer has access",
+            )),
+        }
+    }
+
     async fn allow(&self, ctx: &Ctx, _method: &str, params: &Value) -> bool {
         let Some(g) = self.0.governance.get() else {
             return true;
@@ -1890,13 +1998,14 @@ pub fn register(d: &mut Dispatcher, layer: Arc<SessionLayer>) {
 }
 
 /// A client's response frame to a server request (`srq-…` id): a card answer.
-pub fn client_response(
+pub async fn client_response(
     layer: &SessionLayer,
+    ctx: &Ctx,
     id: &neo_protocol::RpcId,
     result: Option<&Value>,
     failed: bool,
 ) {
-    approvals::client_response(layer, id, result, failed);
+    approvals::client_response(layer, ctx, id, result, failed).await;
 }
 
 /// Routes the tool calls of a session: to the workspace of its profile (`p_<profile>`, in that profile's

@@ -30,7 +30,10 @@ Chaque page décrit ce qu'un attaquant peut tenter, ce qui l'arrête, le test qu
 | Mémoire externe, délégation en arrière-plan, webhooks | [mémoire externe et webhooks](threat-model-memory-webhooks.md) |
 | Harnais externes (Claude Code, Codex…) sous un autre compte | [harnais](threat-model-engine.md) |
 | Service qui crée un démon par profil | [provisionnement](threat-model-provisioner.md) |
+| Comptes, rôles, conversations d'autrui (mode entreprise) | [isolation entre comptes](../tenant-isolation.md) |
 | Outils sous root, **pour le développement seulement** | [outils sous root](root-tools.md) |
+
+Les tests qui rejouent ces menaces, une par une : [tests de sécurité](../security-tests.md).
 
 Les critères sont ceux de `scripts/verify-isolation.sh` ; pour les lancer : [vérifier l'isolation](../../administration/verify-isolation.md).
 

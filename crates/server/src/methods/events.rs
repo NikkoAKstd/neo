@@ -184,11 +184,16 @@ impl EventMapper {
                 retry_in_s,
                 attempt,
                 max,
+                reason,
             } => Some(Mapped::Event(
                 "status.update",
                 json!({
                     "kind": "rate_limited",
-                    "text": format!("Provider rate limited (HTTP 429): retrying in {retry_in_s} s ({attempt}/{max})"),
+                    "reason": reason,
+                    "text": format!(
+                        "Retrying in {retry_in_s} s ({attempt}/{max}): {}",
+                        neo_core::retry_cause(reason)
+                    ),
                     "retry_in_s": retry_in_s,
                     "attempt": attempt,
                     "max": max,
