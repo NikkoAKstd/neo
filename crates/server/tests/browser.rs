@@ -7,6 +7,7 @@ mod a4w;
 mod support;
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use a4w::start_with_runner;
 use async_trait::async_trait;
@@ -90,7 +91,8 @@ async fn turn_on(
     send(&mut c, 2, "prompt.submit", p).await;
     let (mut cards, mut results) = (Vec::new(), Vec::new());
     loop {
-        let f = next_json(&mut c).await;
+        // Longer than the daemon gives a real browser to start: its answer is read, whatever it is.
+        let f = next_json_within(&mut c, Duration::from_secs(45)).await;
         if is_card(&f) {
             let card = f["params"].clone();
             let answer =
