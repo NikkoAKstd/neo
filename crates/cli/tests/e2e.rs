@@ -2255,11 +2255,14 @@ async fn a_benchmark_command_is_kept_to_its_folder() {
     std::fs::write(&secret, "s3cret").unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("b.yaml");
+    // The first command must work, confined or not; only the confinement stops the second. `mktemp`
+    // writes in `$TMPDIR` when there is one, as a confined command has, and in `/tmp` otherwise.
+    let works = r#"t=$(mktemp) && echo ok > "$t" && cat "$t" && rm "$t""#;
+    let reads = format!("cat {}", secret.display());
     std::fs::write(
         &path,
         format!(
-            "format: 2\nbenchmark: c\nversion: 1\ncases:\n  - {{name: run, message: Say hello., expect: {{commands: [{{run: 'echo ok > \"$TMPDIR/t\" && cat {}'}}]}}}}\n",
-            secret.display()
+            "format: 2\nbenchmark: c\nversion: 1\ncases:\n  - {{name: run, message: Say hello., expect: {{commands: [{{run: '{works}', contains: [ok]}}, {{run: '{reads}'}}]}}}}\n"
         ),
     )
     .unwrap();
@@ -2269,6 +2272,9 @@ async fn a_benchmark_command_is_kept_to_its_folder() {
     let (_, report) = bench(&e, &path, opts).await;
     let run = &report["cases"][0]["runs"][0];
     assert_eq!(run["passed"], false, "{report}");
+    let failures = run["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{report}");
+    assert!(failures[0].as_str().unwrap().contains(&reads), "{report}");
     assert!(!report.to_string().contains("s3cret"), "{report}");
     assert_eq!(report["environment"]["sandbox"], true);
 
