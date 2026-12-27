@@ -216,6 +216,26 @@ async function newApiKey(page, t = { panel: "Clés d'API", add: "Nouvelle clé",
   await panel.evaluate((el) => el.scrollIntoView({ block: "start" }));
 }
 
+/** Slack et Teams : un compte lié, et un autre qui vient d'envoyer son code. */
+const fakeChatAccounts = (context) =>
+  context.route(/\/api\/chat\/accounts$/, (route) => {
+    const now = Math.floor(Date.now() / 1000);
+    return route.fulfill({
+      json: {
+        platforms: [{ name: "slack", open: true, connected: true }, { name: "teams", open: true, connected: true }],
+        accounts: [{ id: "a1", platform: "teams", name: "Camille Martin", account: "9f1c2b7e", created_at: now - 12 * 86_400 }],
+        waiting: [{ id: "a2", platform: "slack", name: "Camille Martin", account: "U07A2BC3D4E", expires_at: now + 500 }],
+      },
+    });
+  });
+
+async function chatPanel(page, name = "Slack et Teams") {
+  await page.getByRole("tab", { name: "Agents" }).click();
+  const panel = page.getByRole("region", { name });
+  await panel.waitFor();
+  await panel.evaluate((el) => el.scrollIntoView({ block: "start" }));
+}
+
 /** Un graphe de sous-agents coupé en route, tel que `workflow.list` le rend (données fictives). */
 const fakeWorkflow = () => async ({ context }) => {
   const task = (id, needs, status, extra = {}) => ({ id, needs, status, attempts: status === "pending" ? 0 : 1, verified: false, error: null, ...extra });
@@ -973,6 +993,7 @@ export const WEB_SHOTS = [
     await page.waitForTimeout(500);
   } },
   { id: "web/api-keys", title: "Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre", path: "/settings/", viewport: { width: 1280, height: 1000 }, before: ({ context }) => fakeApiKeys(context), prepare: ({ page }) => newApiKey(page), settleMs: 600 },
+  { id: "web/chat-accounts", title: "Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié", path: "/settings/", viewport: { width: 1280, height: 620 }, before: ({ context }) => fakeChatAccounts(context), prepare: ({ page }) => chatPanel(page), settleMs: 600 },
   { id: "web/settings-voices", title: "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement", path: "/settings/", viewport: { width: 1280, height: 900 }, before: ({ context }) => context.route("**/api/voices", (route) => route.fulfill({ json: { available: true, models: ["fish-audio/s2.1-pro", "heygen/heygen-voice-1"], voices: [{ id: "voice_demo", name: "ma voix", model: "fish-audio/s2.1-pro", created_at: 1790000000 }] } })), prepare: async ({ page }) => {
     await more(page);
     await page.getByRole("region", { name: "Voix" }).evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
@@ -1309,6 +1330,7 @@ WEB_SHOTS.push(
   english("web/api-keys", "Settings › Agents, in English: the API keys, the one just made and the form for another", {
     prepare: ({ page }) => newApiKey(page, { panel: "API keys", add: "New key", name: "Name of the key", named: "Team chat", make: "Create the key", copy: "Copy the key" }),
   }),
+  english("web/chat-accounts", "Settings › Agents, in English: a Slack account waits to be confirmed, a Teams account is linked", { prepare: ({ page }) => chatPanel(page, "Slack and Teams") }),
   english("web/rooms", "Rooms, in English: several agents answering each other with @handle"),
   english("web/oracle", "Oracle, in English: the conversation, and the work handed to sessions"),
   english("web/kanban", "Tasks, in English: the Kanban board"),

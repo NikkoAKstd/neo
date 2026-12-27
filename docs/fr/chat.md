@@ -1,0 +1,128 @@
+# Slack et Teams
+
+Parlez à vos agents là où votre équipe parle déjà : un message direct, ou une mention dans un canal. Un fil est une conversation de neo, que vous retrouvez aussi dans le navigateur. Quand une action demande votre accord, la carte s'affiche dans le fil, avec ses boutons.
+
+Les deux sont fermés par défaut. Un administrateur relie neo à Slack ou à Teams une fois ; ensuite, chaque personne lie son compte.
+
+> **Pas encore essayé sur un vrai espace de travail.** Les échanges avec Slack et Microsoft sont testés contre des serveurs qui imitent les leurs. Les deux fichiers d'application ci-dessous n'ont pas encore été importés ; celui de Teams suit le format publié par Microsoft.
+
+## Lier votre compte
+
+Un compte Slack ou Teams n'est pas un compte neo : tant qu'il n'est pas lié, neo lui dit seulement comment faire.
+
+1. Dans neo, **Réglages → Agents → Slack et Teams**, choisissez **Lier un compte**. Un code s'affiche, valable 10 minutes et une seule fois.
+2. Envoyez-le à neo en **message direct** : `lier ABCD-EFGH`.
+3. Revenez dans neo : le compte qui a envoyé le code est affiché. Confirmez-le si c'est le vôtre.
+
+![Réglages : un compte attend d'être confirmé](../assets/screenshots/web/chat-accounts.png)
+
+Vous pouvez retirer le lien à tout moment, sur le même écran. C'est pris en compte au message ou au clic suivant.
+
+## Parler à un agent
+
+- **Message direct** : écrivez. Dans Slack, chaque message ouvre un fil et neo y répond ; continuez dans ce fil. Dans Teams, une discussion personnelle est une seule conversation.
+- **Canal** : mentionnez neo (`@neo`). Il répond dans le fil. Il ne lit que les messages qui le mentionnent.
+- La personne qui ouvre un fil est propriétaire de la conversation. Dans un canal, quelqu'un d'autre ouvre le sien.
+- Plusieurs messages dans un même fil sont traités l'un après l'autre.
+
+| Envoyez | Pour |
+|---|---|
+| `stop` | arrêter la réponse en préparation |
+| `nouveau` | en message direct, commencer une autre conversation dans le même fil |
+| `lier CODE` | lier votre compte |
+
+Les fichiers que vous envoyez ne sont pas lus : ajoutez-les dans neo. Ceux que fait un agent restent aussi dans neo.
+
+## Donner son accord
+
+La carte montre l'action exacte. Deux boutons : **Approuver une fois** ou **Refuser**. « Toujours autoriser » n'existe pas ici : ce choix se fait dans neo.
+
+- Seule une personne qui pourrait répondre à la carte dans neo peut y répondre, au moment du clic. Un clic ancien, ou venu d'ailleurs, ne fait rien.
+- Dans un canal, les autres voient qu'une action attend, pas laquelle.
+- Si la réponse est donnée dans neo, la carte est mise à jour dans le fil.
+- Sans réponse après 15 minutes (`approval_timeout_s`), l'action est refusée.
+
+Quand l'agent pose une question, répondez dans le fil, avec vos mots ou le numéro d'un choix.
+
+## Relier Slack
+
+C'est neo qui ouvre la connexion (le *Socket Mode* de Slack) : **rien n'a besoin d'être joignable depuis Internet**. Le serveur doit pouvoir joindre `slack.com` et `*.slack.com` en https.
+
+1. Sur [api.slack.com/apps](https://api.slack.com/apps) : **Create New App → From a manifest**, choisissez l'espace de travail et collez [`slack-app.yaml`](../examples/slack-app.yaml).
+2. **Basic Information → App-Level Tokens** : créez un jeton avec le droit `connections:write`. Il commence par `xapp-`.
+3. **Install App** : installez l'application dans l'espace de travail. Le jeton du bot commence par `xoxb-`.
+4. Donnez les deux à neo, dans le coffre ou dans `.env` :
+
+   ```
+   SLACK_APP_TOKEN=xapp-…
+   SLACK_BOT_TOKEN=xoxb-…
+   ```
+
+5. Dans `config.yaml`, puis redémarrez :
+
+   ```yaml
+   chat:
+     public_url: "https://neo.exemple.fr"    # pour mettre des liens vers neo dans les messages
+     language: fr                            # ce que neo écrit lui-même : en ou fr
+     slack:
+       enabled: true
+       agent: default                        # qui répond aux messages directs
+   ```
+
+Le journal du serveur dit `slack: connected`, ou pourquoi la connexion échoue.
+
+## Relier Teams
+
+C'est Microsoft qui appelle neo : **une adresse doit être joignable depuis Internet**, en https : `https://<votre adresse>/api/chat/teams`.
+
+1. Dans le [Developer Portal de Teams](https://dev.teams.microsoft.com), ou avec une ressource *Azure Bot*, enregistrez un bot **single tenant**. Notez l'identifiant d'application et celui de l'annuaire (tenant), et créez un secret client.
+2. Donnez-lui l'adresse ci-dessus comme *messaging endpoint*, et activez le canal Teams.
+3. Copiez le dossier [`examples/teams`](../examples/teams/manifest.json) : dans `manifest.json`, remplacez les deux `00000000-…` par l'identifiant d'application, et `neo.example.com` par votre adresse. Mettez les trois fichiers dans un zip, sans dossier, et ajoutez l'application dans le centre d'administration de Teams (*Applications Teams → Gérer les applications → Charger*).
+4. Donnez le secret à neo, dans le coffre ou dans `.env` : `TEAMS_APP_SECRET=…`
+5. Dans `config.yaml`, puis redémarrez :
+
+   ```yaml
+   chat:
+     public_url: "https://neo.exemple.fr"
+     teams:
+       enabled: true
+       app_id: "11111111-2222-3333-4444-555555555555"
+       tenant_id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+       agent: default
+   ```
+
+Chaque appel doit porter un jeton signé par Microsoft pour votre application, et venir de votre annuaire. Tout le reste est refusé.
+
+**Rendre l'adresse joignable.** Le serveur doit joindre `login.botframework.com`, `login.microsoftonline.com` et l'adresse d'où Teams répond (`smba.trafficmanager.net`). N'ouvrez que ce chemin, comme pour les [webhooks](webhooks.md#rendre-ladresse-joignable). Derrière un SSO :
+
+```
+OAUTH2_PROXY_SKIP_AUTH_ROUTES=POST=^/api/chat/teams$
+```
+
+## Ouvrir un canal
+
+Un canal est lu par tous ses membres, qui n'ont pas forcément les droits de la personne qui demande. Il reste donc fermé tant qu'un administrateur ne l'a pas mis dans la liste, avec l'agent qui y répond :
+
+```yaml
+chat:
+  slack:
+    channels:
+      - {id: C0123456789, agent: support}
+  teams:
+    channels:
+      - {id: "19:…@thread.tacv2", agent: support}
+```
+
+L'identifiant, pas le nom : dans Slack, en bas des détails du canal ; dans Teams, dans le lien du canal. Invitez ensuite neo dans le canal (Slack : `/invite @neo` ; Teams : ajoutez l'application à l'équipe).
+
+Dans un canal, l'agent n'écrit pas sa mémoire et ne cherche pas dans vos autres conversations. Il lit toujours sa propre mémoire et ses documents : choisissez un agent fait pour cela.
+
+## Ce qui ne change pas
+
+- Un message est une demande de la personne qui l'envoie : mêmes droits, mêmes budgets, même journal d'audit. Désactiver un compte dans neo le coupe ici aussi, même pendant une réponse.
+- **neo ne répond que dans le fil qui a demandé.** L'agent ne choisit ni le canal ni la personne, et n'a aucun outil pour écrire ailleurs.
+- D'ici, un agent ne crée pas de tâche planifiée, ne lance pas de sous-agent qui continue après la réponse et ne change aucun réglage de neo.
+- Ce que vous écrivez passe par Slack ou Microsoft et y reste : ce sont leurs règles de conservation qui s'y appliquent, pas celles de neo.
+- Si neo redémarre pendant une réponse, le fil est prévenu : renvoyez le message.
+
+Tous les réglages : [`chat`](config.md#chat--slack-et-teams).

@@ -17,6 +17,7 @@ mod artifacts;
 pub(crate) mod audio;
 mod automations;
 mod backup;
+mod chat;
 mod commands;
 mod cron;
 mod doctor;
@@ -337,6 +338,11 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/sessions/{id}/approval", post(push::answer_approval))
         .route("/api/approvals/rules", get(approval_rules::list))
+        .route("/api/chat/accounts", get(chat::list).post(chat::code))
+        .route(
+            "/api/chat/accounts/{id}",
+            axum::routing::post(chat::confirm).delete(chat::remove),
+        )
         .route("/api/api-keys", get(api_keys::list).post(api_keys::create))
         .route(
             "/api/api-keys/{id}",

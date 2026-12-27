@@ -633,6 +633,26 @@ Off by default. [What it does and how to use it](api.md). Configuration floor; r
 | `max_concurrent` | `u32` | `4` | Calls of one key at the same time (1..64) |
 | `approval_timeout_s` | `u64` | `300` | Time waiting for a card before it is refused, for the keys that wait (10..3600) |
 
+### `chat` — Slack and Teams
+
+Off by default. [What it does and how to connect it](chat.md). Configuration floor; restart required.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `public_url` | `String` | `""` | Address neo is opened at, put in the messages; empty: no link |
+| `language` | `en` \| `fr` | `en` | Language of what neo writes itself (the agent follows the question) |
+| `max_per_minute` | `u32` | `20` | Messages accepted per login and per minute (1..600) |
+| `approval_timeout_s` | `u64` | `900` | Time a card or a question waits in a thread (30..86400) |
+| `slack.enabled` | `bool` | `false` | Connects to Slack |
+| `slack.app_token_env`, `slack.bot_token_env` | `String` | `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN` | Names of the variables (vault or `.env`) with the `xapp-…` and `xoxb-…` tokens |
+| `slack.agent` | `String` | `default` | Agent of the direct messages |
+| `slack.channels` | list | `[]` | Open channels: `{id, agent}`. Any other stays closed |
+| `teams.enabled` | `bool` | `false` | Opens `POST /api/chat/teams`; `false`: 404 |
+| `teams.app_id`, `teams.tenant_id` | `String` | `""` | Application (client) id of the bot, and its directory |
+| `teams.secret_env` | `String` | `TEAMS_APP_SECRET` | Name of the variable (vault or `.env`) with the client secret |
+| `teams.agent` | `String` | `default` | Agent of the personal chats |
+| `teams.channels` | list | `[]` | Open channels: `{id, agent}`. Any other stays closed |
+
 ### `skills` — Skills
 
 | Key | Type | Default | Description |

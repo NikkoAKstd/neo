@@ -35,6 +35,7 @@ Pour aller plus loin sur Kubernetes : [outils, MCP, sauvegardes, haute disponibi
 | [Interroger vos documents](documents.md) | des PDF et des notes dans un projet, des réponses qui citent la page |
 | [Webhooks entrants](webhooks.md) | une alerte, un formulaire ou un déploiement déclenche une tâche |
 | [API pour d'autres programmes](api.md) | une messagerie, un éditeur ou un script appelle vos agents, au format OpenAI |
+| [Slack et Teams](chat.md) | parler à vos agents, et donner votre accord, depuis un fil |
 | [Skills, MCP et mémoire](skills.md) | apprendre à l'agent vos procédures, brancher vos services |
 
 ### Régler et administrer

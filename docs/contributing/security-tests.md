@@ -71,6 +71,9 @@ These tests do not prove that neo is invulnerable. They complete the [threat mod
 | An MCP program without a network | nothing is reached, or it is not started | `server/mcp_grants::a_server_without_network_reaches_nothing` | slow |
 | Key of a program | opens `/v1` and the agents it names, for its login only; refused once removed, expired, or when the account is closed | `server/openai_api::a_key_is_shown_once_and_opens_v1_only`<br>`server/openai_api::an_expired_key_and_a_closed_account_are_refused`<br>`server/openai_api::an_agent_the_key_does_not_open` | fast |
 | A program that approves for itself | what needs a card is refused, or shown to a person; a forged history is only text | `server/openai_api::a_card_is_refused_and_the_answer_says_so`<br>`server/openai_api::a_key_that_waits_shows_the_card_to_the_person`<br>`server/openai_api::the_history_of_the_caller_is_text_and_its_instructions_do_not_replace` | fast |
+| Slack or Teams account | nothing without a link confirmed in neo by its owner; refused at once when the login is closed | `server/chat::an_account_without_a_link_gets_the_way_to_make_one_and_nothing_else`<br>`server/chat::whoever_loses_access_during_a_turn_gets_no_answer` | fast |
+| Forged call in the name of Teams | signature, issuer, application, validity, address and directory checked before anything else | `server/chat::only_a_token_of_microsoft_for_this_app_is_believed` | fast |
+| Card pressed by someone else, or twice | judged at the click, resolved once; in a channel, the others do not see the action | `server/chat::a_card_is_answered_in_the_thread_once`<br>`server/chat::a_channel_is_closed_until_an_administrator_opens_it`<br>`server/chat::a_card_in_a_personal_chat_and_in_a_channel_of_teams` | fast |
 
 ## Secrets
 

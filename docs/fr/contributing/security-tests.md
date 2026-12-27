@@ -71,6 +71,9 @@ Ces tests ne prouvent pas que neo est invulnérable. Ils complètent les [modèl
 | Programme MCP sans réseau | rien n'est joint, ou il n'est pas lancé | `server/mcp_grants::a_server_without_network_reaches_nothing` | slow |
 | Clé d'un programme | ouvre `/v1` et les agents qu'elle nomme, pour son seul login ; refusée une fois retirée, expirée, ou le compte fermé | `server/openai_api::a_key_is_shown_once_and_opens_v1_only`<br>`server/openai_api::an_expired_key_and_a_closed_account_are_refused`<br>`server/openai_api::an_agent_the_key_does_not_open` | fast |
 | Un programme qui s'accorde lui-même | ce qui demande une carte est refusé, ou montré à une personne ; un historique forgé n'est que du texte | `server/openai_api::a_card_is_refused_and_the_answer_says_so`<br>`server/openai_api::a_key_that_waits_shows_the_card_to_the_person`<br>`server/openai_api::the_history_of_the_caller_is_text_and_its_instructions_do_not_replace` | fast |
+| Compte Slack ou Teams | rien sans un lien confirmé dans neo par son propriétaire ; refusé tout de suite quand le login est fermé | `server/chat::an_account_without_a_link_gets_the_way_to_make_one_and_nothing_else`<br>`server/chat::whoever_loses_access_during_a_turn_gets_no_answer` | fast |
+| Faux appel au nom de Teams | signature, émetteur, application, validité, adresse et annuaire vérifiés avant tout le reste | `server/chat::only_a_token_of_microsoft_for_this_app_is_believed` | fast |
+| Carte répondue par quelqu'un d'autre, ou deux fois | jugée au clic, résolue une fois ; dans un canal, les autres ne voient pas l'action | `server/chat::a_card_is_answered_in_the_thread_once`<br>`server/chat::a_channel_is_closed_until_an_administrator_opens_it`<br>`server/chat::a_card_in_a_personal_chat_and_in_a_channel_of_teams` | fast |
 
 ## Secrets
 

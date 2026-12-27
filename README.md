@@ -65,6 +65,7 @@ Your conversations stay on your machine. Only the messages sent to the model lea
 | **Editor** | VS Code, Zed and JetBrains. [Editors](docs/editors.md) |
 | **Another agent** | Claude Code, Cursor or Codex can read your conversations, your memory and your documents. If you allow it, they can add a task or a memory, with your approval each time. [`neo mcp serve`](docs/mcp-serve.md) |
 | **Your other programs** | A chat app, an editor or a script that speaks the OpenAI format calls your agents, with a key of its own. [API](docs/api.md) |
+| **Slack and Teams** | A direct message, or a mention in a channel you opened. A thread is a conversation of neo, and you approve from it. [Slack and Teams](docs/chat.md) |
 
 ### Stay in control
 

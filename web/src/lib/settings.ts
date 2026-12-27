@@ -446,6 +446,15 @@ export const apiKeys = () => apiJson<{ enabled: boolean; keys: ApiKey[] }>("/api
 export const createApiKey = (body: NewApiKey) => apiJson<{ key: string; row: ApiKey }>("/api/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 export const deleteApiKey = (id: string) => apiJson(`/api/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
 
+/** Un compte Slack ou Teams. `created_at` : lié ; `expires_at` : attend d'être confirmé. En secondes. */
+export type ChatAccount = { id: string; platform: string; name: string; account: string; created_at?: number; expires_at?: number };
+export type ChatAccounts = { platforms: { name: string; open: boolean; connected: boolean }[]; accounts: ChatAccount[]; waiting: ChatAccount[] };
+export const chatAccounts = () => apiJson<ChatAccounts>("/api/chat/accounts");
+/** Un code à envoyer depuis le compte à lier. */
+export const chatCode = () => apiJson<{ code: string; expires_in: number }>("/api/chat/accounts", { method: "POST" });
+export const confirmChatAccount = (id: string) => apiJson(`/api/chat/accounts/${encodeURIComponent(id)}`, { method: "POST" });
+export const removeChatAccount = (id: string) => apiJson(`/api/chat/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+
 export const getRole = () => apiJson<{ role: "admin" | "operator" | "reader" }>("/api/role");
 
 export type EngineLimits = { memory_mb: number; nice: number; timeout_secs: number };

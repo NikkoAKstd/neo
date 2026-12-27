@@ -183,6 +183,8 @@ pub struct AppState {
     pub oracle: Arc<crate::oracle::Oracle>,
     /// The programs that call the API (see `crate::openai_api`).
     pub api: Arc<crate::openai_api::ApiState>,
+    /// Slack and Teams (see `crate::chat`).
+    pub chat: Arc<crate::chat::ChatState>,
     /// The supervisor's loop, until whoever runs the server takes it with
     /// [`AppState::take_supervisor_loop`] and drives it.
     supervisor_loop: Arc<Mutex<Option<SupervisorLoop>>>,
@@ -453,6 +455,7 @@ impl AppState {
                 config.memory.review_interval,
             )));
         let db_path = config.data_dir.join(DB_FILE);
+        let chat = Arc::new(crate::chat::ChatState::new(&config));
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
         if let Some(m) = extensions.as_ref().and_then(|e| e.mcp()) {
@@ -497,6 +500,7 @@ impl AppState {
             kanban,
             oracle,
             api: Arc::default(),
+            chat,
             supervisor_loop: Arc::new(Mutex::new(Some(supervisor_loop))),
             ws: WsConfig::default(),
             watchdog,
@@ -1804,6 +1808,8 @@ pub(crate) fn unlogged_router(state: AppState) -> Router {
         .merge(crate::rest::hooks::public_routes())
         // API compatible OpenAI : la clé de l'appelant, qui n'ouvre que ces adresses (voir `openai_api`).
         .merge(crate::openai_api::routes())
+        // Microsoft appelle cette adresse : son jeton signé, vérifié à chaque appel (voir `chat::teams`).
+        .merge(crate::chat::teams::routes())
         // Liens de lecture d'une conversation : le secret du lien, pas une identité (voir `rest::shares`).
         .merge(crate::rest::shares::public_routes())
         // Les questions de l'agent à quelqu'un sans compte : de même (voir `interview`).
