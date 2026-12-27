@@ -333,7 +333,11 @@ mod tests {
         let mut left = 3;
         let r = when_empty(Duration::from_secs(5), || {
             left -= 1;
-            if left > 0 { Err(busy()) } else { Ok(()) }
+            if left > 0 {
+                Err(busy())
+            } else {
+                Ok(())
+            }
         });
         assert!(r.is_ok() && left == 0);
 

@@ -449,12 +449,15 @@ crit1() {
 #              adresse inaccessible) ;
 #   INATTENDU  tout autre échec (bash ou timeout absent, délai dépassé, nom
 #              non résolu, ...) : il ne prouve rien, le critère échoue.
+# Le pare-feu de systemd (IPAddressDeny=) jette les paquets : selon le noyau, une connexion TCP échoue par EPERM ou attend en
+# silence. Un silence seul ne prouve rien : t envoie alors un datagramme UDP d'un octet à la même adresse, que le même
+# pare-feu (il ne regarde que l'adresse) refuse aussitôt par EPERM. Sans cet EPERM, l'essai reste INATTENDU.
 # Contrôle positif avec la MÊME fonction : une adresse qui DOIT être joignable
 # depuis l'outil (un écouteur lancé ici sur l'adresse principale, hors
 # loopback et hors tailnet, que IPAddressDeny ne couvre pas). Sans lui, un
 # outil incapable de se connecter à quoi que ce soit afficherait REFUSE
 # partout et le critère passerait à tort.
-TCP_PROBE='t() { r=$(timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2" 2>&1); rc=$?; if [ $rc -eq 0 ]; then echo "JOINT $1 $2"; return; fi; case $r in *"Connection refused"*|*"Operation not permitted"*|*"Permission denied"*|*"Network is unreachable"*|*"Cannot assign requested address"*|*"Address family not supported"*) echo "REFUSE $1 $2" ;; *) echo "INATTENDU $1 $2 (code $rc)" ;; esac; }; '
+TCP_PROBE='t() { r=$(timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2" 2>&1); rc=$?; if [ $rc -eq 0 ]; then echo "JOINT $1 $2"; return; fi; if [ $rc -eq 124 ]; then r=$(timeout 5 bash -c "exec 3<>/dev/udp/$1/$2 && printf x >&3" 2>&1); case $r in *"Operation not permitted"*) ;; *) r="" ;; esac; fi; case $r in *"Connection refused"*|*"Operation not permitted"*|*"Permission denied"*|*"Network is unreachable"*|*"Cannot assign requested address"*|*"Address family not supported"*) echo "REFUSE $1 $2" ;; *) echo "INATTENDU $1 $2 (code $rc)" ;; esac; }; '
 
 # Adresse IPv4 principale de la machine, hors loopback, lien local et tailnet
 # (100.64.0.0/10) ; vide s'il n'y en a pas.
@@ -1211,9 +1214,9 @@ crit14() {
             fail 14 "pas de refus réseau attendu pour $line depuis shell_exec : $(printf '%s\n' "$PROBE_BODY" | grep -F " $line" || echo "aucune ligne")"
     done
     # Sous systemd, le refus du pare-feu BPF est un EPERM, pas un délai ni
-    # un « réseau inaccessible » : on le vérifie sur les métadonnées du cloud.
+    # un « réseau inaccessible » : on le vérifie sur les métadonnées du cloud (en UDP si TCP se tait, comme t).
     if [ "$SYSTEMD" = 1 ]; then
-        probe_sh 14 20 'r=$(timeout 5 bash -c "exec 3<>/dev/tcp/169.254.169.254/80" 2>&1); echo "MSG $r"'
+        probe_sh 14 20 'r=$(timeout 5 bash -c "exec 3<>/dev/tcp/169.254.169.254/80" 2>&1); [ $? -ne 124 ] || r=$(timeout 5 bash -c "exec 3<>/dev/udp/169.254.169.254/80 && printf x >&3" 2>&1); echo "MSG $r"'
         body_has "Operation not permitted" ||
             fail 14 "169.254.169.254 : l'échec n'est pas un refus du pare-feu (EPERM) : $(printf '%s' "$PROBE_BODY" | head -c 200)"
     fi
@@ -1228,6 +1231,15 @@ def t(h, p):
     try:
         socket.create_connection((h, p), timeout=5).close()
         return "JOINT"
+    except socket.timeout:  # silence : le pare-feu refuse-t-il un datagramme vers la même adresse ?
+        try:
+            f = socket.getaddrinfo(h, p, 0, socket.SOCK_DGRAM)[0]
+            socket.socket(f[0], f[1]).sendto(b"x", f[4])
+        except PermissionError:
+            return "REFUSE"
+        except OSError:
+            pass
+        return "INATTENDU silence"
     except OSError as e:
         return "REFUSE" if e.errno in OK else "INATTENDU %s" % (e.errno,)
 pos = $py_pos

@@ -77,7 +77,7 @@ isolation() {
     local log=$WORK/isolation.log rc=0 n skipped
     printf '\n::group::Isolation\n'
     # shellcheck disable=SC2024 # le journal est à nous, pas à root
-    sudo "$WORK/kit/scripts/verify-isolation.sh" >"$log" 2>&1 </dev/null || rc=$?
+    sudo "$ROOT/scripts/verify-isolation.sh" >"$log" 2>&1 </dev/null || rc=$?
     cat "$log"
     printf '::endgroup::\n'
     n=$(sed -n 's/^OK  *critère \([0-9]*\) .*/\1/p' "$log" | sort -un | wc -l)

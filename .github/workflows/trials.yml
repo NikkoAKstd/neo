@@ -79,34 +79,6 @@ jobs:
           path: report/*.tsv
           retention-days: 14
 
-  probe: # TEMPORAIRE : comment échoue une connexion refusée par IPAddressDeny=, selon le noyau
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
-    steps:
-      - run: |
-          uname -r; systemctl --version | head -1
-          python3 -m http.server 9119 --bind 127.0.0.1 >/dev/null 2>&1 &
-          sleep 1
-          cat > /tmp/p.py <<'P'
-          import socket, time
-          for h, p in (("127.0.0.1", 9119), ("127.0.0.2", 9119), ("10.0.0.1", 80), ("169.254.169.254", 80)):
-              t = time.time()
-              try:
-                  socket.create_connection((h, p), timeout=5).close(); r = "JOINT"
-              except OSError as e:
-                  r = repr(e)
-              print(h, p, r, "%.2fs" % (time.time() - t), flush=True)
-          P
-          for u in root nobody; do for d in "" "127.0.0.0/8 10.0.0.0/8 169.254.0.0/16"; do
-            echo "== $u IPAddressDeny=$d"
-            sudo systemd-run --quiet --pipe --wait -p User=$u -p "IPAddressDeny=$d" python3 /tmp/p.py
-          done; done
-          sudo nft list ruleset | head -60 || true
-
   kubernetes:
     needs: versions
     if: inputs.part != 'macos'

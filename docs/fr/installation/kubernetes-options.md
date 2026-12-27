@@ -135,7 +135,7 @@ Le conteneur `tools` demande donc :
 **Contrôler.** `kubectl -n neo logs deploy/neo -c tools` doit se limiter à des avertissements sur ce que
 le nœud n'offre pas : « cgroup v2 is not mounted » ou « shell_exec and execute_code are disabled » signifie que le
 confinement n'a pas pu être monté et que **les commandes sont refusées** (les outils de fichiers restent servis). Puis
-demandez à l'agent d'exécuter `id` : `uid=10002`, réseau absent.
+demandez à l'agent d'exécuter `id` : `uid=65534(nobody)`, réseau absent : la commande tourne dans son propre espace de noms utilisateur, où son vrai uid (10002) n'a pas de nom.
 
 **Limites actuelles.** Les espaces de travail sont dans un `emptyDir` : ils disparaissent avec le pod (le dépôt de l'agent
 sur `/data` reste). Le démon ne sert qu'un seul profil d'agent, sans les démons dédiés par profil du VPS. Les serveurs MCP
