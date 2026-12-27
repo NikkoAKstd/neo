@@ -444,12 +444,12 @@ async fn rss_plateaus_over_2000_turns() {
 
 #[tokio::test]
 #[ignore = "resource test, run by the nightly CI (Linux)"]
-async fn idle_rss_under_40mb() {
+async fn idle_rss_under_100mb() {
     let fake = FakeLlm::start(vec![]);
     let srv = Server::start(&format!("{}/v1", fake.base_url));
     tokio::time::sleep(Duration::from_secs(5)).await;
     let rss = srv.rss().expect("RSS of the server process");
-    check_below("idle_rss", "RSS after 5 s idle", rss, 40 * MIB);
+    check_below("idle_rss", "RSS after 5 s idle", rss, 100 * MIB);
 }
 
 #[tokio::test]

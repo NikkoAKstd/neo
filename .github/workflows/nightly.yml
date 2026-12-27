@@ -4,7 +4,7 @@ name: Nightly soak
 # fake LLM, under the VPS constraints: 1 GiB, 2 CPUs.
 
 # Chaque nuit, et à la main. Il échoue au-delà des seuils de crates/server/tests/soak.rs : 15 Mio de croissance entre le tour
-# 200 et le tour 2000, 40 Mio au repos, 150 Mio avec dix connexions.
+# 200 et le tour 2000, 100 Mio au repos, 150 Mio avec dix connexions.
 on:
   schedule:
     - cron: "17 3 * * *"
