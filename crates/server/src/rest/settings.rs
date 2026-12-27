@@ -298,18 +298,22 @@ pub(super) async fn restart(State(app): State<AppState>, headers: HeaderMap) -> 
     Json(json!({"ok": true, "restarting": true})).into_response()
 }
 
-/// The MCP pool reads the client secrets when it loads the servers: reload it when one changes.
+/// The MCP pool reads the secrets of its servers when it loads them: reload it when one changes, so a secret replaced
+/// or removed stops being used at once.
 async fn reload_mcp_client(app: &AppState, key: &str) {
     let used = neo_store::config::Config::load(&app.secrets.home).is_ok_and(|c| {
+        let named = format!("${{{key}}}");
         c.mcp_servers.values().any(|e| {
-            e.oauth
-                .as_ref()
-                .is_some_and(|o| o.client_secret_env.as_deref() == Some(key))
+            let given = e.env.values().chain(e.headers.values()).chain(&e.args);
+            given.into_iter().any(|v| v.contains(&named))
+                || e.oauth
+                    .as_ref()
+                    .is_some_and(|o| o.client_secret_env.as_deref() == Some(key))
         })
     });
     if let (true, Some(mcp)) = (used, app.mcp_service()) {
         if let Err(e) = mcp.reload().await {
-            eprintln!("neo-server: MCP reload after storing a client secret failed: {e}");
+            eprintln!("neo-server: MCP reload after a change of secret failed: {e}");
         }
     }
 }

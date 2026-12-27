@@ -104,7 +104,7 @@ export function UpdatePanel() {
           {manual === "docker"
             ? tr("Ce serveur tourne depuis une image Docker : mettez l'image à jour et recréez le conteneur.")
             : manual === "docker-sandbox"
-              ? tr("Ce serveur tourne dans un sandbox Docker : reconstruisez le kit sur votre poste et recréez le sandbox.")
+              ? tr("Ce serveur tourne dans un sandbox Docker : sur votre poste, supprimez-le et relancez-le depuis le dernier kit publié.")
               : manual === "homebrew"
                 ? tr("neo a été installé avec Homebrew : lancez `brew upgrade neo`.")
                 : tr("Le serveur n'a pas les droits root : lancez `neo update` dans un terminal sur sa machine (`neo update -- --ui-update` pour installer les suivantes d'ici).")}

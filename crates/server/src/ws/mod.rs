@@ -70,6 +70,9 @@ pub mod limits {
 /// evicted connection.
 pub const CLOSE_REASON_OVERLOADED: &str = "overloaded";
 
+/// Reason text of the 1008 (policy) close frame: what the login may do changed since the socket opened.
+pub const CLOSE_REASON_ACCESS: &str = "access changed";
+
 /// Runtime WebSocket settings (defaults come from [`limits`]).
 #[derive(Debug, Clone)]
 pub struct WsConfig {

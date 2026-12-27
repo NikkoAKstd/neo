@@ -1838,6 +1838,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "httpdate",
  "idna",
  "neo-testkit",
  "proptest",

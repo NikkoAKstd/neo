@@ -453,6 +453,9 @@ impl AppState {
         let db_path = config.data_dir.join(DB_FILE);
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
+        if let Some(m) = extensions.as_ref().and_then(|e| e.mcp()) {
+            m.set_governance(governance.clone());
+        }
         if let Some(p) = sessions.push.get() {
             p.web().set_governance(governance.clone());
         }
@@ -1078,6 +1081,7 @@ impl AppState {
             config.fallback.rate_limit_retries,
             config.fallback.rate_limit_max_wait_secs,
         )
+        .with_transient_retries(config.fallback.transient_retries)
         .with_taint(
             config.security.taint_policy(),
             config.security.taint_tools.clone(),
@@ -1438,6 +1442,9 @@ pub(crate) fn fallback_observer(log: Logger) -> FallbackObserver {
             FallbackEvent::Switched { from, to, reason } => {
                 format!("model {from} failed ({reason}); retrying with {to}")
             }
+            FallbackEvent::Skipped { model, why } => {
+                format!("fallback model {model} not tried ({why})")
+            }
             FallbackEvent::Exhausted { tried, reason } => format!(
                 "every model in the fallback chain failed (last: {reason}; {} tried: {})",
                 tried.len(),
@@ -1573,15 +1580,14 @@ fn provider_client(
     let live = Arc::new(config.clone());
     let token_source = config.provider_token_source(home, name);
     let (home, provider) = (home.to_path_buf(), name.to_owned());
-    let extras = config
-        .effective_providers()
-        .remove(name)
-        .map(|p| (p.headers, p.query));
+    let entry = config.effective_providers().remove(name);
+    let timeout_s = entry.as_ref().and_then(|p| p.timeout_s);
+    let extras = entry.map(|p| (p.headers, p.query));
     let mut client = LlmClient::new(LlmConfig {
         base_url,
         api_key: None,
         model: config.llm.model.clone(),
-        request_timeout: Duration::from_secs(60),
+        request_timeout: Duration::from_secs(u64::from(timeout_s.unwrap_or(60))),
     })
     .with_format(format);
     if kind == neo_store::config::PROVIDER_KIND_ANTHROPIC_VERTEX {
@@ -1658,6 +1664,7 @@ fn llm_client(config: &Config, home: &Path) -> ModelRouter {
         .and_then(|r| r.with_fallbacks(fallbacks))
         .and_then(|r| r.with_settings(config.fallback_settings()))
         .map(|r| r.with_windows(config.model_windows()))
+        .map(|r| r.with_caps(config.model_caps()))
         .map(|r| r.with_observer(fallback_observer(Logger::stderr())))
         .expect("config validated: providers, fallbacks and fallback settings exist")
 }

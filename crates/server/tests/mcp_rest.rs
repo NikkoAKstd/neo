@@ -31,7 +31,7 @@ fn recorded(file: &str, line: usize) -> Value {
 /// Clés ajoutées par neo aux lignes de serveur (absentes du relevé upstream) : on vérifie
 /// qu'elles sont là, puis on les retire avant de comparer les formes relevées (changement
 /// voulu de ce test : les champs existants, eux, ne bougent pas).
-const BMCP_KEYS: [&str; 11] = [
+const BMCP_KEYS: [&str; 12] = [
     "status",
     "connected",
     "needs_auth",
@@ -43,6 +43,7 @@ const BMCP_KEYS: [&str; 11] = [
     "offered_tools",
     "left_out",
     "on_demand",
+    "grants",
 ];
 
 fn recorded_part(row: &Value) -> Value {

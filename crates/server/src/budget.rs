@@ -11,6 +11,10 @@ use neo_store::budget_config::Limits;
 use neo_store::config::Config;
 use neo_store::{SessionId, Spent, Store};
 
+/// Why nothing runs any more in the conversations of a disabled login.
+pub const ACCOUNT_CLOSED: &str =
+    "The account this conversation belongs to is closed. Nothing was run; an administrator can open it again, or give the conversation to someone else.";
+
 pub struct ServerBudget {
     store: Store,
     config: Arc<Config>,
@@ -94,13 +98,13 @@ impl BudgetPolicy for ServerBudget {
     }
 
     async fn daily_exhausted(&self, session: &str) -> Option<String> {
+        let id = SessionId(session.to_owned());
+        if crate::governance::owner_closed(&self.store, &self.config, &id).await {
+            return Some(ACCOUNT_CLOSED.to_owned());
+        }
         // Mode `enterprise` : le plafond du login propriétaire de la session passe d'abord.
         if self.config.deployment.mode.is_enterprise() {
-            if let Ok(Some(owner)) = self
-                .store
-                .session_owner(&SessionId(session.to_owned()))
-                .await
-            {
+            if let Ok(Some(owner)) = self.store.session_owner(&id).await {
                 if let Some(why) =
                     crate::governance::user_daily_exhausted(&self.store, &self.config, &owner).await
                 {

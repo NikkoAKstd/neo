@@ -249,7 +249,7 @@ async fn a_rate_limited_call_shows_its_wait() {
     submit_go(&mut c, &rt).await;
     finish(&mut c).await;
     let spans = spans(&mut c, &stored, has_turn).await;
-    let retry = one(&spans, "rate limit wait");
+    let retry = one(&spans, "wait before a retry");
     let model = spans
         .iter()
         .find(|s| s["span_id"] == retry["parent_id"])

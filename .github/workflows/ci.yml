@@ -95,6 +95,22 @@ jobs:
             --test process_tool
           cargo test -p neo-cli --test e2e a_benchmark
 
+  # Les frontières de sécurité, une menace par test (docs/contributing/security-tests.md) : à part, pour qu'un échec se
+  # voie pour ce qu'il est. Ceux qui demandent des espaces de noms : job `test` et security.yml.
+  security:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - uses: Swatinem/rust-cache@v2
+      - run: node scripts/security-tests.mjs --check
+      - run: node scripts/security-tests.mjs --run fast
+
   # Les mêmes tests de la base et du serveur, sur PostgreSQL (database.url_env, docs/high-availability.md) :
   # chaque Store de test vit dans son propre schéma de la base `neo`. C'est le contrôle le plus long : deux machines se
   # partagent les fichiers de tests (scripts/test-shard.sh), et le job `postgres` en fait le bilan.
@@ -210,6 +226,19 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
+
+  # Paquets npm livrés (licences, failles) et nomenclature des releases : docs/contributing/supply-chain.md.
+  supply-chain:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - run: node --test scripts/supply-chain.test.mjs
+      - run: node scripts/check-npm.mjs
 
   audit:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private

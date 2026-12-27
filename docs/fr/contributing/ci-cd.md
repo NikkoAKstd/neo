@@ -9,12 +9,15 @@ Les mêmes vérifications tournent sur votre poste et sur GitHub.
 | `pull-request.yml` | à chaque pull request : vérifie son titre et la branche visée | GitHub |
 | `release.yml` | à chaque merge : préversion depuis `develop`, version stable depuis `main` | GitHub |
 | `site.yml` | à chaque merge sur `main` qui touche la documentation : publie le site | GitHub |
+| `security.yml` | chaque lundi et à la main : [tous les tests de sécurité](security-tests.md) ; `ci.yml` lance les rapides | GitHub |
+| `attest-files.yml`, `attest-image.yml` | appelés par une release : [signent et vérifient](supply-chain.md) ce qu'elle publie | GitHub |
+| `reproducibility.yml` | chaque mois et à la main : construit deux fois le même commit et compare | GitHub |
 | `nightly.yml`, `docker.yml` | à la main (*Actions › Run workflow*) | GitHub |
 
 ## Vérifier en local
 
 ```bash
-scripts/ci-local.sh                     # fmt, clippy, test, web, vscode, shell
+scripts/ci-local.sh                     # fmt, clippy, test, web, vscode, shell, supply
 scripts/ci-local.sh --full              # ajoute deny, audit et le banc d'isolation Linux
 scripts/ci-local.sh --only web          # une seule étape
 scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
@@ -27,6 +30,7 @@ scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
 | `web` | types, tests et construction de l'interface ; cohérence des captures d'écran ; liens, traductions et vocabulaire de la documentation |
 | `vscode` | l'extension VS Code |
 | `shell` | les scripts d'installation, sans réseau ni root |
+| `supply` | licences et failles connues des paquets npm, liste des composants des releases, matrice des tests de sécurité |
 | `deny`, `audit` | licences et vulnérabilités (sautées si `cargo-deny` ou `cargo-audit` manque) |
 | `privileged` | confinement du démon d'outils (Linux, cgroup v2) |
 
@@ -77,7 +81,7 @@ Le numéro est écrit dans un commit que seul le tag porte : sur les branches, `
 1. Ouvrez une pull request de `develop` vers `main`, intitulée `Release X.Y.Z`.
 2. Fusionnez avec un **commit de merge**, pas un squash : la version se calcule sur les titres des commits.
 
-`release.yml` publie les archives Linux (x86_64 et arm64), les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Les notes sont les titres des commits, rangés par type.
+`release.yml` publie les archives Linux (x86_64 et arm64), les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Chaque fichier et chaque image part avec la liste de ses composants et une signature, que l'exécution vérifie : voir [Vérifier une version](supply-chain.md). Les notes sont les titres des commits, rangés par type.
 
 Rien n'est publié avant que la CI du même commit soit verte (`scripts/release-wait-ci.sh`) ; les archives se compilent pendant ce temps. Si la CI échoue, rien ne sort : une fois relancée avec succès, utilisez *Re-run failed jobs* sur l'exécution de Release.
 
@@ -93,7 +97,7 @@ L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikko
 
 ### Si une publication échoue
 
-Relancez la tâche en échec (*Actions › Release › Re-run failed jobs*). Les autres archives, l'image Docker et l'extension VS Code s'ajoutent à une version déjà publiée : leur échec ne bloque pas Linux x86_64.
+Relancez la tâche en échec (*Actions › Release › Re-run failed jobs*). Les autres archives, l'image Docker et l'extension VS Code s'ajoutent à une version déjà publiée : leur échec ne bloque pas Linux x86_64. Les jobs de signature (`attest-*`) se relancent de même.
 
 Tout se compile en même temps, sur une machine par système et par architecture. macOS attend souvent une machine : GitHub abandonne au bout d'une quinzaine de minutes, et il faut relancer la tâche plus tard.
 
@@ -126,6 +130,8 @@ Compiler directement sur le serveur : `deploy/build-on-vps.sh`, à lancer en roo
 | `scripts/next-version.sh` | calcule la prochaine version d'après les titres des commits |
 | `scripts/release-notes.sh`, `scripts/bump-version.sh` | notes de version ; écrit la version dans les fichiers |
 | `scripts/release-wait-ci.sh` | attend la CI du commit avant de publier |
+| `scripts/sbom.mjs`, `scripts/check-npm.mjs` | liste des composants d'une archive ; licences et failles connues des paquets npm |
+| `scripts/security-tests.mjs` | matrice des tests de sécurité, et leur lancement |
 | `scripts/check-pr.sh` | titre et branche visée d'une pull request |
 | `.github/dependabot.yml` | mises à jour des dépendances |
 | `deploy/get.sh`, `deploy/install.sh` | installation et mise à jour |

@@ -42,12 +42,15 @@ pub enum AgentEvent {
         /// The reply is incomplete: the model reached its output limit, and again when asked to go on.
         cut: bool,
     },
-    /// The provider rate limited (HTTP 429) the model call: the agent waits `retry_in_s` seconds, then
-    /// tries again (`attempt` of `max`).
+    /// The model call failed for a cause that passes (a rate limit first of all, hence the name): the agent
+    /// waits `retry_in_s` seconds, then tries again (`attempt` of `max`).
     RateLimited {
         retry_in_s: u32,
         attempt: u32,
         max: u32,
+        /// [`crate::llm::LlmError::log_cause`]: `rate_limit`, `server_error`, `timeout`, `network` or
+        /// `stream_truncated`.
+        reason: String,
     },
     /// The context is being compressed before the next model call.
     Compacting,
@@ -79,4 +82,15 @@ pub enum AgentEvent {
     },
     Interrupted,
     Error(String),
+}
+
+/// Why a call is tried again ([`AgentEvent::RateLimited`]), for a person.
+pub fn retry_cause(reason: &str) -> &'static str {
+    match reason {
+        "server_error" => "provider error",
+        "timeout" => "no answer from the provider",
+        "network" => "provider unreachable",
+        "stream_truncated" => "answer cut short",
+        _ => "provider rate limited (HTTP 429)",
+    }
 }

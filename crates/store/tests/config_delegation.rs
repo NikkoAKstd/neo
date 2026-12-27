@@ -72,6 +72,8 @@ fn the_limits_of_turns_sub_agents_and_rate_limits_are_settings() {
         ("delegation", "explore_rounds", "201"),
         ("fallback", "rate_limit_retries", "11"),
         ("fallback", "rate_limit_max_wait_secs", "0"),
+        ("fallback", "transient_retries", "6"),
+        ("fallback", "order", "random"),
     ] {
         let name = format!("{section}.{key}");
         assert!(

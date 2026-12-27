@@ -2313,6 +2313,12 @@ button.art-card:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--e
 .rows li > .row-main .muted { overflow-wrap: anywhere; }
 .tool-list { list-style: none; margin: 4px 0 8px; padding: 0 0 0 18px; display: grid; gap: 2px; }
 .tool-list li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.tool-list li > select.input.tool-rule { width: auto; flex: none; order: 1; margin-left: auto; min-height: 0; padding: 2px 28px 2px 8px; font-size: var(--t12); }
+.tool-list li > .muted { flex: 1 1 180px; min-width: 0; }
+.rows li > .tool-pick + .tool-pick { padding-top: 0; }
+.mcp-grants { margin: 4px 0 8px; padding: 0 0 0 18px; display: grid; gap: 4px; }
+.mcp-grants > div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 4px 12px; }
+.mcp-grants dd { margin: 0; overflow-wrap: anywhere; }
 .tool-group { margin: 6px 0; }
 .rows li:has(> .tool-pick) { flex-wrap: wrap; }
 

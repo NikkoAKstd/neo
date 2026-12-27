@@ -157,18 +157,34 @@ export const curatorRun = () => apiJson("/api/skills/curator/run", { method: "PO
 export type McpNew = { name: string; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string>; timeout_s?: number; confirm_command?: boolean };
 export const mcpAdd = (m: McpNew) => apiJson<{ ok: boolean; reload_error: string | null }>("/api/mcp/servers", { method: "POST", ...body(m) });
 export const mcpRemove = (name: string) => apiJson(`/api/mcp/servers/${encodeURIComponent(name)}`, { method: "DELETE" });
-export type McpServer = { name: string; transport: string; url?: string | null; command?: string | null; enabled: boolean; connected: boolean; health: string; status?: string; needs_auth?: boolean; last_error?: string | null; auth?: string | null; offered_tools?: number; left_out?: string | null; on_demand?: boolean };
+export type McpServer = { name: string; transport: string; url?: string | null; command?: string | null; enabled: boolean; connected: boolean; health: string; status?: string; needs_auth?: boolean; last_error?: string | null; auth?: string | null; offered_tools?: number; left_out?: string | null; on_demand?: boolean; grants?: McpGrants };
+/** Ce qui est accordé à un serveur et à ses outils, et ce qui en décide (crates/server/src/extensions/mcp.rs, `grants`). Des noms de secrets, jamais leur valeur. */
+export type McpGrants = {
+  source: string;
+  runs: "local" | "remote";
+  network: boolean;
+  approval: "ask" | "allow";
+  credentials: string[];
+  oauth: boolean;
+  elicitation: boolean;
+  sampling: boolean;
+  limits: { timeout_s: number; output_bytes: number; memory_mb?: number; processes?: number };
+  tools: Array<{ name: string; grant: "off" | "ask_each_time" | "ask" | "allow"; from: string }>;
+  limited_agents: Array<{ agent: string; tools: string[] }>;
+};
 export const mcpServers = async () => (await apiJson<{ servers: McpServer[] }>("/api/mcp/servers")).servers;
 export const mcpTest = (name: string) => apiJson<{ ok: boolean; error?: string; tools: Array<{ name: string; description: string }> }>(`/api/mcp/servers/${encodeURIComponent(name)}/test`, { method: "POST", ...body({}) });
 export type McpToolRow = { name: string; description: string; enabled: boolean };
 export type McpToolCatalog = {
-  servers: Array<{ name: string; tools: McpToolRow[]; include: string[]; exclude: string[] }>;
+  servers: Array<{ name: string; tools: McpToolRow[]; include: string[]; exclude: string[]; ask?: string[]; allow?: string[] }>;
   agents: Array<{ name: string; tools: string[] | null }>;
 };
 /** Les outils de chaque serveur (dernier test) et, par agent, la liste d'outils que l'administrateur lui laisse. */
 export const mcpTools = () => apiJson<McpToolCatalog>("/api/mcp/tools");
 /** Les outils éteints pour tous les agents (`tools.exclude` du serveur). */
 export const mcpSetExclude = (server: string, exclude: string[]) => apiJson(`/api/mcp/servers/${encodeURIComponent(server)}/tools`, { method: "PUT", ...body({ exclude }) });
+/** Les outils qui demandent un accord à chaque appel, et ceux qui n'en demandent jamais (`tools.ask`, `tools.allow`). */
+export const mcpSetApproval = (server: string, ask: string[], allow: string[]) => apiJson(`/api/mcp/servers/${encodeURIComponent(server)}/tools`, { method: "PUT", ...body({ ask, allow }) });
 export type McpCatalogEntry = { name: string; title: string; description: string; category: string; icon: string; url: string; auth_type: "none" | "oauth" | "token"; local?: boolean; required_env: string[]; docs_url: string; installed: boolean };
 export const mcpCatalog = async () => (await apiJson<{ entries: McpCatalogEntry[] }>("/api/mcp/catalog")).entries;
 export const mcpInstall = (name: string, local = false) => apiJson<{ ok: boolean; reload_error: string | null; needs_auth: boolean; needs_env?: string[] }>("/api/mcp/catalog/install", { method: "POST", ...body(local ? { name, local: true } : { name }) });

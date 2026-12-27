@@ -289,6 +289,18 @@ impl WorkflowService {
         }
     }
 
+    /// The sessions that have a run at work.
+    pub fn parents_at_work(&self) -> Vec<String> {
+        self.active().keys().cloned().collect()
+    }
+
+    /// Stops the run of a session, whichever it is.
+    pub fn cancel_all(&self, parent: &str) {
+        if let Some(r) = self.active().get(parent) {
+            r.cancel.cancel();
+        }
+    }
+
     /// The runs of a session, newest first.
     pub async fn list(&self, parent: &str) -> Vec<Value> {
         let Ok(store) = self.store().await else {

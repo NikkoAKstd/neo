@@ -9,7 +9,7 @@ import { Err, Note, Switch, useLoad } from "./common";
 import { McpIcon } from "./McpIcon";
 import { RegistryPanel } from "./RegistryPanel";
 import { leftOutText } from "@/lib/mcpOffer";
-import { mcpAuthCancel, mcpAuthFlow, mcpAuthSignOut, mcpAuthStart, mcpCatalog, mcpOAuthSettings, mcpSetOAuthBase, mcpOAuthClient, mcpSetOAuthClient, setEnv as storeSecret, type McpOAuthClient, mcpInstall, npmMcpInstall, npmMcpLatest, npmMcpUpdate, type McpCatalogEntry, mcpAdd, mcpEnable, mcpRemove, mcpServers, mcpSetExclude, mcpTest, mcpTools, type McpNew, type McpToolCatalog } from "@/lib/settings";
+import { mcpAuthCancel, mcpAuthFlow, mcpAuthSignOut, mcpAuthStart, mcpCatalog, mcpOAuthSettings, mcpSetOAuthBase, mcpOAuthClient, mcpSetOAuthClient, setEnv as storeSecret, type McpOAuthClient, mcpInstall, npmMcpInstall, npmMcpLatest, npmMcpUpdate, type McpCatalogEntry, mcpAdd, mcpEnable, mcpRemove, mcpServers, mcpSetApproval, mcpSetExclude, mcpTest, mcpTools, type McpGrants, type McpNew, type McpToolCatalog } from "@/lib/settings";
 import { errorText } from "@/lib/rpc";
 import { secretVarFor } from "@/lib/mcpSecret";
 import { Info } from "../Info";
@@ -124,7 +124,8 @@ export function McpTab() {
               <Switch on={s.enabled} label={tr("Activer {0}", s.name)} onChange={(v) => void mcpEnable(s.name, v).then(list.reload).catch((e) => setErr(errorText(e)))} />
               </div>
               {s.auth === "oauth" && <OAuthClientEditor server={s.name} onSaved={list.reload} />}
-              <ServerTools server={s.name} cat={cat.data} onChange={cat.reload} onFail={(e) => setErr(errorText(e))} />
+              <ServerTools server={s.name} grants={s.grants} cat={cat.data} onChange={() => { cat.reload(); list.reload(); }} onFail={(e) => setErr(errorText(e))} />
+              {s.grants && <Grants g={s.grants} />}
             </li>
           ))}
           {list.data?.length === 0 && <li className="muted pad">{tr("Aucun serveur MCP déclaré.")}</li>}
@@ -241,14 +242,27 @@ function Catalog({ entries, onInstall, onRegistry, onNote, onFail }: { entries: 
 }
 
 /** Les outils d'un serveur, un interrupteur chacun : un outil éteint n'est proposé à aucun agent. */
-function ServerTools({ server, cat, onChange, onFail }: { server: string; cat: McpToolCatalog | null; onChange: () => void; onFail: (e: unknown) => void }) {
+function ServerTools({ server, grants, cat, onChange, onFail }: { server: string; grants?: McpGrants; cat: McpToolCatalog | null; onChange: () => void; onFail: (e: unknown) => void }) {
   const row = cat?.servers.find((x) => x.name === server);
   // La liste part entière à chaque clic : on la bâtit sur ce qui vient d'être demandé, pas sur le dernier état lu, et les
   // envois se suivent. Sans cela, décocher deux outils de suite rallumait le premier.
   const [asked, setAsked] = useState<string[] | null>(null);
   const latest = useRef<string[] | null>(null);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const [saving, setSaving] = useState("");
   if (!row) return null;
+  const [ask, allow] = [row.ask ?? [], row.allow ?? []];
+  const setRule = async (name: string, rule: string) => {
+    const others = (l: string[]) => l.filter((x) => x !== name);
+    setSaving(name);
+    try {
+      await mcpSetApproval(server, rule === "ask" ? [...others(ask), name] : others(ask), rule === "allow" ? [...others(allow), name] : others(allow));
+    } catch (e) {
+      onFail(e);
+    }
+    onChange();
+    setSaving("");
+  };
   if (!row.tools.length)
     return <p className="muted small tool-pick">{tr("« Tester » liste ses outils.")}</p>;
   const isOn = (t: { name: string; enabled: boolean }) => (asked ? (asked.includes(t.name) ? false : t.enabled || row.exclude.includes(t.name)) : t.enabled);
@@ -281,11 +295,49 @@ function ServerTools({ server, cat, onChange, onFail }: { server: string; cat: M
             <label className="check" title={t.description}>
               <input type="checkbox" checked={isOn(t)} onChange={(e) => toggle(t.name, e.target.checked)} /> <code>{t.name}</code>
             </label>
+            {grants && grants.source !== "plugin" && isOn(t) && (
+              <select className="input tool-rule" disabled={!!saving} value={ask.includes(t.name) ? "ask" : allow.includes(t.name) ? "allow" : ""} onChange={(e) => void setRule(t.name, e.target.value)} aria-label={tr("Approbation de {0}", t.name)}>
+                <option value="">{grants.approval === "ask" ? tr("Demander (règle du serveur)") : tr("Sans demander (règle du serveur)")}</option>
+                <option value="ask">{tr("Demander à chaque appel")}</option>
+                <option value="allow">{tr("Ne jamais demander")}</option>
+              </select>
+            )}
             {t.description && <span className="muted small">{t.description.split("\n")[0]?.slice(0, 120)}</span>}
           </li>
         ))}
       </ul>
       {row.include.length > 0 && <p className="muted small">{tr("Limité à la liste « include » de config.yaml.")}</p>}
+    </details>
+  );
+}
+
+/** Les droits effectifs d'un serveur, chacun avec la clé de configuration qui en décide. */
+function Grants({ g }: { g: McpGrants }) {
+  const local = g.runs === "local";
+  const limits = [tr("{0} s par appel", g.limits.timeout_s), tr("{0} Ko de réponse", Math.round(g.limits.output_bytes / 1024)), ...(g.limits.memory_mb ? [tr("{0} Mo de mémoire", g.limits.memory_mb)] : [])];
+  const extra = [...(g.elicitation ? [tr("poser des questions")] : []), ...(g.sampling ? [tr("appeler le modèle")] : [])];
+  const rows: Array<[string, string, string]> = [
+    [tr("Déclaré par"), g.source === "plugin" ? tr("un plugin") : "config.yaml", ""],
+    [tr("S'exécute"), local ? tr("sur votre serveur, dans son propre dossier") : tr("chez son éditeur"), local ? "command" : "url"],
+    ...(local ? [[tr("Réseau"), g.network ? tr("Internet, selon le pare-feu du service") : tr("aucun"), "network"] as [string, string, string]] : []),
+    [tr("Approbation"), g.approval === "ask" ? tr("une carte par appel") : tr("aucune carte"), "require_approval"],
+    [tr("Secrets reçus"), g.credentials.join(", ") || (g.oauth ? tr("un jeton OAuth") : tr("aucun")), local ? "env" : g.oauth ? "auth" : "headers"],
+    ...(extra.length ? [[tr("Peut aussi"), extra.join(", "), "elicitation, sampling"] as [string, string, string]] : []),
+    [tr("Limites"), limits.join(" · "), "timeout_s, mcp.*"],
+    ...g.limited_agents.map((a): [string, string, string] => [tr("Agent {0}", a.agent), a.tools.length ? tr("seulement {0}", a.tools.join(", ")) : tr("aucun outil"), "mcp.agent_tools"]),
+  ];
+  return (
+    <details className="tool-pick">
+      <summary>{tr("Droits effectifs")}</summary>
+      <dl className="mcp-grants">
+        {rows.map(([what, value, key]) => (
+          <div key={what}>
+            <dt className="muted small">{what}</dt>
+            <dd className="small">{value} {key && <code className="muted">{key}</code>}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="muted small">{tr("Un droit retiré vaut aussitôt, même dans une conversation déjà ouverte.")}</p>
     </details>
   );
 }

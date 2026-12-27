@@ -545,12 +545,44 @@ pub(crate) fn responses_body_values(model: &str, messages: &[Value]) -> Value {
 // Événements de flux
 // ---------------------------------------------------------------------------------------------
 
-fn provider_error(v: &Value) -> LlmError {
-    let msg = v
-        .get("message")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown");
-    LlmError::Decode(format!("provider error: {msg}"))
+/// An error the provider sends in the middle of a stream it had accepted. The failures that pass (too many
+/// requests, overloaded, broken on its side) are told from the others by their code or their type, and count
+/// as the HTTP status they stand for.
+pub(crate) fn provider_error(v: &Value) -> LlmError {
+    let word = |k: &str| v.get(k).and_then(Value::as_str);
+    let number = |k: &str| {
+        v.get(k).and_then(|c| {
+            c.as_u64()
+                .or_else(|| c.as_str().and_then(|s| s.parse().ok()))
+        })
+    };
+    let code = number("code")
+        .or_else(|| number("status"))
+        .and_then(|c| u16::try_from(c).ok())
+        .or_else(|| {
+            [word("type"), word("code")]
+                .into_iter()
+                .flatten()
+                .find_map(|t| match t {
+                    "overloaded_error" => Some(529),
+                    "rate_limit_error" | "rate_limit_exceeded" => Some(429),
+                    "api_error" | "server_error" => Some(500),
+                    "timeout_error" => Some(504),
+                    _ => None,
+                })
+        });
+    if let Some(code @ (429 | 500..=599)) = code {
+        let body = serde_json::json!({ "error": v }).to_string();
+        return LlmError::Status {
+            code,
+            class: super::client::classify(code, body.as_bytes()),
+            detail: super::ProviderDetail(super::provider_detail(body.as_bytes()), None),
+        };
+    }
+    LlmError::Decode(format!(
+        "provider error: {}",
+        word("message").unwrap_or("unknown")
+    ))
 }
 
 /// Un événement du flux de l'API Messages.
@@ -971,12 +1003,27 @@ mod tests {
     }
 
     #[test]
-    fn anthropic_error_event_is_a_decode_error() {
-        let (mut st, mut tools, mut out) =
-            (WireState::default(), ToolState::default(), VecDeque::new());
-        let e = json!({"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}});
-        let r = parse_anthropic_event(&e.to_string(), &mut st, &mut tools, &mut out);
-        assert!(matches!(r, Err(LlmError::Decode(m)) if m.contains("Overloaded")));
+    fn an_error_in_a_stream_counts_as_the_status_it_stands_for() {
+        let anthropic = |error: Value| {
+            let (mut st, mut tools, mut out) =
+                (WireState::default(), ToolState::default(), VecDeque::new());
+            let e = json!({"type": "error", "error": error}).to_string();
+            parse_anthropic_event(&e, &mut st, &mut tools, &mut out).unwrap_err()
+        };
+        let busy = anthropic(json!({"type": "overloaded_error", "message": "Overloaded"}));
+        assert!(matches!(&busy, LlmError::Status { code: 529, detail, .. }
+            if detail.0.as_deref() == Some("Overloaded")));
+        assert!(busy.is_retryable());
+        let refused = anthropic(json!({"type": "invalid_request_error", "message": "no"}));
+        assert!(matches!(&refused, LlmError::Decode(m) if m.contains("no")));
+        assert!(!refused.is_retryable());
+        // OpenRouter gives the status as a number, others as text.
+        for code in [json!(502), json!("502")] {
+            let e = provider_error(&json!({"code": code, "message": "upstream"}));
+            assert_eq!(e.log_cause(), "server_error");
+        }
+        let limit = provider_error(&json!({"code": "rate_limit_exceeded", "message": "slow down"}));
+        assert_eq!(limit.log_cause(), "rate_limit");
     }
 
     #[test]

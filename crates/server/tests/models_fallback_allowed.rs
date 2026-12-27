@@ -29,7 +29,7 @@ fn model(id: &str, window: Option<u64>, fallbacks: &[&str]) -> ModelEntry {
     }
 }
 
-/// `fast` (secours : `cheap`, `big`), `cheap` (petite fenêtre), `big` (grande fenêtre).
+/// `fast` (secours : `cheap`, `big`), `cheap` (assez grand pour la requête d'un test), `big` (grande fenêtre).
 fn declare(c: &mut Config) {
     c.models
         .insert("default".into(), model("fake-model", None, &[]));
@@ -38,7 +38,7 @@ fn declare(c: &mut Config) {
         model("fast-id", Some(8_000), &["cheap", "big"]),
     );
     c.models
-        .insert("cheap".into(), model("cheap-id", Some(4_000), &[]));
+        .insert("cheap".into(), model("cheap-id", Some(50_000), &[]));
     c.models
         .insert("big".into(), model("big-id", Some(100_000), &[]));
     c.default_model = Some("fast".into());
@@ -122,6 +122,53 @@ async fn a_500_falls_back_and_the_app_is_told_why() {
 }
 
 #[tokio::test]
+async fn a_fallback_too_small_for_the_request_is_skipped() {
+    let srv = start_with(
+        vec![("ask-small", vec![Scripted::Status(500), text("from big")])],
+        |c| {
+            declare(c);
+            c.models.get_mut("cheap").unwrap().context_window = Some(2_000);
+        },
+    )
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, _) = create(&mut c).await;
+    assert_eq!(final_text(&ask(&mut c, &rt, "ask-small").await), "from big");
+    assert_eq!(ids(&srv, "ask-small"), ["fast-id", "big-id"]);
+}
+
+#[tokio::test]
+async fn what_a_fallback_answers_is_counted_under_its_name() {
+    let srv = start_with(
+        vec![(
+            "ask-count",
+            vec![Scripted::Status(500), text("one"), text("two")],
+        )],
+        |c| {
+            declare(c);
+            c.fallback.cooldown_secs = 0;
+        },
+    )
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, stored) = create(&mut c).await;
+    ask(&mut c, &rt, "ask-count").await;
+    let used = |srv: &Srv| {
+        let (store, id) = (srv.state.store.clone(), SessionId(stored.clone()));
+        async move {
+            let by_model = store.session_models_usage(&id).await.unwrap();
+            by_model.into_iter().map(|(m, _)| m).collect::<Vec<_>>()
+        }
+    };
+    // The failed call reported nothing; the one that answered is not put on the model asked for.
+    assert_eq!(used(&srv).await, ["cheap"]);
+    ask(&mut c, &rt, "ask-count").await;
+    let mut both = used(&srv).await;
+    both.sort();
+    assert_eq!(both, ["cheap", "fast"]);
+}
+
+#[tokio::test]
 async fn the_429_behaviour_is_unchanged_and_names_its_reason() {
     let srv = start_with(
         vec![("ask-b", vec![Scripted::Status(429), text("after 429")])],
@@ -171,6 +218,8 @@ async fn a_model_with_its_own_triggers_ignores_the_global_ones() {
         vec![("ask-e", vec![Scripted::Status(500), text("never")])],
         |c| {
             declare(c);
+            // Sinon le 500 serait retenté sur `fast` lui-même.
+            c.fallback.transient_retries = 0;
             c.models.get_mut("fast").unwrap().fallback_on = Some(vec!["auth".into()]);
         },
     )
@@ -187,7 +236,8 @@ async fn context_exceeded_goes_to_the_first_model_with_a_larger_window() {
     let srv = start_with(vec![("ask-f", vec![too_long(), text("big answer")])], |c| {
         declare(c);
         c.fallback.on = vec!["context_exceeded".into()];
-        // le premier secours (`cheap`, 4 000) est plus petit : sauté
+        // le premier secours est plus petit : sauté
+        c.models.get_mut("cheap").unwrap().context_window = Some(4_000);
         c.compression.enabled = false;
     })
     .await;

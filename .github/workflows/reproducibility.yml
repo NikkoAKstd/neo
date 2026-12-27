@@ -1,0 +1,60 @@
+name: Reproducibility
+
+# Mesure, sans rien promettre : l'archive Linux x86_64 du même commit, construite deux fois sur deux machines neuves, puis
+# comparée fichier par fichier (scripts/compare-archives.sh). Le résultat est dans le résumé de l'exécution. Il ne bloque
+# rien : une différence est un résultat, pas une panne.
+on:
+  schedule:
+    - cron: "23 3 5 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    strategy:
+      matrix:
+        copy: [a, b]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: x86_64-unknown-linux-gnu
+      # Aucun cache : il ferait comparer une construction à elle-même.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - name: cargo-zigbuild et zig
+        run: |
+          pip install --user cargo-zigbuild ziglang
+          mkdir -p "$HOME/.local/bin"
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' > "$HOME/.local/bin/zig"
+          chmod +x "$HOME/.local/bin/zig"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: scripts/package-release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: copy-${{ matrix.copy }}
+          path: dist/*.tar.gz
+          retention-days: 7
+
+  compare:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: copies
+      - run: scripts/compare-archives.sh copies/copy-a/*.tar.gz copies/copy-b/*.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"

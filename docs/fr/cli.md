@@ -109,8 +109,9 @@ Quand un tour échoue sur une panne **passagère** (réseau coupé, délai dépa
 | `neo plugins enable <nom>` / `disable <nom>` | écrit `plugins.enabled` / `plugins.disabled` (clé canonique) |
 | `neo oracle [status\|say\|brief\|night\|new\|work\|show\|close\|notes\|on\|off\|set]` | [Oracle](oracle.md#dans-le-terminal--neo-oracle), l'assistant unique : lui parler (`say` attend les rapports du travail délégué), suivre et clore son travail, ses notes, ses réglages |
 | `neo feed post TITRE [--status S] [--link URL]` | ajoute une ligne libre au Journal du « Dashboard » (script, déploiement, alerte maison) ; lien http(s) seulement |
-| `neo backup [-o FICHIER] [--with-secrets]` | archive `.tar.gz` du dossier de données ; la base est copiée à chaud (`VACUUM INTO`), `.env`, `vault.enc` et `mcp-tokens/` n'y sont qu'avec `--with-secrets`, jamais d'écrasement |
-| `neo restore ARCHIVE [--force]` | restaure dans le dossier de données (vide, ou mis de côté sous `<dossier>.avant-restauration-<date>` avec `--force`) ; chaque entrée est jugée (pas de `..`, de lien ni de fichier spécial) |
+| `neo backup [-o FICHIER] [--with-secrets]` | archive `.tar.gz` du dossier de données ; la base est copiée à chaud (`VACUUM INTO`), `.env`, `vault.enc` et `mcp-tokens/` n'y sont qu'avec `--with-secrets`, jamais d'écrasement ; relue avant d'être annoncée |
+| `neo restore ARCHIVE [--force]` | restaure dans le dossier de données (vide, ou mis de côté sous `<dossier>.avant-restauration-<date>` avec `--force`) ; chaque entrée est jugée (pas de `..`, de lien ni de fichier spécial) et comparée au manifeste de l'archive ; un échec ne change rien |
+| `neo restore ARCHIVE --check` | dit si l'archive peut être restaurée : essayée dans un dossier temporaire, le dossier de données n'est pas touché ([Reprise après incident](recovery.md)) |
 | `neo commit [CONSIGNE] [-a] [-y] [--print] [-m MODÈLE] [-p PROFIL] [--server ADRESSE]` | écrit le [message du commit](#message-de-commit--neo-commit) à partir des changements indexés, le montre, et ne commite qu'avec votre accord |
 | `neo logout <ADRESSE>` | oublie la connexion gardée pour un [serveur distant](#serveur-distant--neo---server) derrière un SSO |
 | `neo completion bash\|zsh\|fish` | écrit le script de [complétion du shell](#complétion-du-shell--neo-completion) |

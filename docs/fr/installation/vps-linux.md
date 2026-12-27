@@ -23,7 +23,7 @@ L'installateur vérifie ces points et s'arrête avant tout changement s'il manqu
    curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login EMAIL
    ```
 
-   Le script télécharge la dernière version, vérifie sa somme de contrôle, puis lance `install.sh`.
+   Le script télécharge la dernière version, vérifie sa somme de contrôle, puis lance `install.sh`. Pour vérifier aussi qui l'a construite : [Vérifier une version](../contributing/supply-chain.md).
 
 2. Répondez aux questions : confirmation, clé du modèle, clé Tavily (facultative, pour la recherche web).
 

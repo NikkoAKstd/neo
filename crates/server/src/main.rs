@@ -358,6 +358,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             shutdown.clone(),
         ));
     }
+    // Whoever loses their access loses what works for them too.
+    tasks.spawn(state.sessions.clone().watch_access(shutdown.clone()));
     // Scheduled jobs: recovery and retention always, the scheduler itself
     // only with `cron.enabled` (manual runs work either way).
     if config.cron.enabled {
