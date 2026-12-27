@@ -134,7 +134,7 @@ pub async fn backup_in(
         )));
     }
     let mut manifest = Manifest {
-        neo: env!("CARGO_PKG_VERSION").to_owned(),
+        neo: neo_server::VERSION.to_owned(),
         created_at_ms: now_ms(),
         with_secrets,
         // A configuration that no longer loads is saved all the same.
