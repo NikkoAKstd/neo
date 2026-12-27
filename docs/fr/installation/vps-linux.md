@@ -6,7 +6,7 @@ neo s'installe comme un service. L'accès passe par **Tailscale**, un réseau pr
 
 ## Ce qu'il vous faut
 
-- **Un serveur** Debian ou Ubuntu récent, `x86_64` ou `arm64`, avec systemd, cgroup v2 et un noyau 5.14 ou plus. L'installation arm64 est nouvelle et n'a pas encore été essayée sur un vrai serveur.
+- **Un serveur** Debian ou Ubuntu récent, `x86_64` ou `arm64`, avec systemd, cgroup v2 et un noyau 5.14 ou plus. Les deux sont [essayés à chaque version](../contributing/real-conditions.md) sur Ubuntu 24.04 (arm64) et 26.04 (x86_64).
 - **Un accès root** (ou `sudo`).
 - **Tailscale** installé et connecté sur le serveur et sur vos appareils, avec le HTTPS activé dans votre tailnet (votre réseau Tailscale).
 - **Une clé d'API** pour le modèle. L'installateur la demande sans l'afficher.

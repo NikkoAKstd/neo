@@ -14,7 +14,7 @@ This page completes the two Kubernetes installation modes: [access through Tails
 
 The deployment is a [Helm](https://helm.sh) chart, `deploy/helm/neo`, published with each stable release as `oci://ghcr.io/nikkoakstd/charts/neo`. Its settings are listed in [`values.yaml`](../../deploy/helm/neo/values.yaml); one installation per namespace.
 
-> These options were tried on a single-node [K3s](https://k3s.io) cluster (Kubernetes 1.37), except for one thing: that node had no usable cgroup v2, so the confinement of commands was not. Each section says what has been checked.
+> These options were tried on a single-node [K3s](https://k3s.io) cluster (Kubernetes 1.37), except for one thing: that node had no usable cgroup v2, so the confinement of commands was not. The commands of the `tools` container are tried elsewhere, [at each version](../contributing/real-conditions.md). Each section says what has been checked.
 
 ## How it fits together
 
@@ -116,7 +116,7 @@ The `tools` container therefore needs:
 
 **Checking.** `kubectl -n neo logs deploy/neo -c tools` should only show warnings about what the node does not offer: "cgroup v2 is not mounted" or "shell_exec and execute_code are disabled" means that the confinement could not be set up and that **commands are refused** (file tools are still served). Then ask the agent to run `id`: `uid=65534(nobody)`, no network: the command runs in its own user namespace, where its real uid (10002) has no name.
 
-**Current limits.** The workspaces are in an `emptyDir`: they disappear with the pod (the agent's repository on `/data` stays). The daemon serves a single agent profile, without the VPS's dedicated daemons per profile. **stdio** MCP servers are covered in the next section. **Tried on K3s**: the container starting and dropping its rights, the file tools from a conversation, `/data` out of reach, admission by Pod Security, and commands being refused on a node without cgroup v2. **Not tried**: running a command (remounting the cgroup, creating the namespaces); check it on your cluster with the `id` test above before you trust it with anything.
+**Current limits.** The workspaces are in an `emptyDir`: they disappear with the pod (the agent's repository on `/data` stays). The daemon serves a single agent profile, without the VPS's dedicated daemons per profile. **stdio** MCP servers are covered in the next section. **Tried on K3s**: the container starting and dropping its rights, the file tools from a conversation, `/data` out of reach, admission by Pod Security, and commands being refused on a node without cgroup v2. **Tried [at each version](../contributing/real-conditions.md)** in a throwaway cluster (kind, on Ubuntu): an approved command, in its cgroup and without network. A cluster can still refuse it: check yours with the `id` test above. Up to version 1.19.0, commands could stay refused after a start of the pod ("Device or resource busy" in the logs of `tools`): delete the pod, the next one starts again.
 
 ## stdio MCP servers
 

@@ -23,6 +23,11 @@ on:
 permissions:
   contents: read
 
+# Un nouveau commit d'une pull request remplace l'essai du précédent ; les deux parties d'une release restent indépendantes.
+concurrency:
+  group: trials-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ inputs.part }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   NEO_THROWAWAY: "1" # ces machines sont jetées après l'essai
 

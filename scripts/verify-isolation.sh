@@ -772,7 +772,7 @@ crit7() {
     if [ "$SYSTEMD" = 1 ]; then
         dpid=$(systemctl show -p MainPID --value "$TOOLS_UNIT")
         if [ -n "$dpid" ] && [ "$dpid" != 0 ] &&
-            find "/proc/$dpid/fd" -mindepth 1 -maxdepth 1 -lname "$STATE_DIR*" -print -quit | grep -q .; then
+            find "/proc/$dpid/fd" -mindepth 1 -maxdepth 1 \( -lname "$STATE_DIR" -o -lname "$STATE_DIR/*" \) -print -quit | grep -q .; then
             fail 7 "le démon (pid $dpid) tient un fichier de $STATE_DIR"
         fi
     fi
