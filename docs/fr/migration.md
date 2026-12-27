@@ -44,11 +44,13 @@ Une archive faite avec `--with-secrets` vaut toutes vos clés. Rangez-la en cons
 neo backup -o /tmp/neo-$(date +%F).tar.gz --with-secrets
 ```
 
-Sur un serveur Linux, la commande tourne sous le compte `neo` : écrivez dans un dossier ouvert comme `/tmp`, puis rangez l'archive hors du serveur (`sudo mv`, `scp`) et effacez-la de `/tmp`. Une archive existante n'est jamais écrasée.
+Sur un serveur Linux, la commande tourne sous le compte `neo` : écrivez dans un dossier ouvert comme `/tmp`, puis rangez l'archive hors du serveur (`sudo mv`, `scp`) et effacez-la de `/tmp`. Une archive existante n'est jamais écrasée. Une nouvelle est relue avant d'être annoncée.
 
-Deux sauvegardes automatiques existent aussi : [configuration, profils et skills vers un dépôt Git privé](config.md#backup--sauvegarde-vers-un-dépôt-git-privé), et [copies régulières de la base](enterprise.md#copies-de-la-base-et-conservation). Avec PostgreSQL, utilisez `pg_dump`. Les copies de la base (`backups/`) ne vont pas dans l'archive : elle contient déjà la base.
+Deux sauvegardes automatiques existent aussi : [configuration, profils et skills vers un dépôt Git privé](config.md#backup--sauvegarde-vers-un-dépôt-git-privé), et [copies régulières de la base](enterprise.md#copies-de-la-base-et-conservation). Avec PostgreSQL, utilisez `pg_dump` : les conversations ne sont pas dans l'archive. Les copies de la base (`backups/`) ne vont pas dans l'archive : elle contient déjà la base.
 
 ### Restaurer
+
+Sachez d'abord si l'archive est bonne, sans rien toucher : `neo restore sauvegarde.tar.gz --check`.
 
 Sur votre poste, arrêtez `neo-server` s'il tourne, puis :
 
@@ -56,7 +58,7 @@ Sur votre poste, arrêtez `neo-server` s'il tourne, puis :
 neo restore sauvegarde.tar.gz --force
 ```
 
-Sans `--force`, neo refuse de restaurer par-dessus des données. Avec, il met d'abord l'ancien dossier de côté (`<dossier>.avant-restauration-<date>`).
+Sans `--force`, neo refuse de restaurer par-dessus des données. Avec, il met d'abord l'ancien dossier de côté (`<dossier>.avant-restauration-<date>`). Une archive abîmée est refusée et ne change rien.
 
 Sur un serveur Linux, il faut root, car le dossier est remplacé :
 
@@ -67,7 +69,9 @@ sudo chown -R neo: /var/lib/neo && sudo chmod 0700 /var/lib/neo
 sudo systemctl start neo
 ```
 
-Si l'archive ne contient pas les secrets, reprenez `.env` dans le dossier mis de côté.
+Si l'archive ne contient pas les secrets, reprenez `.env` dans le dossier mis de côté : la commande pour le faire est affichée.
+
+Perte du serveur, ordre des étapes, annuler une restauration : [Reprise après incident](recovery.md).
 
 ## Revenir en arrière
 

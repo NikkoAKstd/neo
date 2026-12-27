@@ -9,6 +9,7 @@
 //! (voir [`front`]).
 
 pub mod acp;
+mod archive;
 pub mod args;
 pub mod attach;
 pub mod backup;

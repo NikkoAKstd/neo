@@ -46,6 +46,7 @@ const GROUPS = [
     ["migration", "Updates and backups", "Mises à jour et sauvegardes"],
     ["troubleshooting", "Troubleshooting", "Dépannage"],
   ]],
+    ["recovery", "Disaster recovery", "Reprise après incident"],
   ["Contribute", "Contribuer", [
     ["contributing/", "Where to start", "Par où commencer"],
     ["contributing/architecture", "Architecture", "Architecture"],

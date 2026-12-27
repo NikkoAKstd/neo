@@ -225,6 +225,9 @@ pub enum Command {
         /// Put what is in the data folder aside first.
         #[arg(long)]
         force: bool,
+        /// Only say whether the archive can be restored: tried in a temporary folder, the data folder is not touched.
+        #[arg(long, conflicts_with = "force")]
+        check: bool,
     },
     /// Take the skills and the memory of a hermes-agent folder (`~/.hermes`); scanned, never overwriting.
     ImportHome {
