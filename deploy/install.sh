@@ -900,6 +900,7 @@ step_users() {
     if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
         skip "$dst déjà à jour"
     else
+        run install -d -m 0755 -o root -g root "$SYSUSERS_DIR" # absent d'un Debian ou Ubuntu récent
         run install -m 0644 -o root -g root "$src" "$dst"
         changed=1
         okr "$dst installé"

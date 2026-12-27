@@ -169,6 +169,11 @@ impl FakeLlm {
         self.shared.requests.lock().unwrap().clone()
     }
 
+    /// Forgets the requests received so far: over thousands of turns they weigh more than the server under test.
+    pub fn forget_requests(&self) {
+        *self.shared.requests.lock().unwrap() = Vec::new();
+    }
+
     /// The requests whose first `user` message contains `needle`.
     pub fn requests_for(&self, needle: &str) -> Vec<Value> {
         self.requests()

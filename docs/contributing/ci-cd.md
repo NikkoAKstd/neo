@@ -12,7 +12,9 @@ The same checks run on your machine and on GitHub.
 | `security.yml` | every Monday and by hand: [all the security tests](security-tests.md); `ci.yml` runs the quick ones | GitHub |
 | `attest-files.yml`, `attest-image.yml` | called by a release: [sign and check](supply-chain.md) what it publishes | GitHub |
 | `reproducibility.yml` | every month and by hand: builds the same commit twice and compares | GitHub |
-| `nightly.yml`, `docker.yml` | by hand (*Actions › Run workflow*) | GitHub |
+| `trials.yml` | after each version, called by `release.yml`, and by hand: [installs and uses the published files](real-conditions.md) | GitHub |
+| `nightly.yml` | every night and by hand: endurance and memory | GitHub |
+| `docker.yml` | by hand (*Actions › Run workflow*) | GitHub |
 
 ## Checking locally
 
@@ -78,6 +80,8 @@ The number is written in a commit that only the tag carries: on the branches, `C
 
 ## Publishing a stable version
 
+Before: look at how the last release candidate behaved [in real conditions](real-conditions.md), at the end of its notes, and do the checks by hand listed there.
+
 1. Open a pull request from `develop` to `main`, titled `Release X.Y.Z`.
 2. Merge it with a **merge commit**, not a squash: the titles of the commits are what the version is computed from.
 
@@ -132,6 +136,7 @@ Compiling directly on the server: `deploy/build-on-vps.sh`, to run as root on th
 | `scripts/release-wait-ci.sh` | waits for the CI of the commit before publishing |
 | `scripts/sbom.mjs`, `scripts/check-npm.mjs` | list of components of an archive; licences and known flaws of the npm packages |
 | `scripts/security-tests.mjs` | matrix of the security tests, and running them |
+| `scripts/trials/` | [trials in real conditions](real-conditions.md) |
 | `scripts/check-pr.sh` | title and target branch of a pull request |
 | `.github/dependabot.yml` | updates of the dependencies |
 | `deploy/get.sh`, `deploy/install.sh` | installation and update |

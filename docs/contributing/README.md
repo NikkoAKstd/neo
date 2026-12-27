@@ -26,5 +26,6 @@ The contract, the threat models, the design notes and the architecture decisions
 ## Checking and publishing
 
 - [Checks and releases](ci-cd.md): `scripts/ci-local.sh`, workflows, publishing.
+- [Trials in real conditions](real-conditions.md): what each published version goes through, and the checks by hand.
 - [Manual checks of the CLI](../fr/contributing/cli-checks.md): what the tests do not cover (in French).
 - [Local SSO test bench](../../deploy/local-sso/README.md): trying the company sign-in on your machine.

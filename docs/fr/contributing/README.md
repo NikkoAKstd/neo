@@ -24,5 +24,6 @@ Pour qui modifie neo, humain ou agent. Pour **utiliser** neo, voir la [documenta
 ## Vérifier et publier
 
 - [Vérifications et releases](ci-cd.md) : `scripts/ci-local.sh`, workflows, publication.
+- [Essais en conditions réelles](real-conditions.md) : ce que traverse chaque version publiée, et les vérifications à la main.
 - [Vérification manuelle de la CLI](cli-checks.md) : ce que les tests ne couvrent pas.
 - [Banc de test SSO local](../../../deploy/local-sso/README.md) : essayer la connexion d'entreprise sur son poste.

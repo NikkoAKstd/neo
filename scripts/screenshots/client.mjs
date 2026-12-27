@@ -1,9 +1,9 @@
 // Petit client JSON-RPC (Node 22, WebSocket natif) pour peupler le serveur de démonstration : il parle comme la
 // page web (jeton → ticket → WebSocket `/api/ws`), avec l'identité Tailscale simulée par un en-tête.
 
-/** `approve` : accorde « pour la session » tout ce qui est demandé (l'outil écran des captures). */
-export async function connect(origin, login, { approve = false } = {}) {
-  const hdr = { "Tailscale-User-Login": login, "X-Neo-Web": "1", "Sec-Fetch-Site": "same-origin" };
+/** `approve` : accorde « pour la session » tout ce qui est demandé (l'outil écran des captures, les essais de scripts/trials). */
+export async function connect(origin, login, { approve = false, header = "Tailscale-User-Login" } = {}) {
+  const hdr = { [header]: login, "X-Neo-Web": "1", "Sec-Fetch-Site": "same-origin" };
   const sess = await fetch(`${origin}/auth/web/session`, { method: "POST", headers: hdr });
   if (!sess.ok) throw new Error(`/auth/web/session : HTTP ${sess.status}`);
   const { access_token: token } = await sess.json();
@@ -62,6 +62,7 @@ export async function connect(origin, login, { approve = false } = {}) {
     const t = setTimeout(() => (listeners.delete(cb), reject(new Error("réponse du modèle trop longue"))), approve ? 90_000 : 30_000);
     const cb = (e) => {
       if (e.session_id === live && e.type === "message.complete") (clearTimeout(t), listeners.delete(cb), resolve());
+      if (e.session_id === live && e.type === "error") (clearTimeout(t), listeners.delete(cb), reject(new Error(e.payload?.message ?? "le tour a échoué")));
     };
     listeners.add(cb);
   });

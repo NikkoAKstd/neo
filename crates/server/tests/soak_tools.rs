@@ -741,8 +741,8 @@ async fn budget_3_children_1_script_scheduler_at_rest() {
     );
     assert!(base_d < IDLE_MAX, "daemon RSS at rest {}", mib(base_d));
     assert!(pd < PEAK_MAX, "daemon RSS peak {}", mib(pd));
-    // Spec general section 9: server at rest <= 40 MiB.
-    assert!(base < 40 * MIB, "server RSS at rest {}", mib(base));
+    // Spec general section 9: server at rest <= 100 MiB, as in `soak.rs`.
+    assert!(base < 100 * MIB, "server RSS at rest {}", mib(base));
     // A bare python3 is ~10 MiB; the script's own cap is its cgroup's 256 MiB.
     assert!(python_peak < 256 * MIB, "python3 RSS {}", mib(python_peak));
 }

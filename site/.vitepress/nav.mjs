@@ -53,6 +53,7 @@ const GROUPS = [
     ["contributing/", "Where to start", "Par où commencer"],
     ["contributing/architecture", "Architecture", "Architecture"],
     ["contributing/ci-cd", "Checks and releases", "Vérifications et releases"],
+    ["contributing/real-conditions", "Trials in real conditions", "Essais en conditions réelles"],
     ["contributing/supply-chain", "Verifying a release", "Vérifier une version"],
     ["contributing/tenant-isolation", "Isolation between accounts", "Isolation entre comptes"],
     ["contributing/security-tests", "Security tests", "Tests de sécurité"],

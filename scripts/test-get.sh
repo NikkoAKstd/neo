@@ -53,6 +53,8 @@ class H(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Authorization") == "Bearer expire":
             return self.send_error(401)
+        if "/limite/" in self.path:
+            return self.send_error(403)
         super().do_GET()
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), functools.partial(H, directory=sys.argv[2])).serve_forever()
 P
@@ -65,6 +67,8 @@ mkdir -p "$T/home" "$T/nobin"
 printf '#!/bin/sh\nexec "$@"\n' >"$T/nobin/sudo"; chmod +x "$T/nobin/sudo"
 
 out=$(NEO_CURRENT_VERSION=1.1.0 run --check); echo "$out" | grep -q "1.1.0 -> 1.2.0" && pass "--check annonce la mise à jour" || fail "--check : $out"
+out=$(NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/limite HOME="$T/home" PATH="$T/nobin:$PATH" "$GET" --check 2>&1); echo "$out" | grep -q "60 par heure" && pass "limite de GitHub : dite" || fail "limite de GitHub : $out"
+out=$(NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/absent HOME="$T/home" PATH="$T/nobin:$PATH" "$GET" --check 2>&1); echo "$out" | grep -q "release introuvable" && pass "release absente : dite" || fail "release absente : $out"
 out=$(NEO_CURRENT_VERSION=1.2.0 run --check); echo "$out" | grep -q "À jour" && pass "--check : à jour" || fail "--check à jour : $out"
 out=$(NEO_CURRENT_VERSION=1.2.0 run); echo "$out" | grep -q "Déjà à jour" && pass "rien à faire si à jour" || fail "déjà à jour : $out"
 out=$(NEO_CURRENT_VERSION=1.3.0-rc.2 run --check); echo "$out" | grep -q "À jour : 1.3.0-rc.2" && pass "préversion plus récente : pas de retour en arrière" || fail "préversion --check : $out"

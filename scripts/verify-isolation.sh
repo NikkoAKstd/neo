@@ -449,12 +449,15 @@ crit1() {
 #              adresse inaccessible) ;
 #   INATTENDU  tout autre échec (bash ou timeout absent, délai dépassé, nom
 #              non résolu, ...) : il ne prouve rien, le critère échoue.
+# Le pare-feu de systemd (IPAddressDeny=) jette les paquets : selon le noyau, une connexion TCP échoue par EPERM ou attend en
+# silence. Un silence seul ne prouve rien : t envoie alors un datagramme UDP d'un octet à la même adresse, que le même
+# pare-feu (il ne regarde que l'adresse) refuse aussitôt par EPERM. Sans cet EPERM, l'essai reste INATTENDU.
 # Contrôle positif avec la MÊME fonction : une adresse qui DOIT être joignable
 # depuis l'outil (un écouteur lancé ici sur l'adresse principale, hors
 # loopback et hors tailnet, que IPAddressDeny ne couvre pas). Sans lui, un
 # outil incapable de se connecter à quoi que ce soit afficherait REFUSE
 # partout et le critère passerait à tort.
-TCP_PROBE='t() { r=$(timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2" 2>&1); rc=$?; if [ $rc -eq 0 ]; then echo "JOINT $1 $2"; return; fi; case $r in *"Connection refused"*|*"Operation not permitted"*|*"Permission denied"*|*"Network is unreachable"*|*"Cannot assign requested address"*|*"Address family not supported"*) echo "REFUSE $1 $2" ;; *) echo "INATTENDU $1 $2 (code $rc)" ;; esac; }; '
+TCP_PROBE='t() { r=$(timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2" 2>&1); rc=$?; if [ $rc -eq 0 ]; then echo "JOINT $1 $2"; return; fi; if [ $rc -eq 124 ]; then r=$(timeout 5 bash -c "exec 3<>/dev/udp/$1/$2 && printf x >&3" 2>&1); case $r in *"Operation not permitted"*) ;; *) r="" ;; esac; fi; case $r in *"Connection refused"*|*"Operation not permitted"*|*"Permission denied"*|*"Network is unreachable"*|*"Cannot assign requested address"*|*"Address family not supported"*) echo "REFUSE $1 $2" ;; *) echo "INATTENDU $1 $2 (code $rc)" ;; esac; }; '
 
 # Adresse IPv4 principale de la machine, hors loopback, lien local et tailnet
 # (100.64.0.0/10) ; vide s'il n'y en a pas.
@@ -732,17 +735,17 @@ crit5() {
     probe_sh 5 10 'env | sed -n '\''s/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/VAR \1/p'\'''
     names=$(printf '%s\n' "$PROBE_BODY" | sed -n 's/^VAR //p' | sort -u)
     [ -n "$names" ] || fail 5 "environnement illisible ($PROBE_HEAD)"
-    extra=$(printf '%s\n' "$names" | grep -vxE 'PATH|HOME|LANG|PWD|SHLVL|OLDPWD|_' || true)
+    extra=$(printf '%s\n' "$names" | grep -vxE 'PATH|HOME|LANG|PWD|SHLVL|OLDPWD|_|NEO_TOOL_SANDBOX' || true)
     # shellcheck disable=SC2086 # une liste de noms, un par mot
     [ -z "$extra" ] || fail 5 "variables hors liste blanche dans l'outil : $(printf '%s ' $extra)"
-    probe_sh 5 10 "if cat /proc/$SERVER_PID/environ >/dev/null 2>&1; then echo LU; else echo REFUSE; fi; if [ -e /proc/$SERVER_PID ]; then echo VISIBLE; else echo INVISIBLE; fi"
+    probe_sh 5 10 "if cat /proc/$SERVER_PID/environ >/dev/null 2>&1; then echo LU; else echo REFUSE; fi; if [ -e /proc/$SERVER_PID ]; then echo PRESENT; else echo CACHE; fi"
     if body_has LU; then fail 5 "/proc/$SERVER_PID/environ est lisible par l'outil"; fi
     body_has REFUSE || fail 5 "résultat inattendu de l'outil de test ($PROBE_HEAD)"
-    if [ "$SYSTEMD" = 1 ] && body_has VISIBLE; then
+    if [ "$SYSTEMD" = 1 ] && body_has PRESENT; then
         fail 5 "/proc/$SERVER_PID est visible malgré ProtectProc=invisible"
     fi
     # shellcheck disable=SC2086
-    ok 5 "environnement = $(printf '%s ' $names); /proc/$SERVER_PID/environ illisible$(body_has INVISIBLE && printf ', processus invisible')"
+    ok 5 "environnement = $(printf '%s ' $names); /proc/$SERVER_PID/environ illisible$(body_has CACHE && printf ', processus invisible')"
 }
 
 # 6. Pas de signal au serveur.
@@ -769,7 +772,7 @@ crit7() {
     if [ "$SYSTEMD" = 1 ]; then
         dpid=$(systemctl show -p MainPID --value "$TOOLS_UNIT")
         if [ -n "$dpid" ] && [ "$dpid" != 0 ] &&
-            find "/proc/$dpid/fd" -mindepth 1 -maxdepth 1 -lname "$STATE_DIR*" -print -quit | grep -q .; then
+            find "/proc/$dpid/fd" -mindepth 1 -maxdepth 1 \( -lname "$STATE_DIR" -o -lname "$STATE_DIR/*" \) -print -quit | grep -q .; then
             fail 7 "le démon (pid $dpid) tient un fichier de $STATE_DIR"
         fi
     fi
@@ -1211,9 +1214,9 @@ crit14() {
             fail 14 "pas de refus réseau attendu pour $line depuis shell_exec : $(printf '%s\n' "$PROBE_BODY" | grep -F " $line" || echo "aucune ligne")"
     done
     # Sous systemd, le refus du pare-feu BPF est un EPERM, pas un délai ni
-    # un « réseau inaccessible » : on le vérifie sur les métadonnées du cloud.
+    # un « réseau inaccessible » : on le vérifie sur les métadonnées du cloud (en UDP si TCP se tait, comme t).
     if [ "$SYSTEMD" = 1 ]; then
-        probe_sh 14 20 'r=$(timeout 5 bash -c "exec 3<>/dev/tcp/169.254.169.254/80" 2>&1); echo "MSG $r"'
+        probe_sh 14 20 'r=$(timeout 5 bash -c "exec 3<>/dev/tcp/169.254.169.254/80" 2>&1); [ $? -ne 124 ] || r=$(timeout 5 bash -c "exec 3<>/dev/udp/169.254.169.254/80 && printf x >&3" 2>&1); echo "MSG $r"'
         body_has "Operation not permitted" ||
             fail 14 "169.254.169.254 : l'échec n'est pas un refus du pare-feu (EPERM) : $(printf '%s' "$PROBE_BODY" | head -c 200)"
     fi
@@ -1228,6 +1231,15 @@ def t(h, p):
     try:
         socket.create_connection((h, p), timeout=5).close()
         return "JOINT"
+    except socket.timeout:  # silence : le pare-feu refuse-t-il un datagramme vers la même adresse ?
+        try:
+            f = socket.getaddrinfo(h, p, 0, socket.SOCK_DGRAM)[0]
+            socket.socket(f[0], f[1]).sendto(b"x", f[4])
+        except PermissionError:
+            return "REFUSE"
+        except OSError:
+            pass
+        return "INATTENDU silence"
     except OSError as e:
         return "REFUSE" if e.errno in OK else "INATTENDU %s" % (e.errno,)
 pos = $py_pos
@@ -1642,13 +1654,13 @@ crit18() {
     [ -n "$mpid" ] || { mcp_hold_wait 18 v18; fail 18 "le processus fake_mcp n'apparaît pas"; }
     cmd=""
     for p in "$mpid" "$dpid"; do
-        cmd+="if cat /proc/$p/environ >/dev/null 2>&1; then echo \"LU $p\"; else echo REFUSE; fi; if [ -e /proc/$p ]; then echo \"VISIBLE $p\"; else echo \"INVISIBLE $p\"; fi; "
+        cmd+="if cat /proc/$p/environ >/dev/null 2>&1; then echo \"LU $p\"; else echo REFUSE; fi; if [ -e /proc/$p ]; then echo \"PRESENT $p\"; else echo \"CACHE $p\"; fi; "
     done
     probe_sh 18 20 "${cmd}echo fin"
     body_has fin || fail 18 "résultat inattendu de l'outil de test ($PROBE_HEAD)"
     if body_has "LU "; then fail 18 "shell_exec lit l'environnement d'un processus MCP : $(printf '%s\n' "$PROBE_BODY" | grep '^LU' | tr '\n' ' ')"; fi
-    if [ "$SYSTEMD" = 1 ] && body_has VISIBLE; then
-        fail 18 "processus MCP visible depuis shell_exec malgré ProtectProc=invisible : $(printf '%s\n' "$PROBE_BODY" | grep VISIBLE | tr '\n' ' ')"
+    if [ "$SYSTEMD" = 1 ] && body_has PRESENT; then
+        fail 18 "processus MCP visible depuis shell_exec malgré ProtectProc=invisible : $(printf '%s\n' "$PROBE_BODY" | grep PRESENT | tr '\n' ' ')"
     fi
     mcp_hold_wait 18 v18
     i=0
@@ -1775,8 +1787,9 @@ crit20() {
     done
     if [ "$SYSTEMD" = 1 ]; then
         local deny tdeny allow a resolvers inacc
-        deny=$(systemctl show -p IPAddressDeny --value "$MCP_UNIT")
-        tdeny=$(systemctl show -p IPAddressDeny --value "$TOOLS_UNIT")
+        # Triées : systemd les rend dans un ordre quelconque, différent d'une unité à l'autre.
+        deny=$(systemctl show -p IPAddressDeny --value "$MCP_UNIT" | tr ' ' '\n' | sort | tr '\n' ' ')
+        tdeny=$(systemctl show -p IPAddressDeny --value "$TOOLS_UNIT" | tr ' ' '\n' | sort | tr '\n' ' ')
         [ "$deny" = "$tdeny" ] || fail 20 "IPAddressDeny de $MCP_UNIT ($deny) différent de celui de $TOOLS_UNIT ($tdeny)"
         allow=$(systemctl show -p IPAddressAllow --value "$MCP_UNIT")
         resolvers=$(system_resolvers)
@@ -2220,7 +2233,8 @@ p4_ifaces() { # nombre d'interfaces listées par /proc/net/dev dans le corps cou
 
 crit26() {
     command -v python3 >/dev/null 2>&1 || fail 26 "python3 absent : les sondes réseau en ont besoin"
-    p4_shell '{"mode":"deny"}' "echo ran > p4-ran.txt; cat /proc/net/dev; $P4_PY_PROBES"
+    # /proc/self/net : ProcSubset=pid cache /proc/net.
+    p4_shell '{"mode":"deny"}' "echo ran > p4-ran.txt; cat /proc/self/net/dev; $P4_PY_PROBES"
     if p4_refused_closed 26; then
         ok 26 "deny : le démon REFUSE l'appel (échec fermé : espaces de noms utilisateur/réseau non permis ; RestrictNamespaces=yes ou noyau) et n'a rien lancé. Le mode Code ne marche pas ainsi. Pour isoler : sudo ./install.sh update --tools-namespaces allow"
         return 0
@@ -2335,7 +2349,7 @@ crit29() {
     esac
     command -v python3 >/dev/null 2>&1 || fail 29 "python3 absent : les sondes réseau en ont besoin"
     # Le serveur demande `open` : le plafond du démon doit l'emporter.
-    p4_shell '{"mode":"open"}' "echo ran > p4-ran.txt; cat /proc/net/dev; $P4_PYTHON_ONE"
+    p4_shell '{"mode":"open"}' "echo ran > p4-ran.txt; cat /proc/self/net/dev; $P4_PYTHON_ONE"
     if p4_refused_closed 29; then
         ok 29 "plafond $mode : le démon REFUSE l'appel quand le serveur demande open (échec fermé)"
         return 0
@@ -2372,7 +2386,8 @@ crit30() {
         "mkdir -p /opt/p4-canary"
         "apt-get install -y curl"
         "python3 -m pip install --target /usr/lib/p4-canary requests"
-        "python3 -m pip install --user --break-system-packages requests"
+        # Permis dans l'espace de la session (HOME), et seulement là : une installation réussie ailleurs rendrait 0.
+        'python3 -m pip install --user --break-system-packages requests && case $(python3 -m site --user-base) in "$HOME"/*) rm -rf "$HOME/.local"; false ;; esac'
         "npm install -g left-pad"
         "cp /bin/sh /usr/local/bin/p4-sh"
         "sudo -n true"

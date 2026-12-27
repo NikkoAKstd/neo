@@ -1,0 +1,52 @@
+// Faux modèle des essais en conditions réelles : aucune clé, aucun réseau. Il répond toujours la même chose, sauf à
+// `run: COMMANDE`, où il appelle l'outil shell_exec puis recopie ce que l'outil a rendu.
+//
+// Usage : node fake-model.mjs PORT [ADRESSE]   (127.0.0.1 par défaut ; 0.0.0.0 dans le pod des essais Kubernetes)
+import { realpathSync } from "node:fs";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
+
+export const REPLY = "trial-reply";
+const text = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((p) => p.text ?? "").join(""));
+
+/** Ce que le modèle « décide » : un texte, ou une commande à lancer. */
+export function decide({ messages = [], tools = [] }) {
+  const last = messages.at(-1);
+  if (last?.role === "tool") return { text: `tool said: ${text(last)}` };
+  const user = messages.findLast((m) => m.role === "user");
+  const command = /run: (.+)/.exec(text(user))?.[1];
+  if (!command) return { text: REPLY };
+  if (!tools.some((t) => t.function?.name === "shell_exec")) return { text: "no shell_exec tool" };
+  return { command };
+}
+
+// realpath : une ConfigMap de Kubernetes monte ce fichier par un lien.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [port, host = "127.0.0.1"] = process.argv.slice(2);
+  http
+    .createServer((req, res) => {
+      if (req.method !== "POST" || !req.url.endsWith("/chat/completions")) return void res.writeHead(404).end();
+      let raw = "";
+      req.on("data", (c) => (raw += c));
+      req.on("end", () => {
+        const body = JSON.parse(raw || "{}");
+        const { text: content, command } = decide(body);
+        const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+        const call = command && { id: "call_trial", type: "function", function: { name: "shell_exec", arguments: JSON.stringify({ command }) } };
+        const said = call ? { role: "assistant", content: "", tool_calls: [call] } : { role: "assistant", content };
+        const finish_reason = call ? "tool_calls" : "stop";
+        const base = { id: "trial", created: 1, model: body.model ?? "trial" };
+        if (!body.stream) {
+          res.writeHead(200, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, message: said, finish_reason }], usage }));
+        }
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        const send = (o) => res.write(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", ...o })}\n\n`);
+        send({ choices: [{ index: 0, delta: call ? { ...said, tool_calls: [{ index: 0, ...call }] } : said, finish_reason: null }] });
+        send({ choices: [{ index: 0, delta: {}, finish_reason }] });
+        send({ choices: [], usage });
+        res.end("data: [DONE]\n\n");
+      });
+    })
+    .listen(Number(port), host, () => console.log(`faux modèle sur http://${host}:${port}/v1`));
+}

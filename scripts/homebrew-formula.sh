@@ -7,7 +7,9 @@ set -euo pipefail
 die() { printf 'homebrew-formula: %s\n' "$*" >&2; exit 1; }
 [ $# -eq 2 ] || die "usage : scripts/homebrew-formula.sh vX.Y.Z DOSSIER"
 TAG=$1 DIR=$2
-[[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version stable attendue (vX.Y.Z), pas « $TAG »"
+# NEO_FORMULA_PRERELEASE=1 : les essais (scripts/trials/macos.sh) installent une préversion depuis un tap local.
+[[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { [ "${NEO_FORMULA_PRERELEASE:-}" = 1 ] && [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; } ||
+    die "version stable attendue (vX.Y.Z), pas « $TAG »"
 
 sum() { # ARCHITECTURE
     local f=$DIR/neo-$TAG-$1-macos.tar.gz.sha256 s

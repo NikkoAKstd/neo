@@ -49,7 +49,9 @@ RELEASE_DIR=${RELEASE_DIR:-$ROOT/target/$TARGET/release}
 
 if [ "$SKIP_BUILD" != 1 ]; then
     command -v cargo >/dev/null 2>&1 || die "cargo introuvable (installer Rust : https://rustup.rs)"
-    cargo zigbuild --help >/dev/null 2>&1 || die "cargo-zigbuild absent : cargo install --locked cargo-zigbuild"
+    # L'erreur est montrée : « absent » peut cacher autre chose (chaîne Rust incomplète, PATH).
+    why=$(cargo zigbuild --help 2>&1 >/dev/null) \
+        || die "cargo zigbuild ne se lance pas (s'il est absent : cargo install --locked cargo-zigbuild) : $why"
     command -v zig >/dev/null 2>&1 || die "zig absent (macOS : brew install zig ; sinon https://ziglang.org/download/)"
     if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed 2>/dev/null | grep -qx "$TARGET"; then
         die "cible Rust absente : rustup target add $TARGET"
