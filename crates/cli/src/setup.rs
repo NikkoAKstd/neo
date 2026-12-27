@@ -218,10 +218,7 @@ impl Wizard {
 /// Au premier lancement : propose l'assistant (Entrée l'accepte), sans jamais bloquer le chat.
 pub async fn offer(home: &Path, term: Arc<dyn Terminal>, err: Sink) -> Result<()> {
     let st = Style::new(ui::color_wanted());
-    put(
-        &err,
-        &format!("\n{}\n", ui::logo(st, env!("CARGO_PKG_VERSION"))),
-    );
+    put(&err, &format!("\n{}\n", ui::logo(st, neo_server::VERSION)));
     put(
         &err,
         &format!("  {}\n", st.bold("First launch: no configuration yet.")),
@@ -277,7 +274,7 @@ async fn run_steps(w: &Wizard, home: &Path) -> std::result::Result<bool, Cancell
     };
     let existing = home.join(CONFIG_FILE).exists();
 
-    w.say(&format!("\n{}\n", ui::logo(st, env!("CARGO_PKG_VERSION"))));
+    w.say(&format!("\n{}\n", ui::logo(st, neo_server::VERSION)));
     w.say(&format!(
         "  {}\n  {}\n",
         st.bold(&format!(

@@ -146,7 +146,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             let st = crate::ui::Style::stdout();
             put(
                 &out,
-                &format!("{} {}\n", st.accent("neo"), env!("CARGO_PKG_VERSION")),
+                &format!("{} {}\n", st.accent("neo"), neo_server::VERSION),
             );
             Ok(0)
         }

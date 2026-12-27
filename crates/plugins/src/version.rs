@@ -5,11 +5,6 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-/// Version de neo, qui suit la numérotation de hermes-agent dont elle reprend le contrat.
-pub fn running_neo_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
 pub(crate) fn comparator_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^\s*(>=|<=|==|!=|>|<)\s*(.+?)\s*$").expect("regex"))

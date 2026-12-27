@@ -1,6 +1,10 @@
 //! neo-server: HTTP/WebSocket front end (library part, used by the binary
 //! and by integration tests).
 
+/// La version de ce binaire, à montrer et à comparer : `1.18.0`, ou `1.18.0-dev+4c56139` compilé hors
+/// d'une release (`build.rs`). `CARGO_PKG_VERSION` est ancien sur les branches.
+pub const VERSION: &str = env!("NEO_VERSION");
+
 pub mod agent_tools;
 pub mod app;
 pub mod auth;

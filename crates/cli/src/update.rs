@@ -74,7 +74,7 @@ pub fn run(
         let mut bash = std::process::Command::new("bash");
         bash.arg(&path)
             .args(&args)
-            .env("NEO_CURRENT_VERSION", env!("CARGO_PKG_VERSION"));
+            .env("NEO_CURRENT_VERSION", neo_server::VERSION);
         // Installé par Homebrew : le script renvoie à `brew upgrade` au lieu d'écraser.
         let exe = std::env::current_exe().and_then(std::fs::canonicalize);
         if exe.is_ok_and(|e| e.to_string_lossy().contains("/Cellar/neo/")) {

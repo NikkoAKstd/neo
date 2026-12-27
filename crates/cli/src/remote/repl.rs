@@ -114,7 +114,7 @@ pub async fn run(talk: &mut Talk) -> Result<()> {
 fn banner(talk: &Talk) {
     let st = talk.style();
     let model = talk.info["model"].as_str().unwrap_or_default();
-    let text = crate::ui::banner(st, env!("CARGO_PKG_VERSION"), model, &talk.id);
+    let text = crate::ui::banner(st, neo_server::VERSION, model, &talk.id);
     talk.say(text.trim_end());
     talk.say(&format!(
         " {} {} {}",

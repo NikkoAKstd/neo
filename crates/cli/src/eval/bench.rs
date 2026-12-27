@@ -1331,7 +1331,7 @@ pub(super) async fn run(
         "format": 2,
         "benchmark": {"name": name, "version": version, "sha256": sha},
         "environment": {
-            "neo": env!("CARGO_PKG_VERSION"),
+            "neo": neo_server::VERSION,
             "os": std::env::consts::OS,
             "arch": std::env::consts::ARCH,
             "date": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),

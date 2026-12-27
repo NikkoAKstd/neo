@@ -12,6 +12,13 @@ die() { printf 'docker-build: %s\n' "$*" >&2; exit 1; }
 
 VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p}' Cargo.toml | head -n1)
 [ -n "$VERSION" ] || die "version de Cargo.toml illisible"
+# Hors release, ce numéro est ancien : la version de développement (une étiquette Docker n'accepte pas de « + »).
+DEV=
+if ! grep -qx 'release = true' Cargo.toml; then
+    DEV=$(scripts/build-version.sh 2>/dev/null || true)
+    VERSION=${DEV:-$VERSION-dev}
+    VERSION=${VERSION//+/-}
+fi
 PUSH=0
 TAGS=()
 while [ $# -gt 0 ]; do
@@ -27,7 +34,7 @@ done
 if [ ${#TAGS[@]} -eq 0 ]; then
     TAGS=("neo:$VERSION" "neo:latest")
 fi
-args=()
+args=(--build-arg "NEO_BUILD_VERSION=$DEV")
 for t in "${TAGS[@]}"; do args+=(-t "$t"); done
 export DOCKER_BUILDKIT=1
 docker build "${args[@]}" "$@" .

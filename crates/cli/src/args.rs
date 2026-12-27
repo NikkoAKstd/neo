@@ -8,7 +8,7 @@ use crate::json_out::{InputFormat, OutputFormat};
 #[derive(Debug, Parser)]
 #[command(
     name = "neo",
-    version,
+    version = neo_server::VERSION,
     about = "Chat in the terminal with the Neo agent (same core as neo-server, no server)"
 )]
 pub struct Cli {

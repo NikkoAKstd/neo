@@ -104,4 +104,4 @@ pub use source::{
 pub use state::{PluginState, StateError, STATE_QUOTA_BYTES};
 pub use tree::{check_tree, ensure_tree_readable, MAX_FILES, MAX_FILE_BYTES, MAX_TOTAL_BYTES};
 pub use validate::{validate_plugin_dir, ValidationReport};
-pub use version::{requires_neo_error, running_neo_version, version_satisfies};
+pub use version::{requires_neo_error, version_satisfies};

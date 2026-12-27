@@ -69,6 +69,8 @@ out=$(NEO_CURRENT_VERSION=1.2.0 run --check); echo "$out" | grep -q "À jour" &&
 out=$(NEO_CURRENT_VERSION=1.2.0 run); echo "$out" | grep -q "Déjà à jour" && pass "rien à faire si à jour" || fail "déjà à jour : $out"
 out=$(NEO_CURRENT_VERSION=1.3.0-rc.2 run --check); echo "$out" | grep -q "À jour : 1.3.0-rc.2" && pass "préversion plus récente : pas de retour en arrière" || fail "préversion --check : $out"
 out=$(NEO_CURRENT_VERSION=1.10.0-rc.1 run); echo "$out" | grep -q "Déjà à jour" && pass "préversion 1.10 après 1.2 : rien à faire" || fail "préversion : $out"
+out=$(NEO_CURRENT_VERSION=1.2.0-dev+4c56139 run --check); echo "$out" | grep -q "À jour : 1.2.0-dev+4c56139" && pass "développement parti de la dernière stable : à jour" || fail "dev --check : $out"
+out=$(NEO_CURRENT_VERSION=1.1.0-dev+4c56139 run --check); echo "$out" | grep -q "1.1.0-dev+4c56139 -> 1.2.0" && pass "développement plus ancien : la version stable est proposée" || fail "dev vers stable : $out"
 out=$(NEO_CURRENT_VERSION=1.2.0-rc.4 run --check); echo "$out" | grep -q "1.2.0-rc.4 -> 1.2.0" && pass "préversion : la version stable est proposée" || fail "rc vers stable : $out"
 
 rm -f "$T/install.log"

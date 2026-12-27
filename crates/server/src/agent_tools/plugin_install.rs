@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use neo_plugins::{
-    install_plugin, remove_user_plugin, running_neo_version, InstallEnv, InstallOptions,
-    ScanFinding, ScanOutcome, ScanVerdict, TreeScanner,
+    install_plugin, remove_user_plugin, InstallEnv, InstallOptions, ScanFinding, ScanOutcome,
+    ScanVerdict, TreeScanner,
 };
 use neo_store::config::Config;
 use neo_tools::proxy::display;
@@ -194,7 +194,7 @@ impl Tool for PluginInstallTool {
         opts.clone_timeout = std::time::Duration::from_secs(300);
         let scope = profiles.clone();
         let done = tokio::task::spawn_blocking(move || -> Result<String, String> {
-            let version = running_neo_version();
+            let version = crate::VERSION;
             let env = InstallEnv {
                 plugins_dir: &plugins_dir,
                 neo_version: version,

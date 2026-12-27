@@ -24,7 +24,7 @@ async fn standby(uri: Uri) -> Response {
         return Json(json!({
             "ok": true,
             "role": "standby",
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": crate::VERSION,
         }))
         .into_response();
     }
