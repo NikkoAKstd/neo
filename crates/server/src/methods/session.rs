@@ -57,6 +57,7 @@ impl SessionLayer {
         let tweak = Tweak {
             instructions,
             without,
+            api: false,
         };
         self.new_session_of(None, model, cwd, None, None, tweak)
             .await
@@ -71,6 +72,30 @@ impl SessionLayer {
         cwd: Option<String>,
     ) -> Result<neo_store::SessionRecord, RpcError> {
         self.new_session_of(profile, model, cwd, None, login, Tweak::default())
+            .await
+    }
+
+    /// A session a program opens through the API (see `crate::openai_api`), owned by the login of its key.
+    /// `instructions` come after the agent's own. It gets no tool that waits for a person in front of neo, that
+    /// goes on after the answer, or that changes neo itself; `memory`: it may write to the agent's memory.
+    /// Its permissions refuse, or ask for a card, where `approvals.cron_mode: approve` would let a run go.
+    pub async fn new_api_session(
+        &self,
+        login: &str,
+        profile: &str,
+        instructions: &str,
+        memory: bool,
+    ) -> Result<neo_store::SessionRecord, RpcError> {
+        let mut without: Vec<String> = API_WITHOUT.iter().map(|t| (*t).to_owned()).collect();
+        if !memory {
+            without.push(crate::extensions::MEMORY_TOOL.to_owned());
+        }
+        let tweak = Tweak {
+            instructions: Some(instructions),
+            without: &without,
+            api: true,
+        };
+        self.new_session_of(Some(profile), None, None, None, Some(login), tweak)
             .await
     }
 
@@ -145,8 +170,27 @@ impl SessionLayer {
                 .await
                 .map_err(store_error)?;
         }
+        let policy = if tweak.api {
+            Some(self.background_policy(policy))
+        } else {
+            policy
+        };
         self.freeze_policy(&rec.id, policy.as_ref()).await?;
         Ok(rec)
+    }
+
+    /// The permissions of a turn that text from outside starts (an inbound webhook, the API): what needs a card is
+    /// at least put on one, even where `cron_mode: approve` accepts it for the other runs.
+    pub(crate) fn background_policy(
+        &self,
+        policy: Option<neo_core::profile_policy::EffectivePolicy>,
+    ) -> neo_core::profile_policy::EffectivePolicy {
+        let mut p = policy.unwrap_or_else(|| (*self.interaction.policies().global()).clone());
+        p.approvals.cron_mode = p
+            .approvals
+            .cron_mode
+            .stricter(neo_core::approval::CronMode::Card);
+        p
     }
 }
 
@@ -155,7 +199,27 @@ impl SessionLayer {
 struct Tweak<'a> {
     instructions: Option<&'a str>,
     without: &'a [String],
+    /// Opened by a program: see [`SessionLayer::new_api_session`].
+    api: bool,
 }
+
+/// What a session of the API does not get, whatever the agent has.
+const API_WITHOUT: [&str; 14] = [
+    crate::config_tool::TOOL_NAME,
+    crate::profile_tool::TOOL_NAME,
+    crate::profile_tool::UPDATE_TOOL_NAME,
+    crate::project_tool::TOOL_NAME,
+    crate::interview::TOOL_NAME,
+    crate::agent_tools::CRONJOB_MANAGE,
+    crate::agent_tools::PLUGIN_INSTALL,
+    crate::agent_tools::SEND_MESSAGE,
+    crate::agent_tools::EXIT_PLAN_MODE,
+    crate::workflow::TOOL,
+    "delegate_task",
+    "fan_out",
+    "skill_create",
+    "skill_manage",
+];
 
 impl SessionLayer {
     /// A session of `profile` under the id `id`, filled with `messages` (`POST /api/sessions/import`).
@@ -718,7 +782,7 @@ pub(super) async fn interrupt(
 
 /// Stops the session's running turn, its sub-agents and the cards they left open. Answered the
 /// same when nothing runs (upstream does not distinguish).
-pub(super) fn interrupt_turn(layer: &SessionLayer, s: &super::registry::SessionRef) {
+pub(crate) fn interrupt_turn(layer: &SessionLayer, s: &super::registry::SessionRef) {
     // Open cards are withdrawn first, so their `request.cancel {reason:
     // "interrupted"}` precede this result (interrupt_during_tool.jsonl:41-42).
     if let Some(turn) = layer.registry.running_turn(&s.runtime_id) {

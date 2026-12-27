@@ -64,6 +64,7 @@ Your conversations stay on your machine. Only the messages sent to the model lea
 | **Terminal** | Interactive, or in a script: `neo -q "…"` with JSON output. `@file` attaches a file, instructions you repeat become commands (`/deploy`), `neo commit` writes the message, and `neo --server <address>` drives the neo on your server from your workstation. [CLI](docs/cli.md) |
 | **Editor** | VS Code, Zed and JetBrains. [Editors](docs/editors.md) |
 | **Another agent** | Claude Code, Cursor or Codex can read your conversations, your memory and your documents. If you allow it, they can add a task or a memory, with your approval each time. [`neo mcp serve`](docs/mcp-serve.md) |
+| **Your other programs** | A chat app, an editor or a script that speaks the OpenAI format calls your agents, with a key of its own. [API](docs/api.md) |
 
 ### Stay in control
 

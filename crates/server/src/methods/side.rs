@@ -225,6 +225,7 @@ async fn background(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Resul
         clock: Arc::new(ParkClock::default()),
         done,
         max_duration: None,
+        tap: None,
     };
     match start_cron_turn(&layer, &task_id, &text, turn).await {
         Background::Started => {}

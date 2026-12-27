@@ -34,6 +34,7 @@ Pour aller plus loin sur Kubernetes : [outils, MCP, sauvegardes, haute disponibi
 | [Traçage](tracing.md) | suivre une demande à travers les appels modèle, les outils et les sous-agents |
 | [Interroger vos documents](documents.md) | des PDF et des notes dans un projet, des réponses qui citent la page |
 | [Webhooks entrants](webhooks.md) | une alerte, un formulaire ou un déploiement déclenche une tâche |
+| [API pour d'autres programmes](api.md) | une messagerie, un éditeur ou un script appelle vos agents, au format OpenAI |
 | [Skills, MCP et mémoire](skills.md) | apprendre à l'agent vos procédures, brancher vos services |
 
 ### Régler et administrer

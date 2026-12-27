@@ -96,12 +96,13 @@ pub use registry::{
     Attached, BeginError, DeleteGuard, HoldGuard, RegistryError, RunGuard, RunningTurn, SessionRef,
     SessionRegistry, MAX_YOLO_SESSIONS,
 };
+pub(crate) use session::interrupt_turn;
 pub use subagent::{
     event_payload as subagent_event_payload, publish_child_event, publish_delegation_status,
     status_text as subagent_status_text, MAX_TAIL_BYTES,
 };
 pub use supervisor::{SupervisorLoop, TurnSupervisor};
-pub use turn::{auto_title, BackgroundTurn};
+pub use turn::{auto_title, BackgroundTurn, Tap};
 
 /// Sessions kept in memory at once.
 pub const REGISTRY_CAP: usize = 256;

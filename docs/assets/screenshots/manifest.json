@@ -624,6 +624,13 @@
       "theme": "dark",
       "viewport": "390x1500"
     },
+    "web/api-keys": {
+      "file": "web/api-keys.png",
+      "title": "Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
+    },
     "web/settings-voices": {
       "file": "web/settings-voices.png",
       "title": "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement",
@@ -1106,6 +1113,13 @@
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
+    },
+    "web/api-keys-en": {
+      "file": "web/api-keys-en.png",
+      "title": "Settings › Agents, in English: the API keys, the one just made and the form for another",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
     },
     "web/rooms-en": {
       "file": "web/rooms-en.png",

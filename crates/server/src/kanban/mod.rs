@@ -747,6 +747,7 @@ impl KanbanDispatcher {
             clock: clock.clone(),
             done,
             max_duration: Some(max + TURN_GRACE),
+            tap: None,
         };
         match start_cron_turn(layer, &stored, &prompt, turn).await {
             Background::Started => {}

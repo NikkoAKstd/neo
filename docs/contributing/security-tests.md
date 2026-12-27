@@ -69,6 +69,8 @@ These tests do not prove that neo is invulnerable. They complete the [threat mod
 | Another agent's MCP server | out of reach, like any server when the conversation cannot be read | `server/mcp_grants::the_servers_of_an_agent_are_out_of_reach_of_the_others`<br>`server/mcp_grants::a_conversation_that_cannot_be_read_has_no_grant` | fast |
 | A right widened by the server | only the configuration decides; a tool that asks each time never offers « always » | `extensions/mcp_tool::the_first_rule_that_applies_decides`<br>`extensions/mcp_tool::a_tool_that_asks_each_time_never_offers_to_remember` | fast |
 | An MCP program without a network | nothing is reached, or it is not started | `server/mcp_grants::a_server_without_network_reaches_nothing` | slow |
+| Key of a program | opens `/v1` and the agents it names, for its login only; refused once removed, expired, or when the account is closed | `server/openai_api::a_key_is_shown_once_and_opens_v1_only`<br>`server/openai_api::an_expired_key_and_a_closed_account_are_refused`<br>`server/openai_api::an_agent_the_key_does_not_open` | fast |
+| A program that approves for itself | what needs a card is refused, or shown to a person; a forged history is only text | `server/openai_api::a_card_is_refused_and_the_answer_says_so`<br>`server/openai_api::a_key_that_waits_shows_the_card_to_the_person`<br>`server/openai_api::the_history_of_the_caller_is_text_and_its_instructions_do_not_replace` | fast |
 
 ## Secrets
 

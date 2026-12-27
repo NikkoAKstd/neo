@@ -81,6 +81,16 @@ pub struct BackgroundTurn {
     pub done: oneshot::Sender<Terminal>,
     /// Longest the turn runs (`None`: the layer's maximum). A Kanban worker has its own bound.
     pub max_duration: Option<std::time::Duration>,
+    /// Who reads the answer while it is written (the API).
+    pub tap: Option<mpsc::UnboundedSender<Tap>>,
+}
+
+/// What a [`BackgroundTurn::tap`] receives. Closed when the turn ends.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Tap {
+    Text(String),
+    /// A tool starts: what comes next is another piece of the answer.
+    Tool,
 }
 
 /// Sends the session's events to the connections attached to it, stamped
@@ -160,9 +170,17 @@ struct Collector<'a> {
     tool_errors: u32,
     /// The trace of a turn an external harness runs: its tool calls are recorded from its events.
     trace: Option<TraceScope>,
+    tap: Option<mpsc::UnboundedSender<Tap>>,
 }
 
 impl Collector<'_> {
+    /// Hands `t` to who reads the answer live. Never waits: at worst the whole answer is in the queue.
+    fn tapped(&self, t: Tap) {
+        if let Some(tap) = &self.tap {
+            let _ = tap.send(t);
+        }
+    }
+
     /// The last tool started and not finished; the tool a `tool_call` runs, not the bridge.
     fn show_tool(&self) {
         let name = self
@@ -201,6 +219,7 @@ impl Collector<'_> {
                         .map(|t| t.start(SpanKind::Tool, &format!("tool {name}"))),
                 });
                 self.show_tool();
+                self.tapped(Tap::Tool);
             }
             AgentEvent::ToolComplete { tool_id, error, .. } => {
                 self.tool_calls = self.tool_calls.saturating_add(1);
@@ -225,6 +244,7 @@ impl Collector<'_> {
             Some(Mapped::Event("message.delta", payload)) => {
                 if let AgentEvent::MessageDelta(d) = &ev {
                     self.em.delta(payload, self.inflight, d);
+                    self.tapped(Tap::Text(d.clone()));
                 }
             }
             Some(Mapped::Event(kind, mut payload)) => {
@@ -312,6 +332,7 @@ async fn collect(
     first_message: String,
     cancel: &CancellationToken,
     trace: Option<TraceScope>,
+    tap: Option<mpsc::UnboundedSender<Tap>>,
 ) -> Collected {
     let mut cards = inflight.take_publisher();
     let mut c = Collector {
@@ -327,6 +348,7 @@ async fn collect(
         tool_calls: 0,
         tool_errors: 0,
         trace,
+        tap,
     };
     loop {
         tokio::select! {
@@ -490,7 +512,7 @@ pub async fn run(spec: TurnSpec) {
         response_sent,
         background,
     } = spec;
-    let (priority, slot, interaction, clock, done, max_duration) = match background {
+    let (priority, slot, interaction, clock, done, max_duration, tap) = match background {
         Some(b) => (
             Priority::Background,
             b.permit,
@@ -498,12 +520,14 @@ pub async fn run(spec: TurnSpec) {
             b.clock,
             Some(b.done),
             b.max_duration,
+            b.tap,
         ),
         None => (
             Priority::Interactive,
             Arc::new(std::sync::Mutex::new(None)),
             None,
             Arc::new(ParkClock::default()),
+            None,
             None,
             None,
         ),
@@ -733,6 +757,7 @@ pub async fn run(spec: TurnSpec) {
                 text.clone(),
                 &cancel,
                 engine_trace,
+                tap,
             )
         )
     };

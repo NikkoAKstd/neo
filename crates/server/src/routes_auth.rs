@@ -315,7 +315,7 @@ async fn refresh(
     }
 }
 
-fn bearer(headers: &HeaderMap) -> Option<&str> {
+pub(crate) fn bearer(headers: &HeaderMap) -> Option<&str> {
     let v = headers.get(AUTHORIZATION)?.to_str().ok()?;
     // RFC 7235 §2.1: the scheme is case-insensitive; exactly one space
     // separates it from the (non-empty) token.

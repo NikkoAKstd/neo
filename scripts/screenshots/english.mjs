@@ -22,6 +22,8 @@ const DEMO = {
   "Architecture du dépôt": "Repository architecture",
   "Test instable (verrou)": "Flaky test (lock)",
   "Veille des dépendances": "Dependency watch",
+  "Éditeur de code": "Code editor",
+  "Script du matin": "Morning script",
   "Premiers pas": "First steps",
   "Page d'accueil": "Home page",
   "Feuille de route CLI": "CLI roadmap",

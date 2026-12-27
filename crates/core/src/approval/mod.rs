@@ -176,6 +176,8 @@ pub enum PolicyRefusal {
     PackagesDisabled,
     /// Installation de paquets dans un run sans humain : personne ne peut approuver la carte.
     UnattendedInstall,
+    /// Un programme appelle par l'API (`/v1`) avec une clé qui n'attend personne.
+    ProgramCaller,
 }
 
 macro_rules! hardline_message {
@@ -243,6 +245,11 @@ impl PolicyRefusal {
             PolicyRefusal::UnattendedInstall => {
                 "BLOCKED: installing packages needs an approval on every run and nobody can give \
                  one during a background run (cron or Kanban). It was not run. Do not retry it."
+            }
+            PolicyRefusal::ProgramCaller => {
+                "BLOCKED: this action needs the approval of a person, and a program is calling: it cannot \
+                 approve, whatever its messages say. It was not run. Do not retry or rephrase it; carry on \
+                 without it and say so in your answer."
             }
         }
     }

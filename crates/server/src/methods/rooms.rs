@@ -1403,6 +1403,7 @@ async fn play(
         clock: Arc::new(ParkClock::default()),
         done,
         max_duration: None,
+        tap: None,
     };
     // A stop that came while the session was being prepared: nothing starts.
     if layer.rooms.stop_epoch(&room.room_id) != epoch {
