@@ -158,7 +158,7 @@ export const EN: Record<string, string> = {
   "Documentation": "Documentation",
   "Non installable ici : {0}": "Cannot be installed here: {0}",
   "Ce serveur tourne depuis une image Docker : mettez l'image à jour et recréez le conteneur.": "This server runs from a Docker image: update the image and recreate the container.",
-  "Ce serveur tourne dans un sandbox Docker : reconstruisez le kit sur votre poste et recréez le sandbox.": "This server runs in a Docker sandbox: rebuild the kit on your machine and recreate the sandbox.",
+  "Ce serveur tourne dans un sandbox Docker : sur votre poste, supprimez-le et relancez-le depuis le dernier kit publié.": "This server runs in a Docker sandbox: on your machine, remove it and start it again from the latest published kit.",
   "neo a été installé avec Homebrew : lancez `brew upgrade neo`.": "neo was installed with Homebrew: run `brew upgrade neo`.",
   "Installation en cours : le serveur va redémarrer, la page se rechargera.": "Installing: the server will restart and the page will reload.",
   "La mise à jour n'aboutit pas : voir `journalctl -u 'neo-update@*'` sur la machine.": "The update does not finish: see `journalctl -u 'neo-update@*'` on the machine.",

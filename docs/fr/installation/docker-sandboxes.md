@@ -18,17 +18,19 @@
 ## Ce qu'il vous faut
 
 - [`sbx`](https://docs.docker.com/sandboxes-cli/install/) 0.47 ou plus. Sur un Mac : `brew trust docker/tap && brew install docker/tap/sbx`, puis `sbx login`.
-- Docker Desktop, pour assembler le kit : neo est compilé pour votre machine, ce qui est long la première fois.
-- Une copie du dépôt neo.
 - Une clé OpenRouter.
+
+Rien à cloner ni à compiler : chaque version stable publie le kit, prêt à lancer, pour Apple Silicon et Intel ([`ghcr.io/nikkoakstd/neo-sandbox`](https://github.com/nikkoakstd/neo/pkgs/container/neo-sandbox)). Pour lancer un neo que vous avez modifié : [construire le kit soi-même](#construire-le-kit-soi-même).
 
 ## Installer
 
-1. **Assemblez le kit**, dans le dépôt :
+1. **Autorisez la source du kit**, une seule fois. `sbx` ne prend de kits que sur Docker Hub tant que vous n'ajoutez pas une autre source :
 
    ```bash
-   scripts/docker-sandbox.sh        # résultat : dist/docker-sandbox/neo
+   sbx settings set kit.allowedSources '["docker.io/","ghcr.io/nikkoakstd/"]'
    ```
+
+   Cette valeur remplace toute la liste : si vous avez déjà autorisé d'autres sources (`sbx settings get kit.allowedSources`), gardez-les dedans.
 
 2. **Donnez vos clés à Docker.** Elles restent sur votre poste, neo n'en voit qu'un substitut :
 
@@ -40,7 +42,7 @@
 3. **Lancez le sandbox** avec le dossier de votre projet :
 
    ```bash
-   sbx run -d --name neo --publish 4180:4180 ./dist/docker-sandbox/neo ~/mon-projet
+   sbx run -d --pull always --name neo --publish 4180:4180 ghcr.io/nikkoakstd/neo-sandbox:latest ~/mon-projet
    ```
 
    `sbx` montre ce que le kit demande et attend votre accord : les clés, les hôtes joignables, le volume, et un droit élevé **dans la machine virtuelle** (`privileged`). Ce droit sert à isoler chaque commande de l'agent ; si vous le refusez, tout marche sauf les commandes.
@@ -104,34 +106,21 @@ Ouvrez dans Zed le dossier donné à `sbx run` : il a le même chemin des deux c
 vous voyez. Ce qui est pris en charge et ce qui ne l'est pas : [`docs/fr/editors.md`](../editors.md).
 
 Ce n'est pas une extension Zed, et c'est voulu : Zed a [abandonné les extensions d'agent](https://zed.dev/docs/extensions/agent-servers.html)
-depuis sa version 1.5.0, au profit du [registre ACP](https://agentclientprotocol.com/registry). Neo n'y est pas publié : il
-faudrait un dépôt et des archives publics (la fiche est prête, voir [`docs/fr/editors.md`](../editors.md#registre-acp)).
-
-## Le kit publié
-
-À partir de la prochaine version stable, le kit est aussi publié prêt à lancer, pour Apple Silicon et Intel : ni clone, ni compilation. Il faut `sbx` 0.45 ou plus, et `sbx` ne prend de kits que sur Docker Hub tant que vous n'autorisez pas une autre source (ce réglage remplace toute la liste) :
-
-```bash
-sbx settings set kit.allowedSources '["docker.io/","ghcr.io/nikkoakstd/"]'
-sbx run ghcr.io/nikkoakstd/neo-sandbox:latest --name neo --publish 4180:4180 ~/mon-projet
-```
-
-Pour le mettre à jour : `sbx rm neo`, puis la même commande `sbx run` (`sbx run` avec le nom d'un sandbox existant le réutilise). Pas encore essayé avec `sbx`.
+depuis sa version 1.5.0, au profit du [registre ACP](https://agentclientprotocol.com/registry). Neo n'y est pas encore
+publié (la fiche est prête, voir [`docs/fr/editors.md`](../editors.md#registre-acp)).
 
 ## Mettre à jour
 
-Si la compilation manque de mémoire (`rustc` tué, sur une machine de 8 Go) : `scripts/docker-sandbox.sh -- --build-arg CARGO_BUILD_JOBS=1`.
-
-Ni `neo update` ni l'interface web ne peuvent mettre à jour un sandbox : l'interface annonce la nouvelle version et le dit. Sur votre poste :
+Ni `neo update` ni l'interface web ne peuvent mettre à jour un sandbox : l'interface annonce la nouvelle version et le dit. Sur votre poste, supprimez le sandbox et relancez-le depuis le dernier kit :
 
 ```bash
-git pull
-scripts/docker-sandbox.sh
 sbx rm neo
-sbx run -d --name neo --publish 4180:4180 ./dist/docker-sandbox/neo ~/mon-projet
+sbx run -d --pull always --name neo --publish 4180:4180 ghcr.io/nikkoakstd/neo-sandbox:latest ~/mon-projet
 ```
 
-Gardez le même nom, `neo` : le volume, donc vos conversations et vos réglages, est repris.
+- **Gardez le même nom**, `neo` : le volume, donc vos conversations et vos réglages, est repris.
+- **Gardez `sbx rm neo`** : avec le nom d'un sandbox existant, `sbx run` le relance tel quel.
+- **Gardez `--pull always`** : sans lui, `sbx` peut reprendre le `latest` qu'il a déjà téléchargé.
 
 ## Revenir en arrière
 
@@ -142,7 +131,7 @@ sbx exec -u root neo neo backup -o /tmp/neo.tar.gz --with-secrets
 sbx exec -u root neo cat /tmp/neo.tar.gz > neo.tar.gz      # contient vos clés
 ```
 
-Puis, pour revenir, placez le dépôt sur l'ancienne version (`git checkout vX.Y.Z`) et refaites les étapes de la mise à jour. Une version plus ancienne refuse une base déjà convertie : il faut alors repartir d'un volume vide et restaurer la sauvegarde.
+Puis, pour revenir, refaites les étapes de la mise à jour avec le numéro de l'ancienne version au lieu de `latest` : `ghcr.io/nikkoakstd/neo-sandbox:X.Y.Z`. Les kits publiés commencent à la 1.15.0. Une version plus ancienne refuse une base déjà convertie : il faut alors repartir d'un volume vide et restaurer la sauvegarde.
 
 ## Désinstaller
 
@@ -160,7 +149,7 @@ connexion de votre fournisseur d'identité, la page de connexion passe du mot de
 [installation Kubernetes + SSO](kubernetes-sso.md#recettes-par-fournisseur-ssoenv) :
 
 ```bash
-cp deploy/docker-sandbox/sso.env.example sso.env     # à remplir
+curl -fsSL https://raw.githubusercontent.com/nikkoakstd/neo/main/deploy/docker-sandbox/sso.env.example -o sso.env     # à remplir
 sbx exec -i -u root neo neo-sandbox sso vous@example.com < sso.env
 ```
 
@@ -229,6 +218,20 @@ sbx policy log neo                           # ce que le pare-feu de Docker a re
 - **L'agent n'a pas de shell** : `neo-sandbox logs` parle de cgroup. Le droit `privileged` a été refusé ; recréez le sandbox.
 - **Zed ne trouve pas `sbx`** : donnez son chemin complet (`which sbx`).
 
+## Construire le kit soi-même
+
+Pour un neo que vous avez modifié, ou une version sans kit publié (une préversion `X.Y.Z-rc.N`, ou une version d'avant la 1.15.0). Il faut Docker Desktop et une copie du dépôt ; neo est compilé pour votre machine, ce qui est long la première fois :
+
+```bash
+git clone https://github.com/nikkoakstd/neo && cd neo
+scripts/docker-sandbox.sh        # résultat : dist/docker-sandbox/neo
+sbx run -d --name neo --publish 4180:4180 ./dist/docker-sandbox/neo ~/mon-projet
+```
+
+Le reste ne change pas ; l'étape 1 de l'installation est inutile. Pour mettre à jour : `git pull`, `scripts/docker-sandbox.sh`, `sbx rm neo`, puis le même `sbx run`.
+
+Si la compilation manque de mémoire (`rustc` tué, sur une machine de 8 Go) : `scripts/docker-sandbox.sh -- --build-arg CARGO_BUILD_JOBS=1`.
+
 ## Venir de Hermes-rust
 
 Avant la version 1.0, le kit et le sandbox s'appelaient `hermes`, et le volume `/var/lib/hermes`. Le nouveau kit crée un
@@ -260,7 +263,7 @@ connexion par mot de passe dans un vrai navigateur, CLI, `neo acp`, commandes co
 
 **Il a depuis tourné avec `sbx` sur un Mac, et fonctionne.** Ces points n'y ont pas été vérifiés un par un : l'injection de la
 clé par le proxy de Docker, le droit `privileged` et les cgroups dans la microVM, les droits d'écriture sur le dossier partagé, et
-Zed. `neo-sandbox status` et `logs` disent où regarder. Le mode sans mot de passe n'a été essayé que hors de `sbx`. La connexion par un fournisseur d'identité n'a été suivie que jusqu'à la
+Zed. `neo-sandbox status` et `logs` disent où regarder. Le mode sans mot de passe n'a été essayé que hors de `sbx`. Du kit publié, c'est l'image qui a été vérifiée : publique, pour les deux architectures. La connexion par un fournisseur d'identité n'a été suivie que jusqu'à la
 redirection vers lui.
 
 ## Et ensuite
