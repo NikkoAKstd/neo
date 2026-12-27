@@ -58,7 +58,8 @@ function plainTags(md: MarkdownRenderer) {
     const render = md.renderer.rules[rule]!;
     md.renderer.rules[rule] = (tokens, i, ...rest) => {
       const html = tokens[i].content;
-      if (!known.test(html.trim())) return md.utils.escapeHtml(html);
+      // Sans `<`, ce n'est pas une balise : c'est le caractère invisible que VitePress met dans l'ancre des titres.
+      if (html.trim().startsWith("<") && !known.test(html.trim())) return md.utils.escapeHtml(html);
       // `src="assets/…"` : Vite prendrait un chemin sans `./` pour un paquet.
       tokens[i].content = html.replace(/\b(src|srcset)="(?!\.|\/|[a-z]+:)/g, '$1="./');
       return render(tokens, i, ...rest);
