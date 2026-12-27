@@ -20,7 +20,9 @@ journalctl -u neo -n 50 --no-pager  # journal du serveur
 | `Address already in use` | un autre programme occupe le port 9119 | `sudo lsof -i :9119` pour le trouver, ou changez `server.listen` (ex. `127.0.0.1:9120`) |
 | `unknown field` | clé inconnue dans `config.yaml` | `neo config validate` nomme la clé ; voir [clés refusées](config.md#clés-obsolètes--refusées) |
 | `Permission denied` sur `/var/lib/neo` | mauvais propriétaire | `sudo chown -R neo: /var/lib/neo && sudo chmod 700 /var/lib/neo` |
+| L'installation s'arrête sur `/etc/sysusers.d/neo.conf: No such file or directory` | version 1.19.0 ou antérieure sur un Ubuntu récent, qui n'a plus ce dossier | `sudo mkdir -p /etc/sysusers.d`, puis réinstallez |
 | Le modèle ne répond pas, clé absente | la variable nommée par `api_key_env` manque | ajoutez-la à `.env` (par défaut `OPEN_ROUTER_KEY=…`), puis redémarrez |
+| `neo config set llm.base_url …` ne change rien | à son premier démarrage, le serveur fait de `llm:` un provider nommé | réglez `providers.<nom>.base_url`, `<nom>` étant la valeur de `default_provider` (`openrouter` si vous n'avez rien changé), puis redémarrez |
 | `the database must be upgraded and could not be copied first` | pas de place pour la copie faite avant une mise à jour | libérez de la place (la taille de `neo.db`), puis redémarrez ; voir [revenir en arrière](migration.md#revenir-en-arrière) |
 | La base est refusée après un retour à une ancienne version | elle a été convertie par une version plus récente | [revenir en arrière](migration.md#revenir-en-arrière) |
 
