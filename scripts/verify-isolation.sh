@@ -1787,8 +1787,9 @@ crit20() {
     done
     if [ "$SYSTEMD" = 1 ]; then
         local deny tdeny allow a resolvers inacc
-        deny=$(systemctl show -p IPAddressDeny --value "$MCP_UNIT")
-        tdeny=$(systemctl show -p IPAddressDeny --value "$TOOLS_UNIT")
+        # Triées : systemd les rend dans un ordre quelconque, différent d'une unité à l'autre.
+        deny=$(systemctl show -p IPAddressDeny --value "$MCP_UNIT" | tr ' ' '\n' | sort | tr '\n' ' ')
+        tdeny=$(systemctl show -p IPAddressDeny --value "$TOOLS_UNIT" | tr ' ' '\n' | sort | tr '\n' ' ')
         [ "$deny" = "$tdeny" ] || fail 20 "IPAddressDeny de $MCP_UNIT ($deny) différent de celui de $TOOLS_UNIT ($tdeny)"
         allow=$(systemctl show -p IPAddressAllow --value "$MCP_UNIT")
         resolvers=$(system_resolvers)

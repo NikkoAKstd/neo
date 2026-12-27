@@ -375,8 +375,9 @@ if command -v systemctl >/dev/null 2>&1; then
         fi
     done
     if systemctl cat neo-mcp.service >/dev/null 2>&1 && systemctl cat neo-tools.service >/dev/null 2>&1; then
-        mdeny=$(systemctl show -p IPAddressDeny --value neo-mcp.service 2>/dev/null || true)
-        tdeny=$(systemctl show -p IPAddressDeny --value neo-tools.service 2>/dev/null || true)
+        # Triées : systemd les rend dans un ordre quelconque, différent d'une unité à l'autre.
+        mdeny=$(systemctl show -p IPAddressDeny --value neo-mcp.service 2>/dev/null | tr ' ' '\n' | sort | tr '\n' ' ')
+        tdeny=$(systemctl show -p IPAddressDeny --value neo-tools.service 2>/dev/null | tr ' ' '\n' | sort | tr '\n' ' ')
         mallow=$(systemctl show -p IPAddressAllow --value neo-mcp.service 2>/dev/null | tr ' ' '\n' | sort | tr '\n' ' ')
         tallow=$(systemctl show -p IPAddressAllow --value neo-tools.service 2>/dev/null | tr ' ' '\n' | sort | tr '\n' ' ')
         if [ "$mdeny" = "$tdeny" ]; then ok "IPAddressDeny= identique pour neo-mcp et neo-tools"; else miss "IPAddressDeny= de neo-mcp ($mdeny) différent de celui de neo-tools ($tdeny) : unité à jour ?"; fi
