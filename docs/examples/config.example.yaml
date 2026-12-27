@@ -195,6 +195,7 @@ providers:
   #     subject_token_type: null          # token_exchange
   #   api_key_envs: []                    # clés (comptes) de secours du même provider : bascule à la limite d'usage
   #   headers: {}                         # passerelles : { x-portkey-api-key: "${PORTKEY}" } (${VAR} = secret)
+  #   timeout_s: 60                       # attente la plus longue du début de la réponse, puis de chaque silence (5..=900)
   #   query: {}                           # { api-version: "2024-10-21" } (Azure)
   #   # kind: anthropic-vertex            # Claude sur Vertex AI (base_url …/publishers/anthropic/models)
   #   # kind: engine-claude-code | engine-codex | engine-kimi | engine-copilot | engine-opencode   # harnais externe (CLI) : ni base_url ni auth
@@ -265,6 +266,8 @@ fallback:
   max_switches: 4       # bascules au plus par appel (0..=4 ; 0 : jamais de bascule)
   rate_limit_retries: 2 # réponse 429 : nombre de nouveaux essais du tour (0..=10)
   rate_limit_max_wait_secs: 30  # attente la plus longue acceptée avant un essai (1..=600)
+  transient_retries: 2  # erreur 5xx, réseau, réponse coupée avant son premier mot : nouveaux essais (0..=5)
+  order: listed         # listed : ordre de `fallbacks` | cheapest : du moins cher au plus cher
 
 # --- Quel modèle sert quel USAGE. Chaque valeur est un ALIAS déclaré dans `models`
 #     (jamais une URL ni un provider libre). null : l'ordre habituel s'applique. Redémarrage

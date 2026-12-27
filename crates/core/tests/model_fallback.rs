@@ -920,3 +920,206 @@ async fn a_silent_provider_times_out_and_falls_back() {
     assert_eq!(answer(&r, "small").await.unwrap(), "ok");
     held.join().unwrap();
 }
+
+// --- choix du secours -----------------------------------------------------------------------
+
+fn caps(list: &[(&str, neo_core::llm::ModelCaps)]) -> BTreeMap<String, neo_core::llm::ModelCaps> {
+    list.iter().map(|(n, c)| (n.to_string(), *c)).collect()
+}
+
+fn skipped(events: &Events) -> Vec<String> {
+    let v = events.lock().unwrap();
+    v.iter()
+        .filter_map(|e| match e {
+            FallbackEvent::Skipped { model, why } => Some(format!("{model}: {why}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_fallback_known_to_be_unable_to_answer_is_skipped_and_said_so() {
+    use neo_core::llm::ModelCaps;
+    let blind = ModelCaps {
+        vision: Some(false),
+        ..ModelCaps::default()
+    };
+    let small = ModelCaps {
+        window: Some(100),
+        ..ModelCaps::default()
+    };
+    let fakes = four(Fake::failing("p1", server()));
+    let (r, events) = build(&fakes, no_cooldown());
+    let r = r.with_caps(caps(&[("m2", small), ("m3", blind)]));
+    let mut long = req("m1");
+    long.messages[0].content = "word ".repeat(1_000);
+    long.images
+        .insert("c1".into(), vec!["data:image/png;base64,AA==".into()]);
+    let mut s = r.stream_routed(long, &RouteCtx::default()).await.unwrap();
+    assert!(matches!(s.next().await, Some(Ok(LlmChunk::ContentDelta(t))) if t == "from-p4"));
+    assert_eq!((fakes[1].calls(), fakes[2].calls()), (0, 0));
+    assert_eq!(
+        skipped(&events),
+        ["m2: window too small", "m3: does not read images"]
+    );
+    // The same models answer a request they can take.
+    assert_eq!(answer(&r, "m1").await.unwrap(), "from-p2");
+
+    // A model that calls no tool is no use to a request that offers some.
+    let deaf = ModelCaps {
+        tools: Some(false),
+        ..ModelCaps::default()
+    };
+    let r = r.with_caps(caps(&[("m2", deaf)]));
+    let mut with_tools = req("m1");
+    with_tools.tools = Some(vec![serde_json::json!({"type": "function"})]);
+    let mut s = r
+        .stream_routed(with_tools, &RouteCtx::default())
+        .await
+        .unwrap();
+    assert!(matches!(s.next().await, Some(Ok(LlmChunk::ContentDelta(t))) if t == "from-p3"));
+}
+
+#[tokio::test]
+async fn nothing_is_said_of_the_fallbacks_while_the_model_answers() {
+    let fakes = four(Fake::ok("p1"));
+    let (r, events) = build(&fakes, no_cooldown());
+    let r = r.with_caps(caps(&[(
+        "m2",
+        neo_core::llm::ModelCaps {
+            window: Some(1),
+            ..Default::default()
+        },
+    )]));
+    assert_eq!(answer(&r, "m1").await.unwrap(), "from-p1");
+    assert!(events.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_cheapest_fallback_goes_first_when_asked() {
+    let price = |p: f64| neo_core::llm::ModelCaps {
+        price: Some(p),
+        ..Default::default()
+    };
+    // m4 has no known price: after the others.
+    let prices = caps(&[("m2", price(9.0)), ("m3", price(0.5))]);
+    for (cheapest_first, want) in [(false, "from-p2"), (true, "from-p3")] {
+        let fakes = four(Fake::failing("p1", server()));
+        let (r, _) = build(
+            &fakes,
+            FallbackSettings {
+                cheapest_first,
+                ..no_cooldown()
+            },
+        );
+        let r = r.with_caps(prices.clone());
+        assert_eq!(answer(&r, "m1").await.unwrap(), want);
+    }
+}
+
+// --- santé d'un provider --------------------------------------------------------------------
+
+/// A router whose clock the test moves, in seconds.
+fn timed(fakes: &[Arc<Fake>; 4]) -> (ModelRouter, Arc<std::sync::atomic::AtomicU64>) {
+    let clock = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let c = clock.clone();
+    let (r, _) = build(fakes, FallbackSettings::default());
+    let r = r.with_clock(Arc::new(move || {
+        Duration::from_secs(c.load(std::sync::atomic::Ordering::SeqCst))
+    }));
+    (r, clock)
+}
+
+#[tokio::test]
+async fn a_model_is_avoided_as_long_as_its_provider_asked() {
+    let at = std::sync::atomic::Ordering::SeqCst;
+    let fakes = four(Fake::failing(
+        "p1",
+        LlmError::Throttled { retry_after_s: 120 },
+    ));
+    let (r, clock) = timed(&fakes);
+    answer(&r, "m1").await.unwrap();
+    // Past the ordinary cooldown (30 s), not past what the provider said.
+    clock.store(100, at);
+    answer(&r, "m1").await.unwrap();
+    assert_eq!(fakes[0].calls(), 1);
+    clock.store(121, at);
+    answer(&r, "m1").await.unwrap();
+    assert_eq!(fakes[0].calls(), 2);
+
+    // Asked for a day: ten minutes at most, a model always comes back.
+    let fakes = four(Fake::failing(
+        "p1",
+        LlmError::Throttled {
+            retry_after_s: 86_400,
+        },
+    ));
+    let (r, clock) = timed(&fakes);
+    answer(&r, "m1").await.unwrap();
+    clock.store(601, at);
+    answer(&r, "m1").await.unwrap();
+    assert_eq!(fakes[0].calls(), 2);
+}
+
+#[tokio::test]
+async fn an_answer_cut_in_the_middle_counts_against_the_model() {
+    let fakes = four(Fake::new(
+        "p1",
+        vec![Reply::StreamThenErr(LlmError::Truncated), Reply::Ok],
+    ));
+    let (r, clock) = timed(&fakes);
+    let mut s = r
+        .stream_routed(req("m1"), &RouteCtx::default())
+        .await
+        .unwrap();
+    // The cut is the reader's: nothing is replayed behind its back.
+    assert!(matches!(s.next().await, Some(Ok(_))));
+    assert_eq!(s.next().await, Some(Err(LlmError::Truncated)));
+    assert_eq!(
+        r.cooling_models(),
+        [("m1".to_string(), FallbackReason::ServerError)]
+    );
+    assert_eq!(answer(&r, "m1").await.unwrap(), "from-p2");
+    // It comes back after its rest, and an answer clears it.
+    clock.store(31, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(answer(&r, "m1").await.unwrap(), "from-p1");
+    assert!(r.cooling_models().is_empty());
+}
+
+#[tokio::test]
+async fn a_provider_out_of_reach_is_avoided_for_all_its_models() {
+    // m1 and m2 at p1, m3 at p2.
+    let (down, up) = (
+        Fake::failing("p1", LlmError::Network("refused".into())),
+        Fake::ok("p2"),
+    );
+    let providers: BTreeMap<String, Arc<dyn LlmProvider>> = BTreeMap::from([
+        ("p1".to_string(), down.clone() as Arc<dyn LlmProvider>),
+        ("p2".to_string(), up.clone() as Arc<dyn LlmProvider>),
+    ]);
+    let route = |p: &str, id: &str| ModelRoute {
+        provider: p.into(),
+        model_id: id.into(),
+        ..Default::default()
+    };
+    let r = ModelRouter::new(
+        providers,
+        BTreeMap::from([
+            ("m1".to_string(), route("p1", "id1")),
+            ("m2".to_string(), route("p1", "id2")),
+            ("m3".to_string(), route("p2", "id3")),
+        ]),
+        "p1",
+    )
+    .unwrap()
+    .with_fallbacks(BTreeMap::from([
+        ("m1".to_string(), vec!["m3".to_string()]),
+        ("m2".to_string(), vec!["m3".to_string()]),
+    ]))
+    .unwrap();
+    assert_eq!(answer(&r, "m1").await.unwrap(), "from-p2");
+    assert_eq!(down.calls(), 1);
+    // The other model of the same provider is not even tried.
+    assert_eq!(answer(&r, "m2").await.unwrap(), "from-p2");
+    assert_eq!(down.calls(), 1);
+}

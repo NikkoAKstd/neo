@@ -189,6 +189,10 @@ pub struct ProviderEntry {
     /// Paramètres d'URL envoyés avec chaque requête (Azure : `api-version`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub query: BTreeMap<String, String>,
+    /// Attente la plus longue, en secondes (5..=900) : la connexion et le début de la réponse, puis chaque
+    /// silence entre deux morceaux. La durée totale d'une réponse n'est pas bornée. Absente : 60.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timeout_s: Option<u32>,
     /// Harnais externes seulement : le programme (chemin ou nom dans `PATH`). Vide : celui du type
     /// (`claude`, `codex`, `kimi`).
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -262,6 +266,7 @@ impl Default for ProviderEntry {
             args: Vec::new(),
             env: BTreeMap::new(),
             limits: EngineLimits::default(),
+            timeout_s: None,
         }
     }
 }
@@ -726,7 +731,16 @@ pub struct FallbackConfig {
     /// Attente la plus longue acceptée avant un de ces essais, en secondes, 1..=600 (défaut 30) : un
     /// `Retry-After` plus long arrête le tour avec l'erreur.
     pub rate_limit_max_wait_secs: u32,
+    /// Nouveaux essais après un échec passager survenu avant le premier mot de la réponse : erreur du
+    /// provider (5xx), réseau, flux coupé, 0..=5 (défaut 2). Délai dépassé : un seul.
+    pub transient_retries: u32,
+    /// Ordre d'essai des secours : `listed` (celui de `fallbacks`) ou `cheapest` (`price_input` +
+    /// `price_output`, les prix inconnus en dernier).
+    pub order: String,
 }
+
+/// Valeurs de `fallback.order`.
+pub const FALLBACK_ORDERS: [&str; 2] = ["listed", "cheapest"];
 
 impl Default for FallbackConfig {
     fn default() -> Self {
@@ -739,6 +753,8 @@ impl Default for FallbackConfig {
             max_switches: MAX_FALLBACKS,
             rate_limit_retries: neo_core::RATE_LIMIT_RETRIES,
             rate_limit_max_wait_secs: neo_core::RATE_LIMIT_MAX_WAIT_S,
+            transient_retries: neo_core::TRANSIENT_RETRIES,
+            order: FALLBACK_ORDERS[0].into(),
         }
     }
 }
@@ -777,6 +793,16 @@ impl FallbackConfig {
         if self.rate_limit_retries > 10 {
             return Err(ConfigError::Invalid(
                 "fallback.rate_limit_retries must be in 0..=10".into(),
+            ));
+        }
+        if self.transient_retries > 5 {
+            return Err(ConfigError::Invalid(
+                "fallback.transient_retries must be in 0..=5".into(),
+            ));
+        }
+        if !FALLBACK_ORDERS.contains(&self.order.as_str()) {
+            return Err(ConfigError::Invalid(
+                "fallback.order must be listed or cheapest".into(),
             ));
         }
         if !(1..=600).contains(&self.rate_limit_max_wait_secs) {
@@ -830,6 +856,7 @@ fn validate_engine(name: &str, p: &ProviderEntry) -> Result<(), ConfigError> {
         || p.oauth.is_some()
         || !p.headers.is_empty()
         || !p.query.is_empty()
+        || p.timeout_s.is_some()
     {
         return bad("an external harness takes command, args and env only (no base_url, key, oauth, headers or query)");
     }
@@ -877,6 +904,9 @@ fn validate_provider(name: &str, p: &ProviderEntry) -> Result<(), ConfigError> {
     }
     if p.base_url.contains('@') {
         return bad("base_url must not embed credentials");
+    }
+    if p.timeout_s.is_some_and(|t| !(5..=900).contains(&t)) {
+        return bad("timeout_s must be in 5..=900");
     }
     for (what, map) in [("headers", &p.headers), ("query", &p.query)] {
         if map.len() > 16 {
@@ -4359,9 +4389,43 @@ impl Config {
             });
         out
     }
+            cheapest_first: self.fallback.order == "cheapest",
 
     /// Le nom du provider par défaut quand il est déclaré (`default_provider`), `None` pour l'ancienne forme.
     pub fn default_provider_name(&self) -> Option<&str> {
+    /// Ce que chaque modèle déclaré sait faire et coûte, pour choisir un secours : ce que la
+    /// configuration dit, et les modèles que la table intégrée sait aveugles.
+    pub fn model_caps(&self) -> BTreeMap<String, neo_core::llm::ModelCaps> {
+        self.effective_models()
+            .into_iter()
+            .map(|(n, m)| {
+                let vision = m
+                    .supports_vision
+                    .or_else(|| {
+                        let l = m.input_modalities.as_ref()?;
+                        Some(l.iter().any(|x| x == "image"))
+                    })
+                    .or_else(|| neo_core::model_meta::known_blind(&m.model).then_some(false));
+                let price = m
+                    .price_input
+                    .zip(m.price_output)
+                    .map(|(input, output)| input + output);
+                let meta = neo_core::model_meta::resolve_meta(&m.model, &m.explicit_meta());
+                (
+                    n,
+                    neo_core::llm::ModelCaps {
+                        // Une fenêtre supposée n'est pas une raison d'écarter un modèle.
+                        window: (meta.context_source != neo_core::model_meta::MetaSource::Default)
+                            .then_some(meta.context_window),
+                        vision,
+                        tools: m.supports_tools,
+                        price,
+                    },
+                )
+            })
+            .collect()
+    }
+
         self.default_provider
             .as_deref()
             .filter(|n| self.providers.contains_key(*n))

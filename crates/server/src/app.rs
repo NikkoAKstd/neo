@@ -1081,6 +1081,7 @@ impl AppState {
         .with_taint(
             config.security.taint_policy(),
             config.security.taint_tools.clone(),
+        .with_transient_retries(config.fallback.transient_retries)
         );
         if config.security.redact_tool_output {
             agent = agent
@@ -1441,6 +1442,9 @@ pub(crate) fn fallback_observer(log: Logger) -> FallbackObserver {
             FallbackEvent::Exhausted { tried, reason } => format!(
                 "every model in the fallback chain failed (last: {reason}; {} tried: {})",
                 tried.len(),
+            FallbackEvent::Skipped { model, why } => {
+                format!("fallback model {model} not tried ({why})")
+            }
                 tried.join(", ")
             ),
         };
@@ -1573,15 +1577,14 @@ fn provider_client(
     let live = Arc::new(config.clone());
     let token_source = config.provider_token_source(home, name);
     let (home, provider) = (home.to_path_buf(), name.to_owned());
-    let extras = config
-        .effective_providers()
-        .remove(name)
-        .map(|p| (p.headers, p.query));
+    let entry = config.effective_providers().remove(name);
+    let timeout_s = entry.as_ref().and_then(|p| p.timeout_s);
+    let extras = entry.map(|p| (p.headers, p.query));
     let mut client = LlmClient::new(LlmConfig {
         base_url,
         api_key: None,
         model: config.llm.model.clone(),
-        request_timeout: Duration::from_secs(60),
+        request_timeout: Duration::from_secs(u64::from(timeout_s.unwrap_or(60))),
     })
     .with_format(format);
     if kind == neo_store::config::PROVIDER_KIND_ANTHROPIC_VERTEX {
@@ -1661,6 +1664,7 @@ fn llm_client(config: &Config, home: &Path) -> ModelRouter {
         .map(|r| r.with_observer(fallback_observer(Logger::stderr())))
         .expect("config validated: providers, fallbacks and fallback settings exist")
 }
+        .map(|r| r.with_caps(config.model_caps()))
 
 /// Current unix time in seconds.
 /// Set when a client asked the server to restart (`POST /api/server/restart`): `main` then exits with

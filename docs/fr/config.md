@@ -231,6 +231,7 @@ la clé) **ou** `oauth`. Sans l'un ni l'autre, le provider n'a pas d'authentific
 | `oauth.subject_token_type` | `String?` | `null` | `subject_token_type` de l'échange (défaut : JWT) |
 | `headers` | `Map` | `{}` | En-têtes fixes envoyés à chaque requête (passerelles) ; `${VAR}` est remplacé par un secret ; une variable absente : rien n'est envoyé |
 | `query` | `Map` | `{}` | Paramètres de requête fixes (`api-version` d'Azure) ; même `${VAR}` |
+| `timeout_s` | `u32?` | `60` | Attente la plus longue, en secondes (5..900) : pour le début de la réponse, puis pour chaque silence au milieu. La durée d'une réponse n'est pas limitée. À relever pour un modèle local lent |
 | `oauth.auth_method` | `String` | `client_secret_basic` | `client_secret_basic` (HTTP Basic) ou `client_secret_post` (dans le corps) |
 | `api_key_envs` | `[String]` | `[]` | Clés (comptes) supplémentaires du même provider, par NOM de variable (7 au plus ; avec `api_key_env`, sans `oauth`). Quand la clé en cours atteint sa limite d'usage (`429`, `402`) ou est refusée (`401`, `403`), la requête repart avec la suivante ; la clé refusée se repose 15 min (usage) ou 60 min (identifiants) ; si toutes se reposent, celle qui revient la première est essayée. Au plancher de config comme `api_key_env` |
 | `command` | `String` | **requis** (harnais) | Harnais externe seulement : exécutable du CLI (`claude`, `codex`, `kimi`), sans espace |
@@ -591,6 +592,10 @@ Quand un modèle atteint la limite :
 | `max_switches` | `usize` | `4` | Bascules au plus par appel (0..4) |
 | `rate_limit_retries` | `u32` | `2` | Quand le fournisseur répond « trop de requêtes » (429) et qu'aucun secours n'a pris le relais, combien de fois le tour attend puis réessaie (0..10) |
 | `rate_limit_max_wait_secs` | `u32` | `30` | Attente la plus longue acceptée avant un tel essai (1..600) : un `Retry-After` plus long arrête le tour avec l'erreur |
+| `transient_retries` | `u32` | `2` | Erreur du fournisseur (5xx), réseau, ou réponse coupée avant son premier mot, sans qu'un secours ait pris le relais : combien de fois réessayer, en attendant de plus en plus (0..5). Après un délai dépassé : une fois au plus |
+| `order` | `String` | `listed` | `listed` : les secours dans l'ordre de la liste ; `cheapest` : du moins cher au plus cher (`price_input` + `price_output`, les prix inconnus en dernier) |
+
+Un secours dont on sait qu'il ne peut pas prendre la requête (fenêtre, images, outils) est sauté. Ce que déclenche chaque échec, étape par étape : [Quand un fournisseur échoue](administration/provider-failures.md).
 
 Plancher de config. Pris en compte au redémarrage du serveur.
 

@@ -587,7 +587,8 @@ async fn a_rate_limited_call_waits_then_goes_through_when_retry_is_on() {
     assert!(events.contains(&AgentEvent::RateLimited {
         retry_in_s: 5,
         attempt: 1,
-        max: 2
+        max: 2,
+        reason: "rate_limit".into()
     }));
 }
 
@@ -600,4 +601,105 @@ async fn a_rate_limited_call_fails_at_once_when_retry_is_off() {
     assert!(events.contains(&AgentEvent::Error(
         "the provider is rate limiting requests (HTTP 429)".into()
     )));
+}
+
+/// The tries said to the host, as (cause, attempt).
+fn tries(events: &[AgentEvent]) -> Vec<(String, u32)> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::RateLimited {
+                reason, attempt, ..
+            } => Some((reason.clone(), *attempt)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_failure_that_passes_is_tried_again_and_the_answer_is_whole() {
+    let fake = FakeLlm::start(vec![
+        Scripted::Status(503),
+        // Accepted, then cut before the first word.
+        Scripted::Cut {
+            after_chunks: 0,
+            chunks: vec!["lost".into()],
+        },
+        text(&["ok"]),
+    ]);
+    let (agent, repo) = setup(&fake, "sys", vec![]);
+    let (res, events) = run(&agent.with_rate_limit_retry(true)).await;
+    assert!(matches!(res, Ok(TurnOutcome::Completed { .. })), "{res:?}");
+    let answers: Vec<String> = repo.messages("s1").into_iter().map(|m| m.content).collect();
+    assert_eq!(answers.last().map(String::as_str), Some("ok"));
+    let tries = tries(&events);
+    assert_eq!(tries.len(), 2, "{tries:?}");
+    assert_eq!(tries[0], ("server_error".to_string(), 1));
+    // Which of the two depends on when the connection closes.
+    assert!(["network", "stream_truncated"].contains(&tries[1].0.as_str()));
+    assert_eq!(fake.requests().len(), 3);
+}
+
+#[tokio::test]
+async fn the_tries_are_bounded_and_a_refusal_is_final() {
+    let fake = FakeLlm::start(vec![Scripted::Status(500); 6]);
+    let (agent, _repo) = setup(&fake, "sys", vec![]);
+    let agent = agent.with_rate_limit_retry(true).with_transient_retries(1);
+    let (res, events) = run(&agent).await;
+    assert!(res.is_err());
+    assert_eq!(tries(&events).len(), 1);
+    assert_eq!(fake.requests().len(), 2);
+
+    for code in [400, 401, 404] {
+        let fake = FakeLlm::start(vec![Scripted::Status(code), text(&["never"])]);
+        let (agent, _repo) = setup(&fake, "sys", vec![]);
+        let (res, events) = run(&agent.with_rate_limit_retry(true)).await;
+        assert!(res.is_err() && tries(&events).is_empty(), "HTTP {code}");
+        assert_eq!(fake.requests().len(), 1, "HTTP {code}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_had_started_is_never_asked_again() {
+    let fake = FakeLlm::start(vec![
+        Scripted::Cut {
+            after_chunks: 1,
+            chunks: vec!["half an".into(), " answer".into()],
+        },
+        text(&["whole"]),
+    ]);
+    let (agent, repo) = setup(&fake, "sys", vec![]);
+    let (res, events) = run(&agent.with_rate_limit_retry(true)).await;
+    assert!(res.is_err());
+    assert!(tries(&events).is_empty());
+    assert_eq!(fake.requests().len(), 1);
+    // What had come is kept.
+    let kept = repo.messages("s1");
+    assert!(kept.iter().any(|m| m.content == "half an"), "{kept:?}");
+}
+
+#[tokio::test]
+async fn a_stop_during_the_wait_ends_the_turn_at_once() {
+    let fake = FakeLlm::start(vec![Scripted::Status(429), text(&["never"])]);
+    let (agent, _repo) = setup(&fake, "sys", vec![hm("user", "hi")]);
+    let agent = agent.with_rate_limit_retry(true);
+    let (tx, mut rx) = mpsc::channel(64);
+    let cancel = CancellationToken::new();
+    let started = std::time::Instant::now();
+    let turn = agent.run_turn_persisted("s1", cancel.clone(), tx, &NoInteraction);
+    let watch = async {
+        while let Some(e) = rx.recv().await {
+            if matches!(e, AgentEvent::RateLimited { .. }) {
+                cancel.cancel();
+            }
+        }
+    };
+    let (res, ()) = tokio::join!(turn, watch);
+    assert!(
+        matches!(res, Ok(TurnOutcome::Interrupted { .. })),
+        "{res:?}"
+    );
+    // The wait was 5 s.
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    assert_eq!(fake.requests().len(), 1);
 }

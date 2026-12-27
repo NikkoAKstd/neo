@@ -232,8 +232,10 @@ impl Renderer {
                 retry_in_s,
                 attempt,
                 max,
+                reason,
             } => self.note(&format!(
-                "… provider rate limited (HTTP 429): retrying in {retry_in_s} s ({attempt}/{max})"
+                "… {}: retrying in {retry_in_s} s ({attempt}/{max})",
+                neo_core::retry_cause(&reason)
             )),
             AgentEvent::Compacting => {
                 self.note("… compressing the context");

@@ -857,6 +857,7 @@ fn event(kind: &str, p: &Value) -> Option<AgentEvent> {
                 retry_in_s: p["retry_in_s"].as_u64()? as _,
                 attempt: number("attempt") as _,
                 max: number("max") as _,
+                reason: text("reason"),
             },
             "compacting" => AgentEvent::Compacting,
             "compacted" => {

@@ -18,6 +18,13 @@ describe("rate limit (429)", () => {
     expect(s.status).toContain("5 s");
   });
 
+  it("tells the other failures it waits after", () => {
+    const status = (reason: string) => run([ev("status.update", { kind: "rate_limited", reason, retry_in_s: 2, attempt: 1, max: 2 })]).status;
+    expect(status("server_error")).toContain("Erreur du fournisseur");
+    expect(status("network")).toContain("injoignable");
+    expect(status("rate_limit")).toContain("429");
+  });
+
   it("ignores the other status updates", () => {
     expect(run([ev("status.update", { kind: "compacting", text: "x" })]).status).toBe("");
   });
