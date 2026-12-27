@@ -9,6 +9,8 @@ Your conversations, settings and keys live in one folder on your machine, `~/.ne
 - **No isolated tools.** Conversation, memory and skills work in the terminal, but there the agent has no files and no commands. In an editor it has both, and they run **under your account**: read [what protects you](../editors.md#where-the-agent-works).
 - **No scheduled tasks** unless `neo-server` is running.
 
+The details for a Mac: [what works and what does not](#on-a-mac-what-works-and-what-does-not).
+
 For isolated tools on your own machine: [Docker Sandboxes](docker-sandboxes.md). To have everything all the time: [Linux server](vps-linux.md).
 
 ## What you need
@@ -20,7 +22,17 @@ There is no Windows version: use [Docker Sandboxes](docker-sandboxes.md).
 
 ## Installing
 
-### On a Mac
+### On a Mac, with Homebrew
+
+```bash
+brew install nikkoakstd/tap/neo
+```
+
+Homebrew installs `neo`, `neo-server` and the web interface, for Apple Silicon and Intel, and `brew upgrade` keeps them up to date. Give the full name: the formula called just `neo` is another program, and the full name is enough for Homebrew 6 to accept this formula from a third-party repository.
+
+It only has stable versions. For a release candidate or a given version, use the script.
+
+### On a Mac, with the script
 
 ```bash
 curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | bash
@@ -88,10 +100,11 @@ The conversation and the tools stay on the server. Both machines need Tailscale.
      allowed_logins: ["you@example.com"]
    ```
 
-2. Start the server (on a Mac, the installation put the interface here):
+2. Start the server:
 
    ```bash
-   NEO_WEB_DIR=~/.local/share/neo/web neo-server
+   neo-server                                        # installed with Homebrew
+   NEO_WEB_DIR=~/.local/share/neo/web neo-server     # installed with the script, on a Mac
    ```
 
 3. Publish it in your tailnet, never with `funnel`:
@@ -103,9 +116,36 @@ The conversation and the tools stay on the server. Both machines need Tailscale.
 
 On a Linux installed with `--download-only`, the programs are in `~/neo/bin` and the interface in `~/neo/web`.
 
+## On a Mac: what works and what does not
+
+neo's isolated tools need a Linux kernel. On a Mac, what the agent can do therefore depends on where you talk to it from:
+
+| | Terminal (`neo`) and web interface | Editor (`neo acp`, VS Code) |
+|---|---|---|
+| Conversation, memory, skills, remote MCP servers (HTTP) | yes | yes |
+| Reading and changing files, running commands | no | yes, in the open folder, **under your account, without isolation** |
+| Web search | no | yes, with a search key |
+| Artifacts, the agent's to-do list | no | yes |
+| Reading a web page (`web_fetch`), browser, `execute_code` | no | no |
+| Sub-agents, Matrix mode, Code mode | no | no |
+| Local MCP servers (`command`) | no | no |
+
+Do not set `tools.enabled: true` on a Mac: the tools daemon does not exist there, and the agent would not get any more tools.
+
+The server has limits too:
+
+- **Nothing starts it for you.** No `launchd` service is provided: `neo-server` runs as long as its terminal is open and the Mac is awake. Scheduled tasks, which only run there, stop with it and have no more tools than the web interface.
+- **The web interface needs Tailscale**, even for you alone ([above](#the-web-interface-on-your-own-machine)).
+- **An update started from the web interface stops the server**: start it again. With Homebrew, the interface points you to `brew upgrade neo`.
+
+The other way round, a neo installed on a server can use your Mac's screen, as an experiment: [lending your computer](../computer-use.md#your-own-computer).
+
+**To lift these limits without leaving your Mac**: [Docker Sandboxes](docker-sandboxes.md), where neo runs in a small Linux virtual machine, with its isolated tools and a web page without Tailscale. Or keep neo on a [Linux server](vps-linux.md) and talk to it with [`neo --server`](#driving-a-neo-installed-elsewhere).
+
 ## Updating
 
-- **Mac**: `neo update --check`, then `neo update`.
+- **Mac, with Homebrew**: `brew update && brew upgrade neo`. `neo update` does nothing here, and says so.
+- **Mac, with the script**: `neo update --check`, then `neo update`.
 - **Linux, CLI only**: install again. Do not use `neo update`: it would install the full service.
 - **From source**: `git pull`, then rebuild.
 
@@ -113,14 +153,15 @@ Back up first with `neo backup`.
 
 ## Rolling back
 
-- **Mac**: `neo update --tag vX.Y.Z`.
+- **Mac, with Homebrew**: the formula only keeps the latest version. Uninstall it (`brew uninstall neo`), then install the old one with the script, adding `-s -- --tag vX.Y.Z` after `bash`.
+- **Mac, with the script**: `neo update --tag vX.Y.Z`.
 - **Linux**: add `--tag vX.Y.Z` after `--download-only`.
 
 An older version refuses a database already converted by a newer one. neo keeps a copy from before each conversion in `~/.neo/backups/upgrades/`: stop neo, set aside `neo.db`, `neo.db-wal` and `neo.db-shm`, and put the copy in place of `neo.db`. Or restore your backup: `neo restore <archive> --force`.
 
 ## Uninstalling
 
-There is no script. Delete the files:
+With Homebrew: `brew uninstall neo`. Otherwise there is no script, delete the files:
 
 ```bash
 rm ~/.local/bin/neo ~/.local/bin/neo-server       # Linux, CLI only: neo alone
