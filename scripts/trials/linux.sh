@@ -24,7 +24,9 @@ known_defects() { # TAG
     fi
 }
 install_version() { # TAG : la commande de la documentation, avec le get.sh de cette version
-    curl -fsSL "$RELEASES/$1/get.sh" | sudo env NEO_LLM_KEY=trial bash -s -- --tag "$1" -- --yes --tailscale-login trial@example.com
+    # Le jeton passe par sudo, qui l'efface sinon : sans lui, l'adresse partagée des machines de GitHub est vite limitée.
+    echo "demandes anonymes encore permises à cette adresse : $(curl -sS https://api.github.com/rate_limit | node -pe 'JSON.parse(fs.readFileSync(0)).resources.core.remaining' || true)"
+    curl -fsSL "$RELEASES/$1/get.sh" | sudo --preserve-env=GH_TOKEN env NEO_LLM_KEY=trial bash -s -- --tag "$1" -- --yes --tailscale-login trial@example.com
 }
 use_fake_model() {
     # Le premier démarrage a fait de `llm:` le provider « openrouter ».

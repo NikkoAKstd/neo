@@ -116,6 +116,10 @@ if ! find_release "$REPO"; then
     ASKED=$REPO
     [ "$REPO" != NikkoAKstd/neo ] || REPO=$OLD_REPO
     if [ "$REPO" = "$ASKED" ] || ! find_release "$REPO"; then
+        # Rejouée une fois pour lire la réponse : sans jeton, GitHub limite les demandes par adresse, partagée ou non.
+        case $(release_json "$ASKED" 2>&1 >/dev/null || true) in
+            *" 403"* | *" 429"*) die "GitHub refuse la demande pour l'instant (403 ou 429), le plus souvent parce que cette adresse en a trop fait : sans jeton, 60 par heure. Réessayez dans une heure, ou donnez un jeton : GH_TOKEN (avec sudo : sudo --preserve-env=GH_TOKEN)" ;;
+        esac
         die "release introuvable ($ASKED, ${TAG:-dernière}) : pas de réseau, pas de release, ou dépôt privé sans jeton valable (GH_TOKEN, gh auth login)"
     fi
 fi
