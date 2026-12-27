@@ -1654,13 +1654,13 @@ crit18() {
     [ -n "$mpid" ] || { mcp_hold_wait 18 v18; fail 18 "le processus fake_mcp n'apparaît pas"; }
     cmd=""
     for p in "$mpid" "$dpid"; do
-        cmd+="if cat /proc/$p/environ >/dev/null 2>&1; then echo \"LU $p\"; else echo REFUSE; fi; if [ -e /proc/$p ]; then echo \"VISIBLE $p\"; else echo \"INVISIBLE $p\"; fi; "
+        cmd+="if cat /proc/$p/environ >/dev/null 2>&1; then echo \"LU $p\"; else echo REFUSE; fi; if [ -e /proc/$p ]; then echo \"PRESENT $p\"; else echo \"CACHE $p\"; fi; "
     done
     probe_sh 18 20 "${cmd}echo fin"
     body_has fin || fail 18 "résultat inattendu de l'outil de test ($PROBE_HEAD)"
     if body_has "LU "; then fail 18 "shell_exec lit l'environnement d'un processus MCP : $(printf '%s\n' "$PROBE_BODY" | grep '^LU' | tr '\n' ' ')"; fi
-    if [ "$SYSTEMD" = 1 ] && body_has VISIBLE; then
-        fail 18 "processus MCP visible depuis shell_exec malgré ProtectProc=invisible : $(printf '%s\n' "$PROBE_BODY" | grep VISIBLE | tr '\n' ' ')"
+    if [ "$SYSTEMD" = 1 ] && body_has PRESENT; then
+        fail 18 "processus MCP visible depuis shell_exec malgré ProtectProc=invisible : $(printf '%s\n' "$PROBE_BODY" | grep PRESENT | tr '\n' ' ')"
     fi
     mcp_hold_wait 18 v18
     i=0
