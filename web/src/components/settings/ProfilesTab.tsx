@@ -13,6 +13,7 @@ import { AgentAvatar } from "../AgentAvatar";
 import { ApiKeys } from "./ApiKeys";
 import { ApprovalRules } from "./ApprovalRules";
 import { AvatarEditor } from "./AvatarEditor";
+import { ChatAccounts } from "./ChatAccounts";
 import { Info } from "../Info";
 
 /** « 2 serveurs MCP · 7 outils » : ce que l'agent peut utiliser (outils activés, dans la limite que l'administrateur lui laisse). Vide sans serveur MCP. */
@@ -114,6 +115,7 @@ export function ProfilesTab() {
         {slug && slug !== name.trim() && <p className="muted small" role="status">{tr("Il s'appellera « {0} » : minuscules, chiffres et tirets.", slug)}</p>}
       </section>
       <ApprovalRules />
+      <ChatAccounts />
       <ApiKeys agents={list.data ?? []} />
     </div>
   );

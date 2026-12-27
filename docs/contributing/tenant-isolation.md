@@ -24,6 +24,7 @@ In [enterprise mode](../enterprise.md), what a person owns is out of reach of th
 | Artifacts | the owner of the conversation that made them | `rest/artifacts.rs`; the agent's tool stays in its own |
 | `USER.md`, approval rules, voices | the login who asks | `rest/memory.rs`, `rest/approval_rules.rs`, `voices.rs` |
 | Keys of the [API](../api.md) | the login who made them; a key opens `/v1` only, for the agents it names | `rest/api_keys.rs`, `openai_api.rs` |
+| [Slack and Teams](../chat.md) accounts, and the codes that link them | the login who linked them; a thread belongs to the login who opened it | `rest/chat.rs`, `chat/mod.rs` |
 | Phones and browsers notified | the login that subscribed them | `push_audience` |
 | Notification journal | an entry about a conversation follows it; the others are the team's | `rest/feed.rs` |
 | Search by the agent (`session_search`) | the owner of its conversation | `owner_scope` |

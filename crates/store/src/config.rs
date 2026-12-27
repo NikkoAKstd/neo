@@ -3930,6 +3930,8 @@ pub struct Config {
     pub cron: CronSettings,
     /// API compatible OpenAI (`/v1`), fermée par défaut. Au plancher de l'outil `config`.
     pub api: crate::api_config::ApiSettings,
+    /// Slack et Microsoft Teams, fermés par défaut. Au plancher de l'outil `config`.
+    pub chat: crate::chat_config::ChatSettings,
     pub kanban: KanbanDispatchSettings,
     pub skills: SkillsSettings,
     /// Plugins : activation et installation, au plancher de l'outil `config`.
@@ -4102,6 +4104,7 @@ impl Config {
         self.rooms.validate()?;
         self.cron.validate()?;
         self.api.validate()?;
+        self.chat.validate()?;
         self.kanban.validate()?;
         self.skills.validate()?;
         self.plugins.validate()?;

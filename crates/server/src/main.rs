@@ -386,6 +386,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         state.sessions.clone(),
         shutdown.clone(),
     ));
+    // Slack and Teams (nothing while both are off).
+    tasks.spawn(neo_server::chat::run(state.clone(), shutdown.clone()));
     // Answers to interviews that came in while the server stopped.
     tasks.spawn(neo_server::interview::deliver_waiting(
         state.sessions.clone(),

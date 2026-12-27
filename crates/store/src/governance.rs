@@ -439,6 +439,8 @@ impl Store {
             tx.execute("DELETE FROM user_ledger WHERE login = ?1", params![login])?;
             tx.execute("DELETE FROM approval_rules WHERE owner = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM api_keys WHERE owner = LOWER(?1)", params![login])?;
+            tx.execute("DELETE FROM chat_links WHERE login = LOWER(?1)", params![login])?;
+            tx.execute("DELETE FROM chat_codes WHERE login = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM scim_group_members WHERE login = ?1", params![login])?;
             tx.execute("DELETE FROM users WHERE login = ?1", params![login])?;
             tx.commit()?;

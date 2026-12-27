@@ -196,7 +196,14 @@ const ROUTES: &[(&str, &str)] = &[
     ("/api/api-keys", "keys of the API: the login who asks"),
     ("/api/voices", "voices: the login who asks"),
     ("/api/push", "devices: known by their secret address"),
-    ("/api/chat", "images: known by their random name"),
+    (
+        "/api/chat/accounts",
+        "accounts of Slack and Teams: the login who asks",
+    ),
+    (
+        "/api/chat",
+        "images: known by their random name; Teams: the token of Microsoft",
+    ),
     ("/api/users", "administrator; one's own export"),
     ("/api/audit", "administrator"),
     ("/api/db-backup", "administrator"),

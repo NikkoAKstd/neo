@@ -631,6 +631,13 @@
       "theme": "dark",
       "viewport": "1280x1000"
     },
+    "web/chat-accounts": {
+      "file": "web/chat-accounts.png",
+      "title": "Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x620"
+    },
     "web/settings-voices": {
       "file": "web/settings-voices.png",
       "title": "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement",
@@ -1120,6 +1127,13 @@
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x1000"
+    },
+    "web/chat-accounts-en": {
+      "file": "web/chat-accounts-en.png",
+      "title": "Settings › Agents, in English: a Slack account waits to be confirmed, a Teams account is linked",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x620"
     },
     "web/rooms-en": {
       "file": "web/rooms-en.png",

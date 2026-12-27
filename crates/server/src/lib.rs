@@ -13,6 +13,7 @@ pub mod automations;
 pub mod aux_model;
 pub mod backup;
 pub mod budget;
+pub mod chat;
 pub mod clock;
 pub mod code;
 pub mod computer;

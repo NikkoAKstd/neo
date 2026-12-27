@@ -265,6 +265,7 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
                               ago(r.last_active)
                             )}
                             {r.source === "api" && <span className="session-where" title={tr("Ouverte par un programme, avec une clé d'API")}>API</span>}
+                            {(r.source === "slack" || r.source === "teams") && <span className="session-where" title={tr("Ouverte depuis un fil de discussion")}>{r.source === "slack" ? "Slack" : "Teams"}</span>}
                             {r.code_repo && <span className="session-where code" title={r.code_repo}><Icon name="repo" size={12} />{shortRepo(r.code_repo)}</span>}
                             {folderOf(r.cwd) && <span className="session-where" title={r.cwd ?? undefined}>{folderOf(r.cwd)}</span>}
                             {r.profile && r.profile !== "default" && <span className="session-where">{r.profile}</span>}

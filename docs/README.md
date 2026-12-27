@@ -35,6 +35,7 @@ Going further on Kubernetes: [tools, MCP, backups, high availability](installati
 | [Asking your documents](documents.md) | PDFs and notes in a project, answers that cite the page |
 | [Inbound webhooks](webhooks.md) | an alert, a form or a deployment starts a task |
 | [API for other programs](api.md) | a chat app, an editor or a script calls your agents, in the OpenAI format |
+| [Slack and Teams](chat.md) | talk to your agents, and approve, from a thread |
 | [Skills, MCP and memory](skills.md) | teach the agent your procedures, connect your services |
 
 ### Configure and run

@@ -31,6 +31,7 @@ const GROUPS = [
     ["mcp-serve", "Access for another agent", "Accès pour un autre agent"],
     ["webhooks", "Inbound webhooks", "Webhooks entrants"],
     ["api", "API for other programs", "API pour d'autres programmes"],
+    ["chat", "Slack and Teams", "Slack et Teams"],
   ]],
   ["Configure and run", "Configurer et administrer", [
     ["config", "Configuration", "Configuration"],

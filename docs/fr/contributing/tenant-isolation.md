@@ -24,6 +24,7 @@ En [mode entreprise](../enterprise.md), ce qu'une personne possède est hors de 
 | Artefacts | le propriétaire de la conversation qui les a produits | `rest/artifacts.rs` ; l'outil de l'agent reste dans les siens |
 | `USER.md`, règles d'approbation, voix | le login qui demande | `rest/memory.rs`, `rest/approval_rules.rs`, `voices.rs` |
 | Clés de l'[API](../api.md) | le login qui les a créées ; une clé n'ouvre que `/v1`, pour les agents qu'elle nomme | `rest/api_keys.rs`, `openai_api.rs` |
+| Comptes [Slack et Teams](../chat.md), et les codes qui les lient | le login qui les a liés ; un fil appartient au login qui l'a ouvert | `rest/chat.rs`, `chat/mod.rs` |
 | Téléphones et navigateurs prévenus | le login qui les a abonnés | `push_audience` |
 | Journal de notifications | une entrée sur une conversation la suit ; les autres sont à l'équipe | `rest/feed.rs` |
 | Recherche par l'agent (`session_search`) | le propriétaire de sa conversation | `owner_scope` |

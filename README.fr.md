@@ -65,6 +65,7 @@ Vos conversations restent chez vous. Seuls les messages envoyés au modèle part
 | **Éditeur** | VS Code, Zed et JetBrains. [Éditeurs](docs/fr/editors.md) |
 | **Un autre agent** | Claude Code, Cursor ou Codex lisent vos conversations, votre mémoire et vos documents. Si vous le permettez, ils y ajoutent une tâche ou un souvenir, avec votre accord à chaque fois. [`neo mcp serve`](docs/fr/mcp-serve.md) |
 | **Vos autres programmes** | Une messagerie, un éditeur ou un script qui parle le format OpenAI appelle vos agents, avec sa propre clé. [API](docs/fr/api.md) |
+| **Slack et Teams** | Un message direct, ou une mention dans un canal que vous avez ouvert. Un fil est une conversation de neo, et vous y donnez votre accord. [Slack et Teams](docs/fr/chat.md) |
 
 ### Garder la main
 

@@ -99,6 +99,30 @@ impl SessionLayer {
             .await
     }
 
+    /// A session opened from Slack or Teams (see `crate::chat`), owned by `login`. It gets no tool that goes on after
+    /// the answer or that changes neo itself; `private`: a conversation with one person, else a channel, where the
+    /// agent neither writes its memory nor searches the person's other conversations.
+    pub async fn new_chat_session(
+        &self,
+        login: &str,
+        profile: &str,
+        instructions: &str,
+        private: bool,
+    ) -> Result<neo_store::SessionRecord, RpcError> {
+        let mut without: Vec<String> = API_WITHOUT.iter().map(|t| (*t).to_owned()).collect();
+        if !private {
+            without.push(crate::extensions::MEMORY_TOOL.to_owned());
+            without.push(SEARCH_TOOL.to_owned());
+        }
+        let tweak = Tweak {
+            instructions: Some(instructions),
+            without: &without,
+            api: false,
+        };
+        self.new_session_of(Some(profile), None, None, None, Some(login), tweak)
+            .await
+    }
+
     /// A code session (see `crate::code`), its folder being made. `login`: who opens it.
     pub async fn new_code_session(
         &self,
@@ -203,7 +227,10 @@ struct Tweak<'a> {
     api: bool,
 }
 
-/// What a session of the API does not get, whatever the agent has.
+/// Reads the other conversations of the person.
+const SEARCH_TOOL: &str = "session_search";
+
+/// What a session of the API, or of a chat platform, does not get, whatever the agent has.
 const API_WITHOUT: [&str; 14] = [
     crate::config_tool::TOOL_NAME,
     crate::profile_tool::TOOL_NAME,

@@ -12,6 +12,8 @@ mod approval_rules;
 mod artifact_live;
 mod auth;
 pub mod budget_config;
+mod chat;
+pub mod chat_config;
 mod code;
 pub mod code_config;
 mod code_issues;
@@ -86,6 +88,7 @@ pub use artifacts::{
     MAX_ARTIFACT_FOLDERS, MAX_PREVIEW_B64, NONE_FILTER,
 };
 pub use auth::{NewToken, RotatedTokens, Rotation, TokenKind, TokenRecord};
+pub use chat::{ChatAccount, ChatLink, ChatThread, MAX_CHAT_LINKS};
 pub use code::{
     CodeEnvironment, CodeSession, CodeState, CodeWatch, WatchState, MAX_ENVIRONMENTS,
     MAX_SETUP_BYTES,

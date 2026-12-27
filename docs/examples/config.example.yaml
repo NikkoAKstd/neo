@@ -649,6 +649,27 @@ api:
   max_concurrent: 4                     # appels d'une clé en même temps, 1..=64
   approval_timeout_s: 300               # attente d'une carte, pour les clés qui attendent, 10..=3600
 
+# --- Slack et Microsoft Teams (docs/fr/chat.md) : parler aux agents depuis un message direct, ou un canal ouvert ici.
+#     Redémarrage requis. ---
+chat:
+  public_url: ""                        # adresse à laquelle on ouvre neo, mise dans les messages ; vide : aucun lien
+  language: en                          # langue des messages de neo lui-même : en ou fr (l'agent suit la question)
+  max_per_minute: 20                    # messages acceptés par login et par minute, 1..=600
+  approval_timeout_s: 900               # attente d'une carte ou d'une question dans un fil, 30..=86400
+  slack:
+    enabled: false
+    app_token_env: SLACK_APP_TOKEN      # NOM de la variable (ou du secret du coffre) du jeton xapp-…
+    bot_token_env: SLACK_BOT_TOKEN      # idem, jeton xoxb-…
+    agent: default                      # l'agent des messages directs
+    channels: []                        # canaux ouverts : - {id: C0123456789, agent: default}
+  teams:
+    enabled: false                      # false : /api/chat/teams répond 404
+    app_id: ""                          # identifiant d'application (client) du bot
+    tenant_id: ""                       # identifiant de l'annuaire (tenant)
+    secret_env: TEAMS_APP_SECRET        # NOM de la variable (ou du secret du coffre) du secret client
+    agent: default                      # l'agent des discussions personnelles
+    channels: []                        # canaux ouverts : - {id: "19:…@thread.tacv2", agent: default}
+
 # --- Kanban : la boucle qui lance les workers (tâches `ready` assignées). Rechargé à chaud, sauf
 #     `dispatch` (au redémarrage). ---
 kanban:
