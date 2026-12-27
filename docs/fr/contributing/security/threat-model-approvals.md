@@ -65,3 +65,7 @@ Pas de règles Windows/PowerShell/macOS (le démon est Linux), pas de « garde L
 - `config.set yolo` avec une valeur inconnue : erreur 4002 (upstream : bascule).
 - Chemins d'écriture : plancher dur pour `/etc`, `/proc`, `/sys`, `/dev`, `/boot`, `/bin`, `/sbin`, `/usr`, `/lib`, `/root`, `.ssh`, clés et identifiants ; carte en `smart` pour tout chemin absolu ou sortant de l'espace de travail, fichiers de démarrage du shell, `.env*`, hooks Git, workflows CI.
 - `sudo -S` est au plancher dur (comme upstream), `sudo -s`/`-A` en carte `smart` seulement.
+
+## Qui répond à une carte (mode entreprise)
+
+Une carte n'existe que pour qui peut ouvrir sa conversation : pour un autre login, y répondre se comporte comme si elle n'existait pas. Un compte désactivé ne laisse rien derrière lui : ses tours s'arrêtent et ses cartes sont retirées. Règle et inventaire : [isolation entre comptes](../tenant-isolation.md) ; tests : [accords et droits](../security-tests.md).
