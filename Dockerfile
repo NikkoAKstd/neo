@@ -38,10 +38,12 @@ COPY deploy/get.sh ./deploy/get.sh
 # Raccourcit la sortie des commandes de l'agent ; version et somme de contrôle dans le script.
 COPY deploy/rtk ./deploy/rtk
 RUN deploy/rtk/fetch.sh "linux-$(uname -m)" /out-rtk
+# Hors release : la version à afficher (scripts/build-version.sh), que rien ne permet de calculer ici, sans .git.
+ARG NEO_BUILD_VERSION=
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked \
+    NEO_BUILD_VERSION="$NEO_BUILD_VERSION" cargo build --release --locked \
       -p neo-server -p neo-cli -p neo-tools \
       --bin neo-server --bin neo --bin neo-toolrunner \
  && mkdir -p /out \

@@ -20,7 +20,7 @@ Not sure? To try it in a few minutes: [local machine](local.md). For everyday us
 | Terminal (`neo`) | yes | yes, through `kubectl exec` | yes, through `sbx exec` | yes |
 | Isolated agent tools (files, commands, code) | yes | optional | yes | no: in the editor, they run under your account |
 | Scheduled tasks, Kanban, rooms | yes | yes | yes | only while `neo-server` is running |
-| Updating | `neo update` | new image | new kit | `neo update` on a Mac, by hand on Linux |
+| Updating | `neo update` | new image | new kit | Homebrew or `neo update` on a Mac, by hand on Linux |
 | Already tried in real conditions | yes | partly: on a single-node K3s cluster, with the SSO variant | yes: with `sbx` on a Mac | yes |
 
 *Isolated tools*: the agent's commands run in a separate program, under another user, with no access to your keys or to neo's data.

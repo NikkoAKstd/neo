@@ -51,7 +51,7 @@ fn answer_args(mut args: impl Iterator<Item = String>) -> Option<ExitCode> {
     let first = args.next()?;
     match first.as_str() {
         "-h" | "--help" | "help" => print!("{USAGE}"),
-        "-V" | "--version" | "version" => println!("neo-server {}", env!("CARGO_PKG_VERSION")),
+        "-V" | "--version" | "version" => println!("neo-server {}", neo_server::VERSION),
         other => {
             eprintln!("neo-server: WARNING argument {other} ignored (see --help)");
             return None;

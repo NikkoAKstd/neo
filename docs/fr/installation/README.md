@@ -20,7 +20,7 @@ Vous hésitez ? Pour essayer en quelques minutes : [poste local](local.md). Pour
 | Terminal (`neo`) | oui | oui, par `kubectl exec` | oui, par `sbx exec` | oui |
 | Outils de l'agent isolés (fichiers, commandes, code) | oui | en option | oui | non : dans l'éditeur, ils tournent sous votre compte |
 | Tâches planifiées, Kanban, salons | oui | oui | oui | seulement quand `neo-server` tourne |
-| Mise à jour | `neo update` | nouvelle image | nouveau kit | `neo update` sur Mac, à la main sur Linux |
+| Mise à jour | `neo update` | nouvelle image | nouveau kit | Homebrew ou `neo update` sur Mac, à la main sur Linux |
 | Déjà essayé en conditions réelles | oui | en partie : sur un cluster K3s à un nœud, variante SSO | oui : avec `sbx` sur un Mac | oui |
 
 *Outils isolés* : les commandes de l'agent tournent dans un programme séparé, sous un autre utilisateur, sans accès à vos clés ni aux données de neo.

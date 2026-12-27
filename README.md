@@ -98,7 +98,7 @@ The `neo` **CLI** opens the same data folder as the server: a conversation start
 | I want… | Mode |
 |---|---|
 | my agent everywhere, phone included | [Linux server](docs/installation/vps-linux.md) |
-| to try it in my terminal or my editor | [Local machine](docs/installation/local.md) |
+| to try it in my terminal or my editor | [Local machine](docs/installation/local.md) (on a Mac: `brew install nikkoakstd/tap/neo`) |
 | everything on my Mac or PC, isolated tools included | [Docker Sandboxes](docs/installation/docker-sandboxes.md) |
 | to deploy it on a cluster | Kubernetes, with [Tailscale](docs/installation/kubernetes-tailscale.md) or a [company SSO](docs/installation/kubernetes-sso.md) |
 

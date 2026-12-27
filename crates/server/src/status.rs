@@ -44,7 +44,7 @@ fn tools_state(app: &AppState) -> Value {
 /// `displayVersion`, `commit`, `auth_required`). Hermex reads `version`; `commit` is the commit this
 /// binary was built from (`+dirty` when tracked files were modified), to tell what runs on a host.
 pub async fn health() -> Json<Value> {
-    let version = env!("CARGO_PKG_VERSION");
+    let version = crate::VERSION;
     Json(json!({
         "ok": true,
         "version": version,
@@ -57,7 +57,7 @@ pub async fn health() -> Json<Value> {
 pub async fn status(State(app): State<AppState>) -> Json<Value> {
     Json(json!({
         "tools": tools_state(&app),
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::VERSION,
         "release_date": "unknown",
         "config_version": 0,
         "latest_config_version": 0,

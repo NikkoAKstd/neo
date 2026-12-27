@@ -153,7 +153,7 @@ impl Metrics {
             &[(
                 format!(
                     "{{version=\"{}\",mode=\"{}\"}}",
-                    env!("CARGO_PKG_VERSION"),
+                    crate::VERSION,
                     mode.as_str()
                 ),
                 1,

@@ -64,9 +64,7 @@ fn entry_json(e: &Entry, installed: bool) -> Value {
         Install::Unsupported(why) => (false, json!(why), false),
     };
     // Le plugin demande une version de Neo que celle-ci n'a pas : l'installeur le refuserait.
-    if let Some(why) =
-        neo_plugins::requires_neo_error(&e.requires_neo, neo_plugins::running_neo_version())
-    {
+    if let Some(why) = neo_plugins::requires_neo_error(&e.requires_neo, crate::VERSION) {
         installable = false;
         reason = json!(why);
     }

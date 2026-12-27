@@ -13,7 +13,7 @@
 
 **Dès que vous changez l'apparence de la WebUI ou de la CLI** (nouvel écran, libellé, mise en page, thème, commande ou sortie du REPL) :
 
-1. régénérez les captures concernées : `cd scripts/screenshots && node capture.mjs --only web/<nom>` (ou `--only cli`, ou sans option pour tout) ; les binaires `neo-server` et `neo` (`cargo build -p neo-server -p neo-cli`) et `web/out` (`cd web && npm run build`) doivent être à jour ;
+1. régénérez les captures concernées : `cd scripts/screenshots && node capture.mjs --only web/<nom>` (ou `--only cli`, ou sans option pour tout) ; les binaires `neo-server` et `neo` (`NEO_BUILD_VERSION=<dernière version stable> cargo build -p neo-server -p neo-cli`, sinon la bannière montre une version de développement) et `web/out` (`cd web && npm run build`) doivent être à jour ;
 2. **regardez les images produites** (elles peuvent être vides ou tronquées sans que la commande échoue) ;
 3. commitez les PNG **et** `docs/assets/screenshots/manifest.json` dans le même commit que le changement d'interface ;
 4. un nouvel écran = une entrée dans `scripts/screenshots/shots.mjs`, des données dans `seed.mjs` si besoin, et l'image référencée dans le Markdown concerné ;

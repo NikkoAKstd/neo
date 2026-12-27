@@ -602,7 +602,7 @@ pub async fn status(chat: &Chat, fan_out: bool) -> Result<()> {
         None => s.cwd.clone().unwrap_or_else(|| "its own workspace".into()),
     };
     let rows = [
-        ("version", format!("neo {}", env!("CARGO_PKG_VERSION"))),
+        ("version", format!("neo {}", neo_server::VERSION)),
         ("session", s.id.0.clone()),
         ("title", s.title.clone().unwrap_or_else(|| "(none)".into())),
         ("agent", s.profile.clone()),
