@@ -3,11 +3,11 @@ name: Nightly soak
 # Endurance and resource tests of the real neo-server binary against a
 # fake LLM, under the VPS constraints: 1 GiB, 2 CPUs.
 
-# Lancement manuel. Pour le lancer chaque nuit, remettre le bloc ci-dessous sous `on:`.
-#
-#   schedule:
-#     - cron: "17 3 * * *"
+# Chaque nuit, et à la main. Il échoue au-delà des seuils de crates/server/tests/soak.rs : 15 Mio de croissance entre le tour
+# 200 et le tour 2000, 40 Mio au repos, 150 Mio avec dix connexions.
 on:
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       turns:
@@ -22,6 +22,7 @@ env:
 
 jobs:
   soak:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

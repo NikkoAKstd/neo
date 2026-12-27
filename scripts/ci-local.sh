@@ -62,7 +62,7 @@ step_shell() {
     return $rc
 }
 # Paquets npm livrés et nomenclature des releases (docs/contributing/supply-chain.md) ; `npm audit` demande le réseau.
-step_supply() { node --test scripts/supply-chain.test.mjs && node scripts/check-npm.mjs && node scripts/security-tests.mjs --check; }
+step_supply() { node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs && node scripts/check-npm.mjs && node scripts/security-tests.mjs --check; }
 step_deny() { command -v cargo-deny >/dev/null 2>&1 && cargo deny check || { echo "cargo-deny absent (cargo install cargo-deny) : étape sautée"; return 0; }; }
 step_audit() { command -v cargo-audit >/dev/null 2>&1 && cargo audit || { echo "cargo-audit absent (cargo install cargo-audit) : étape sautée"; return 0; }; }
 step_privileged() { [ "$(uname -s)" = Linux ] && scripts/linux-test.sh --privileged || { echo "Linux seulement : étape sautée"; return 0; }; }

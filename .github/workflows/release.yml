@@ -17,6 +17,8 @@ name: Release
 # Docker (amd64 et arm64) sur ghcr.io.
 # Chaque fichier et chaque image part avec sa nomenclature (scripts/sbom.mjs) et une provenance signée puis vérifiée par
 # attest-files.yml et attest-image.yml, seuls à pouvoir signer. Vérifier soi-même : docs/contributing/supply-chain.md.
+# Une fois publiés, les fichiers sont essayés sur des machines neuves (trials.yml) : le résultat va dans les notes de la version.
+# Un essai qui échoue rougit cette exécution sans rien retirer.
 # Installation : `curl -fsSL …/releases/latest/download/get.sh | sudo bash`, puis `neo update` (deploy/get.sh).
 
 on:
@@ -475,3 +477,18 @@ jobs:
           git diff --cached --quiet && exit 0
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "neo ${TAG#v}"
           git push -q
+
+  # Installe ce qui vient d'être publié sur des machines neuves : Linux, Kubernetes, puis Mac quand ses archives (et, pour une
+  # version stable, la formule Homebrew) sont là. Rien ne l'attend : la version est déjà sortie.
+  try-linux:
+    needs: [plan, linux, linux-arm64, image]
+    if: needs.plan.outputs.publish == 'true' && !github.event.repository.private
+    permissions: { contents: write }
+    uses: ./.github/workflows/trials.yml
+    with: { tag: "${{ needs.plan.outputs.tag }}", part: linux, publish: true }
+  try-macos:
+    needs: [plan, macos, homebrew]
+    if: ${{ !cancelled() && needs.macos.result == 'success' && needs.homebrew.result != 'failure' && needs.plan.outputs.publish == 'true' && !github.event.repository.private }}
+    permissions: { contents: write }
+    uses: ./.github/workflows/trials.yml
+    with: { tag: "${{ needs.plan.outputs.tag }}", part: macos, publish: true }

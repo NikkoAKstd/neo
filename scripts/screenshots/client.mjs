@@ -1,9 +1,9 @@
 // Petit client JSON-RPC (Node 22, WebSocket natif) pour peupler le serveur de démonstration : il parle comme la
 // page web (jeton → ticket → WebSocket `/api/ws`), avec l'identité Tailscale simulée par un en-tête.
 
-/** `approve` : accorde « pour la session » tout ce qui est demandé (l'outil écran des captures). */
-export async function connect(origin, login, { approve = false } = {}) {
-  const hdr = { "Tailscale-User-Login": login, "X-Neo-Web": "1", "Sec-Fetch-Site": "same-origin" };
+/** `approve` : accorde « pour la session » tout ce qui est demandé (l'outil écran des captures, les essais de scripts/trials). */
+export async function connect(origin, login, { approve = false, header = "Tailscale-User-Login" } = {}) {
+  const hdr = { [header]: login, "X-Neo-Web": "1", "Sec-Fetch-Site": "same-origin" };
   const sess = await fetch(`${origin}/auth/web/session`, { method: "POST", headers: hdr });
   if (!sess.ok) throw new Error(`/auth/web/session : HTTP ${sess.status}`);
   const { access_token: token } = await sess.json();

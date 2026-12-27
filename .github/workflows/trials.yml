@@ -1,0 +1,165 @@
+name: Real conditions
+
+# Essaie les fichiers PUBLIÉS d'une version, comme une personne les installerait, sur les machines neuves de GitHub
+# (scripts/trials, docs/contributing/real-conditions.md). Rien n'est compilé ici.
+#
+# Appelé par release.yml après chaque préversion et chaque version stable, à la main sur n'importe quelle version, et sur une
+# pull request qui change ces essais (dernière version publiée ; rien n'est écrit).
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+      part: { type: string, required: true } # linux ou macos : les archives Mac arrivent parfois bien plus tard
+      publish: { type: boolean, default: false } # écrire le résultat dans les notes de la release
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Version à essayer (vX.Y.Z ou vX.Y.Z-rc.N) ; vide : la dernière publiée"
+        type: string
+        default: ""
+  pull_request:
+    paths: [".github/workflows/trials.yml", "scripts/trials/**"]
+
+permissions:
+  contents: read
+
+env:
+  NEO_THROWAWAY: "1" # ces machines sont jetées après l'essai
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      previous: ${{ steps.v.outputs.previous }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: scripts/trials/versions.sh ${TAG:+"$TAG"}
+
+  linux:
+    needs: versions
+    if: inputs.part != 'macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-latest }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      WHERE: Linux server, ${{ matrix.arch }}
+      TRIAL_REPORT: ${{ github.workspace }}/report/linux-${{ matrix.arch }}.tsv
+      GH_TOKEN: ${{ github.token }} # get.sh interroge l'API : sans jeton, l'adresse partagée des machines est vite limitée
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: scripts/trials/linux.sh "${{ needs.versions.outputs.tag }}" "${{ needs.versions.outputs.previous }}"
+      - name: Journaux des services
+        if: failure()
+        run: sudo journalctl --no-pager -n 200 -u neo -u neo-tools -u neo-mcp
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: trial-linux-${{ matrix.arch }}
+          path: report/*.tsv
+          retention-days: 14
+
+  kubernetes:
+    needs: versions
+    if: inputs.part != 'macos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WHERE: Kubernetes (kind), SSO variant
+      TRIAL_REPORT: ${{ github.workspace }}/report/kubernetes.tsv
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: kind create cluster --wait 120s
+      - run: scripts/trials/kubernetes.sh "${{ needs.versions.outputs.tag }}" "${{ needs.versions.outputs.previous }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: trial-kubernetes
+          path: report/*.tsv
+          retention-days: 14
+
+  macos:
+    needs: versions
+    if: inputs.part != 'linux'
+    runs-on: macos-latest # Apple Silicon ; l'archive Intel n'est pas essayée
+    timeout-minutes: 30
+    env:
+      WHERE: Mac, Apple Silicon
+      TRIAL_REPORT: ${{ github.workspace }}/report/macos.tsv
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: scripts/trials/macos.sh "${{ needs.versions.outputs.tag }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: trial-macos
+          path: report/*.tsv
+          retention-days: 14
+
+  report:
+    needs: [versions, linux, kubernetes, macos]
+    if: ${{ !cancelled() && needs.versions.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      table: ${{ steps.table.outputs.table }}
+    env:
+      TAG: ${{ needs.versions.outputs.tag }}
+      PART: ${{ inputs.part }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: trial-*
+          path: reports
+        continue-on-error: true # aucun essai n'a pu écrire son résultat : le tableau le dit
+      - id: table
+        run: |
+          expected=()
+          [ "$PART" = macos ] || expected+=("Linux server, x86_64" "Linux server, arm64" "Kubernetes (kind), SSO variant")
+          [ "$PART" = linux ] || expected+=("Mac, Apple Silicon")
+          TRIAL_DETAILS=1 node scripts/trials/report.mjs "$TAG" reports "${expected[@]}" >> "$GITHUB_STEP_SUMMARY"
+          { echo 'table<<END_OF_TABLE'; node scripts/trials/report.mjs "$TAG" reports "${expected[@]}"; echo END_OF_TABLE; } >> "$GITHUB_OUTPUT"
+
+  # Le résultat dans les notes de la version, visible avant de publier la version stable. Seul ce job peut écrire.
+  notes:
+    needs: [versions, report]
+    if: ${{ !cancelled() && inputs.publish && needs.report.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: # les deux parties modifient le même texte
+      group: trial-notes-${{ inputs.tag }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.versions.outputs.tag }}
+      PART: ${{ inputs.part }}
+      TABLE: ${{ needs.report.outputs.table }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          gh release view "$TAG" --json body --jq .body > notes.md
+          printf '%s\n\n[Every step](%s)\n' "$TABLE" "$RUN" | node scripts/trials/report.mjs --notes notes.md "$PART" > new.md
+          gh release edit "$TAG" --notes-file new.md

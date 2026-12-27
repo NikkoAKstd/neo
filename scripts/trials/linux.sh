@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Essai d'une version publiée sur un serveur Linux neuf (systemd), comme le ferait une personne : installation de la version
+# stable précédente, mise à jour, isolation, retour arrière, puis reprise d'une sauvegarde après effacement complet.
+#
+# Usage : NEO_THROWAWAY=1 WHERE="Linux x86_64" scripts/trials/linux.sh vX.Y.Z[-rc.N] vPRÉCÉDENTE
+# Sans Tailscale : l'en-tête qu'il pose est simulé depuis la machine elle-même. Voir docs/contributing/real-conditions.md.
+set -euo pipefail
+# shellcheck source=scripts/trials/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+[ -n "$PREVIOUS" ] || die "la version stable précédente est requise"
+[ ! -e /var/lib/neo ] || die "neo est déjà installé ici"
+ORIGIN=http://127.0.0.1:9119
+KEEP=/var/tmp/neo-trial # les sauvegardes, hors du dossier de données
+RELEASES=https://github.com/${GITHUB_REPOSITORY:-NikkoAKstd/neo}/releases/download
+
+install_version() { # TAG : la commande de la documentation, avec le get.sh de cette version
+    curl -fsSL "$RELEASES/$1/get.sh" | sudo env NEO_LLM_KEY=trial bash -s -- --tag "$1" -- --yes --tailscale-login trial@example.com
+}
+use_fake_model() {
+    sudo neo config set llm.base_url "http://127.0.0.1:$MODEL_PORT/v1"
+    sudo neo config set llm.model trial
+    sudo systemctl restart neo
+    wait_server "$ORIGIN"
+}
+talk_tool() { NEO_TOOLS_UID=$(id -u neo-tools) talk tool "$1"; }
+versions() { is_version "$1" neo; is_version "$1" neo-server; }
+update_to() { neo update --tag "$1" -- --yes; wait_server "$ORIGIN"; versions "${1#v}"; }
+first_talk() { use_fake_model; talk page; talk say before-update; }
+all_back() { talk kept before-update tool-before-update after-update; talk_tool after-restore; }
+backup() { sudo neo backup --with-secrets -o "$KEEP/$1.tar.gz"; sudo neo restore "$KEEP/$1.tar.gz" --check; }
+restore() { # ARCHIVE, comme docs/recovery.md
+    sudo systemctl stop neo
+    sudo env NEO_HOME=/var/lib/neo /usr/local/bin/neo-cli restore "$KEEP/$1.tar.gz" --force
+    sudo chown -R neo: /var/lib/neo
+    sudo chmod 0700 /var/lib/neo
+    sudo systemctl start neo
+    wait_server "$ORIGIN"
+}
+installer_check() {
+    curl -fsSL "$RELEASES/$TAG/get.sh" | bash -s -- --tag "$TAG" --download-only --dir "$WORK/kit"
+    (cd "$WORK/kit" && sudo ./install.sh check)
+}
+roll_back() { # docs/migration.md : la copie faite avant la conversion, puis l'ancienne version
+    local copy
+    sudo systemctl stop neo
+    copy=$(sudo sh -c 'ls -t /var/lib/neo/backups/upgrades/*.db 2>/dev/null | head -1')
+    if [ -n "$copy" ]; then
+        sudo mkdir -p /var/lib/neo/set-aside
+        sudo sh -c 'mv /var/lib/neo/neo.db* /var/lib/neo/set-aside/'
+        sudo install -o neo -g neo -m 600 "$copy" /var/lib/neo/neo.db
+    fi
+    neo update --tag "$PREVIOUS" -- --yes
+    wait_server "$ORIGIN"
+    versions "${PREVIOUS#v}"
+    [ -n "$copy" ] && echo "base d'avant la mise à jour remise" || echo "même format de base : rien à remettre"
+}
+purge() {
+    (cd "$WORK/kit" && sudo env NEO_CONFIRM_PURGE=oui ./install.sh uninstall --purge --yes)
+    [ ! -e /var/lib/neo ] || { echo "/var/lib/neo est encore là"; return 1; }
+    ! command -v neo || { echo "la commande neo est encore là"; return 1; }
+    echo "plus rien de neo sur la machine"
+}
+
+# Les critères passés et sautés sont comptés : un critère sauté n'est jamais donné pour réussi.
+isolation() {
+    local log=$WORK/isolation.log rc=0 n skipped
+    printf '\n::group::Isolation\n'
+    # shellcheck disable=SC2024 # le journal est à nous, pas à root
+    sudo "$WORK/kit/scripts/verify-isolation.sh" >"$log" 2>&1 </dev/null || rc=$?
+    cat "$log"
+    printf '::endgroup::\n'
+    n=$(sed -n 's/^OK  *critère \([0-9]*\) .*/\1/p' "$log" | sort -un | wc -l)
+    skipped=$(sed -n 's/^SAUT  *critère \([0-9]*\) .*/\1/p' "$log" | sort -un | paste -sd, -)
+    if [ "$rc" != 0 ]; then
+        row failed "Isolation of the tools (33 criteria)" "$(grep -E '^ÉCHEC' "$log" | tail -1)"
+        echo "::error::$WHERE : isolation"
+        exit 1
+    fi
+    row ok "Isolation of the tools (33 criteria)" "$n criteria with a check that passed"
+    [ -z "$skipped" ] || row skipped "Isolation: criteria skipped, in whole or in part" "$skipped"
+    wait_server "$ORIGIN"
+}
+
+model_start
+sudo rm -rf "$KEEP"
+sudo install -d -m 0777 "$KEEP"
+try "Install $PREVIOUS with the documented command" install_version "$PREVIOUS"
+try "Web page and conversation" first_talk
+try "Approved command, run as another user" talk_tool tool-before-update
+try "Update to $TAG with neo update" update_to "$TAG"
+try "Conversations kept after the update" talk kept before-update tool-before-update
+try "Conversation and approved command after the update" talk_tool after-update
+try "install.sh check" installer_check
+try "neo doctor" sudo neo doctor
+isolation
+try "Backup, then restore --check" backup new
+try "Roll back to $PREVIOUS" roll_back
+try "Conversations of before the update are there" talk kept before-update tool-before-update
+try "Uninstall and erase everything" purge
+try "Install $TAG on the clean machine" install_version "$TAG"
+try "Restore the backup on it" restore new
+try "Conversations and tools are back" all_back
+printf '\nTout est passé : %s\n' "$TRIAL_REPORT"
