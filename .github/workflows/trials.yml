@@ -61,6 +61,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # Certaines machines de GitHub ont leur propre cache DNS sur 127.0.0.100, que l'installateur refuse à raison (une adresse
+      # locale n'est jamais ouverte aux outils). Un serveur ordinaire passe par systemd-resolved.
+      - name: DNS d'un serveur ordinaire
+        run: |
+          cat /etc/resolv.conf
+          sudo ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+          getent hosts github.com
       - run: scripts/trials/linux.sh "${{ needs.versions.outputs.tag }}" "${{ needs.versions.outputs.previous }}"
       - name: Journaux des services
         if: failure()
@@ -87,6 +94,12 @@ jobs:
           node-version: 22
       - run: kind create cluster --wait 120s
       - run: scripts/trials/kubernetes.sh "${{ needs.versions.outputs.tag }}" "${{ needs.versions.outputs.previous }}"
+      - name: Journaux du pod
+        if: failure()
+        run: |
+          kubectl -n neo get pods -o wide
+          kubectl -n neo logs deploy/neo --all-containers --prefix --tail=60
+          kubectl -n neo exec deploy/neo -c tools -- sh -c 'id; cat /proc/self/cgroup /proc/1/cgroup; grep cgroup /proc/self/mountinfo; ls -la /sys/fs/cgroup | head -40; cd /sys/fs/cgroup && tail -n +1 cgroup.controllers cgroup.subtree_control cgroup.procs cgroup.type' || true
       - uses: actions/upload-artifact@v7
         if: always()
         with:

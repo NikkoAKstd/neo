@@ -27,8 +27,8 @@ install_version() { # TAG : la commande de la documentation, avec le get.sh de c
     curl -fsSL "$RELEASES/$1/get.sh" | sudo env NEO_LLM_KEY=trial bash -s -- --tag "$1" -- --yes --tailscale-login trial@example.com
 }
 use_fake_model() {
-    sudo neo config set llm.base_url "http://127.0.0.1:$MODEL_PORT/v1"
-    sudo neo config set llm.model trial
+    # Le premier démarrage a fait de `llm:` le provider « openrouter ».
+    sudo neo config set providers.openrouter.base_url "http://127.0.0.1:$MODEL_PORT/v1"
     sudo systemctl restart neo
     wait_server "$ORIGIN"
 }

@@ -62,6 +62,7 @@ export async function connect(origin, login, { approve = false, header = "Tailsc
     const t = setTimeout(() => (listeners.delete(cb), reject(new Error("réponse du modèle trop longue"))), approve ? 90_000 : 30_000);
     const cb = (e) => {
       if (e.session_id === live && e.type === "message.complete") (clearTimeout(t), listeners.delete(cb), resolve());
+      if (e.session_id === live && e.type === "error") (clearTimeout(t), listeners.delete(cb), reject(new Error(e.payload?.message ?? "le tour a échoué")));
     };
     listeners.add(cb);
   });
