@@ -1059,7 +1059,8 @@ async fn code_refusal(
     }
     tokio::select! {
         r = code.clone().ensure_whole(session) => r.err().map(|e| format!("the working folder could not be made: {e}")),
-        _ = cancel.cancelled() => Some("interrupted while the working folder was being made".into()),
+        // The turn itself sees that it was stopped, and ends as such.
+        _ = cancel.cancelled() => None,
     }
 }
 
