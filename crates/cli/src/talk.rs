@@ -219,7 +219,7 @@ pub async fn btw(chat: &Chat, question: &str) {
 fn answers(rows: &[MessageRecord]) -> impl Iterator<Item = &str> {
     rows.iter()
         .rev()
-        .filter(|m| m.role == Role::Assistant && m.display_kind.is_none())
+        .filter(|m| m.role == Role::Assistant && m.display_kind.as_deref() != Some("hidden"))
         .map(|m| m.content.trim())
         .filter(|t| !t.is_empty())
 }
@@ -267,7 +267,10 @@ pub async fn copy(chat: &Chat, arg: &str) -> Result<()> {
 fn as_markdown(title: &str, about: &str, rows: &[MessageRecord]) -> String {
     let mut s = format!("# {title}\n\n{about}\n");
     let mut last = None;
-    for m in rows.iter().filter(|m| m.display_kind.is_none()) {
+    for m in rows
+        .iter()
+        .filter(|m| m.display_kind.as_deref() != Some("hidden"))
+    {
         let who = match m.role {
             Role::User => "You",
             Role::Assistant => "neo",

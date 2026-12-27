@@ -29,7 +29,7 @@ export type ToolStatus = "running" | "ok" | "error";
 
 export type Item =
   | { kind: "user"; id: number; text: string }
-  | { kind: "assistant"; id: number; text: string; reasoning: string; streaming: boolean; interrupted?: boolean; route?: Route }
+  | { kind: "assistant"; id: number; text: string; reasoning: string; streaming: boolean; interrupted?: boolean; /** Incomplète : le modèle a atteint sa limite de sortie. */ cut?: boolean; route?: Route }
   | {
       kind: "tool";
       id: number;
@@ -217,6 +217,9 @@ export function providerErrorText(raw: string): string {
       ? tr("Le fournisseur a rejeté la clé d'API (HTTP {0}) : {1}", why[2] ?? "", why[3] ?? "")
       : tr("Le fournisseur a refusé la requête (HTTP {0}) : {1}", why[2] ?? "", why[3] ?? "");
   }
+  if (raw.startsWith("the model reached its output limit before it answered")) {
+    return tr("Le modèle a atteint sa limite de sortie avant de répondre : sa réflexion compte dans cette limite. Baissez l'effort, ou déclarez une sortie maximale plus haute pour ce modèle (Réglages › Modèles).");
+  }
   switch (raw) {
     case "the provider rejected the credentials":
       return tr("Le fournisseur a rejeté la clé d'API (HTTP 401). Vérifiez-la dans Réglages › Fournisseurs.");
@@ -236,6 +239,8 @@ export function providerErrorText(raw: string): string {
       return tr("Le fournisseur a envoyé une réponse illisible.");
     case "the provider's stream ended unexpectedly":
       return tr("Le flux du fournisseur s'est interrompu de façon inattendue.");
+    case "the model reached its output limit before it finished":
+      return tr("Le modèle a atteint sa limite de sortie avant la fin de sa réponse.");
     case "every configured model failed":
       return tr("Tous les modèles configurés ont échoué.");
     case "turn exceeded the maximum duration":
@@ -348,6 +353,7 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
     case "message.complete": {
       const text = str(p.text);
       const interrupted = p.status === "interrupted";
+      const cut = p.finish_reason === "length" || undefined;
       let next = s;
       const i = lastAssistantOpen(next);
       const it = next.items[i];
@@ -358,9 +364,10 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
           text: text !== "" ? text : it.text,
           streaming: false,
           interrupted,
+          cut,
         });
       } else if (text.trim() !== "" && !endsWithAssistantText(next, text)) {
-        next = push(next, (id) => ({ kind: "assistant", id, text, reasoning: "", streaming: false, interrupted, route: next.pendingRoute }));
+        next = push(next, (id) => ({ kind: "assistant", id, text, reasoning: "", streaming: false, interrupted, cut, route: next.pendingRoute }));
       }
       const u = obj(p.usage);
       return { ...next, running: false, status: "", pendingRoute: undefined, usage: usageOf(u, next.usage) };
@@ -517,7 +524,7 @@ export function itemsFromRows(rows: unknown[], firstId: number): { items: Item[]
     if (r.display_kind === "hidden") continue;
     if (r.role === "user") items.push({ kind: "user", id: id++, text: str(r.text) });
     else if (r.role === "assistant")
-      items.push({ kind: "assistant", id: id++, text: str(r.text), reasoning: "", streaming: false });
+      items.push({ kind: "assistant", id: id++, text: str(r.text), reasoning: "", streaming: false, ...(r.display_kind === "cut" ? { cut: true } : {}) });
     else if (r.role === "tool")
       items.push({
         kind: "tool",

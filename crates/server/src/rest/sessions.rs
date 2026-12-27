@@ -432,9 +432,12 @@ pub(super) async fn mutation_snapshot() -> Response {
 }
 
 /// `finish_reason` of a stored message: recorded `"stop"` on a completed
-/// assistant reply, null otherwise (an interrupted reply has no stop reason).
+/// assistant reply, `"length"` on one the output limit cut, null otherwise (an interrupted reply has no
+/// stop reason).
 fn finish_reason(m: &MessageRecord) -> Value {
-    if m.role == Role::Assistant && !m.interrupted {
+    if m.display_kind.as_deref() == Some(neo_core::DISPLAY_CUT) {
+        json!("length")
+    } else if m.role == Role::Assistant && !m.interrupted {
         json!("stop")
     } else {
         Value::Null

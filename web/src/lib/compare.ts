@@ -11,6 +11,8 @@ export type CompareAnswer = {
   text: string;
   status: "running" | "done" | "error";
   error: string | null;
+  /** Incomplète : le modèle a atteint sa limite de sortie. */
+  cut?: boolean;
   seconds: number;
   input_tokens: number;
   output_tokens: number;

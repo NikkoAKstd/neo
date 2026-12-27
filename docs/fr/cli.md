@@ -54,7 +54,7 @@ Avec `-q`, `--output-format json` écrit sur stdout **un seul objet** à la fin 
  "usage":{"prompt_tokens":812,"completion_tokens":96,"cached_tokens":640},"tool_calls":2,"tool_errors":0,"duration_ms":4180}
 ```
 
-`subtype` : `success`, `error`, `interrupted`, `schema_mismatch`, `budget_exceeded` (avec `limit` : `rounds`, `tokens` ou `cost`). `cost_usd` s'ajoute quand le modèle déclare `price_input` et `price_output`.
+`subtype` : `success`, `error`, `interrupted`, `schema_mismatch`, `budget_exceeded` (avec `limit` : `rounds`, `tokens` ou `cost`). `cost_usd` s'ajoute quand le modèle déclare `price_input` et `price_output`. `finish_reason: "length"` s'ajoute quand la réponse est incomplète : le modèle a atteint sa [limite de sortie](config.md#modelsaliasmax_output_tokens--la-plus-longue-réponse).
 
 `--json-schema` (JSON en ligne, ou `@schema.json`) ajoute la consigne au message, puis extrait la réponse, la **valide** et la rend dans `structured_output`. Même sous-ensemble de JSON Schema que `delegate_task` (`type`, `properties`, `required`, `items`, `enum`, bornes ; pas de `$ref` ni de motifs). Une réponse non conforme donne `subtype: "schema_mismatch"` et le code de sortie 1.
 

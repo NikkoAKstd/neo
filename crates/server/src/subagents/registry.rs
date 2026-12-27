@@ -51,6 +51,10 @@ pub const MAX_GOAL_BYTES: usize = 16 * 1024;
 pub const MAX_CONTEXT_BYTES: usize = 64 * 1024;
 /// Longest child summary kept (what the parent receives), in bytes.
 pub const MAX_SUMMARY_BYTES: usize = 16 * 1024;
+/// Before the report of a child whose model reached its output limit.
+const CUT_REPORT: &str =
+    "[incomplete report: the subagent's model reached its output limit before the end; \
+do not take what follows as the whole result]";
 /// Tool results kept in a child's `output_tail`.
 pub const OUTPUT_TAIL: usize = 8;
 /// Longest preview of a tool result in `output_tail`, in bytes.
@@ -1637,6 +1641,10 @@ impl SubagentRegistry {
         };
         drop(agent);
         let summary = match status {
+            // Said first: the end of a long report is the part that gets shortened.
+            SubagentStatus::Completed if acc.cut => {
+                prefix(&format!("{CUT_REPORT}\n\n{}", acc.reply), MAX_SUMMARY_BYTES).to_owned()
+            }
             SubagentStatus::Completed => prefix(&acc.reply, MAX_SUMMARY_BYTES).to_owned(),
             SubagentStatus::Timeout => format!(
                 "the subagent ran out of time ({} s) before finishing",
@@ -1829,9 +1837,10 @@ impl SubagentRegistry {
                         is_error: error,
                     });
                 }
-                AgentEvent::MessageComplete { text, .. } => {
+                AgentEvent::MessageComplete { text, cut, .. } => {
                     log(format!("reply: {}", prefix(&text, 200)));
                     acc.reply = text;
+                    acc.cut = cut;
                 }
                 AgentEvent::Error(e) => {
                     log(format!("error: {e}"));
@@ -1882,6 +1891,8 @@ struct ChildRun {
 #[derive(Default)]
 struct Collected {
     reply: String,
+    /// `reply` is incomplete: the model reached its output limit.
+    cut: bool,
     output_tail: VecDeque<ToolTail>,
     /// What the child's turn said went wrong.
     error: Option<String>,

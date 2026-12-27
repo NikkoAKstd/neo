@@ -737,3 +737,43 @@ async fn a_provider_that_refuses_the_default_effort_is_asked_again_without_it() 
         .collect();
     assert_eq!(sent, [true, false, false]);
 }
+
+#[tokio::test]
+async fn a_provider_that_refuses_the_declared_limit_is_asked_without_it() {
+    let refusal = |m: &str| Scripted::Error {
+        status: 400,
+        body: serde_json::json!({"error": {"message": m}}).to_string(),
+    };
+    let ok = || Scripted::Text(vec!["ok".into()]);
+    let fake = FakeLlm::start(vec![
+        refusal("max_tokens is too large: 5000. This model supports at most 4096"),
+        ok(),
+        ok(),
+    ]);
+    let client = client_for(&fake, None, Duration::from_secs(5));
+    for _ in 0..2 {
+        let r = ChatRequest {
+            max_output_tokens: Some(5_000),
+            ..req()
+        };
+        let mut s = client.stream(r).await.unwrap();
+        while s.next().await.is_some() {}
+    }
+    let sent: Vec<bool> = fake
+        .requests()
+        .iter()
+        .map(|r| r.get("max_tokens").is_some())
+        .collect();
+    // Refused once, asked again without; the next request does not try it any more.
+    assert_eq!(sent, [true, false, false]);
+
+    // Another refusal is not sent twice.
+    let fake = FakeLlm::start(vec![refusal("unknown model"), ok()]);
+    let client = client_for(&fake, None, Duration::from_secs(5));
+    let r = ChatRequest {
+        max_output_tokens: Some(5_000),
+        ..req()
+    };
+    assert!(client.stream(r).await.is_err());
+    assert_eq!(fake.requests().len(), 1);
+}

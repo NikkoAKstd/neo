@@ -369,3 +369,43 @@ async fn the_effort_of_a_claude_model_follows_its_catalog() {
     assert_eq!(ask(known, "old", Some("high")).await.0, Value::Null);
     assert_eq!(ask(None, "the-model", Some("high")).await.0, Value::Null);
 }
+
+/// La limite de sortie : celle déclarée part chez tous les fournisseurs, sous le nom que le format attend ; sans
+/// elle, une requête Messages demande ce que le fournisseur publie pour le modèle, au plus 64 000.
+#[tokio::test]
+async fn the_output_limit_is_the_declared_one_else_the_published_one() {
+    let catalog = json!({"data": [
+        {"id": "the-model", "max_tokens": 128_000},
+        {"id": "small-20250101", "max_tokens": 8_192},
+        {"id": "unknown", "max_tokens": null},
+    ]});
+    let ask = |format, model: &'static str, declared: Option<u64>| {
+        let catalog = catalog.clone();
+        async move {
+            let (base, seen) = serve_with(Some(catalog), 200, String::new()).await;
+            let mut req = request();
+            req.model = model.into();
+            req.max_output_tokens = declared;
+            if let Ok(mut s) = client(&base, format).stream(req).await {
+                while s.next().await.is_some() {}
+            }
+            let (_, _, body) = seen.lock().unwrap().take().unwrap();
+            body
+        }
+    };
+    let messages = ApiFormat::AnthropicMessages;
+    assert_eq!(ask(messages, "the-model", None).await["max_tokens"], 64_000);
+    assert_eq!(ask(messages, "small", None).await["max_tokens"], 8_192);
+    assert_eq!(ask(messages, "unknown", None).await["max_tokens"], 16_384);
+    assert_eq!(
+        ask(messages, "small", Some(5_000)).await["max_tokens"],
+        5_000
+    );
+
+    let chat = ask(ApiFormat::ChatCompletions, "x", Some(5_000)).await;
+    assert_eq!(chat["max_tokens"], 5_000);
+    let chat = ask(ApiFormat::ChatCompletions, "x", None).await;
+    assert!(chat.get("max_tokens").is_none());
+    let responses = ask(ApiFormat::OpenAiResponses, "x", Some(5_000)).await;
+    assert_eq!(responses["max_output_tokens"], 5_000);
+}

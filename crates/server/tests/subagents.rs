@@ -847,3 +847,32 @@ async fn a_task_can_restrict_its_child_to_some_toolsets() {
         "{wide:?}"
     );
 }
+
+/// A parent must not take half a report for the whole result.
+#[tokio::test]
+async fn a_childs_report_cut_at_the_output_limit_is_told_to_the_parent() {
+    let cut = |t: &str| neo_testkit::Scripted::OutputLimit {
+        text: t.into(),
+        calls: vec![],
+    };
+    let srv = start(vec![
+        ("child A", vec![cut("one "), cut("two "), cut("three")]),
+        (
+            "go",
+            vec![
+                delegate(json!([{"goal": "child A"}])),
+                text("Dispatched."),
+                text("All done."),
+            ],
+        ),
+    ])
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, _) = create(&mut c).await;
+    submit(&mut c, &rt).await;
+    read_until(&mut c, |f| is_event(f, "message.complete")).await;
+    let last = srv.fake.requests_for("go").pop().unwrap();
+    let seen = last["messages"].to_string();
+    assert!(seen.contains("incomplete report"), "{seen}");
+    assert!(seen.contains("one two three"), "{seen}");
+}

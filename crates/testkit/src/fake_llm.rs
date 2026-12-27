@@ -42,6 +42,12 @@ pub enum Scripted {
     /// arguments in 8-character fragments interleaved across calls, then `finish_reason:"tool_calls"`,
     /// a usage chunk and `data: [DONE]`.
     ToolCalls(Vec<ScriptedToolCall>),
+    /// A reply stopped at the output limit (`finish_reason:"length"`): the content, then the calls, whose
+    /// arguments may be unfinished JSON.
+    OutputLimit {
+        text: String,
+        calls: Vec<ScriptedToolCall>,
+    },
     /// HTTP 200 `text/event-stream` containing only `data: [DONE]`.
     Empty,
     /// Sends one content chunk, then nothing: the connection stays open until the client leaves.
@@ -222,7 +228,7 @@ fn chunk_event(delta: Value, finish: Value) -> String {
     format!("data: {v}\n\n")
 }
 
-fn tool_call_events(calls: &[ScriptedToolCall]) -> Vec<String> {
+fn tool_call_events(calls: &[ScriptedToolCall], finish: &str) -> Vec<String> {
     let mut ev = Vec::new();
     for (index, c) in calls.iter().enumerate() {
         ev.push(chunk_event(
@@ -256,7 +262,7 @@ fn tool_call_events(calls: &[ScriptedToolCall]) -> Vec<String> {
             }
         }
     }
-    ev.push(chunk_event(serde_json::json!({}), "tool_calls".into()));
+    ev.push(chunk_event(serde_json::json!({}), finish.into()));
     ev.push(
         "data: {\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\n"
             .to_string(),
@@ -336,7 +342,17 @@ async fn handle(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
                 .collect();
             sse_response(ev, true, delay)
         }
-        Some(Scripted::ToolCalls(calls)) => sse_response(tool_call_events(&calls), false, delay),
+        Some(Scripted::ToolCalls(calls)) => {
+            sse_response(tool_call_events(&calls, "tool_calls"), false, delay)
+        }
+        Some(Scripted::OutputLimit { text, calls }) => {
+            let mut ev = Vec::new();
+            if !text.is_empty() {
+                ev.push(content_event(&text));
+            }
+            ev.extend(tool_call_events(&calls, "length"));
+            sse_response(ev, false, delay)
+        }
         Some(Scripted::Hang(chunk)) => {
             use futures_util::StreamExt;
             let first = Ok::<_, io::Error>(Bytes::from(content_event(&chunk)));

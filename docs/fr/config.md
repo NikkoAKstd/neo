@@ -484,7 +484,7 @@ La table (`crates/core/src/effort_table.rs`) vient de [models.dev](https://model
 
 `xhigh` et `max` ne partent que si vous les choisissez : ils ne comptent pas dans l'échelle des quatre dernières lignes. Quand le médian ou le plus bas ne peut être que `high`, Neo envoie `none` si le modèle l'accepte (exemple : `none`, `high`, `xhigh`). Niveaux inconnus : `low` sans choix, sinon le niveau demandé, plafonné à `high`. Un provider qui refuse un effort que vous n'avez pas choisi (400 ou 422) reçoit la requête sans lui. Rien n'est envoyé à un modèle que le catalogue dit sans raisonnement.
 
-**API d'Anthropic.** L'effort part dans `output_config.effort`, seulement quand les niveaux sont connus ; à `xhigh` et `max`, la réponse peut atteindre 64 000 jetons au lieu de 16 384, car la réflexion y compte. Un `max_output_tokens` déclaré sur le modèle (Réglages → Modèles) remplace ces deux valeurs. L'adresse d'Anthropic compatible OpenAI ignore l'effort : préférez `kind: anthropic-messages`.
+**API d'Anthropic.** L'effort part dans `output_config.effort`, seulement quand les niveaux sont connus. L'adresse d'Anthropic compatible OpenAI ignore l'effort : préférez `kind: anthropic-messages`.
 
 **Harnais externes.** Le niveau que vous choisissez est passé au programme (`--effort` pour Claude Code, `model_reasoning_effort` pour Codex, `--variant` pour OpenCode, `--reasoning-effort` pour Copilot). Sans choix, ou sans niveaux connus, rien n'est passé : il garde son propre réglage. Les modes `ultra` et `persistent` de Codex ne sont pas proposés : ils changent sa façon de travailler, pas seulement l'effort ; mettez-les dans `args` au besoin.
 
@@ -524,6 +524,16 @@ routing:
 Pour rester chez Claude : Haiku 5.5 (simple), Sonnet 5.5 (intermediate), Opus 5.5 (complex), soit environ 0,0025 $, 0,05 $ et 0,10 $ par tour. Attention à l'identifiant exact : `deepseek-v4.1-flash-1017` ne fait que 32 et coûte 0,50 $ en sortie. L'appel à Jev lui-même coûte de l'ordre de 0,00002 $ (483 tokens d'entrée, sortie gratuite).
 
 Contrat vérifié le 2026-12-16 par un appel réel : `POST https://openrouter.ai/api/v1/decisions` avec `model: typesafe/jev-1.14` répond `answers.tier.choice` (`complex`), `probabilities` et `usage.cost` en dollars. L'identifiant `typesafe/jev-1.14` ne figure pas dans `GET /models` (seul `typesafe/jev-router` y est) : déclarez-le quand même dans `models` (la WebUI le fait pour vous : Réglages › Modèles et routage › « Modèle de décision »). N'utilisez pas `typesafe/jev-router` : c'est un routeur de chat, `/decisions` répond `400 Model … does not exist` et chaque tour retombe sur le palier de repli. Un modèle de décision annonce la sortie `decisions` dans le catalogue d'OpenRouter.
+
+### `models.<alias>.max_output_tokens` — La plus longue réponse
+
+La réflexion compte dans cette limite. Déclarée sur un modèle (Réglages → Modèles), elle est envoyée à tous les fournisseurs ; celui qui la refuse (400 ou 422) reçoit la requête sans elle. Sans elle, rien n'est envoyé et le fournisseur applique la sienne, sauf l'API d'Anthropic, qui en exige une : Neo demande alors ce qu'Anthropic publie pour le modèle, au plus 64 000 jetons, ou 16 384 (64 000 à `xhigh` et `max`) si rien n'est publié.
+
+Quand un modèle atteint la limite :
+
+- **une réponse** est continuée d'elle-même, deux fois au plus, et gardée en un seul message. Si elle n'est toujours pas finie, elle est marquée *incomplète* dans la conversation, dans le rapport d'une tâche planifiée ou d'un sous-agent, et dans la sortie JSON (`finish_reason: "length"`) ;
+- **un appel d'outil** coupé avant sa fin n'est jamais lancé : le modèle est invité à travailler par étapes plus petites ;
+- **un résumé**, comme toute autre réponse que Neo lit lui-même, est refusé : une conversation n'est jamais remplacée par la moitié d'un résumé.
 
 ### `compression.prune_tool_results` — Longues conversations allégées
 

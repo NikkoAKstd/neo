@@ -706,8 +706,14 @@ impl Acp {
         match result {
             // Cancelled while the sub-agents were at work: the last turn may have ended well.
             Ok(_) if cancel.is_cancelled() => Ok(json!({"stopReason": "cancelled"})),
-            Ok(TurnOutcome::Completed { .. }) => Ok(json!({
-                "stopReason": if chat.stopped_by.is_some() { "max_turn_requests" } else { "end_turn" }
+            Ok(TurnOutcome::Completed { cut, .. }) => Ok(json!({
+                "stopReason": if chat.stopped_by.is_some() {
+                    "max_turn_requests"
+                } else if cut {
+                    "max_tokens"
+                } else {
+                    "end_turn"
+                }
             })),
             Ok(TurnOutcome::Interrupted { .. }) => Ok(json!({"stopReason": "cancelled"})),
             Err(e) => Err(internal(e)),

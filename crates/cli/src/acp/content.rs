@@ -183,7 +183,10 @@ pub fn plan_of(result: &str) -> Option<Value> {
 /// Une conversation enregistrée, telle que l'éditeur l'aurait vue passer.
 pub fn replay(rows: &[MessageRecord], folder: Option<&Path>) -> Vec<Value> {
     let mut out = Vec::new();
-    for m in rows.iter().filter(|m| m.display_kind.is_none()) {
+    for m in rows
+        .iter()
+        .filter(|m| m.display_kind.as_deref() != Some("hidden"))
+    {
         let said = !m.content.trim().is_empty();
         match m.role {
             Role::User if said => out.push(chunk("user_message_chunk", &m.content)),

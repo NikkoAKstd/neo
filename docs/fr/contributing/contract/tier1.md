@@ -297,6 +297,9 @@ Imite le « mode dashboard » enregistré. Ce qui suit est **non enregistré** (
 - Interruption : **enregistrée** (`session_interrupt.jsonl:20`) : `message.complete` avec
   `payload.status:"interrupted"`, `text` = réponse partielle, `persisted_turn.complete:false`.
   Aussi émise quand l'événement du noyau est perdu (compensation à partir de la valeur de retour).
+- Réponse incomplète (**ajout de Neo**) : quand le modèle a atteint sa limite de sortie malgré les continuations,
+  `message.complete` garde `status:"complete"` et porte en plus `payload.finish_reason:"length"`. La ligne relue par
+  `GET /api/sessions/{id}/messages` a `finish_reason:"length"` et `display_kind:"cut"`.
 - `reasoning.delta {text}` pour le raisonnement du modèle (l'enregistrement `thinking.delta` est un
   indicateur d'état kaomoji, pas du raisonnement) ; `offset` de `message.delta` en unités UTF-16
   (comme `stream_segments.py`). `seq` est dans `params`, par session, croissant sans trou entre les tours.

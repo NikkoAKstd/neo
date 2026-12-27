@@ -216,7 +216,7 @@ impl Renderer {
                 }
                 self.waiting("thinking");
             }
-            AgentEvent::MessageComplete { text, usage } => {
+            AgentEvent::MessageComplete { text, usage, cut } => {
                 // Une réponse non diffusée (rare) s'affiche ici d'un bloc.
                 if !self.streamed && !text.is_empty() {
                     self.answer(&text);
@@ -224,6 +224,9 @@ impl Renderer {
                 self.break_line();
                 self.streamed = false;
                 self.seen.usage = usage;
+                if cut {
+                    self.note("… incomplete reply: the model reached its output limit (say \"continue\" for the rest)");
+                }
             }
             AgentEvent::RateLimited {
                 retry_in_s,
@@ -328,6 +331,7 @@ mod tests {
         r.handle(AgentEvent::MessageComplete {
             text: parts.concat(),
             usage: None,
+            cut: false,
         });
         r.finish();
         let bytes = buf.0.lock().unwrap().clone();
