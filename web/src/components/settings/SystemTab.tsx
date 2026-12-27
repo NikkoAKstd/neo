@@ -15,6 +15,7 @@ import { useEffect } from "react";
 import { Err, Stat, useLoad } from "./common";
 import { mib, stats, status, toolsets } from "@/lib/settings";
 import { Info } from "../Info";
+import { Advanced } from "./Advanced";
 
 type Components = Record<string, { status: string }>;
 
@@ -64,6 +65,7 @@ export function SystemTab() {
       <StudioPanel />
       <DoctorPanel />
       <BackupPanel />
+      <Advanced>
       <AutomationsPanel />
       <ImportPanel />
       <section className="panel form">
@@ -82,6 +84,7 @@ export function SystemTab() {
         </ul>
       </section>
       <ThemePanel id="system" />
+      </Advanced>
     </div>
   );
 }

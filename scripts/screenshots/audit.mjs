@@ -33,7 +33,7 @@ import { fakeMcp, fakeBalances, fakeGitSkills, fakeKanbanExtras } from "./shots.
 const require = createRequire(import.meta.url);
 const args = process.argv.slice(2);
 const opt = (n) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : undefined);
-const PAGES = ["/", "/today/", "/projects/", "/rooms/", "/artifacts/", "/kanban/", "/cron/", "/oracle/", "/share/", "/offline/", "/memory/", "/files/", "/workspaces/", "/agents/", "/cli/", "/aide/", "/settings/"];
+const PAGES = ["/", "/today/", "/projects/", "/rooms/", "/artifacts/", "/kanban/", "/cron/", "/oracle/", "/share/", "/offline/", "/memory/", "/files/", "/workspaces/", "/agents/", "/aide/", "/settings/"];
 const pages = opt("only") ? opt("only").split(",") : PAGES;
 const LOGIN = "demo@example.com";
 

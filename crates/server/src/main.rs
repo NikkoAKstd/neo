@@ -292,6 +292,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Fail closed at startup if the OS random source is unusable.
     state.ws = neo_server::ws::WsConfig::try_new(neo_server::auth::os_random)?;
     let shutdown = state.shutdown.clone();
+    // The turns a previous server was cut off in, before anything can start one (cron, Kanban, a
+    // client): their missing results are written, nothing is run again.
+    if let Some(runs) = state.sessions.runs.get() {
+        runs.recover().await;
+    }
+    // Same for the workflows; `delegation.workflow.auto_resume` may take some up again.
+    if let Some(workflows) = state.sessions.workflows() {
+        workflows.recover().await;
+    }
+    // Which agent skills are held, before any session is served.
+    if let Some(ext) = state.sessions.extensions.as_ref() {
+        ext.init_lifecycle().await;
+    }
 
     let listener = bind_listener(config.server.listen).await?;
     log.info(&format!(

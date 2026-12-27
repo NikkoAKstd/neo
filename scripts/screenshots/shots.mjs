@@ -120,6 +120,13 @@ const tab = (name) => async ({ page }) => {
   await page.getByRole("tab", { name }).click().catch(() => page.getByText(name, { exact: true }).first().click());
 };
 
+/** Ouvre le bouton « Avancé » d'un onglet entier (les cartes qu'on règle rarement). */
+const more = async (page) => {
+  const toggle = page.locator(".stack-lg > .cfg-adv > .cfg-adv-toggle");
+  await toggle.waitFor({ timeout: 20_000 });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+};
+
 /** Active ou désactive un plugin depuis la page (même chemin que le bouton des Réglages), puis relit les mods. */
 const setPlugin = (name, on) => ({ page }) =>
   page.evaluate(async ([n, enable]) => {
@@ -159,6 +166,49 @@ const fakeApproval = () => async ({ context }) => {
         session_id: r.result.session_id, command: "cargo test verrou", pattern_key: "shell_exec:cargo test verrou", description: "Run this shell command in the session workspace",
         request_id: "demo", timeout_s: 300, choices: ["once", "session", "always", "deny"], rule: { command: "cargo test …", times: 3 },
       } }));
+    });
+  });
+};
+
+/** Le dernier tour coupé par un redémarrage, tel que `session.resume` le rend (données fictives). */
+const fakeInterrupted = () => async ({ context }) => {
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => server.send(m));
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (!r.result?.resumed) return ws.send(m);
+      const step = (n, tool, status, read_only = false) => ({ step: n, call_id: `c${n}`, tool, status, read_only, note: null });
+      ws.send(JSON.stringify({ ...r, result: { ...r.result, interrupted_run: { run_id: "demo", status: "needs_reconciliation", resumable: true, steps: [
+        step(1, "read_file", "succeeded", true), step(2, "shell_exec", "unknown_outcome"), step(3, "write_file", "not_run"),
+      ] } } }));
+    });
+  });
+};
+
+/** Un graphe de sous-agents coupé en route, tel que `workflow.list` le rend (données fictives). */
+const fakeWorkflow = () => async ({ context }) => {
+  const task = (id, needs, status, extra = {}) => ({ id, needs, status, attempts: status === "pending" ? 0 : 1, verified: false, error: null, ...extra });
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    const asked = new Set();
+    ws.onMessage((m) => {
+      try { const q = JSON.parse(String(m)); if (q.method === "workflow.list") asked.add(q.id); } catch { /* pas du JSON */ }
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (!asked.delete(r.id)) return ws.send(m);
+      ws.send(JSON.stringify({ jsonrpc: r.jsonrpc, id: r.id, result: { runs: [
+        { run_id: "demo", title: "Préparer la version 2.0", status: "interrupted", seconds: 214, tokens: 48200, note: null, tasks: [
+          task("inventaire", [], "completed", { verified: true }),
+          task("changelog", ["inventaire"], "completed"),
+          task("tests", ["inventaire"], "interrupted"),
+          task("annonce", ["changelog", "tests"], "pending"),
+        ] },
+      ] } }));
     });
   });
 };
@@ -340,6 +390,24 @@ export const fakeMcp = (oauth = false, approveAfter = Infinity, base = "https://
     ],
   } }));
 };
+
+/** Un skill de l'agent que les contrôles retiennent : la liste, son état et son histoire (données fictives). */
+async function fakeSkillReview(context) {
+  const at = Date.UTC(2026, 10, 3, 9, 40);
+  const checks = [{ id: "curl_pipe_shell", blocking: true, file: "SKILL.md", line: 8, message: "downloads a script and runs it directly" }];
+  const record = { name: "installer-outils", state: "proposed", version: 2, hash: "b".repeat(64), creator: "agent", model: "demo-rapide", checks, updated_at: at };
+  const history = [
+    { version: 2, hash: "b".repeat(64), from: null, to: "proposed", actor: "agent", reason: "the checks found: curl_pipe_shell", at, details: {} },
+    { version: 1, hash: "a".repeat(64), from: null, to: "active", actor: "agent", reason: "new version", at: at - 86_400_000, details: {} },
+  ];
+  const skills = [
+    { name: "installer-outils", description: "Installer les outils d'un dépôt avant de lancer ses tests", category: "agent", enabled: false, provenance: "agent" },
+    { name: "revue-de-code", description: "Relire une pull request : lire le diff, lancer les tests", category: "agent", enabled: true, provenance: "agent" },
+  ];
+  await context.route("**/api/skills", (route) => route.fulfill({ json: skills }));
+  await context.route("**/api/skills/lifecycle", (route) => route.fulfill({ json: [record, { ...record, name: "revue-de-code", state: "active", version: 1, checks: [] }] }));
+  await context.route("**/api/skills/lifecycle/detail?**", (route) => route.fulfill({ json: { record, history, fixtures: { cases: 2 } } }));
+}
 
 /** Faux serveur pour le panneau Git de Fichiers et les panneaux Skills (propositions, mises à jour, analyse). */
 export const fakeGitSkills = async (target) => {
@@ -707,6 +775,8 @@ export const WEB_SHOTS = [
       await page.locator(".changes-list .tsum-file", { hasText: "src/lock.rs" }).click();
       await page.waitForSelector(".changes-list .diff");
     }, settleMs: 600 },
+  { id: "web/chat-interrupted", title: "Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire", path: "/", waitFor: ".run-recovery", before: fakeInterrupted(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/chat-workflow", title: "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre", path: "/", waitFor: ".card.workflow", before: fakeWorkflow(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-approval-rule", title: "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander", path: "/", waitFor: ".approval-rule", before: fakeApproval(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-interview", title: "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer", path: "/", waitFor: ".interview-card", before: fakeInterview(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/interview-mobile", title: "La page d'une interview, sur téléphone : répondre à l'agent sans compte", path: INTERVIEW_LINK, waitFor: ".interview", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeInterviewPage(),
@@ -825,6 +895,14 @@ export const WEB_SHOTS = [
     await page.evaluate(() => document.activeElement?.blur());
     await page.locator(".card-title", { hasText: "Commandes personnalisées" }).evaluate((el) => el.closest("section").scrollIntoView({ block: "start" }));
   }, settleMs: 700 },
+  { id: "web/settings-skill-review", title: "Réglages : revue d'un skill écrit par l'agent, retenu par les contrôles (constats, décisions, historique)", path: "/settings/", before: ({ context }) => fakeSkillReview(context), viewport: { width: 1280, height: 900 }, prepare: async ({ page }) => {
+    await page.getByRole("tab", { name: "Skills" }).click();
+    await page.getByRole("button", { name: "Actions du skill installer-outils" }).click();
+    await page.getByRole("menuitem", { name: "Revue et historique" }).click();
+    await page.getByText("Historique", { exact: true }).click();
+    await page.getByRole("region", { name: "Revue du skill installer-outils" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(500);
+  } },
   { id: "web/settings-skills-proposals", title: "Réglages : propositions du curateur et mises à jour du hub", path: "/settings/", before: ({ context }) => fakeGitSkills(context), viewport: { width: 1280, height: 1100 }, prepare: async ({ page }) => {
     await page.getByRole("tab", { name: "Skills" }).click();
     await page.waitForSelector("text=Ajouter une étape de lecture des tests");
@@ -865,6 +943,7 @@ export const WEB_SHOTS = [
     await page.waitForTimeout(500);
   } },
   { id: "web/settings-voices", title: "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement", path: "/settings/", viewport: { width: 1280, height: 900 }, before: ({ context }) => context.route("**/api/voices", (route) => route.fulfill({ json: { available: true, models: ["fish-audio/s2.1-pro", "heygen/heygen-voice-1"], voices: [{ id: "voice_demo", name: "ma voix", model: "fish-audio/s2.1-pro", created_at: 1790000000 }] } })), prepare: async ({ page }) => {
+    await more(page);
     await page.getByRole("region", { name: "Voix" }).evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
     await page.waitForTimeout(400);
   } },
@@ -922,13 +1001,16 @@ export const WEB_SHOTS = [
     await page.locator(".card-title", { hasText: "Ajouter un fournisseur" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, settleMs: 800 },
   { id: "web/settings-routing", title: "Réglages : routage par usage (modèle des workers Kanban, du triage, du cron, des sous-agents…), écrit dans config.yaml", path: "/settings/", prepare: async ({ page }) => {
+    await more(page);
     await page.locator(".card-title", { hasText: "Routage par usage" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, settleMs: 800 },
   { id: "web/settings-routing-catalog", title: "Réglages : routage par usage, par famille de modèle (texte, vision, génération d'images, génération de vidéos, audio) : ce que chaque usage attend, les modèles adaptés d'abord et le catalogue OpenRouter pour ceux qui ne sont pas de chat", path: "/settings/", before: fakeOpenRouter(), prepare: async ({ page }) => {
+    await more(page);
     await page.getByRole("combobox", { name: /Catalogue : / }).first().waitFor();
     await page.getByRole("heading", { name: "Vision" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, settleMs: 800 },
   { id: "web/settings-routing-mobile", title: "Réglages sur téléphone : routage par usage, les listes de chaque usage sous son nom, sur toute la largeur de la carte", path: "/settings/", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeOpenRouter(), prepare: async ({ page }) => {
+    await more(page);
     await page.getByRole("combobox", { name: /Catalogue : / }).first().waitFor();
     await page.getByRole("heading", { name: "Audio" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
   }, settleMs: 800 },
@@ -1058,14 +1140,17 @@ export const WEB_SHOTS = [
     }, settleMs: 900 },
   { id: "web/settings-models-routing", title: "Réglages : modèles, avec en bas l'écran dédié « Secours et routage automatique »", path: "/settings/", prepare: async ({ page }) => {
       await tab("Modèles")({ page });
+      await more(page);
       await page.locator(".card-title", { hasText: "Secours et routage automatique" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
     }, settleMs: 900 },
   { id: "web/settings-ranking", title: "Réglages : modèles, carte « Classement par capacité » (les listes mettent en haut les plus capables d'après Artificial Analysis ; clé d'API à coller sur place, sinon table intégrée)", path: "/settings/", prepare: async ({ page }) => {
       await tab("Modèles")({ page });
+      await more(page);
       await page.locator(".card-title", { hasText: "Classement par capacité" }).evaluate((el) => el.scrollIntoView({ block: "center" }));
     }, settleMs: 900 },
   { id: "web/settings-system-server", title: "Réglages : système, avec en bas l'écran dédié « Serveur et maintenance » (adresse d'écoute, mises à jour, télémétrie, registres)", path: "/settings/", prepare: async ({ page }) => {
       await tab("Système")({ page });
+      await more(page);
       await page.locator(".card-title", { hasText: "Serveur et maintenance" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
     }, settleMs: 900 },
   { id: "web/settings-studio", title: "Réglages : système, écran dédié « Studio » (draw.io, Mermaid, Excalidraw et ffmpeg se téléchargent depuis leurs sources officielles, empreintes vérifiées)", path: "/settings/", prepare: async ({ page }) => {
@@ -1122,6 +1207,7 @@ export const WEB_SHOTS = [
     }, settleMs: 800 },
   { id: "web/settings-import", title: "Réglages : automatisations, reprise d'un autre agent et projets de départ", path: "/settings/", prepare: async ({ page }) => {
       await tab("Système")({ page });
+      await more(page);
       await page.locator(".panel", { hasText: "Reprendre un autre agent" }).waitFor();
       await page.locator(".panel", { hasText: "Automatisations" }).scrollIntoViewIfNeeded();
     }, settleMs: 800 },
@@ -1169,15 +1255,6 @@ export const WEB_SHOTS = [
       await page.waitForSelector(".mod-details", { timeout: 20_000 });
       await page.locator(".mod-details").first().scrollIntoViewIfNeeded();
     }, settleMs: 800 },
-  { id: "web/cli", title: "Mode CLI dans le navigateur", path: "/cli/", prepare: async ({ page }) => {
-      const input = page.locator("textarea, input[type=text]").last();
-      await input.click().catch(() => undefined);
-      await page.keyboard.type("/help");
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(500);
-      await page.keyboard.type("/sessions");
-      await page.keyboard.press("Enter");
-    }, settleMs: 1200 },
 ];
 
 const PROMPT = "❯";
@@ -1366,6 +1443,13 @@ export const CLI_SHOTS = [
     title: "CLI : neo eval -m, les mêmes cas sur trois modèles, puis qualité, durée et coût",
     cols: 100, rows: 20, compare: true, grace: 40,
     cmd: ["{bin}", "eval", "{home}/cas.yaml", "-m", "rapide,approfondi,local"],
+    steps: [],
+  },
+  {
+    id: "cli/eval-benchmark",
+    title: "CLI : un banc d'essai (format 2), chaque essai dans un dossier à part, puis les mesures par configuration",
+    cols: 104, rows: 22, compare: true, grace: 60,
+    cmd: ["{bin}", "eval", "{home}/banc.yaml"],
     steps: [],
   },
 ];

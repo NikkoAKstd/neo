@@ -104,6 +104,26 @@ async fn a_tool_turn_goes_through_proxy_daemon_and_files() {
         .unwrap();
     assert!(out.contains("notes/a.md"), "{out}");
 
+    // The code tool: offered by the server as its own proxy tool, answered by the daemon, never asked.
+    let intel = ProxyTool::code_intel_tool(client.clone(), None);
+    assert_eq!(intel.schema()["name"], "code_intel");
+    let ask = json!({"action": "definition", "symbol": "serve"});
+    assert!(intel.approval(&ask).is_none());
+    call(
+        &client,
+        "write_file",
+        "sess_a",
+        json!({"path": "app/main.py", "content": "def serve():\n    pass\n"}),
+    )
+    .await
+    .unwrap();
+    let out = call(&client, "code_intel", "sess_a", ask).await.unwrap();
+    assert!(out.ends_with("app/main.py\n1: def serve()"), "{out}");
+    let e = call(&client, "code_intel", "sess_a", json!({"action": "rename"}))
+        .await
+        .unwrap_err();
+    assert!(e.contains("definition, references, callers"), "{e}");
+
     // Sessions are isolated, escapes fail as tool errors.
     let e = call(
         &client,

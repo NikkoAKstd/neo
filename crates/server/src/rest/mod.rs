@@ -64,6 +64,7 @@ mod search;
 mod sessions;
 mod settings;
 pub mod shares;
+mod skill_lifecycle;
 mod skills;
 mod skills_hub;
 pub(crate) mod toolsets;
@@ -593,6 +594,9 @@ pub fn routes() -> Router<AppState> {
             post(skills_hub::proposal_action),
         )
         .route("/api/actions/{name}/status", get(skills_hub::action_status))
+        .route("/api/skills/lifecycle", get(skill_lifecycle::list))
+        .route("/api/skills/lifecycle/detail", get(skill_lifecycle::detail))
+        .route("/api/skills/lifecycle/{action}", post(skill_lifecycle::act))
         .route("/api/skills/toggle", put(skills::toggle))
         .route("/api/skills/delete", post(skills::delete))
         .route("/api/skills/lock", put(skills::installed_on_host))

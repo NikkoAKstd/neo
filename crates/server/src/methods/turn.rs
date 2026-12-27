@@ -29,6 +29,7 @@ use std::time::Instant;
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
+use neo_core::trace::{ActiveSpan, SpanKind, SpanStatus, TraceScope};
 use neo_core::{AgentEvent, TurnInteraction, TurnOutcome};
 use neo_store::{NewMessage, Role, SessionId};
 use serde_json::{json, Value};
@@ -128,8 +129,8 @@ struct Collected {
     streamed: String,
     /// Tool calls the turn completed (the skill review counts them).
     tool_calls: u32,
-    /// The same calls with their duration, for the telemetry export.
-    tool_spans: Vec<crate::telemetry::ToolSpan>,
+    /// Those that answered with an error (metrics).
+    tool_errors: u32,
 }
 
 /// A `tool.start` not yet followed by its `tool.complete`.
@@ -138,6 +139,8 @@ struct OpenTool {
     name: String,
     args: Value,
     since: Instant,
+    /// Its span, when the harness that runs the tool records none itself.
+    span: Option<ActiveSpan>,
 }
 
 /// Mapping state of the collector.
@@ -154,7 +157,9 @@ struct Collector<'a> {
     /// The turn's cancel token (an interrupted call says so).
     cancel: &'a CancellationToken,
     tool_calls: u32,
-    tool_spans: Vec<crate::telemetry::ToolSpan>,
+    tool_errors: u32,
+    /// The trace of a turn an external harness runs: its tool calls are recorded from its events.
+    trace: Option<TraceScope>,
 }
 
 impl Collector<'_> {
@@ -190,26 +195,25 @@ impl Collector<'_> {
                     name: name.clone(),
                     args: args.clone(),
                     since: Instant::now(),
+                    span: self
+                        .trace
+                        .as_ref()
+                        .map(|t| t.start(SpanKind::Tool, &format!("tool {name}"))),
                 });
                 self.show_tool();
             }
-            AgentEvent::ToolComplete {
-                tool_id,
-                name,
-                duration_s,
-                error,
-                ..
-            } => {
+            AgentEvent::ToolComplete { tool_id, error, .. } => {
                 self.tool_calls = self.tool_calls.saturating_add(1);
-                if self.tool_spans.len() < 200 {
-                    self.tool_spans.push(crate::telemetry::ToolSpan {
-                        name: name.clone(),
-                        end_ns: crate::telemetry::now_ns(),
-                        duration_s: *duration_s,
-                        error: *error,
-                    });
+                self.tool_errors = self.tool_errors.saturating_add(u32::from(*error));
+                if let Some(i) = self.open_tools.iter().position(|t| t.tool_id == *tool_id) {
+                    if let Some(span) = self.open_tools.remove(i).span {
+                        span.end(if *error {
+                            SpanStatus::Error
+                        } else {
+                            SpanStatus::Ok
+                        });
+                    }
                 }
-                self.open_tools.retain(|t| t.tool_id != *tool_id);
                 self.show_tool();
                 if let Some(p) = self.em.layer.push.get() {
                     p.tool_finished(&self.em.session.stored_id);
@@ -298,6 +302,7 @@ const INTERRUPTED_CALL: &str = "error: the tool call was interrupted";
 /// a card goes out, every core event already queued is forwarded, so a card
 /// always follows the `tool.start` of its call. Terminal events are kept,
 /// not sent. Always drains, so the core never blocks on us.
+#[allow(clippy::too_many_arguments)]
 async fn collect(
     mut rx: mpsc::Receiver<AgentEvent>,
     em: &Out,
@@ -306,6 +311,7 @@ async fn collect(
     title: Option<String>,
     first_message: String,
     cancel: &CancellationToken,
+    trace: Option<TraceScope>,
 ) -> Collected {
     let mut cards = inflight.take_publisher();
     let mut c = Collector {
@@ -319,7 +325,8 @@ async fn collect(
         card_tools: Vec::new(),
         cancel,
         tool_calls: 0,
-        tool_spans: Vec::new(),
+        tool_errors: 0,
+        trace,
     };
     loop {
         tokio::select! {
@@ -353,7 +360,7 @@ async fn collect(
         terminal: c.terminal,
         streamed: c.mapper.text().to_owned(),
         tool_calls: c.tool_calls,
-        tool_spans: c.tool_spans,
+        tool_errors: c.tool_errors,
     }
 }
 
@@ -618,6 +625,33 @@ pub async fn run(spec: TurnSpec) {
     if !hidden && interaction.is_none() && engine.is_none() {
         smart_resume(&layer, &stored, user_row_id).await;
     }
+    // Written down before anything acts, so that a stop in the middle is known for what it is. An
+    // external harness runs its own tool loop: nothing of it can be journaled.
+    let journal = if engine.is_none() {
+        layer.runs.get().cloned()
+    } else {
+        None
+    };
+    let mut run_id = None;
+    if let Some(runs) = &journal {
+        run_id = begin_run(
+            &layer,
+            runs,
+            &session.stored_id,
+            user_row_id,
+            interaction.is_none(),
+        )
+        .await;
+    }
+    // The trace of the turn carries the id of its run.
+    let root = layer
+        .tracing
+        .get()
+        .and_then(|t| t.begin_turn(&session.stored_id, run_id.as_deref()));
+    let engine_trace = root
+        .as_ref()
+        .filter(|_| engine.is_some())
+        .map(|r| r.scope());
     // An external harness keeps its own tool loop and permissions, outside Neo's approvals and sandbox. Under
     // the server's uid it reads everything the server reads: only an administrator's session may run one (an
     // operator would otherwise reach, through it, what the REST API refuses him). Ownerless sessions are the
@@ -697,7 +731,8 @@ pub async fn run(spec: TurnSpec) {
                 &turn.inflight,
                 title,
                 text.clone(),
-                &cancel
+                &cancel,
+                engine_trace,
             )
         )
     };
@@ -758,6 +793,17 @@ pub async fn run(spec: TurnSpec) {
         rows.push(id);
     }
 
+    if let Some(runs) = &journal {
+        let how = match &terminal {
+            Terminal::Complete { .. } => crate::runs::RunEnd::Completed,
+            Terminal::Error(_) => crate::runs::RunEnd::Failed,
+            // The server stopping is not the person giving up: such a run can be resumed.
+            _ if layer.supervisor.turn_token().is_cancelled() => crate::runs::RunEnd::Interrupted,
+            _ => crate::runs::RunEnd::Cancelled,
+        };
+        runs.end(&session.stored_id, how).await;
+    }
+
     if matches!(terminal, Terminal::Error(_)) {
         layer.notify_webhook(
             "turn.failed",
@@ -808,31 +854,45 @@ pub async fn run(spec: TurnSpec) {
             Terminal::Error(_) => ("error", None),
             _ => ("interrupted", None),
         };
-        let errors = collected.tool_spans.iter().filter(|t| t.error).count();
         g.metrics.turn(
             outcome,
             started.elapsed().as_secs_f64(),
             usage,
-            collected.tool_spans.len(),
-            errors,
+            collected.tool_calls as usize,
+            collected.tool_errors as usize,
         );
     }
 
-    if let Some(t) = layer.telemetry.get() {
-        let (outcome, usage) = match &terminal {
-            Terminal::Complete { usage, .. } => ("ok", *usage),
-            Terminal::Error(_) => ("error", None),
-            _ => ("interrupted", None),
+    if let Some(mut root) = root {
+        let model = layer
+            .store
+            .get_session(&stored)
+            .await
+            .map_or_else(|_| layer.model.to_string(), |r| r.model);
+        root.set("gen_ai.request.model", model.as_str());
+        let status = match &terminal {
+            Terminal::Complete { usage, .. } => {
+                if let Some((input, output)) = usage {
+                    root.set("gen_ai.usage.input_tokens", *input);
+                    root.set("gen_ai.usage.output_tokens", *output);
+                }
+                root.set("neo.outcome", "ok");
+                SpanStatus::Ok
+            }
+            Terminal::Error(_) => {
+                root.set("neo.outcome", "error");
+                SpanStatus::Error
+            }
+            _ => {
+                root.set("neo.outcome", "interrupted");
+                SpanStatus::Cancelled
+            }
         };
-        t.turn(crate::telemetry::TurnSpan {
-            session: session.stored_id.clone(),
-            model: layer.model.to_string(),
-            end_ns: crate::telemetry::now_ns(),
-            duration_s: started.elapsed().as_secs_f64(),
-            outcome,
-            usage,
-            tools: collected.tool_spans,
-        });
+        root.set("neo.tool_calls", collected.tool_calls);
+        if let Some(t) = layer.tracing.get() {
+            t.end_turn(&session.stored_id);
+        }
+        root.end(status);
     }
 
     // Idle again BEFORE the client learns the turn is over.
@@ -854,6 +914,26 @@ pub async fn run(spec: TurnSpec) {
         },
     )
     .await;
+}
+
+/// Opens the run of a turn (see `crate::runs`).
+async fn begin_run(
+    layer: &SessionLayer,
+    runs: &crate::runs::Runs,
+    session: &str,
+    user_row_id: i64,
+    resumable: bool,
+) -> Option<String> {
+    let stored = SessionId(session.to_owned());
+    let rec = layer.store.get_session(&stored).await.ok()?;
+    let context = crate::runs::RunContext {
+        owner: layer.store.session_owner(&stored).await.ok().flatten(),
+        profile: rec.profile,
+        model: rec.model,
+        plan_mode: layer.plan_modes.is_on(session),
+        process: None,
+    };
+    runs.begin(session, user_row_id, resumable, &context).await
 }
 
 /// Content of the closing row of a tool turn interrupted after a `tool` row

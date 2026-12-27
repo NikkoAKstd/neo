@@ -28,7 +28,7 @@ use std::time::Duration;
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use serde_json::{json, Value};
 
-pub(crate) use registry::{prefix, random_hex, Group};
+pub(crate) use registry::{prefix, random_hex, Group, CHILD_TOOLSETS};
 pub use registry::{
     ChildResult, Delegation, DelegationReport, DelegationSink, DeliveryTicket, EndedChild,
     SpawnError, SteerError, SubagentEvent, SubagentEventKind, SubagentId, SubagentInfo,
@@ -532,8 +532,17 @@ impl DelegationSink for ParentDelivery {
 
     fn fan_out_update(&self, parent: &str, run: &Value) {
         if let Some(layer) = self.layer.upgrade() {
-            layer.local_send(|| LocalEvent::Run(run.clone()));
+            layer.local_send(|| LocalEvent::Run {
+                parent: parent.to_owned(),
+                run: run.clone(),
+            });
             crate::methods::publish_fan_out(&layer, parent, run);
+        }
+    }
+
+    fn workflow_finished(&self, parent: String, text: String, delivery: DeliveryTicket) {
+        if let Some(layer) = self.layer.upgrade() {
+            deliver(layer, parent, None, text, delivery);
         }
     }
 
@@ -561,11 +570,14 @@ impl DelegationSink for ParentDelivery {
     }
 }
 
-/// What a front-end that runs turns itself (the terminal) receives instead of the server's own turns.
+/// Where a front-end that runs turns itself receives the events (see `SessionLayer::set_local`).
+pub type LocalSink = Box<dyn Fn(LocalEvent) -> bool + Send + Sync>;
+
+/// What a front-end that runs turns itself (the terminal, an editor) receives instead of the server's own turns.
 #[derive(Debug, Clone)]
 pub enum LocalEvent {
-    /// The state of a fan-out run (the payload of `fan_out.update`).
-    Run(Value),
+    /// The state of a fan-out run of `parent` (the payload of `fan_out.update`).
+    Run { parent: String, run: Value },
     /// Results to hand to the model of `parent` as a hidden message.
     Report { parent: String, text: String },
 }

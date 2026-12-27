@@ -5,8 +5,7 @@
 //   node scripts/brand/build.mjs            écrit tout (les PNG demandent playwright : dépendance de scripts/screenshots)
 //   node scripts/brand/build.mjs --check    échoue si un SVG du dépôt ne correspond plus à ce script
 //
-// Le terminal reprend le même signe et le même mot en pixels : `MARK` et `LOGO` (crates/cli/src/ui.rs), `MARK` et `WORD`
-// (web/src/lib/theme.ts).
+// Le terminal reprend le même signe et le même mot en pixels : `MARK` et `LOGO` (crates/cli/src/ui.rs).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

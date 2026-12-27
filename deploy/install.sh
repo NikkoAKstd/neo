@@ -1120,7 +1120,7 @@ step_cli() {
 
 # Installe l'interface web (dossier web/ de l'archive), en root:root, remplacée d'un bloc.
 step_web() {
-    step "Interface web (WebApp et mode CLI dans le navigateur)"
+    step "Interface web (WebApp)"
     local src=${WEB_SRC:-$SELF_DIR/web}
     # Copie du dépôt (build-on-vps.sh --then-update) : web/out, si quelqu'un l'a construit.
     if [ -z "${WEB_SRC:-}" ] && [ ! -f "$src/index.html" ] && [ -f "$SELF_DIR/../web/out/index.html" ]; then

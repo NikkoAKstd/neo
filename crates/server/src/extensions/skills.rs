@@ -2,16 +2,22 @@
 
 use std::sync::Arc;
 
+use neo_extensions::skills::lifecycle::State;
 use neo_extensions::skills::{SkillAuthor, SkillCatalog, SkillSource, AGENT_CATEGORY};
 use neo_store::profile::DEFAULT_PROFILE;
 use neo_store::{effective_scoped, ExtKind, SessionId};
 
 use super::Extensions;
+use crate::skill_lifecycle::Origin;
 
 impl Extensions {
     /// État effectif pour un profil : sa propre ligne, sinon la ligne globale, sinon
     /// `skills.disabled`.
     pub(super) fn effective(&self, profile: &str, name: &str) -> bool {
+        // A held version of an agent skill is served to no one, whatever the switches say.
+        if self.lifecycle().is_held(name) {
+            return false;
+        }
         let over = self.overrides.lock().unwrap_or_else(|p| p.into_inner());
         effective_scoped(
             !self.skills_defaults.contains(name),
@@ -91,6 +97,60 @@ impl Extensions {
     }
 }
 
+impl Extensions {
+    /// Records that a person accepted the files of the agent skill `name` as they are on disk.
+    pub async fn accept_skill(&self, name: &str, actor: &str) {
+        let dir = self.skills_root.join(AGENT_CATEGORY).join(name);
+        let Ok(Ok(files)) = tokio::task::spawn_blocking(move || {
+            neo_extensions::skills::fsutil::read_skill_dir(&dir)
+        })
+        .await
+        else {
+            return;
+        };
+        let origin = Origin {
+            actor: actor.to_owned(),
+            profile: DEFAULT_PROFILE.to_owned(),
+            ..Origin::default()
+        };
+        let _ = self
+            .lifecycle()
+            .write(name, &files, origin, &self.catalog(), true)
+            .await;
+    }
+
+    /// Records in the lifecycle the version of an agent skill that `session_id` is about to write.
+    async fn record_version(
+        &self,
+        session_id: &str,
+        name: &str,
+        files: &neo_extensions::skills::fsutil::Files,
+    ) -> Result<Option<String>, String> {
+        let id = SessionId(session_id.to_owned());
+        let session = self.store.get_session(&id).await.ok();
+        let run = self
+            .store
+            .runs_of_session(&id, 1)
+            .await
+            .ok()
+            .and_then(|r| r.into_iter().next())
+            .map(|r| r.id);
+        let origin = Origin {
+            actor: "agent".into(),
+            profile: session
+                .as_ref()
+                .map_or_else(|| DEFAULT_PROFILE.to_owned(), |r| r.profile.clone()),
+            model: session.map(|r| r.model),
+            session: Some(session_id.to_owned()),
+            run,
+        };
+        self.lifecycle()
+            .write(name, files, origin, &self.catalog(), false)
+            .await
+            .map_err(|e| e.to_string())
+    }
+}
+
 #[async_trait::async_trait]
 impl SkillSource for Extensions {
     async fn profile_of(&self, session_id: &str) -> String {
@@ -158,6 +218,20 @@ impl SkillAuthor for Extensions {
         self.refresh_overrides().await;
     }
 
+    async fn propose(
+        &self,
+        session_id: &str,
+        name: &str,
+        skill_md: &str,
+    ) -> Result<Option<String>, String> {
+        let files = vec![("SKILL.md".to_owned(), skill_md.as_bytes().to_vec())];
+        self.record_version(session_id, name, &files).await
+    }
+
+    async fn discard(&self, name: &str) {
+        self.lifecycle().forget(name).await;
+    }
+
     fn needs_card(&self) -> bool {
         self.cfg.agent_create_approval
     }
@@ -195,12 +269,27 @@ impl neo_extensions::skills::manage::SkillManageHost for Extensions {
         Extensions::catalog(self)
     }
 
+    fn refusal(&self, name: &str) -> Option<String> {
+        (self.lifecycle().held_state(name) == Some(State::Revoked)).then(|| {
+            format!("Skill '{name}' was revoked by a person: it cannot be read or changed.")
+        })
+    }
+
+    async fn propose(
+        &self,
+        session_id: &str,
+        name: &str,
+        files: &neo_extensions::skills::fsutil::Files,
+    ) -> Result<Option<String>, String> {
+        self.record_version(session_id, name, files).await
+    }
+
     async fn session_profile(&self, session_id: &str) -> String {
         SkillSource::profile_of(self, session_id).await
     }
 
     fn is_visible(&self, profile: Option<&str>, name: &str) -> bool {
-        if !self.skills_enabled {
+        if !self.skills_enabled || self.lifecycle().is_held(name) {
             return false;
         }
         match profile {
@@ -237,6 +326,7 @@ impl neo_extensions::skills::manage::SkillManageHost for Extensions {
                 .clear_extension_everywhere(ExtKind::Skill, name)
                 .await;
             let _ = self.store.skill_usage_forget(name).await;
+            self.lifecycle().forget(name).await;
             self.refresh_overrides().await;
         }
         self.reload_skills().await;

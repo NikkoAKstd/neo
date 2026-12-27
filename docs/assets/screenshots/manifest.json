@@ -372,6 +372,20 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/chat-interrupted": {
+      "file": "web/chat-interrupted.png",
+      "title": "Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-workflow": {
+      "file": "web/chat-workflow.png",
+      "title": "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
     "web/chat-approval-rule": {
       "file": "web/chat-approval-rule.png",
       "title": "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander",
@@ -564,6 +578,13 @@
     "web/settings-commands": {
       "file": "web/settings-commands.png",
       "title": "Réglages : une commande personnalisée (nom, description, arguments, consigne) en cours de modification",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x900"
+    },
+    "web/settings-skill-review": {
+      "file": "web/settings-skill-review.png",
+      "title": "Réglages : revue d'un skill écrit par l'agent, retenu par les contrôles (constats, décisions, historique)",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x900"
@@ -1051,13 +1072,6 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
-    "web/cli": {
-      "file": "web/cli.png",
-      "title": "Mode CLI dans le navigateur",
-      "kind": "web",
-      "theme": "dark",
-      "viewport": "1280x800"
-    },
     "web/chat-home-en": {
       "file": "web/chat-home-en.png",
       "title": "Chat, in English: the first screen",
@@ -1239,6 +1253,13 @@
       "kind": "cli",
       "theme": "dark",
       "viewport": "100x20 caractères"
+    },
+    "cli/eval-benchmark": {
+      "file": "cli/eval-benchmark.png",
+      "title": "CLI : un banc d'essai (format 2), chaque essai dans un dossier à part, puis les mesures par configuration",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "104x22 caractères"
     }
   }
 }

@@ -108,6 +108,8 @@ export const META: Record<string, Meta> = {
   "fallback.on": e(["Déclencheurs du modèle de secours", "Fallback triggers"], ["Les échecs qui font passer au modèle de secours d'un modèle déclaré.", "The failures that switch to a model's fallback."], { kind: "multi", options: en(["rate_limit", ["Limite de débit", "Rate limit"]], ["server_error", ["Erreur du serveur", "Server error"]], ["timeout", ["Délai dépassé", "Timeout"]], ["network", ["Réseau", "Network"]], ["auth", ["Authentification", "Authentication"]], ["context_exceeded", ["Contexte dépassé", "Context exceeded"]]) }),
   "fallback.cooldown_secs": e(["Durée pendant laquelle on évite un modèle en échec", "How long a failing model is avoided"], ["Un modèle qui vient d'échouer est évité ce temps. 0 : pas d'évitement.", "A model that just failed is avoided for this long. 0: no avoidance."], { kind: "int", unit: "s", min: 0, max: 600, zero: ["Pas d'évitement", "No avoidance"] }),
   "fallback.max_switches": e(["Bascules au plus par appel", "Maximum switches per call"], ["Combien de modèles de secours essayer pour un même appel. 0 : jamais de bascule.", "How many fallback models to try for a single call. 0: never switch."], { kind: "int", min: 0, max: 4, zero: ["Jamais", "Never"] }),
+  "fallback.rate_limit_retries": e(["Nouveaux essais après « trop de requêtes »", "Tries after “too many requests”"], ["Combien de fois un tour attend puis réessaie quand le fournisseur refuse pour cause de débit (429).", "How many times a turn waits and tries again when the provider refuses for rate (429)."], { kind: "int", min: 0, max: 10, zero: ["Aucun", "None"] }),
+  "fallback.rate_limit_max_wait_secs": e(["Attente la plus longue avant un essai", "Longest wait before a try"], ["Si le fournisseur demande d'attendre plus longtemps, le tour s'arrête avec l'erreur.", "If the provider asks to wait longer, the turn stops with the error."], { kind: "int", unit: "s", min: 1, max: 600 }),
   "routing.auto": e(["Routage automatique par difficulté", "Automatic routing by difficulty"], ["Un modèle routeur (Jev via OpenRouter) classe chaque tour en simple, intermédiaire ou complexe ; le tour tourne sur le modèle de ce palier. Se choisit comme un modèle, sous le nom `auto` : seuls les agents, profils et conversations qui le nomment sont routés. L'effort de raisonnement peut aussi être réglé, par palier ou par le routeur.", "A router model (Jev via OpenRouter) rates each turn simple, intermediate or complex; the turn runs on that tier's model. Chosen like a model, as `auto`: only the agents, profiles and conversations that name it are routed. The reasoning effort can also be set, per tier or by the router."], { kind: "json" }),
   "routing.default": e(["Conversations", "Conversations"], ["Modèle des conversations qui n'en choisissent pas.", "Model for conversations that don't pick one."], { ph: ["(modèle par défaut)", "(default model)"] }),
   "routing.approval": e(["Approbation intelligente", "Smart approval"], ["Modèle qui tranche les approbations en mode intelligent.", "Model that settles approvals in smart mode."], { ph: ["(modèle par défaut)", "(default model)"] }),
@@ -141,10 +143,14 @@ export const META: Record<string, Meta> = {
   "tools.socket": e(["Socket du démon d'outils", "Tools daemon socket"], undefined, { ph: ["/run/neo/tools.sock", "/run/neo/tools.sock"] }),
   "tools.max_rounds": e(["Tours d'outils par tour", "Tool rounds per turn"], ["Nombre maximal d'allers-retours avec les outils dans un tour.", "Maximum number of tool round-trips in a turn."], { kind: "int", min: 1 }),
   "tools.max_turn_s": e(["Durée maximale d'un tour", "Maximum turn duration"], ["Au-delà, le tour est annulé (garde-fou, pas une contrainte de travail).", "Beyond it the turn is cancelled (a safety net, not a working limit)."], { kind: "int", unit: "s", min: 60 }),
+  "tools.max_concurrent_turns": e(["Tours en même temps", "Turns at the same time"], ["Conversations, tâches planifiées, Kanban et salons qui avancent à la fois sur le serveur. Les autres attendent. 2 par défaut.", "Conversations, scheduled jobs, Kanban and rooms moving at once on the server. The others wait. 2 by default."], { kind: "int", min: 1, max: 8 }),
   "tools.approval_timeout_s": e(["Délai pour répondre à une approbation", "Time to answer an approval"], ["Passé ce délai, la carte d'approbation est refusée.", "After this delay the approval card is refused."], { kind: "int", unit: "s" }),
   "tools.shell.timeout_s": e(["Durée maximale d'une commande shell", "Shell command time limit"], ["Une commande plus longue est interrompue.", "A longer command is interrupted."], { kind: "int", unit: "s", min: 1 }),
   "tools.shell.compact_output": e(["Sorties de commandes raccourcies", "Shortened command output"], ["Le modèle lit l'essentiel des tests, des compilations et de git ; la sortie complète reste disponible.", "The model reads the essentials of tests, builds and git; the full output stays available."]),
   "tools.allow.always": e(["Actions d'outils toujours autorisées", "Always-allowed tool actions"], ["Clés « outil:action » validées d'avance (par exemple read_file:*).", "“tool:action” keys approved in advance (for example read_file:*)."], { kind: "list", ph: ["outil:action", "tool:action"] }),
+  "tools.code_intel.enabled": e(["Intelligence de code", "Code intelligence"], ["Offre l'outil qui trouve où un nom est défini ou utilisé dans le code, et les erreurs de syntaxe. En lecture seule.", "Offers the tool that finds where a name is defined or used in the code, and syntax errors. Read-only."]),
+  "tools.code_intel.language_server": e(["Serveur de langage (éditeur)", "Language server (editor)"], ["Dans un éditeur (neo acp, outils sur la machine), demande d'abord à rust-analyzer. Il peut exécuter du code du dépôt : à réserver aux dépôts de confiance.", "In an editor (neo acp, tools on the machine), asks rust-analyzer first. It may run code of the repository: for trusted repositories only."]),
+  "tools.code_intel.language_server_unsandboxed": e(["Serveur de langage sans isolation", "Language server without isolation"], ["Lance rust-analyzer avec vos droits. Sinon il est confiné (Linux) : dossier en lecture seule, sans réseau.", "Runs rust-analyzer as you. Otherwise it is confined (Linux): the folder read only, no network."]),
   "tools.checkpoints.enabled": e(["Instantanés avant écriture", "Snapshots before writes"], ["Garde un instantané des fichiers avant qu'ils soient modifiés et offre l'outil de retour en arrière.", "Keeps a snapshot of files before they are changed and offers the rollback tool."]),
   "tools.checkpoints.max_bytes": e(["Taille maximale d'un point de contrôle", "Maximum checkpoint size"], undefined, { kind: "int", unit: "o" }),
   "tools.checkpoints.max_per_session": e(["Points de contrôle par session", "Checkpoints per session"], undefined, { kind: "int" }),
@@ -191,6 +197,9 @@ export const META: Record<string, Meta> = {
   "tools.root_socket": e(["Socket du démon root (développement)", "Root daemon socket (development)"], ["Développement seulement.", "Development only."], { ph: ["(aucun)", "(none)"] }),
   "tools.roots": e(["Dossiers de l'hôte accessibles", "Accessible host folders"], ["Dossiers que les outils adressent par @nom/… Vide : rien de l'hôte n'est exposé. Le démon d'outils lit sa propre liste et décide.", "Folders the tools address as @name/… Empty: nothing of the host is exposed. The tools daemon reads its own list and decides."], { kind: "list", ph: ["/chemin/absolu", "/absolute/path"] }),
   "tools.secrets_passthrough": e(["Secrets injectés dans les outils", "Secrets injected into tools"], ["Noms de variables (par exemple GH_TOKEN) dont la valeur, lue dans .env au démarrage, est injectée dans les appels d'outils. Le démon ne reçoit que les noms.", "Variable names (for example GH_TOKEN) whose value, read from .env at startup, is injected into tool calls. The daemon only receives the names."], { kind: "list", ph: ["NOM_DE_VARIABLE", "VARIABLE_NAME"] }),
+  "delegation.child_timeout_s": e(["Durée maximale d'un sous-agent", "Longest a sub-agent may run"], ["Un sous-agent (mode Matrix compris) qui travaille plus longtemps est arrêté. 600 s par défaut, 4 h au plus.", "A sub-agent (Matrix mode's included) that works longer is stopped. 600 s by default, 4 h at most."], { kind: "int", unit: "s", min: 60, max: 14400 }),
+  "delegation.explore_rounds": e(["Tours d'outils d'une exploration", "Tool rounds of an exploration"], ["Combien de recherches et de lectures « explore » peut enchaîner, sans dépasser la limite des sous-agents.", "How many searches and reads explore may chain, never above the sub-agents' limit."], { kind: "int", min: 1, max: 200 }),
+  "delegation.llm_concurrency": e(["Sous-agents qui réfléchissent à la fois", "Sub-agents thinking at once"], ["Appels au modèle des sous-agents en même temps, sur tout le serveur (le mode Matrix a sa propre limite). Plus haut : plus rapide, mais plus de limites de débit.", "Model calls sub-agents make at once, on the whole server (Matrix mode has its own limit). Higher is faster, and hits rate limits sooner."], { kind: "int", min: 1, max: 16 }),
   "delegation.fallback": e(["Reprise par un modèle plus capable", "Retry on a stronger model"], ["Un sous-agent sur un modèle moins cher que celui de son parent qui échoue est relancé sur le modèle du parent.", "A sub-agent on a cheaper model than its parent's that fails is retried on the parent's model."]),
   "delegation.fan_out.concurrency": e(["Mode Matrix : agents à la fois", "Matrix mode: agents at a time"], ["Combien de sous-agents d'une dispersion travaillent en même temps.", "How many sub-agents of a fan-out work at the same time."], { kind: "int", min: 1, max: 16 }),
   "delegation.fan_out.confirm_above": e(["Mode Matrix : accord au-delà de", "Matrix mode: ask above"], ["Une dispersion de plus d'agents que ce nombre demande votre accord avant de partir. 0 : toujours.", "A fan-out of more agents than this asks for your approval before it starts. 0: always."], { kind: "int", min: 0, max: 200 }),
@@ -198,6 +207,16 @@ export const META: Record<string, Meta> = {
   "delegation.fan_out.max_agents": e(["Mode Matrix : agents au plus", "Matrix mode: agents at most"], ["Nombre maximal de sous-agents d'une dispersion, toutes phases comprises.", "Maximum number of sub-agents of a fan-out, all phases included."], { kind: "int", min: 1, max: 200 }),
   "delegation.max_children": e(["Sous-agents en parallèle", "Parallel sub-agents"], ["Nombre maximal de sous-agents en même temps.", "Maximum number of sub-agents at once."], { kind: "int", min: 1 }),
   "delegation.max_rounds": e(["Tours d'outils par sous-agent", "Tool rounds per sub-agent"], undefined, { kind: "int", min: 1 }),
+  "delegation.workflow.concurrency": e(["Workflows : tâches à la fois", "Workflows: tasks at a time"], ["Combien de tâches d'un graphe travaillent en même temps.", "How many tasks of a graph work at the same time."], { kind: "int", min: 1, max: 8 }),
+  "delegation.workflow.enabled": e(["Workflows", "Workflows"], ["Offre à l'agent l'outil qui enchaîne des tâches dépendantes entre plusieurs sous-agents, chacune vérifiée avant la suivante. Chaque lancement demande votre accord.", "Offers the agent the tool that chains dependent tasks between several sub-agents, each checked before the next one. Each run asks for your approval."]),
+  "delegation.workflow.max_cost_usd": e(["Workflows : dépense au plus", "Workflows: spending at most"], ["En dollars, pour une exécution. 0 : pas de limite propre, les budgets du serveur s'appliquent.", "In dollars, for one run. 0: no limit of its own, the server's budgets apply."], { kind: "int", min: 0, max: 10000 }),
+  "delegation.workflow.max_depth": e(["Workflows : longueur de chaîne", "Workflows: chain length"], ["Nombre de tâches de la plus longue suite de dépendances.", "Number of tasks of the longest chain of dependencies."], { kind: "int", min: 1, max: 20 }),
+  "delegation.workflow.max_fan_out": e(["Workflows : tâches en attente d'une même", "Workflows: tasks waiting for one"], ["Nombre de tâches qui peuvent dépendre de la même.", "Number of tasks that may depend on the same one."], { kind: "int", min: 1, max: 20 }),
+  "delegation.workflow.max_retries": e(["Workflows : nouveaux essais", "Workflows: retries"], ["Nombre d'essais supplémentaires qu'une tâche peut demander.", "Number of further attempts a task may ask for."], { kind: "int", min: 0, max: 5 }),
+  "delegation.workflow.max_seconds": e(["Workflows : durée au plus", "Workflows: time at most"], ["Temps de travail d'une exécution.", "Working time of one run."], { kind: "int", unit: "s", min: 10, max: 86400 }),
+  "delegation.workflow.auto_resume": e(["Workflows : reprise au redémarrage", "Workflows: resume after a restart"], ["Au démarrage, le serveur reprend les graphes coupés quand aucune tâche en cours n'avait un appel à effet resté sans résultat. Les demandes d'accord restent les mêmes.", "At start, the server resumes the graphs it was cut in when no task at work had a call with an effect left without a result. Approval requests stay the same."]),
+  "delegation.workflow.max_tasks": e(["Workflows : tâches par graphe", "Workflows: tasks per graph"], undefined, { kind: "int", min: 1, max: 50 }),
+  "delegation.workflow.max_tokens": e(["Workflows : jetons au plus", "Workflows: tokens at most"], ["Jetons de tous les agents d'une exécution.", "Tokens of all the agents of one run."], { kind: "int", min: 1000, max: 100000000 }),
   "delegation.worktrees": e(["Copie Git par sous-agent", "Git worktree per sub-agent"], ["Un sous-agent peut demander sa propre copie Git du dépôt (branche neo/<id>), avec une carte d'approbation.", "A sub-agent may ask for its own Git copy of the repository (branch neo/<id>), with an approval card."]),
   "engines.allow_operators": e(["Harnais ouverts aux opérateurs", "Harnesses open to operators"], ["Les opérateurs peuvent utiliser un harnais externe, pas seulement les administrateurs. Exige les harnais isolés.", "Operators can use an external harness, not only administrators. Requires sandboxed harnesses."]),
   "engines.sandbox": e(["Harnais isolés", "Sandboxed harnesses"], ["Lance les harnais externes sous un utilisateur dédié.", "Runs external harnesses under a dedicated user."]),
@@ -284,6 +303,8 @@ export const META: Record<string, Meta> = {
   "skills.agent_create_approval": e(["Approuver la création de skills", "Approve skill creation"], ["Demande une carte quand l'agent veut créer un skill.", "Asks for a card when the agent wants to create a skill."]),
   "skills.agent_created_enabled": e(["Skills créés par l'agent actifs d'emblée", "Agent-created skills active at once"], ["Un skill créé par l'agent est actif tout de suite pour tous les agents. Sinon il est créé désactivé et une personne l'active.", "A skill created by the agent is active right away for all agents. Otherwise it is created disabled and a person turns it on."]),
   "skills.agent_created_scope": e(["Portée des skills créés par l'agent", "Scope of agent-created skills"], undefined, { kind: "enum", options: en(["all", ["Tous les agents", "All agents"]], ["profile", ["L'agent qui l'a créé", "The creating agent"]]) }),
+  "skills.model_review": e(["Relecture d'un skill par un modèle", "Model review of a skill"], ["Avant qu'un skill écrit par l'agent serve, un modèle sans outil le relit et peut le retenir pour vous. Un appel par version.", "Before a skill the agent wrote is used, a model with no tool reads it and can hold it for you. One call per version."]),
+  "skills.require_evaluation": e(["Exiger une évaluation avant d'activer", "Require an evaluation before activation"], ["Un skill créé ou modifié par l'agent n'est actif qu'après la réussite de ses cas d'essai (skill-evals/<nom>.yaml).", "A skill the agent writes or changes is active only once its test cases pass (skill-evals/<name>.yaml)."]),
   "skills.agent_manage": e(["L'agent peut modifier les skills", "The agent can edit skills"], ["Modifier, corriger ou supprimer un skill existant.", "Edit, patch or delete an existing skill."]),
   "skills.bundled.enabled": e(["Skills intégrés", "Bundled skills"], ["Installe les skills livrés avec le serveur.", "Installs the skills shipped with the server."]),
   "skills.bundled.dir": e(["Dossier des skills intégrés", "Bundled skills folder"], undefined),
@@ -439,6 +460,10 @@ export const META: Record<string, Meta> = {
   "db_backup.keep": e(["Copies conservées", "Copies kept"], undefined, { kind: "int", min: 1, max: 365 }),
   "db_backup.dir": e(["Dossier des copies", "Copies folder"], ["Chemin absolu ; par défaut le dossier backups/db des données.", "Absolute path; the data folder's backups/db by default."], { ph: ["(dossier par défaut)", "(default folder)"] }),
   "database.url_env": e(["Base PostgreSQL", "PostgreSQL database"], ["Nom de la variable de .env qui contient l'URL postgres://… : la base passe de SQLite à PostgreSQL.", "Name of the .env variable holding the postgres://… URL: the database moves from SQLite to PostgreSQL."]),
+  "telemetry.traces": e(["Garder les traces des tours", "Keep turn traces"], ["Modèle, outils, approbations et sous-agents de chaque tour, avec durées et coûts, dans la base locale. Sans aucun contenu.", "Model calls, tools, approvals and sub-agents of each turn, with timings and costs, in the local database. No content."]),
+  "telemetry.sample_percent": e(["Part des tours tracés", "Share of turns traced"], ["En pourcentage. 0 : plus de traçage.", "In percent. 0: no tracing."], { kind: "int", min: 0, max: 100, zero: ["Aucun", "None"] }),
+  "telemetry.retention_days": e(["Conservation des traces", "Trace retention"], undefined, { kind: "int", unit: "j", min: 1, max: 365 }),
+  "telemetry.max_spans_per_trace": e(["Étapes tracées par tour, au plus", "Most traced steps per turn"], undefined, { kind: "int", min: 10, max: 10000 }),
   "telemetry.otlp_endpoint": e(["Collecteur OpenTelemetry", "OpenTelemetry collector"], ["Adresse du collecteur (https://collecteur:4318). Aucune adresse : pas d'export.", "Collector address (https://collector:4318). No address: no export."], { ph: ["(pas d'export)", "(no export)"] }),
   "telemetry.headers": e(["En-têtes du collecteur", "Collector headers"], ["En-têtes envoyés au collecteur ; ${NOM} est remplacé par un secret. Objet JSON.", "Headers sent to the collector; ${NAME} is replaced by a secret. JSON object."], { kind: "json" }),
   "telemetry.service_name": e(["Nom du service", "Service name"], undefined),
@@ -464,31 +489,31 @@ export const META: Record<string, Meta> = {
  */
 export const STANDARD: ReadonlySet<string> = new Set([
   // accès et sécurité
-  "auth.allowed_logins", "auth.operators", "auth.readers", "approvals.mode", "security.redact_tool_output",
+  "auth.allowed_logins", "approvals.mode",
   // modèles et routage
-  "default_model", "routing.auto", "routing.default", "routing.delegation", "fallback.on",
+  "default_model", "routing.auto", "fallback.on",
   // budgets
-  "budget.daily_tokens", "budget.daily_usd", "budget.turn_tokens", "budget.turn_usd",
-  // outils et exécution
-  "tools.enabled", "tools.max_rounds", "tools.max_turn_s", "tools.shell.timeout_s", "tools.network.mode", "tools.roots", "tools.checkpoints.enabled", "delegation.max_children",
+  "budget.daily_tokens", "budget.daily_usd",
+  // outils et exécution (la durée d'un sous-agent : ce qu'on cherche quand le mode Matrix s'arrête)
+  "tools.enabled", "tools.roots", "tools.network.mode", "delegation.child_timeout_s",
   // web et médias
-  "web.search.provider", "web.search.api_key_env", "web.extract.enabled", "media.image.size",
+  "web.search.provider", "web.search.api_key_env",
   // mémoire et contexte
-  "memory.memory_enabled", "memory.user_profile_enabled", "memory.write_approval", "memory.provider", "compression.enabled", "compression.threshold",
+  "memory.memory_enabled", "memory.write_approval",
   // skills
-  "skills.enabled", "skills.agent_create", "skills.hub.enabled", "skills.hub.install_enabled", "skills.curator.enabled",
+  "skills.enabled", "skills.agent_create",
   // serveurs MCP
-  "mcp.enabled", "mcp.max_live", "mcp.call_timeout_s", "mcp.allow_launchers", "mcp.npm_packages", "mcp.osv_check",
+  "mcp.enabled",
   // plugins
-  "plugins.enabled", "plugins.disabled", "plugins.install.enabled",
+  "plugins.enabled", "plugins.install.enabled",
   // automatisation et salons
-  "cron.enabled", "cron.agent.enabled", "kanban.dispatch", "kanban.max_concurrent", "automations", "webhooks.targets", "rooms.enabled",
-  // hooks : les commandes elles-mêmes ; les délais et la modification sont avancés
-  "hooks.session_start", "hooks.session_end", "hooks.pre_llm_call", "hooks.pre_tool_call", "hooks.post_tool_call", "hooks.post_compact", "hooks.turn_end", "hooks.plan_approved", "hooks.notification",
+  "cron.enabled", "kanban.dispatch", "rooms.enabled",
+  // hooks : les deux plus courants ; les autres moments, les délais et la modification sont avancés
+  "hooks.pre_tool_call", "hooks.turn_end",
   // organisation
-  "deployment.mode", "enterprise.admins", "enterprise.default_role", "audit.enabled", "retention.sessions_days",
+  "deployment.mode", "enterprise.admins", "audit.enabled", "retention.sessions_days",
   // serveur et maintenance
-  "server.listen", "interface.reasoning", "interface.share_days", "update.check", "update.auto_install", "backup.enabled", "db_backup.enabled", "telemetry.otlp_endpoint", "metrics.enabled",
+  "server.listen", "update.check", "update.auto_install", "backup.enabled"
 ]);
 
 const ORDER = new Map(Object.keys(META).map((k, i) => [k, i]));
@@ -500,10 +525,10 @@ const ORDER = new Map(Object.keys(META).map((k, i) => [k, i]));
  */
 const SEQUENCE: readonly string[] = [
   // outils : où l'agent peut agir, puis le réseau, puis les limites
-  "tools.enabled", "tools.roots", "tools.network.mode", "tools.shell.timeout_s", "tools.max_rounds", "tools.max_turn_s", "tools.checkpoints.enabled", "delegation.max_children",
+  "tools.enabled", "tools.roots", "tools.network.mode", "delegation.child_timeout_s", "tools.shell.timeout_s", "tools.max_rounds", "tools.max_turn_s", "tools.checkpoints.enabled", "delegation.max_children",
   // modèles : les routes suivent les familles de l'écran Modèles
   "default_model", "fallback.on", "routing.auto", "routing.default", "routing.delegation",
-  "fallback.cooldown_secs", "fallback.max_switches",
+  "fallback.cooldown_secs", "fallback.max_switches", "fallback.rate_limit_retries", "fallback.rate_limit_max_wait_secs",
   "routing.kanban", "routing.orchestrator", "routing.cron", "routing.title", "routing.compression", "routing.plan", "routing.web_extract", "routing.session_search",
   "routing.vision", "routing.image", "routing.video", "routing.voice", "routing.speech", "routing.skills", "routing.mcp", "routing.approval",
   // web : la recherche avant la lecture

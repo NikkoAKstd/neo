@@ -1,7 +1,9 @@
+import { interruptedRun, type InterruptedRun } from "./interrupted";
+import { readWorkflow, type Workflow } from "./workflows";
 import { addDelta, mergeCompare, readCompare, type Compare } from "./compare";
 import { fanActive, readRun, type FanRun } from "./fanOut";
 import { tr } from "@/lib/i18n";
-// Modèle d'une conversation, partagé par le chat et le mode CLI : mêmes événements, deux rendus.
+// Modèle d'une conversation, distinct de son rendu : les événements arrivent ici, la page les affiche.
 //
 // `reduce*` sont des fonctions pures (testées sans réseau) ; `Conversation` les branche sur le
 // WebSocket et expose un état immuable à React (`useSyncExternalStore`).
@@ -122,6 +124,10 @@ export type ConvState = {
   fanRun?: FanRun | null;
   /** Une question posée à plusieurs modèles, en attente du choix d'une réponse (voir compare.ts). */
   compare?: Compare | null;
+  /** Le dernier tour, coupé avant la fin, tant que la personne n'en a rien fait (voir interrupted.ts). */
+  interrupted?: InterruptedRun | null;
+  /** Le dernier graphe de sous-agents, tant qu'il reste quelque chose à en faire ou qu'on ne l'a pas fermé. */
+  workflow?: Workflow | null;
   /** Mode d'approbation : "manual" | "smart" | "off" | "bypass". Modifiable via /model ou config.set. */
   approvalMode?: string;
   /** Niveau d'effort de raisonnement : "" (automatique) | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max". Modifiable. */
@@ -248,7 +254,8 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
   const p = obj(e.payload);
   switch (e.type) {
     case "message.start":
-      return { ...s, running: true, status: "" };
+      // Une conversation qui repart n'attend plus rien d'un tour coupé.
+      return { ...s, running: true, status: "", interrupted: null };
     case "message.delta": {
       const text = str(p.text);
       if (!text) return s;
@@ -614,6 +621,9 @@ export class Conversation {
       }),
       this.gw.onEvent((e) => {
         this.set(reduceEvent(this.state, e));
+        // Aucun événement ne dit qu'un graphe a bougé : l'outil qui le lance et le tour qui le rapporte le disent.
+        const launched = e.type === "tool.complete" && obj(e.payload).name === "workflow";
+        if (e.session_id === this.state.liveId && (launched || (e.type === "message.complete" && this.state.workflow))) void this.refreshWorkflow();
         // Une réponse gardée (ici ou dans un autre onglet) est entrée dans la conversation : on la relit.
         if (e.type === "compare.kept" && e.session_id === this.state.liveId) void this.rejoin();
       }),
@@ -720,7 +730,7 @@ export class Conversation {
       nextId,
     };
     state = applyInfo(state, obj(r.info));
-    state = { ...state, running: r.running === true };
+    state = { ...state, running: r.running === true, interrupted: interruptedRun(r.interrupted_run) };
     const inflight = obj(r.inflight);
     const unseen = r.running === true ? unseenInflight(str(inflight.assistant), items) : "";
     if (unseen) {
@@ -742,6 +752,7 @@ export class Conversation {
     this.set({ ...state, cards });
     void this.loadFan(nav);
     void this.loadCompare(nav);
+    void this.loadWorkflow(nav);
     return true;
   }
 
@@ -750,6 +761,45 @@ export class Conversation {
     const r = await this.call<{ runs?: unknown[] }>("fan_out.list").catch(() => null);
     const run = readRun(r?.runs?.[0]);
     if (nav === this.nav && run && fanActive(run) && !this.state.fanRun) this.set({ ...this.state, fanRun: run });
+  }
+
+  /** Un graphe inachevé (en cours, coupé, en échec) réapparaît ; un graphe fini, non. */
+  private async loadWorkflow(nav: number): Promise<void> {
+    const r = await this.call<{ runs?: unknown[] }>("workflow.list").catch(() => null);
+    const run = readWorkflow(r?.runs?.[0]);
+    if (nav === this.nav && run && run.status !== "completed") this.set({ ...this.state, workflow: run });
+  }
+
+  /** L'état du dernier graphe : après son lancement, et tant qu'il tourne. */
+  async refreshWorkflow(): Promise<void> {
+    const { liveId } = this.state;
+    if (!liveId) return;
+    const r = await this.gw.call<{ runs?: unknown[] }>("workflow.list", { session_id: liveId }).catch(() => null);
+    const run = readWorkflow(r?.runs?.[0]);
+    if (run && this.state.liveId === liveId) this.set({ ...this.state, workflow: run });
+  }
+
+  async cancelWorkflow(): Promise<void> {
+    const { liveId, workflow } = this.state;
+    if (!liveId || !workflow) return;
+    await this.gw.call("workflow.cancel", { session_id: liveId, run_id: workflow.run_id }).catch((e) => this.note(rpcMessage(e), "error"));
+    await this.refreshWorkflow();
+  }
+
+  /** Ce qui n'a pas abouti repart, avec les mêmes demandes d'accord. */
+  async resumeWorkflow(): Promise<void> {
+    const { liveId, workflow } = this.state;
+    if (!liveId || !workflow) return;
+    try {
+      await this.gw.call("workflow.resume", { session_id: liveId, run_id: workflow.run_id });
+    } catch (e) {
+      this.note(tr("Reprise refusée : {0}", rpcMessage(e)), "error");
+    }
+    await this.refreshWorkflow();
+  }
+
+  closeWorkflow(): void {
+    this.set({ ...this.state, workflow: null });
   }
 
   /** Une comparaison en attente réapparaît (page rechargée, autre onglet). */
@@ -807,7 +857,7 @@ export class Conversation {
     // La session visée est celle de l'envoi : si la personne ouvre une autre conversation entre-temps, le message (et
     // son éventuelle erreur) ne se retrouve pas dans celle-ci.
     const liveId = await this.ensure();
-    if (this.state.liveId === liveId) this.set(push({ ...this.state, running: true }, (id) => ({ kind: "user", id, text: trimmed })));
+    if (this.state.liveId === liveId) this.set(push({ ...this.state, running: true, interrupted: null }, (id) => ({ kind: "user", id, text: trimmed })));
     try {
       await this.gw.call("prompt.submit", { session_id: liveId, text: trimmed });
       return true;
@@ -888,7 +938,7 @@ export class Conversation {
     return liveId;
   }
 
-  /** Appel RPC brut pour les commandes du mode CLI (`model.options`, `commands.catalog`…). */
+  /** Appel RPC brut sur la conversation en cours (`model.options`, `commands.catalog`…). */
   call<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}): Promise<T> {
     return this.gw.call<T>(method, { ...(this.state.liveId ? { session_id: this.state.liveId } : {}), ...params });
   }
@@ -1001,6 +1051,46 @@ export class Conversation {
     const r = await this.gw.call<LearnResult>("session.learn", { session_id: liveId });
     if (this.state.storedId && this.state.storedId === storedId) await this.resume(this.state.storedId, this.state.title);
     return learnSummary(r);
+  }
+
+  /** La personne a vérifié un appel au résultat inconnu : il a eu lieu, ou non. */
+  async reconcileRun(step: number, happened: boolean): Promise<void> {
+    const { liveId, interrupted: run } = this.state;
+    if (!liveId || !run) return;
+    try {
+      await this.gw.call("run.reconcile", { session_id: liveId, run_id: run.run_id, step, happened });
+      const r = await this.gw.call<{ runs?: unknown[] }>("run.list", { session_id: liveId });
+      if (this.state.liveId === liveId) this.set({ ...this.state, interrupted: interruptedRun(r.runs?.[0]) });
+    } catch (e) {
+      this.note(tr("Réponse refusée : {0}", rpcMessage(e)), "error");
+    }
+  }
+
+  /** Reprend le tour coupé : un tour ordinaire de la conversation, avec les mêmes demandes d'accord. */
+  async resumeRun(): Promise<void> {
+    const { liveId, interrupted: run } = this.state;
+    if (!liveId || !run) return;
+    this.set({ ...this.state, running: true, interrupted: null });
+    try {
+      await this.gw.call("run.resume", { session_id: liveId, run_id: run.run_id });
+    } catch (e) {
+      if (this.state.liveId !== liveId) return;
+      this.set({ ...this.state, running: false, interrupted: run });
+      this.note(tr("Reprise refusée : {0}", rpcMessage(e)), "error");
+    }
+  }
+
+  async abandonRun(): Promise<void> {
+    const { liveId, interrupted: run } = this.state;
+    if (!liveId || !run) return;
+    this.set({ ...this.state, interrupted: null });
+    try {
+      await this.gw.call("run.abandon", { session_id: liveId, run_id: run.run_id });
+    } catch (e) {
+      if (this.state.liveId !== liveId) return;
+      this.set({ ...this.state, interrupted: run });
+      this.note(tr("Réponse refusée : {0}", rpcMessage(e)), "error");
+    }
   }
 
   /** Réponse à une carte d'approbation (`once` | `session` | `always` | `deny`, ou `rule` : accepter et ne plus demander). */

@@ -283,7 +283,7 @@ pub fn yaml(st: Style, text: &str) -> String {
 }
 
 /// Le nom en pixels (cellules de 2), rendu en demi-blocs : 5 lignes de terminal. Même dessin que
-/// `scripts/brand/build.mjs` et que `WORD` dans `web/src/lib/theme.ts`.
+/// `scripts/brand/build.mjs`.
 const LOGO: [&str; 10] = [
     "##..####......######......######..",
     "##..####......######......######..",
@@ -307,7 +307,7 @@ const LOGO_ASCII: [&str; 4] = [
 /// Le signe de neo en pixels (16 × 14) : une tuile `k`, le « n » de `LOGO` en `g` dont le jambage droit tombe (`d`,
 /// puis la tête de colonne `h`). Deux pixels par cellule (demi-blocs `▀▄█`), donc 16 colonnes sur 7 lignes : un carré
 /// à l'œil, une cellule étant un peu plus de deux fois plus haute que large. Une ligne de marge en haut et en bas : le
-/// « n » du signe et le mot sont sur les mêmes lignes. Même dessin que `MARK` dans `web/src/lib/theme.ts`.
+/// « n » du signe et le mot sont sur les mêmes lignes.
 const MARK: [&str; 14] = [
     " kkkkkkkkkkkkkk ",
     "kkkkkkkkkkkkkkkk",

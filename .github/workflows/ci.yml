@@ -80,6 +80,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # --no-fail-fast : sans lui, le premier binaire de test en échec arrête tout, et les échecs suivants restent cachés.
       - run: cargo test --workspace --no-fail-fast
+      # Ubuntu bride les espaces de noms des utilisateurs : ci-dessus, neo refuse de confiner une commande, et c'est
+      # vérifié. Ici on les autorise, pour vérifier le confinement lui-même, qui sinon serait sauté sans le dire.
+      - name: Confinement des commandes (bancs d'essai)
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          NEO_REQUIRE_SANDBOX=1 cargo test -p neo-tools --test sandbox
+          NEO_REQUIRE_SANDBOX=1 cargo test -p neo-cli --test e2e a_benchmark
 
   # Les mêmes tests de la base et du serveur, sur PostgreSQL (database.url_env, docs/high-availability.md) :
   # chaque Store de test vit dans son propre schéma de la base `neo`. C'est le contrôle le plus long : deux machines se

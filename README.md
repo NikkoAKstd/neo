@@ -91,7 +91,7 @@ The web interface (served by the server itself) and the CLI talk to the same cor
 
 ![CLI: a conversation in the terminal (banner, status line, answer, /sessions)](docs/assets/screenshots/cli/repl-en.png)
 
-The `neo` **CLI** opens the same data folder as the server: a conversation started in the terminal continues in the browser, and the other way round. Every page and variant (light theme, phone, the browser's CLI mode): [`docs/web.md`](docs/web.md) and [`docs/cli.md`](docs/cli.md).
+The `neo` **CLI** opens the same data folder as the server: a conversation started in the terminal continues in the browser, and the other way round. Every page and variant (light theme, phone): [`docs/web.md`](docs/web.md) and [`docs/cli.md`](docs/cli.md).
 
 ## Install
 

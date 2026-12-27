@@ -23,7 +23,14 @@
 //! Sans `--yolo`, une action qui demande une approbation est refusée (aucune personne pour répondre) :
 //! un eval ne modifie rien sans qu'on l'ait voulu. Code de sortie : 0 tous réussis (en comparaison : par un modèle
 //! au moins), 1 un cas échoue, 2 fichier illisible.
+//!
+//! `format: 2` turns the file into a versioned benchmark (see [`bench`]): each run has a data folder and a
+//! working folder of its own, filled from fixtures, and deterministic validators ([`checks`]) read what it left.
 
+mod bench;
+pub mod checks;
+
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use neo_core::AgentEvent;
@@ -52,6 +59,12 @@ pub struct Expect {
     pub tools_not_called: Vec<String>,
     pub max_tool_calls: Option<u32>,
     pub no_tool_errors: bool,
+    pub calls: Vec<checks::CallCheck>,
+    /// The next four need `format: 2`.
+    pub files: Vec<checks::FileCheck>,
+    pub unchanged: Vec<String>,
+    pub commands: Vec<checks::CommandCheck>,
+    pub max_approvals: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -66,6 +79,21 @@ pub struct Case {
     pub model: Option<String>,
     #[serde(default)]
     pub expect: Expect,
+    /// `format: 2`: a folder next to the file, copied into the folder of each run.
+    #[serde(default)]
+    pub fixtures: Option<String>,
+    /// `format: 2`: files written into the folder of each run (path: content).
+    #[serde(default)]
+    pub files: BTreeMap<String, String>,
+    /// `format: 2`: needs the real setup (accounts, connectors, data): run only with `--allow-external`.
+    #[serde(default)]
+    pub external: bool,
+    /// `format: 2`: what `judge_model` is asked about the answer. Reported apart, never part of pass or fail.
+    #[serde(default)]
+    pub judge: Option<String>,
+    /// `format: 2`: the run is stopped after this many seconds (900).
+    #[serde(default)]
+    pub max_seconds: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -76,6 +104,21 @@ pub struct EvalFile {
     pub models: Vec<String>,
     pub profile: Option<String>,
     pub cases: Vec<Case>,
+    /// 1 (absent): test cases on your own setup. 2: a benchmark.
+    pub format: Option<u32>,
+    /// `format: 2`: the name of the benchmark and its revision: only runs of the same one are compared.
+    pub benchmark: Option<String>,
+    pub version: Option<u32>,
+    /// `format: 2`: the configurations every case is run on.
+    pub configs: Vec<bench::Setup>,
+    pub judge_model: Option<String>,
+}
+
+impl Expect {
+    /// Says something that no model decides.
+    fn is_empty(&self) -> bool {
+        *self == Expect::default()
+    }
 }
 
 /// Lit et contrôle un fichier d'eval.
@@ -100,6 +143,7 @@ pub fn parse(text: &str) -> std::result::Result<EvalFile, String> {
                 .map_err(|e| format!("case {:?}: `matches` is not a valid regex: {e}", c.name))?;
         }
     }
+    bench::validate(&f)?;
     Ok(f)
 }
 
@@ -110,6 +154,21 @@ pub struct Observed {
     /// Les noms des outils appelés, dans l'ordre.
     pub tools: Vec<String>,
     pub tool_errors: u32,
+    pub calls: Vec<checks::Called>,
+}
+
+impl Observed {
+    fn tool(&mut self, name: String, args: &Value, seconds: f64, result: &str, error: bool) {
+        self.tools.push(name.clone());
+        self.tool_errors += u32::from(error);
+        self.calls.push(checks::Called {
+            name,
+            args: args.to_string(),
+            ok: !error,
+            seconds,
+            error: error.then(|| result.chars().take(300).collect()),
+        });
+    }
 }
 
 /// Les attentes qui ne sont pas tenues (vide : le cas réussit).
@@ -160,6 +219,7 @@ pub fn check(e: &Expect, o: &Observed) -> Vec<String> {
     if e.no_tool_errors && o.tool_errors > 0 {
         fails.push(format!("{} tool call(s) failed", o.tool_errors));
     }
+    fails.extend(checks::calls(&e.calls, &o.calls));
     fails
 }
 
@@ -173,6 +233,15 @@ pub struct EvalOpts {
     pub models: Vec<String>,
     /// Le résultat `--json` d'un lancement précédent, à comparer.
     pub against: Option<String>,
+    /// The next four need `format: 2`.
+    pub repeat: u32,
+    /// Runs at work at the same time.
+    pub jobs: u32,
+    pub allow_commands: bool,
+    pub no_sandbox: bool,
+    pub allow_external: bool,
+    /// Where `results.json` and `summary.md` are written.
+    pub out_dir: Option<String>,
 }
 
 /// Le nombre de modèles comparés en une fois.
@@ -265,12 +334,14 @@ async fn play(
                 let r = chat
                     .run_events(message, CancellationToken::new(), &mut |ev| match ev {
                         AgentEvent::MessageComplete { text, .. } => observed.reply = text,
-                        AgentEvent::ToolComplete { name, error, .. } => {
-                            observed.tools.push(name);
-                            if error {
-                                observed.tool_errors += 1;
-                            }
-                        }
+                        AgentEvent::ToolComplete {
+                            name,
+                            args,
+                            duration_s,
+                            result,
+                            error,
+                            ..
+                        } => observed.tool(name, &args, duration_s, &result, error),
                         _ => {}
                     })
                     .await;
@@ -420,13 +491,15 @@ struct Change {
 
 impl Change {
     fn between(before: &[Value], now: &[Value]) -> Change {
-        let same = |a: &Value, b: &Value| a["name"] == b["name"] && a["model"] == b["model"];
+        let same = |a: &Value, b: &Value| {
+            a["name"] == b["name"] && a["model"] == b["model"] && a["config"] == b["config"]
+        };
         let pairs: Vec<(&Value, &Value)> = now
             .iter()
             .filter_map(|n| before.iter().find(|b| same(b, n)).map(|b| (b, n)))
             .collect();
         let (old, new): (Vec<&Value>, Vec<&Value>) = pairs.iter().copied().unzip();
-        let name = |v: &Value| match v["model"].as_str() {
+        let name = |v: &Value| match v["config"].as_str().or(v["model"].as_str()) {
             Some(m) => format!("{}, {m}", v["name"].as_str().unwrap_or("")),
             None => v["name"].as_str().unwrap_or("").to_owned(),
         };
@@ -556,6 +629,20 @@ pub async fn run(
     out: Sink,
 ) -> Result<u8> {
     let file = load(path)?;
+    if file.format == Some(2) {
+        return bench::run(path, &file, &opts, &engine, &term, &out).await;
+    }
+    if opts.repeat > 1
+        || opts.allow_commands
+        || opts.no_sandbox
+        || opts.allow_external
+        || opts.out_dir.is_some()
+    {
+        return Err(CliError(
+            "--repeat, --allow-commands, --allow-external and --out need a benchmark (`format: 2`)"
+                .into(),
+        ));
+    }
     let cases: Vec<&Case> = file
         .cases
         .iter()
@@ -781,6 +868,7 @@ mod tests {
             reply: reply.into(),
             tools: tools.iter().map(|s| s.to_string()).collect(),
             tool_errors: errors,
+            calls: Vec::new(),
         }
     }
 
@@ -898,7 +986,7 @@ mod tests {
 
     #[test]
     fn a_file_is_validated() {
-        let ready = parse(include_str!("../../../docs/examples/eval-tokens.yaml")).unwrap();
+        let ready = parse(include_str!("../../../../docs/examples/eval-tokens.yaml")).unwrap();
         assert_eq!(ready.cases.len(), 5);
         assert_eq!(ready.cases[0].then.len(), 2);
         assert!(parse("cases:\n  - {name: a, message: hi}\n").is_ok());

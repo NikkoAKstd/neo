@@ -62,29 +62,9 @@ pub fn child_net(net: ChildNet) -> io::Result<()> {
         }
         ChildNet::None | ChildNet::Isolated => return Ok(()),
     };
+    lo_up()?;
     // SAFETY: structures locales, descripteurs ouverts par ce code.
     unsafe {
-        // `lo` allumée : sans elle, aucune connexion vers 127.0.0.53.
-        let s = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0);
-        if s < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let mut ifr: libc::ifreq = std::mem::zeroed();
-        ifr.ifr_name[0] = b'l' as libc::c_char;
-        ifr.ifr_name[1] = b'o' as libc::c_char;
-        if libc::ioctl(s, libc::SIOCGIFFLAGS as _, &mut ifr) != 0 {
-            let e = io::Error::last_os_error();
-            libc::close(s);
-            return Err(e);
-        }
-        ifr.ifr_ifru.ifru_flags |= (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short;
-        if libc::ioctl(s, libc::SIOCSIFFLAGS as _, &mut ifr) != 0 {
-            let e = io::Error::last_os_error();
-            libc::close(s);
-            return Err(e);
-        }
-        libc::close(s);
-
         let l = libc::socket(
             libc::AF_INET,
             libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
@@ -117,6 +97,34 @@ pub fn child_net(net: ChildNet) -> io::Result<()> {
     Ok(())
 }
 
+/// `lo` allumée dans un espace de noms réseau neuf : sans elle, aucune connexion vers 127.0.0.0/8.
+/// Sans allocation.
+pub(crate) fn lo_up() -> io::Result<()> {
+    // SAFETY: structures locales, descripteur fermé ici.
+    unsafe {
+        let s = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0);
+        if s < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut ifr: libc::ifreq = std::mem::zeroed();
+        ifr.ifr_name[0] = b'l' as libc::c_char;
+        ifr.ifr_name[1] = b'o' as libc::c_char;
+        if libc::ioctl(s, libc::SIOCGIFFLAGS as _, &mut ifr) != 0 {
+            let e = io::Error::last_os_error();
+            libc::close(s);
+            return Err(e);
+        }
+        ifr.ifr_ifru.ifru_flags |= (libc::IFF_UP | libc::IFF_RUNNING) as libc::c_short;
+        if libc::ioctl(s, libc::SIOCSIFFLAGS as _, &mut ifr) != 0 {
+            let e = io::Error::last_os_error();
+            libc::close(s);
+            return Err(e);
+        }
+        libc::close(s);
+    }
+    Ok(())
+}
+
 /// `1000 <id> 1` dans une table de correspondance. Sans allocation.
 fn write_map(path: &std::ffi::CStr, id: u32) -> io::Result<()> {
     let mut line = [0u8; 32];
@@ -140,7 +148,7 @@ fn write_map(path: &std::ffi::CStr, id: u32) -> io::Result<()> {
 }
 
 /// Un seul `write` dans un fichier de `/proc`. Sans allocation.
-fn write_file(path: &std::ffi::CStr, data: &[u8]) -> io::Result<()> {
+pub(crate) fn write_file(path: &std::ffi::CStr, data: &[u8]) -> io::Result<()> {
     // SAFETY: chemin terminé par un zéro, tampon local, descripteur fermé ici.
     unsafe {
         let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);

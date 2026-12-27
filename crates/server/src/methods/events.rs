@@ -323,7 +323,11 @@ fn shell_footer(text: &str) -> Option<(&str, i64)> {
 fn tool_result(name: &str, result: &str, error: bool) -> Value {
     // Recorded: `clarify` answers and a `delegate_task` dispatch are objects
     // (`subagent_delegate.jsonl:22`).
-    if name == "clarify" || (matches!(name, "delegate_task" | neo_core::fan_out::TOOL) && !error) {
+    let dispatch = matches!(
+        name,
+        "delegate_task" | neo_core::fan_out::TOOL | crate::workflow::TOOL
+    );
+    if name == "clarify" || (dispatch && !error) {
         if let Ok(v @ Value::Object(_)) = serde_json::from_str::<Value>(result) {
             return v;
         }

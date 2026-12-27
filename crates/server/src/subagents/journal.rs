@@ -52,6 +52,7 @@ impl SessionRepo for JournalRepo {
             "content": msg.content,
             "tool_calls_json": msg.tool_calls_json,
             "tool_call_id": msg.tool_call_id,
+            "interrupted": msg.interrupted,
         })
         .to_string();
         let row = self.inner.append(id, msg).await?;
@@ -110,4 +111,46 @@ pub(super) fn replayable(lines: &[String]) -> Vec<NewHistoryMessage> {
     }
     out.extend(open.drain(..).map(|c| message("tool", LOST_CALL, Some(&c))));
     out
+}
+
+/// The calls with an effect (not read-only) of a stored history.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Effects {
+    /// Made at all.
+    pub any: bool,
+    /// Made, and nothing says how it ended.
+    pub lost: bool,
+}
+
+pub(super) fn effects(lines: &[String]) -> Effects {
+    let mut found = Effects::default();
+    // The calls with an effect of the last reply that still wait for their result.
+    let mut open: Vec<String> = Vec::new();
+    for v in lines
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+    {
+        let id = v["tool_call_id"].as_str();
+        if v["role"] == "tool" {
+            let waited = open.len();
+            open.retain(|c| Some(c.as_str()) != id);
+            // A result written by the cut itself says nothing of what the call did.
+            found.lost |= v["interrupted"] == true && open.len() < waited;
+            continue;
+        }
+        found.lost |= !open.is_empty();
+        open.clear();
+        let calls = v["tool_calls_json"]
+            .as_str()
+            .and_then(|c| serde_json::from_str::<Value>(c).ok());
+        for call in calls.iter().filter_map(Value::as_array).flatten() {
+            let name = call["function"]["name"].as_str().unwrap_or("");
+            if !neo_core::journal::replay_safe(name) {
+                found.any = true;
+                open.extend(call["id"].as_str().map(str::to_owned));
+            }
+        }
+    }
+    found.lost |= !open.is_empty();
+    found
 }

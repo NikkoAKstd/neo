@@ -16,8 +16,6 @@ use super::agents::AgentDef;
 use super::{Group, SubagentRegistry, SubagentStatus, TaskSpec};
 
 pub const TOOL_NAME: &str = "explore";
-/// Tours d'outils d'une exploration : assez pour chercher puis lire, pas pour tout parcourir.
-const MAX_ROUNDS: usize = 25;
 const ROLE: &str = "You answer ONE question about the files of this project for another agent, which will \
 act on your answer without opening what you opened. You only read. Search first; on a long file, ask \
 read_file for its outline, then for the symbol or the lines you need.\n\
@@ -26,13 +24,13 @@ lines of code that matter, quoted exactly. Say what you looked for and did not f
 sure of. No account of your steps, no whole files. 400 words at most.";
 
 /// L'agent `explore`, quand aucun fichier ne le définit.
-pub(super) fn built_in(name: &str) -> Option<AgentDef> {
+pub(super) fn built_in(name: &str, rounds: usize) -> Option<AgentDef> {
     (name == TOOL_NAME).then(|| AgentDef {
         name: TOOL_NAME.into(),
         description: "Answers a question about the files, read only".into(),
         toolsets: Some(vec!["read".into()]),
         model: None,
-        max_rounds: Some(MAX_ROUNDS),
+        max_rounds: Some(rounds),
         prompt: ROLE.into(),
         path: PathBuf::new(),
     })
@@ -123,6 +121,9 @@ impl Tool for ExploreTool {
             first_index: 0,
             task_count: 1,
             fan_out: None,
+            max_rounds: None,
+            timeout: None,
+            budget: None,
         };
         let launched = self
             .registry

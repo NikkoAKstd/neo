@@ -155,6 +155,7 @@ pub fn forbidden_for_child(name: &str) -> bool {
         name,
         "delegate_task"
             | "fan_out"
+            | "workflow"
             | "explore"
             // Pushes and pull requests are for the conversation the person follows.
             | "code_remote"
@@ -258,6 +259,7 @@ pub(crate) fn forbidden_nested(name: &str) -> bool {
         name,
         "delegate_task"
             | "fan_out"
+            | "workflow"
             | "explore"
             | "clarify"
             | "execute_code"

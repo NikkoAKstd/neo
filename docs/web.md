@@ -1,4 +1,4 @@
-# Web interface (chat, projects, rooms and CLI mode in the browser)
+# Web interface (chat, projects and rooms in the browser)
 
 A Next.js interface (`web/`) to talk to the assistant from your browser while neo runs on a server. **`neo-server` serves it itself**: a single address (that of `tailscale serve`), a single origin for the page, the API and the WebSocket, nothing else to expose.
 
@@ -24,7 +24,6 @@ The modes are in a bar on the left, with **Dashboard** at the top, then three na
 | **Memory** | `/memory/` | An agent's `MEMORY.md`, `USER.md` and soul. |
 | **Files** | `/files/` | Host folders (`tools.roots`) and Git. |
 | **Settings** | `/settings/` | Models, appearance (including the **language**), skills, MCP, plugins, agents, configuration and keys, usage, system, **organization** ([enterprise mode](enterprise.md)). |
-| **CLI** | `/cli/` | The `neo` REPL ([its guide](cli.md)) replayed in the browser. |
 | **Help** | `/aide/` | How it fits together, on one page, and **What's new**: each novelty has a **Show me** button that opens the screen and points at the element. |
 
 **Agent = profile.** The interface speaks of "agents"; on the server, the API, `config.yaml` and the RPCs keep the word `profile`. Each agent has a **pixel-art character**, drawn from its name, that you can change in Settings → Agents.
@@ -93,7 +92,7 @@ The bar's animation is chosen in Settings › Appearance › *Effort animation* 
 
 Just under the effort, the *Matrix mode* switch lets the agent **break the work down**: it first looks for the list of items (files, pages, questions), starts one sub-agent per item, has the findings checked by others, and only brings the synthesis back into the conversation. Useful when the same step applies to many items (audit, migrate, compare, review); for a small task, the agent works alone as usual.
 
-For a single message, write "Matrix mode" in it ("review all the tests in Matrix mode"); `/matrix [on|off]` does the same as the switch. It needs the tools (`tools.enabled`). Each agent is billed like a conversation: `routing.delegation` gives them a cheaper model, and a card asks for your approval beyond 25 agents ([settings](config.md#delegation--sub-agents)).
+For a single message, write "Matrix mode" in it ("review all the tests in Matrix mode"); `/matrix [on|off]` does the same as the switch. It needs the tools (`tools.enabled`). Each agent is billed like a conversation: `routing.delegation` gives them a cheaper model, and a card asks for your approval beyond 25 agents. An agent that works longer than 10 minutes is stopped: raise **Longest a sub-agent may run** (Settings › Configuration › Tools and execution, `delegation.child_timeout_s`, 4 hours at most, then restart) ([settings](config.md#delegation--sub-agents)).
 
 ![Chat: Matrix mode, under the effort](assets/screenshots/web/chat-matrix.png)
 
@@ -564,7 +563,7 @@ All the settings of `config.yaml`, in thirteen themes (administrators only). Eac
 
 - A setting is validated by the server before being written, one at a time, and can return to its default.
 - A setting written but not applied yet carries a "restart pending" badge, and a banner offers to restart.
-- Each theme first shows its common settings; the rest is behind **Advanced**.
+- Each theme first shows its common settings; the rest is behind **Advanced**. The **Models** tab (ranking, model sheets, routing, voice, fallback) and the **System** tab (automations, import, toolsets, server and maintenance) do the same with whole cards.
 - API keys and secrets go in the encrypted vault and are never read back.
 
 ![Settings: configuration editor](assets/screenshots/web/settings-config.png)
@@ -577,7 +576,7 @@ All the settings of `config.yaml`, in thirteen themes (administrators only). Eac
 
 ### Skills
 
-Install a skill, propose the curator's changes (approve, refuse, restore, with the diff), update those of the hub, scan one before installing it: [Skills, memory and MCP servers](skills.md). The **custom commands** are in the same tab: a repeated instruction becomes `/name` ([format](cli.md#custom-commands)); everyone can call them, administrators write them.
+Install a skill, propose the curator's changes (approve, refuse, restore, with the diff), update those of the hub, scan one before installing it: [Skills, memory and MCP servers](skills.md). A skill the agent wrote and that is [held for review](skills.md#the-life-of-an-agents-skill) has a badge there. The **custom commands** are in the same tab: a repeated instruction becomes `/name` ([format](cli.md#custom-commands)); everyone can call them, administrators write them.
 
 ![Settings: the curator's proposals and the hub's updates](assets/screenshots/web/settings-skills-proposals.png)
 
@@ -710,14 +709,6 @@ Settings › Appearance › *Notifications on this phone*. A notification arrive
 - **Path**: the server posts to the browser's push service (Apple, Google, Mozilla, Microsoft), with the message **encrypted end to end**: only the phone reads the title and the text. The server must be able to reach these hosts in https.
 - **Scope**: all the server's conversations notify all the subscribed devices (32 at most). In [enterprise mode](enterprise.md#separate-conversations), each person is only notified of their own. A cron or Kanban run only notifies if it fails.
 - **Storage**: `<data_dir>/plugin-data/web-push/`. Deleting `vapid.pk8` unsubscribes all the phones. `NEO_WEBPUSH_SUBJECT` (https or mailto) replaces the default contact.
-
-## CLI mode in the browser
-
-![CLI mode in the browser](assets/screenshots/web/cli.png)
-
-It is **not a shell**: no terminal is opened on the server and the native CLI is not started. It speaks the same protocol as the Chat and reproduces the REPL's commands: `/new`, `/sessions [n]`, `/resume <n|id|beginning>`, `/history [n]`, `/title <text>`, `/model [name]`, `/yolo`, `/usage`, `/skills`, `/clear`, `/quit`. An approval is answered at the prompt: `o`, `s`, `a` (only what the card offers), anything else refuses.
-
-Differences with the native CLI: no `neo setup`, arrow menus, options (`-q`, `-m`, `--cwd`…) or subcommands; the input history only lasts as long as the tab, and sessions go through the server and its limits.
 
 ## Installation and access
 

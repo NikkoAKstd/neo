@@ -78,6 +78,20 @@ pub trait SkillManageHost: Send + Sync {
     fn is_locked(&self, _name: &str) -> bool {
         false
     }
+    /// Why the agent may neither read nor change this skill (a person revoked it), if so.
+    fn refusal(&self, _name: &str) -> Option<String> {
+        None
+    }
+    /// Called before the new files of an agent skill are written: records this version in the
+    /// trust lifecycle. Returns why it is held for a person, if it is.
+    async fn propose(
+        &self,
+        _session_id: &str,
+        _name: &str,
+        _files: &Files,
+    ) -> Result<Option<String>, String> {
+        Ok(None)
+    }
 }
 
 pub struct SkillManageTool {
@@ -290,6 +304,9 @@ impl SkillManageTool {
         let meta = catalog
             .get(name)
             .ok_or_else(|| format!("Skill '{name}' not found."))?;
+        if let Some(why) = self.host.refusal(name) {
+            return Err(why);
+        }
         if action != "view" && self.host.is_locked(name) {
             return Err(format!(
                 "Skill '{name}' is locked by a person (skills.locked): it can be read, not changed."
@@ -608,6 +625,16 @@ impl Tool for SkillManageTool {
         }
         let name = plan.name.clone();
         let rel = plan.rel.clone();
+        // Recorded before the write, so that a held version is never served.
+        let held = match &plan.after {
+            Some(files) if plan.meta_category_is_agent => {
+                match self.host.propose(&ctx.session_id, &name, files).await {
+                    Ok(held) => held,
+                    Err(e) => return Ok(fail(format!("nothing was written: {e}"))),
+                }
+            }
+            _ => None,
+        };
         let result = {
             let root = root.clone();
             let after = plan.after.clone();
@@ -628,7 +655,11 @@ impl Tool for SkillManageTool {
         };
         let backup_id = match result {
             Ok(b) => b,
-            Err(e) => return Ok(fail(format!("nothing was written: {e}"))),
+            Err(e) => {
+                // Brings the lifecycle record back in line with what is on disk.
+                self.host.after_change(ManageEvent::Written { name }).await;
+                return Ok(fail(format!("nothing was written: {e}")));
+            }
         };
         let event = if plan.after.is_some() {
             ManageEvent::Written { name: name.clone() }
@@ -639,10 +670,17 @@ impl Tool for SkillManageTool {
             }
         };
         self.host.after_change(event).await;
+        let message = match held {
+            Some(why) => format!(
+                "Saved, but this version is HELD for a person to review ({why}). No session sees it \
+                 until they accept it. The previous version was backed up."
+            ),
+            None => "Done. The previous version was backed up; new sessions see the change.".into(),
+        };
         Ok(ToolOutput {
             content: json!({
                 "success": true, "name": name, "action": plan.action, "backup": backup_id,
-                "message": "Done. The previous version was backed up; new sessions see the change."
+                "message": message
             })
             .to_string(),
             truncated: false,

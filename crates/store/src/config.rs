@@ -721,6 +721,11 @@ pub struct FallbackConfig {
     pub cooldown_secs: u64,
     /// Bascules au plus par appel (0..=4 ; 0 : jamais de bascule).
     pub max_switches: usize,
+    /// Nouveaux essais d'un tour quand le provider répond « trop de requêtes » (429), 0..=10 (défaut 2).
+    pub rate_limit_retries: u32,
+    /// Attente la plus longue acceptée avant un de ces essais, en secondes, 1..=600 (défaut 30) : un
+    /// `Retry-After` plus long arrête le tour avec l'erreur.
+    pub rate_limit_max_wait_secs: u32,
 }
 
 impl Default for FallbackConfig {
@@ -732,6 +737,8 @@ impl Default for FallbackConfig {
                 .collect(),
             cooldown_secs: neo_core::llm::DEFAULT_COOLDOWN.as_secs(),
             max_switches: MAX_FALLBACKS,
+            rate_limit_retries: neo_core::RATE_LIMIT_RETRIES,
+            rate_limit_max_wait_secs: neo_core::RATE_LIMIT_MAX_WAIT_S,
         }
     }
 }
@@ -765,6 +772,16 @@ impl FallbackConfig {
         if self.cooldown_secs > neo_core::llm::MAX_COOLDOWN.as_secs() {
             return Err(ConfigError::Invalid(
                 "fallback.cooldown_secs must be in 0..=600".into(),
+            ));
+        }
+        if self.rate_limit_retries > 10 {
+            return Err(ConfigError::Invalid(
+                "fallback.rate_limit_retries must be in 0..=10".into(),
+            ));
+        }
+        if !(1..=600).contains(&self.rate_limit_max_wait_secs) {
+            return Err(ConfigError::Invalid(
+                "fallback.rate_limit_max_wait_secs must be in 1..=600".into(),
             ));
         }
         if self.max_switches > MAX_FALLBACKS {
@@ -1557,6 +1574,14 @@ pub struct TelemetrySettings {
     pub service_name: String,
     /// Délai d'un envoi, en secondes (1..=60).
     pub timeout_s: u32,
+    /// Garder les traces des tours dans la base locale (`trace.list`, `neo sessions trace`).
+    pub traces: bool,
+    /// Part des tours tracés, en pour cent (0..=100).
+    pub sample_percent: u32,
+    /// Âge, en jours, au-delà duquel les traces locales sont supprimées (1..=365).
+    pub retention_days: u32,
+    /// Spans d'une trace au plus (10..=10000) ; au-delà ils ne sont pas enregistrés.
+    pub max_spans_per_trace: u32,
 }
 
 impl Default for TelemetrySettings {
@@ -1566,6 +1591,10 @@ impl Default for TelemetrySettings {
             headers: BTreeMap::new(),
             service_name: "neo".to_owned(),
             timeout_s: 5,
+            traces: true,
+            sample_percent: 100,
+            retention_days: 7,
+            max_spans_per_trace: 1000,
         }
     }
 }
@@ -1573,6 +1602,15 @@ impl Default for TelemetrySettings {
 impl TelemetrySettings {
     fn validate(&self) -> Result<(), ConfigError> {
         let bad = |m: &str| Err(ConfigError::Invalid(format!("telemetry: {m}")));
+        if self.sample_percent > 100 {
+            return bad("sample_percent must be between 0 and 100");
+        }
+        if !(1..=365).contains(&self.retention_days) {
+            return bad("retention_days must be between 1 and 365");
+        }
+        if !(10..=10_000).contains(&self.max_spans_per_trace) {
+            return bad("max_spans_per_trace must be between 10 and 10000");
+        }
         if let Some(u) = &self.otlp_endpoint {
             let loopback = |rest: &str| {
                 let host = rest.split(['/', ':']).next().unwrap_or("");
@@ -1641,6 +1679,9 @@ pub const SHELL_TIMEOUT_RANGE: std::ops::RangeInclusive<u64> = 1..=300;
 /// Default of `tools.max_rounds` (a sub-agent follows `delegation.max_rounds`).
 pub const DEFAULT_MAX_ROUNDS: usize = 50;
 pub const MAX_ROUNDS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
+/// Default and bounds of `tools.max_concurrent_turns`: turns running at once, process-wide.
+pub const DEFAULT_MAX_CONCURRENT_TURNS: usize = 2;
+pub const MAX_CONCURRENT_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=8;
 /// Default and bounds of `tools.max_turn_s`: the longest a turn may run, in seconds.
 pub const DEFAULT_MAX_TURN_S: u64 = 1800;
 pub const MAX_TURN_S_RANGE: std::ops::RangeInclusive<u64> = 60..=14_400;
@@ -1744,6 +1785,19 @@ impl Default for FilesSettings {
     }
 }
 
+/// Outil `code_intel` (index syntaxique, et serveur de langage en local). La clé `tools` est au plancher de
+/// l'outil `config` : l'agent ne peut pas l'activer lui-même.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CodeIntelSettings {
+    pub enabled: bool,
+    /// Dans l'éditeur (outils sur la machine), demander d'abord à rust-analyzer. Il peut exécuter du code du dépôt
+    /// (toolchain, configuration de cargo) : à n'activer que sur des dépôts de confiance.
+    pub language_server: bool,
+    /// Lancer ce serveur avec vos droits. Par défaut il est confiné (Linux) : dossier en lecture seule, sans réseau.
+    pub language_server_unsandboxed: bool,
+}
+
 /// Instantanés avant écriture et outil `checkpoint`. Désactivés par défaut.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1803,6 +1857,9 @@ pub struct ToolsSettings {
     /// Tool rounds (model replies whose calls are executed) per turn, 1..=200. Default 50. A sub-agent
     /// follows `delegation.max_rounds`.
     pub max_rounds: usize,
+    /// Turns running at once on the whole server, 1..=8 (default 2): the chat, the Kanban, the scheduled
+    /// jobs and the rooms share these slots, a person's message first.
+    pub max_concurrent_turns: usize,
     /// Longest a turn may run before it is cancelled with "turn exceeded the maximum duration",
     /// seconds (60..=14400). Default 1800 (30 min). Time waiting for an approval counts.
     pub max_turn_s: u64,
@@ -1858,6 +1915,8 @@ pub struct ToolsSettings {
     pub files: FilesSettings,
     /// Instantanés avant écriture et outil `checkpoint`. Désactivé par défaut.
     pub checkpoints: CheckpointSettings,
+    /// Définitions, usages et erreurs de syntaxe du code (outil `code_intel`). Désactivé par défaut.
+    pub code_intel: CodeIntelSettings,
 }
 
 impl Default for ToolsSettings {
@@ -1871,6 +1930,7 @@ impl Default for ToolsSettings {
             root_profiles: Vec::new(),
             approval_timeout_s: 300,
             max_rounds: DEFAULT_MAX_ROUNDS,
+            max_concurrent_turns: DEFAULT_MAX_CONCURRENT_TURNS,
             max_turn_s: DEFAULT_MAX_TURN_S,
             shell: ShellToolSettings::default(),
             allow: ToolsAllow::default(),
@@ -1886,6 +1946,7 @@ impl Default for ToolsSettings {
             process: ProcessSettings::default(),
             files: FilesSettings::default(),
             checkpoints: CheckpointSettings::default(),
+            code_intel: CodeIntelSettings::default(),
         }
     }
 }
@@ -2070,6 +2131,9 @@ impl ToolsSettings {
         }
         if !MAX_ROUNDS_RANGE.contains(&self.max_rounds) {
             return bad("tools.max_rounds must be in 1..=200".into());
+        }
+        if !MAX_CONCURRENT_TURNS_RANGE.contains(&self.max_concurrent_turns) {
+            return bad("tools.max_concurrent_turns must be in 1..=8".into());
         }
         if !MAX_TURN_S_RANGE.contains(&self.max_turn_s) {
             return bad("tools.max_turn_s must be in 60..=14400".into());
@@ -2388,6 +2452,14 @@ pub const MAX_CHILDREN_RANGE: std::ops::RangeInclusive<usize> = 1..=5;
 /// Allowed values of `delegation.max_rounds`, and its default.
 pub const CHILD_ROUNDS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
 pub const DEFAULT_CHILD_ROUNDS: usize = 50;
+/// Allowed values of `delegation.child_timeout_s`, and its default: the longest one child may run, in seconds.
+pub const CHILD_TIMEOUT_S_RANGE: std::ops::RangeInclusive<u64> = 60..=14_400;
+pub const DEFAULT_CHILD_TIMEOUT_S: u64 = 600;
+/// Default and bounds of `delegation.llm_concurrency`.
+pub const DEFAULT_CHILD_LLM_CONCURRENCY: usize = 2;
+pub const CHILD_LLM_CONCURRENCY_RANGE: std::ops::RangeInclusive<usize> = 1..=16;
+/// Default of `delegation.explore_rounds`.
+pub const DEFAULT_EXPLORE_ROUNDS: usize = 25;
 
 /// Sub-agent settings. Only the config file changes them: `config.set`
 /// never does.
@@ -2399,6 +2471,15 @@ pub struct DelegationSettings {
     pub max_children: usize,
     /// Tool rounds one child may run in its turn, 1..=200 (default 50).
     pub max_rounds: usize,
+    /// How long one child may run before it is stopped, in seconds, 60..=14400 (default 600): the
+    /// children of `delegate_task`, `explore` and of a fan-out. At the floor of the `config` tool.
+    pub child_timeout_s: u64,
+    /// Model calls the sub-agents of the whole server make at once, 1..=16 (default 2). A fan-out has its
+    /// own limit (`fan_out.concurrency`). At the floor of the `config` tool.
+    pub llm_concurrency: usize,
+    /// Tool rounds of one `explore`, 1..=200 (default 25), never above `max_rounds`. At the floor of the
+    /// `config` tool.
+    pub explore_rounds: usize,
     /// A `delegate_task` task may ask for its own git worktree (`worktree: true`): a branch
     /// `neo/<id>` and a folder `.neo-worktrees/<id>` in the repository the session works in,
     /// created by the tool daemon (no network, no push), with an approval card for the call. A clean
@@ -2412,6 +2493,8 @@ pub struct DelegationSettings {
     pub fallback: bool,
     /// The fan-out: many sub-agents at once, from the `fan_out` tool.
     pub fan_out: FanOutSettings,
+    /// Graphs of dependent tasks, from the `workflow` tool.
+    pub workflow: WorkflowSettings,
 }
 
 impl Default for DelegationSettings {
@@ -2419,9 +2502,13 @@ impl Default for DelegationSettings {
         Self {
             max_children: 3,
             max_rounds: DEFAULT_CHILD_ROUNDS,
+            child_timeout_s: DEFAULT_CHILD_TIMEOUT_S,
+            llm_concurrency: DEFAULT_CHILD_LLM_CONCURRENCY,
+            explore_rounds: DEFAULT_EXPLORE_ROUNDS,
             worktrees: false,
             fallback: false,
             fan_out: FanOutSettings::default(),
+            workflow: WorkflowSettings::default(),
         }
     }
 }
@@ -2438,13 +2525,118 @@ impl DelegationSettings {
                 "delegation.max_rounds must be in 1..=200".into(),
             ));
         }
-        self.fan_out.validate()
+        if !CHILD_TIMEOUT_S_RANGE.contains(&self.child_timeout_s) {
+            return Err(ConfigError::Invalid(
+                "delegation.child_timeout_s must be in 60..=14400".into(),
+            ));
+        }
+        if !CHILD_LLM_CONCURRENCY_RANGE.contains(&self.llm_concurrency) {
+            return Err(ConfigError::Invalid(
+                "delegation.llm_concurrency must be in 1..=16".into(),
+            ));
+        }
+        if !CHILD_ROUNDS_RANGE.contains(&self.explore_rounds) {
+            return Err(ConfigError::Invalid(
+                "delegation.explore_rounds must be in 1..=200".into(),
+            ));
+        }
+        self.fan_out.validate()?;
+        self.workflow.validate()
     }
 }
 
 /// Allowed values of `delegation.fan_out.concurrency` and `.max_agents` (and `.confirm_above`, from 0).
 pub const FAN_OUT_CONCURRENCY_RANGE: std::ops::RangeInclusive<usize> = 1..=16;
 pub const FAN_OUT_AGENTS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
+
+/// The limits of the `workflow` tool: a graph of tasks, each a sub-agent, checked before the ones
+/// that wait for it start. A call may ask for narrower limits, never wider ones.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WorkflowSettings {
+    /// `false` (the default): no tool.
+    pub enabled: bool,
+    /// Tasks of one graph, 1..=50.
+    pub max_tasks: usize,
+    /// Tasks of its longest chain, 1..=20.
+    pub max_depth: usize,
+    /// Tasks that may wait for the same one, 1..=20.
+    pub max_fan_out: usize,
+    /// Tasks at work at the same time, 1..=8.
+    pub concurrency: usize,
+    /// New attempts a task may ask for, 0..=5.
+    pub max_retries: u32,
+    /// Tokens of all the agents of one run, 1000..=100000000.
+    pub max_tokens: u64,
+    /// Whole dollars of one run; 0: no limit of its own (the budgets of the server still apply).
+    pub max_cost_usd: u32,
+    /// Seconds one run may work, 10..=86400.
+    pub max_seconds: u64,
+    /// At the start of the server, resume the runs the previous one was cut in, when no task that was
+    /// at work had a call with an effect left without its result. `false`: someone asks.
+    pub auto_resume: bool,
+}
+
+impl Default for WorkflowSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            max_tasks: 20,
+            max_depth: 8,
+            max_fan_out: 8,
+            concurrency: 3,
+            max_retries: 2,
+            max_tokens: 2_000_000,
+            max_cost_usd: 0,
+            max_seconds: 3600,
+            auto_resume: false,
+        }
+    }
+}
+
+impl WorkflowSettings {
+    fn validate(&self) -> Result<(), ConfigError> {
+        for (ok, why) in [
+            (
+                (1..=50).contains(&self.max_tasks),
+                "delegation.workflow.max_tasks must be in 1..=50",
+            ),
+            (
+                (1..=20).contains(&self.max_depth),
+                "delegation.workflow.max_depth must be in 1..=20",
+            ),
+            (
+                (1..=20).contains(&self.max_fan_out),
+                "delegation.workflow.max_fan_out must be in 1..=20",
+            ),
+            (
+                (1..=8).contains(&self.concurrency),
+                "delegation.workflow.concurrency must be in 1..=8",
+            ),
+            (
+                self.max_retries <= 5,
+                "delegation.workflow.max_retries must be in 0..=5",
+            ),
+            (
+                (1000..=100_000_000).contains(&self.max_tokens),
+                "delegation.workflow.max_tokens must be in 1000..=100000000",
+            ),
+            (
+                self.max_cost_usd <= 10_000,
+                "delegation.workflow.max_cost_usd must be in 0..=10000",
+            ),
+            (
+                (10..=86_400).contains(&self.max_seconds),
+                "delegation.workflow.max_seconds must be in 10..=86400",
+            ),
+        ] {
+            if !ok {
+                return Err(ConfigError::Invalid(why.into()));
+            }
+        }
+        Ok(())
+    }
+}
 
 /// The fan-out: one `fan_out` call spreads work over many sub-agents, at most `concurrency` at once. It
 /// only exists for a session whose user turned it on. All of it at the floor of the `config` tool (cost).
@@ -2838,6 +3030,12 @@ pub struct SkillsSettings {
     /// comme avant) ou `profile` (seulement le profil de la session qui l'a créé ; les autres l'ont
     /// éteint jusqu'à ce qu'une personne l'active). Au plancher de l'outil `config`.
     pub agent_created_scope: String,
+    /// A version of an agent skill becomes active only once its fixtures
+    /// (`<data>/skill-evals/<name>.yaml`) have passed. Default `false`.
+    pub require_evaluation: bool,
+    /// A model (the `skills` slot, no tool) reads each version the patterns find nothing in, and
+    /// can hold it for a person. One call per version. Default `false`.
+    pub model_review: bool,
     /// Relecture en arrière-plan : tous les N tours d'outils d'une conversation, un second appel
     /// du modèle relit la conversation et décide s'il faut créer ou affiner un skill (0..=200,
     /// défaut 10 ; 0 = jamais). Sans effet si `agent_create` est faux.
@@ -2866,6 +3064,8 @@ impl Default for SkillsSettings {
             agent_create_approval: false,
             agent_created_enabled: true,
             agent_created_scope: "all".into(),
+            require_evaluation: false,
+            model_review: false,
             creation_nudge_interval: 6,
             template_vars: true,
             bundled: Default::default(),

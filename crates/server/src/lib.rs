@@ -50,8 +50,10 @@ pub mod roles;
 pub mod room_triggers;
 pub mod roots;
 pub mod routes_auth;
+pub mod runs;
 pub mod runtime;
 pub mod secrets;
+pub mod skill_lifecycle;
 pub mod skill_review;
 pub mod skills_hub;
 pub mod stats;
@@ -60,11 +62,13 @@ pub mod studio;
 pub mod subagents;
 pub mod system_prompt;
 pub mod telemetry;
+pub mod tracing;
 pub mod updater;
 pub mod uploads;
 pub mod voices;
 pub mod web;
 pub mod webhooks;
+pub mod workflow;
 pub mod ws;
 
 pub use app::{

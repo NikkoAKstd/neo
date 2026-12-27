@@ -117,6 +117,22 @@ export const deleteCommand = (name: string) => apiJson(`/api/commands/${encodeUR
 // ---- Skills
 export type Skill = { name: string; description: string; category?: string | null; enabled: boolean; usage?: unknown; provenance?: string | null };
 export type HubHit = { identifier?: string; name?: string; description?: string; source?: string; trust_level?: string };
+export type SkillCheck = { id: string; blocking: boolean; file: string; line: number; message: string };
+/** La version courante d'un skill écrit par l'agent. */
+export type SkillRecord = { name: string; state: string; version: number; hash: string; creator: string; model: string | null; checks: SkillCheck[]; updated_at: number };
+export type SkillEvent = {
+  version: number;
+  hash: string;
+  from: string | null;
+  to: string;
+  actor: string;
+  reason: string;
+  at: number;
+  details?: { evaluation?: { passed: boolean; results?: { cases?: Array<{ case: string; passed: boolean; failures: string[] }> } } };
+};
+export const skillLifecycle = () => apiJson<SkillRecord[]>("/api/skills/lifecycle");
+export const skillLifecycleDetail = (name: string) => apiJson<{ record: SkillRecord; history: SkillEvent[]; fixtures: { cases?: number; error?: string } | null }>(`/api/skills/lifecycle/detail?${new URLSearchParams({ name })}`);
+export const skillLifecycleAction = (action: "decide" | "evaluate" | "rollback", input: { name: string; hash: string; to?: string }) => apiJson<SkillRecord>(`/api/skills/lifecycle/${action}`, { method: "POST", ...body(input) });
 export const listSkills = () => apiJson<Skill[]>("/api/skills");
 export const toggleSkill = (name: string, enabled: boolean) => apiJson("/api/skills/toggle", { method: "PUT", ...body({ name, enabled }) });
 export const skillContent = async (name: string) => (await apiJson<{ content: string }>(`/api/skills/content?${new URLSearchParams({ name })}`)).content;

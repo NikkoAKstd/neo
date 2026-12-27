@@ -1,4 +1,4 @@
-# Interface web (chat, projets, salons et mode CLI dans le navigateur)
+# Interface web (chat, projets et salons dans le navigateur)
 
 Une interface Next.js (`web/`) pour parler à l'assistant depuis votre navigateur, alors que neo tourne sur un serveur. **Elle est servie par `neo-server` lui-même** : une seule adresse (celle de `tailscale serve`), une seule origine pour la page, l'API et le WebSocket, rien d'autre à exposer.
 
@@ -21,7 +21,6 @@ Les modes sont dans un bandeau à gauche : **Dashboard** en haut, puis trois gro
 | **Mémoire** | `/memory/` | `MEMORY.md`, `USER.md` et âme (soul) d'un agent. |
 | **Fichiers** | `/files/` | Dossiers de l'hôte (`tools.roots`) et Git. |
 | **Réglages** | `/settings/` | Onglets : modèles, apparence (dont la **langue** : français, anglais ou celle du navigateur), skills (commandes personnalisées, hub, curateur), MCP (ajout et suppression de serveurs par un administrateur), plugins (dont la marketplace, voir ci-dessous), agents, configuration et clés (noms seulement), usage, système, **organisation** (administrateurs : mode de déploiement, utilisateurs, journal d'audit, copies de la base ; voir [`enterprise.md`](enterprise.md)). |
-| **CLI** | `/cli/` | Un terminal : le REPL de `neo` (`docs/fr/cli.md`) rejoué dans le navigateur. |
 
 > **Langue.** L'interface existe en français et en anglais. Par défaut elle suit la langue du navigateur (français pour un navigateur en français, anglais sinon) ; Réglages › Apparence › Langue la fixe (mémorisée dans le navigateur, `neo.locale`). La page arrive **déjà dans la bonne langue** : `npm run build` (`web/scripts/build.mjs`) pré-rend l'interface deux fois, en français (`out/`) et en anglais (`out/_en/`, mêmes scripts), et le serveur sert la version anglaise d'après le cookie `neo.locale` (posé par le choix de langue) ou, à défaut, `Accept-Language` ; React n'a rien à refaire au chargement (`npm run build -- --fr-only` : le français seul, plus rapide). Côté code, un texte visible s'écrit en français dans `tr("…")` (`web/src/lib/i18n.ts`) et sa traduction va dans `web/src/lib/i18n.en.ts` ; un texte sans traduction reste en français. `node web/scripts/i18n-wrap.cjs --dry` signale les textes oubliés.
 
@@ -65,7 +64,7 @@ L'animation de la barre se choisit dans Réglages › Apparence › *Animation d
 
 ![Réglages : animation de l'effort](../assets/screenshots/web/settings-effort-animation.png)
 
-**Mode Matrix.** Juste sous l'effort, l'interrupteur *Mode Matrix* laisse l'agent **décomposer le travail** : il cherche d'abord la liste des éléments (fichiers, pages, questions), lance un sous-agent par élément, fait vérifier les trouvailles par d'autres, et ne ramène dans la conversation que la synthèse. Utile quand la même étape vaut pour beaucoup d'éléments (auditer, migrer, comparer, relire) ; pour une petite tâche, l'agent travaille seul comme d'habitude. Un signe vert sur la pastille du modèle rappelle que le mode est actif. Pour un seul message, écrivez « mode Matrix » dedans (« relis tous les tests en mode Matrix ») ; `/matrix [on|off]` fait la même chose que l'interrupteur. Il faut les outils (`tools.enabled`). Chaque agent est facturé comme une conversation : `routing.delegation` leur donne un modèle moins cher, et une carte demande votre accord au-delà de 25 agents (réglable, voir [config.md](config.md)).
+**Mode Matrix.** Juste sous l'effort, l'interrupteur *Mode Matrix* laisse l'agent **décomposer le travail** : il cherche d'abord la liste des éléments (fichiers, pages, questions), lance un sous-agent par élément, fait vérifier les trouvailles par d'autres, et ne ramène dans la conversation que la synthèse. Utile quand la même étape vaut pour beaucoup d'éléments (auditer, migrer, comparer, relire) ; pour une petite tâche, l'agent travaille seul comme d'habitude. Un signe vert sur la pastille du modèle rappelle que le mode est actif. Pour un seul message, écrivez « mode Matrix » dedans (« relis tous les tests en mode Matrix ») ; `/matrix [on|off]` fait la même chose que l'interrupteur. Il faut les outils (`tools.enabled`). Chaque agent est facturé comme une conversation : `routing.delegation` leur donne un modèle moins cher, et une carte demande votre accord au-delà de 25 agents (réglable, voir [config.md](config.md)). Un agent qui travaille plus de 10 minutes est arrêté : augmentez **Durée maximale d'un sous-agent** (Réglages › Configuration › Outils et exécution, `delegation.child_timeout_s`, 4 heures au plus, puis redémarrage).
 
 ![Chat : le mode Matrix, sous l'effort](../assets/screenshots/web/chat-matrix.png)
 
@@ -295,7 +294,7 @@ La page d'un projet a une zone **Documents** : glissez-y des PDF ou des notes, l
 
 ![Réglages : une commande personnalisée](../assets/screenshots/web/settings-commands.png)
 
-**Skills (Réglages → Skills).** Propositions du curateur (approuver, refuser, restaurer, avec le diff), mises à jour du hub (chercher, tout mettre à jour), analyse de sécurité d'un skill du hub et sources du hub. **Fichiers → Git** : changement de branche, diff depuis la branche de base, annulation d'un fichier et liste des worktrees liés. **Réglages → Modèles** : « Recharger config.yaml ».
+**Skills (Réglages → Skills).** Propositions du curateur (approuver, refuser, restaurer, avec le diff), mises à jour du hub (chercher, tout mettre à jour), analyse de sécurité d'un skill du hub et sources du hub. Un skill de l'agent [retenu pour revue](skills.md#la-vie-dun-skill-de-lagent) y porte une étiquette. **Fichiers → Git** : changement de branche, diff depuis la branche de base, annulation d'un fichier et liste des worktrees liés. **Réglages → Modèles** : « Recharger config.yaml ».
 
 ![Réglages : propositions du curateur et mises à jour du hub](../assets/screenshots/web/settings-skills-proposals.png)
 
@@ -315,7 +314,7 @@ La page d'un projet a une zone **Documents** : glissez-y des PDF ou des notes, l
 
 Une tâche peut aussi partir à l'appel d'une adresse (GitHub, une alerte, un formulaire) : [webhooks entrants](webhooks.md).
 
-**Mémoire, réglages et mode CLI.**
+**Mémoire et réglages.**
 
 ![Mémoire : MEMORY.md, USER.md, âme d'un agent, et la consolidation proposée par la revue périodique](../assets/screenshots/web/memory.png)
 
@@ -405,7 +404,7 @@ Les clés d'API et secrets (Réglages → Configuration, au-dessus de l'éditeur
 
 ![Réglages : éditeur de configuration](../assets/screenshots/web/settings-config.png)
 
-Chaque thème montre d'abord ses **réglages courants** ; le reste est derrière le bouton **Avancé (n)**. Un réglage personnalisé ou en attente de redémarrage reste toujours visible, et une recherche ou un filtre (« Personnalisés », « Immédiats »…) montre tout, sans bouton. La liste des réglages courants est `STANDARD` dans `web/src/lib/configMeta.ts` : un réglage qui n'y figure pas (ou qui n'a pas de fiche) est avancé. Les écrans dédiés (identité, budgets, audit, MCP, skills, plugins, système), le formulaire du routage automatique et le routage par usage suivent la même règle.
+Chaque thème montre d'abord ses **réglages courants** ; le reste est derrière le bouton **Avancé (n)**. Les onglets **Modèles** (classement, fiches des modèles, routage, voix, secours) et **Système** (automatisations, reprise d'un agent, jeux d'outils, serveur et maintenance) font de même avec des cartes entières. Un réglage personnalisé ou en attente de redémarrage reste toujours visible, et une recherche ou un filtre (« Personnalisés », « Immédiats »…) montre tout, sans bouton. La liste des réglages courants est `STANDARD` dans `web/src/lib/configMeta.ts` : un réglage qui n'y figure pas (ou qui n'a pas de fiche) est avancé. Les écrans dédiés (identité, budgets, audit, MCP, skills, plugins, système), le formulaire du routage automatique et le routage par usage suivent la même règle.
 
 ![Réglages : réglage en attente de redémarrage](../assets/screenshots/web/settings-config-pending.png)
 
@@ -654,19 +653,9 @@ Plusieurs clés d'API par fournisseur : `api_key_envs` (voir `docs/fr/config.md`
 
 Dans le widget **Journal**, un événement en échec propose **Demander à l'agent** : une nouvelle conversation s'ouvre avec un brouillon qui cite l'événement (rien n'est envoyé avant validation) ; les tâches planifiées y sont nommées par leur nom. Les lignes portent aussi leurs **actions** : **Relancer** une tâche planifiée en échec, **Ouvrir** la conversation d'un tour en échec, **Voir le tableau** pour le Kanban, **Ouvrir le lien** d'une ligne libre. Une **ligne libre** s'ajoute depuis un script : `neo feed post "Déploiement fini" --status ok --link https://…` ou `POST /api/feed {"title","status"?,"link"?}` (événement `custom`, lien http(s) seulement, texte traité comme une donnée).
 
-![Mode CLI dans le navigateur](../assets/screenshots/web/cli.png)
-
 **Téléphone.**
 
 <img src="../assets/screenshots/web/chat-mobile.png" alt="Chat sur téléphone" width="320">
-
-Le mode CLI **n'est pas un shell** : aucun terminal n'est ouvert sur le VPS et la CLI native n'est pas lancée. Il parle le même protocole que la Chat (WebSocket JSON-RPC) et reproduit les commandes du REPL. Rien n'y passe que l'assistant ne ferait déjà par l'app : les outils restent dans leur démon isolé, derrière leurs cartes d'approbation.
-
-L'habillage reprend celui de la CLI native (`crates/cli/src/ui.rs`) : enseigne en pixels, du vert clair au vert profond, ligne d'état `◆ modèle · session`, invite `❯` verte, outils `◇ nom args` puis `✓`/`✗ nom (durée)`, carte d'approbation à rail ambre avec la commande entière, session courante marquée `◆` dans `/sessions`. Les repères du dégradé sont dans `web/src/lib/theme.ts` : si la CLI change de palette, y reporter les valeurs.
-
-Commandes (`/help` les liste) : `/new`, `/sessions [n]`, `/resume <n|id|début>`, `/history [n]`, `/title <texte>`, `/model [nom]`, `/yolo`, `/usage`, `/skills`, `/clear` (Ctrl-L), `/quit` (retour à la WebApp). `/nom-de-skill [instruction]` part comme message et le serveur développe le skill. Ctrl-C interrompt le tour (à l'invite : efface la ligne), ↑/↓ rappellent l'historique, Tab complète une commande. Une approbation s'y répond à l'invite comme dans le terminal : `o`, `s`, `a` (seulement ce que la carte offre), tout le reste refuse ; une question `clarify` accepte un numéro de choix ou du texte libre. Un `/mot` inconnu n'est pas envoyé au modèle, et un message tapé pendant un tour reste à l'invite.
-
-Écarts avec la CLI native : pas d'assistant `neo setup` (fournisseur et clés se règlent sur l'hôte : `config.yaml`, `.env`, jamais depuis le navigateur), pas de menus à flèches, pas d'options (`-q`, `-m`, `--cwd`…), pas de sous-commandes (`plugins`, `config`…), l'historique de saisie ne dure que l'onglet, et les sessions passent par le serveur (limite de 2 tours simultanés, tours de 30 minutes au plus par défaut (`tools.max_turn_s`), comme pour l'app). La CLI native, elle, ne passe pas par le serveur.
 
 ## Installation
 
@@ -697,7 +686,7 @@ Modèle de menace : [`docs/fr/contributing/security/threat-model-web.md`](contri
 ```bash
 cd web
 npm ci
-npm test                    # vitest : état de la conversation, commandes du mode CLI
+npm test                    # vitest : état de la conversation
 npm run typecheck
 npm run build               # export statique dans web/out
 ```
@@ -804,11 +793,9 @@ mod:
 - Le hook retenu est stocké dans `plugins/mod-hooks.json` (pas dans `config.yaml`), lié à l'empreinte du plugin, avec le texte **du manifeste** (jamais celui d'une requête). Il n'est fusionné aux `hooks.*` qu'au **démarrage** du serveur, pour un plugin actif et inchangé, dans la limite d'événements de `hooks.*`. Il s'exécute dans le démon d'outils : `tools.enabled` est requis, comme pour tout hook.
 - « Retirer ce hook » l'enlève au prochain démarrage ; désactiver ou modifier le plugin l'écarte aussi.
 
-
 ## Limites
 
 - Les clés et `config.yaml` restent sur le serveur : l'interface n'affiche jamais une valeur secrète, seulement son nom.
-- Le mode CLI du navigateur n'ouvre pas de terminal sur le serveur (voir plus haut les écarts avec `neo`).
 - Les captures et les essais automatiques passent par un faux modèle, sur une machine locale.
 
 ## Téléphone (≤ 760 px)

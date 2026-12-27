@@ -165,13 +165,17 @@ lieu du bouton d'installation. `neo update` refuse aussi dans une image ou un sa
 | `check_interval_h` | `u32` | `168` | Heures entre deux vérifications (1..=720) |
 | `idle_min` | `u32` | `10` | Minutes d'inactivité avant l'installation (5..=1440) |
 
-### `telemetry` — Export OpenTelemetry
+### `telemetry` — Traces et export OpenTelemetry
 
-Sans `otlp_endpoint`, rien ne sort. Avec, chaque tour terminé part vers votre collecteur (OTLP/HTTP JSON, `POST <otlp_endpoint>/v1/traces`) : un span `neo.turn` (modèle `gen_ai.request.model`, jetons `gen_ai.usage.*`, issue `neo.outcome` = `ok` / `error` / `interrupted`, session) et un span fils `tool <nom>` par appel d'outil, avec leur durée. **Aucun contenu** (message, argument, résultat) n'est exporté. L'envoi ne ralentit jamais un tour (file bornée ; un span de trop est abandonné) ; un échec est compté dans le journal, sans le corps de la réponse. Plancher de config : l'agent ne peut pas rediriger l'export.
+Chaque tour est tracé : appels modèle, outils, approbations, nouvelles tentatives, sous-agents. Les traces restent dans la base locale ; sans `otlp_endpoint`, rien ne sort. Ce qui est enregistré, comment le lire et les limites : [tracing.md](tracing.md). Plancher de config : l'agent ne peut pas changer ces réglages.
 
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
-| `otlp_endpoint` | `String?` | `null` | Base du collecteur (`https://collector:4318`) ; `http://` seulement vers le loopback |
+| `traces` | `bool` | `true` | Garder les traces dans la base locale |
+| `sample_percent` | `u32` | `100` | Part des tours tracés (0..=100) ; `0` coupe le traçage |
+| `retention_days` | `u32` | `7` | Les spans locaux plus anciens sont supprimés (1..=365) |
+| `max_spans_per_trace` | `u32` | `1000` | Spans d'un tour au plus (10..=10000) |
+| `otlp_endpoint` | `String?` | `null` | Base d'un collecteur (`https://collector:4318`), pour exporter les spans ; `http://` seulement vers le loopback |
 | `headers` | `Map` | `{}` | En-têtes envoyés au collecteur (jeton, locataire) ; `${NAME}` est remplacé par un secret |
 | `service_name` | `String` | `neo` | Attribut `service.name` |
 | `timeout_s` | `u32` | `5` | Délai d'un envoi (1..=60) |
@@ -321,8 +325,11 @@ serveur d'autorisation) ; **Entra ID** (inscription d'application + secret clien
 | `approval_timeout_s` | `u32` | `300` | Délai réponse carte (10..600) |
 | `max_rounds` | `usize` | `50` | Tours d'outils au plus par tour (1..200) |
 | `max_turn_s` | `u64` | `1800` | Durée maximale (protection, pas une contrainte) d'un tour (s) avant annulation (« turn exceeded the maximum duration »), 60..14400. Le temps passé à attendre une approbation compte. Pris en compte au redémarrage du serveur |
+| `max_concurrent_turns` | `usize` | `2` | Tours en même temps sur tout le serveur (1..8) : le chat, le Kanban, les tâches planifiées et les salons se partagent ces places, le message d'une personne d'abord. Pris en compte au redémarrage du serveur |
 | `shell.timeout_s` | `u32` | `60` | Timeout commande shell (1..300) |
 | `shell.compact_output` | `bool` | `true` | Raccourcit la sortie des commandes courantes (tests, compilation, git…) avant que le modèle la lise, avec rtk s'il est installé. Voir [compact-output.md](administration/compact-output.md) |
+| `code_intel.enabled` | `bool` | `false` | Offre `code_intel` : où un nom est défini ou utilisé, et les erreurs de syntaxe, d'après un index du code. En lecture seule. Voir [code-intelligence.md](code-intelligence.md) |
+| `code_intel.language_server` | `bool` | `false` | Éditeur seulement (`neo acp` avec ses outils sur votre machine) : demander d'abord à rust-analyzer. Il peut exécuter du code du dépôt : dépôts de confiance uniquement |
 | `lazy` | `Vec<String>` | sept outils | Outils qui ne sont pas décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens : il les trouve avec `tool_search` quand il en a besoin. Par défaut `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage` ; `[]` : tous les outils sont décrits |
 | `allow.always` | `Vec<String>` | `[]` | Accords donnés pour de bon (64 au plus). Se remplit par « toujours » sur une carte ; chaque clé vaut pour une action exacte, **y compris dans les tâches planifiées**, sans personne devant l'écran |
 
@@ -477,7 +484,7 @@ La table (`crates/core/src/effort_table.rs`) vient de [models.dev](https://model
 
 `xhigh` et `max` ne partent que si vous les choisissez : ils ne comptent pas dans l'échelle des quatre dernières lignes. Quand le médian ou le plus bas ne peut être que `high`, Neo envoie `none` si le modèle l'accepte (exemple : `none`, `high`, `xhigh`). Niveaux inconnus : `low` sans choix, sinon le niveau demandé, plafonné à `high`. Un provider qui refuse un effort que vous n'avez pas choisi (400 ou 422) reçoit la requête sans lui. Rien n'est envoyé à un modèle que le catalogue dit sans raisonnement.
 
-**API d'Anthropic.** L'effort part dans `output_config.effort`, seulement quand les niveaux sont connus ; à `xhigh` et `max`, la réponse peut atteindre 64 000 jetons au lieu de 16 384, car la réflexion y compte. L'adresse d'Anthropic compatible OpenAI ignore l'effort : préférez `kind: anthropic-messages`.
+**API d'Anthropic.** L'effort part dans `output_config.effort`, seulement quand les niveaux sont connus ; à `xhigh` et `max`, la réponse peut atteindre 64 000 jetons au lieu de 16 384, car la réflexion y compte. Un `max_output_tokens` déclaré sur le modèle (Réglages → Modèles) remplace ces deux valeurs. L'adresse d'Anthropic compatible OpenAI ignore l'effort : préférez `kind: anthropic-messages`.
 
 **Harnais externes.** Le niveau que vous choisissez est passé au programme (`--effort` pour Claude Code, `model_reasoning_effort` pour Codex, `--variant` pour OpenCode, `--reasoning-effort` pour Copilot). Sans choix, ou sans niveaux connus, rien n'est passé : il garde son propre réglage. Les modes `ultra` et `persistent` de Codex ne sont pas proposés : ils changent sa façon de travailler, pas seulement l'effort ; mettez-les dans `args` au besoin.
 
@@ -565,18 +572,38 @@ Contrat vérifié le 2026-12-16 par un appel réel : `POST https://openrouter.ai
 
 **Secrets d'un environnement.** Ils sont dans le même coffre, un par variable, et exigent `security.redact_tool_output: true`. Règles et limite : [web.md](web.md).
 
+### `fallback` — Modèles de secours et limites de débit
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `on` | `[String]` | `[rate_limit, server_error, timeout, network]` | Échecs qui font passer aux `fallbacks` d'un modèle (aussi `auth`, `context_exceeded`). `[]` : jamais |
+| `cooldown_secs` | `u64` | `30` | Un modèle qui vient d'échouer est évité ce temps (0..600) |
+| `max_switches` | `usize` | `4` | Bascules au plus par appel (0..4) |
+| `rate_limit_retries` | `u32` | `2` | Quand le fournisseur répond « trop de requêtes » (429) et qu'aucun secours n'a pris le relais, combien de fois le tour attend puis réessaie (0..10) |
+| `rate_limit_max_wait_secs` | `u32` | `30` | Attente la plus longue acceptée avant un tel essai (1..600) : un `Retry-After` plus long arrête le tour avec l'erreur |
+
+Plancher de config. Pris en compte au redémarrage du serveur.
+
 ### `delegation` — Sous-agents
 
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
 | `max_children` | `u8` | `3` | Sous-agents max en parallèle (1..5) |
 | `max_rounds` | `usize` | `50` | Tours d'outils au plus par sous-agent (1..200) |
+| `child_timeout_s` | `u64` | `600` | Durée maximale d'un sous-agent, en secondes (60..14400), y compris ceux du mode Matrix : au-delà il est arrêté. Plancher de config (coûts). Redémarrage requis |
+| `llm_concurrency` | `usize` | `2` | Appels au modèle que les sous-agents font en même temps, sur tout le serveur (1..16) ; le mode Matrix a sa propre limite, `fan_out.concurrency`. L'attente compte dans `child_timeout_s`. Plancher de config (coûts). Redémarrage requis |
+| `explore_rounds` | `usize` | `25` | Tours d'outils d'un `explore` (1..200), jamais plus que `max_rounds`. Plancher de config (coûts). Redémarrage requis |
 | `worktrees` | `bool` | `false` | Un sous-agent peut travailler dans sa propre copie Git (*worktree*), avec une carte à chaque fois. Plancher de config |
 | `fallback` | `bool` | `false` | Un sous-agent sur un modèle **moins cher** que celui de son parent (`routing.delegation`, `model:` d'un agent personnalisé) qui **échoue** (erreur du modèle) ou **boucle** (atteint `max_rounds`) est relancé **une fois** sur le modèle du parent, à partir de la même tâche. Ses jetons comptent au prix de chaque modèle (budget et widget Dépenses) ; pas pour un sous-agent avec worktree ; jamais après une interruption ou un délai dépassé. Plancher de config (coûts) |
 | `fan_out.enabled` | `bool` | `true` | Propose le **mode Matrix** (voir plus bas). `false` : il disparaît de la WebUI, de la CLI et des outils |
 | `fan_out.concurrency` | `u8` | `6` | Sous-agents d'une dispersion au travail en même temps (1..16), en plus de `max_children` |
 | `fan_out.max_agents` | `u16` | `60` | Sous-agents d'une dispersion, toutes phases comprises (1..200) ; les éléments en trop ne sont pas traités, et le rapport le dit |
 | `fan_out.confirm_above` | `u16` | `25` | Au-delà de ce nombre d'agents, une carte demande votre accord avant de lancer (0..200 ; `0` : toujours) |
+| `workflow.enabled` | `bool` | `false` | Propose l'outil `workflow` : des [graphes de tâches dépendantes](workflows.md), chacune vérifiée avant la suivante. Plancher de config (coûts) |
+| `workflow.max_tasks`, `max_depth`, `max_fan_out` | `u8` | `20`, `8`, `8` | Taille d'un graphe : tâches, plus longue chaîne, tâches qui en attendent une même (1..50, 1..20, 1..20) |
+| `workflow.concurrency`, `max_retries` | `u8` | `3`, `2` | Tâches au travail à la fois (1..8), nouveaux essais qu'une tâche peut demander (0..5) |
+| `workflow.max_tokens`, `max_cost_usd`, `max_seconds` | `u64` | `2000000`, `0`, `3600` | Ce qu'une exécution peut dépenser : jetons, dollars entiers (0 : aucune limite propre), secondes de travail |
+| `workflow.auto_resume` | `bool` | `false` | Au démarrage du serveur, reprendre les exécutions coupées quand rien ne l'interdit ([workflows](workflows.md#reprise)) |
 
 **Mode Matrix** (dispersion en sous-agents, outil `fan_out`). L'agent décompose un travail en phases : un sous-agent par élément (« relis chacun de ces fichiers »), puis au besoin un par trouvaille pour la vérifier, puis un seul pour la synthèse. Seule la synthèse revient dans la conversation ; le détail reste chez les sous-agents. L'outil n'est offert à l'agent que si **vous** l'avez voulu : interrupteur de la session (WebUI : pastille du modèle, sous l'effort ; CLI : `/matrix` ou `/effort`), ou les mots « mode Matrix » dans votre message, pour ce message seulement. Chaque agent est un appel de modèle de plus : le modèle bon marché de `routing.delegation` et le budget quotidien s'y appliquent. Une seule dispersion à la fois par session ; `max_children` ne la limite pas. Ces quatre clés sont au plancher de config (l'agent ne peut pas les changer) et demandent un redémarrage.
 
@@ -603,6 +630,8 @@ Un sous-agent **interrompu** (redémarrage du serveur compris), **en échec** ou
 | `disabled` | `Vec<String>` | `[]` | Noms de skills désactivés par défaut (l'app prime via SQLite) |
 | `index_max_bytes` | `u32` | `8192` | Budget index skills dans le prompt (1024..32768) |
 | `locked` | `[String]` | `[]` | Skills que l'interface ne peut pas supprimer |
+| `require_evaluation` | `bool` | `false` | Un skill écrit ou modifié par l'agent n'est servi qu'après la réussite de ses [cas d'essai](skills.md#les-cas-dessai) |
+| `model_review` | `bool` | `false` | Un modèle sans outil relit chaque version où les contrôles ne trouvent rien, et peut la retenir pour vous ([skills](skills.md#la-vie-dun-skill-de-lagent)) |
 
 Les skills sont dans `skills/` du dossier de données (non réglable). Création par l'agent, hub et tri automatique : voir l'[exemple complet](../examples/config.example.yaml).
 

@@ -19,7 +19,8 @@ const MAX_SESSIONS: usize = 1000;
 /// lecture), questions, liste de tâches. Tout le reste
 /// (`shell_exec`, écriture, `execute_code`, MCP, mémoire, cron, délégation…) est refusé : une
 /// commande shell ne peut pas être prouvée sans effet de bord.
-const READ_ONLY: [&str; 14] = [
+const READ_ONLY: [&str; 15] = [
+    "code_intel",
     "read_file",
     "list_dir",
     "search_files",

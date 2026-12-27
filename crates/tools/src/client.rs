@@ -474,6 +474,7 @@ pub const READONLY_TOOLS: &[&str] = &[
     "read_file",
     "list_dir",
     "search_files",
+    "code_intel",
     "read_bytes",
     "roots_info",
     "web_fetch",

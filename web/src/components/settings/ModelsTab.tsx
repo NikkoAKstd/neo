@@ -584,6 +584,8 @@ export function ModelsTab() {
         {providers.length === 0 && opts.data && <p className="muted">{tr("Aucun modèle déclaré.")}</p>}
       </section>
 
+      {/* Ce qu'on règle rarement : les fournisseurs et les modèles ci-dessus suffisent pour commencer. */}
+      <Advanced>
       <RankingCard ranking={opts.data?.ranking} onSaved={() => opts.reload()} />
 
       {opts.data && <ModelDataCard data={opts.data.model_data} onSaved={() => opts.reload()} />}
@@ -617,6 +619,7 @@ export function ModelsTab() {
       </Advanced>
       <VoicesCard />
       <ThemePanel id="models" />
+      </Advanced>
     </div>
   );
 }

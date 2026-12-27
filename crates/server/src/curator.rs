@@ -573,6 +573,7 @@ impl Curator {
                     .proposal_decide(id, "applied", Some(&backups), "")
                     .await
                     .map_err(|_| "storage error")?;
+                self.accept_written(&p).await;
                 self.ext.reload_skills().await;
             }
             Err(why) => {
@@ -618,8 +619,19 @@ impl Curator {
         })
         .await
         .map_err(|e| e.to_string())??;
+        self.accept_written(&p).await;
         self.ext.reload_skills().await;
         Ok(())
+    }
+
+    /// A person approved (or undid) these changes: the trust lifecycle records the versions now
+    /// on disk as accepted.
+    async fn accept_written(&self, p: &SkillProposal) {
+        let mut names = vec![p.skill.clone()];
+        names.extend(p.other_skills.iter().cloned());
+        for name in names {
+            self.ext.accept_skill(&name, "a person (curator)").await;
+        }
     }
 
     async fn apply(&self, p: &SkillProposal) -> Result<String, String> {

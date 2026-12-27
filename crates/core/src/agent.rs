@@ -20,6 +20,7 @@ pub use compaction::{
 use crate::ephemeral::{SessionSteering, SteerInbox};
 use crate::events::AgentEvent;
 use crate::interaction::{ApprovalDecision, NoInteraction, TurnInteraction};
+use crate::journal::{CallIntent, CallOutcome, RunJournal};
 use crate::llm::{
     ChatMessage, ChatRequest, ErrorClass, FallbackEvent, LlmChunk, LlmError, LlmProvider,
     Reasoning, RouteCtx, RoutePolicy,
@@ -29,6 +30,7 @@ use crate::tool::{
     forbidden_for_child, forbidden_nested, usable_extra, DynamicTools, FrozenTool, Tool, ToolCtx,
     ToolHost, ToolOutput, ToolRegistry, LAZY_BRIDGE,
 };
+use crate::trace::{self, SpanKind, SpanStatus, TraceScope, TraceSource};
 
 /// Appends to the description of `tool_search` the lazy tools this session has: the model looks for
 /// what it knows to exist.
@@ -773,6 +775,8 @@ pub struct Agent {
     max_rounds: usize,
     /// Wait and retry a model call the provider rate limited ([`Agent::with_rate_limit_retry`]).
     rate_retry: bool,
+    /// Retries and longest wait of [`Agent::with_rate_limit_retry`].
+    rate_bounds: (u32, u32),
     /// A sub-agent ([`Agent::fork`]): the tools of [`forbidden_for_child`]
     /// are refused by name.
     child: bool,
@@ -822,6 +826,12 @@ pub struct Agent {
     budget_policy: Option<Arc<dyn crate::budget::BudgetPolicy>>,
     /// `routing.auto`: the model of a turn chosen by difficulty; shared with the children.
     turn_router: Option<Arc<dyn TurnRouter>>,
+    /// What each call was about to do and did (see [`crate::journal`]); the primary agent only.
+    journal: Option<Arc<dyn RunJournal>>,
+    /// Where the spans of a turn go (see [`crate::trace`]); not inherited by a sub-agent, which is
+    /// given the scope of the call that started it.
+    trace_source: Option<Arc<dyn TraceSource>>,
+    trace_scope: Option<TraceScope>,
 }
 
 enum Sent {
@@ -865,6 +875,7 @@ struct CallAcc {
 /// What one turn has persisted and consumed so far.
 #[derive(Default)]
 struct TurnState {
+    trace: Option<TraceScope>,
     rows: Vec<i64>,
     /// Last assistant row with tool calls.
     last_assistant: Option<i64>,
@@ -935,6 +946,8 @@ struct CallEnd {
     content: String,
     /// The `tool` message is marked interrupted.
     interrupted: bool,
+    /// The tool answered with an error (or the call was refused).
+    error: bool,
     /// The turn must stop after persisting this call.
     stop: bool,
     /// What the call shows to the model besides `content` ([`Tool::take_images`]).
@@ -971,6 +984,8 @@ struct Scope<'a> {
     interaction: &'a dyn TurnInteraction,
     /// Untrusted content the context has read so far (see [`crate::taint`]).
     taint: &'a Mutex<crate::taint::Taint>,
+    /// Where the spans of this call hang.
+    trace: Option<&'a TraceScope>,
 }
 
 /// Why a call is not run.
@@ -1031,13 +1046,14 @@ impl ToolHost for NestedHost {
     }
 }
 
-/// Retries of a model call after a rate limit (HTTP 429), and the longest wait accepted for one.
+/// Retries of a model call after a rate limit (HTTP 429), and the longest wait accepted for one, unless
+/// [`Agent::with_rate_limit_bounds`] says otherwise.
 pub const RATE_LIMIT_RETRIES: u32 = 2;
 pub const RATE_LIMIT_MAX_WAIT_S: u32 = 30;
 
 /// How long to wait before trying again after `e`, or `None` when it is not a rate limit or the
 /// wait is too long. The provider's `Retry-After` wins; else 5 s, then 15 s.
-fn rate_limit_wait(e: &LlmError, attempt: u32) -> Option<u32> {
+fn rate_limit_wait(e: &LlmError, attempt: u32, max_wait_s: u32) -> Option<u32> {
     let wait = match e {
         LlmError::Throttled { retry_after_s } => *retry_after_s,
         LlmError::Status {
@@ -1052,7 +1068,7 @@ fn rate_limit_wait(e: &LlmError, attempt: u32) -> Option<u32> {
         }
         _ => return None,
     };
-    (wait <= RATE_LIMIT_MAX_WAIT_S).then_some(wait.max(1))
+    (wait <= max_wait_s).then_some(wait.max(1))
 }
 
 fn describe(e: &LlmError) -> String {
@@ -1142,6 +1158,7 @@ impl Agent {
             tool_cancel_grace: TOOL_CANCEL_GRACE,
             max_rounds: MAX_TOOL_ROUNDS,
             rate_retry: false,
+            rate_bounds: (RATE_LIMIT_RETRIES, RATE_LIMIT_MAX_WAIT_S),
             child: false,
             dynamic: None,
             llm_gate: None,
@@ -1158,6 +1175,9 @@ impl Agent {
             redactor_known_only: None,
             plan_model: None,
             turn_router: None,
+            journal: None,
+            trace_source: None,
+            trace_scope: None,
             hooks: None,
             turn_context: None,
             taint_policy: crate::taint::TaintPolicy::default(),
@@ -1359,6 +1379,24 @@ impl Agent {
         messages: Vec<ChatMessage>,
         allowed: Option<&[String]>,
     ) -> Result<String, LlmError> {
+        Ok(self.complete_counted(model, messages, allowed).await?.0)
+    }
+
+    /// [`Agent::complete_text`] with what the call took: a caller that keeps its own count.
+    pub async fn complete_text_counted(
+        &self,
+        model: &str,
+        messages: Vec<ChatMessage>,
+    ) -> Result<(String, TurnUsage), LlmError> {
+        self.complete_counted(model, messages, None).await
+    }
+
+    async fn complete_counted(
+        &self,
+        model: &str,
+        messages: Vec<ChatMessage>,
+        allowed: Option<&[String]>,
+    ) -> Result<(String, TurnUsage), LlmError> {
         let _permit = match &self.llm_gate {
             None => None,
             Some(gate) => gate.clone().acquire_owned().await.ok(),
@@ -1367,6 +1405,14 @@ impl Agent {
             allowed,
             observer: None,
         };
+        // A call beside a turn (a title, a summary, a tool that asks a model) shows in the trace it
+        // belongs to. Dropped on an error: recorded as cancelled.
+        let mut span = trace::current()
+            .or_else(|| self.trace_scope.clone())
+            .map(|t| t.start(SpanKind::Model, &format!("chat {model}")));
+        if let Some(s) = &mut span {
+            s.set("gen_ai.request.model", model);
+        }
         let mut stream = self
             .llm
             .stream_routed(
@@ -1381,12 +1427,31 @@ impl Agent {
             )
             .await?;
         let mut out = String::new();
+        let mut used = TurnUsage::default();
         while let Some(chunk) = stream.next().await {
-            if let LlmChunk::ContentDelta(d) = chunk? {
-                out.push_str(&d);
+            match chunk? {
+                LlmChunk::ContentDelta(d) => out.push_str(&d),
+                LlmChunk::Usage {
+                    prompt,
+                    completion,
+                    cost_nusd,
+                    cached,
+                } => {
+                    used.prompt = used.prompt.saturating_add(prompt);
+                    used.completion = used.completion.saturating_add(completion);
+                    used.cost_nusd = used.cost_nusd.saturating_add(cost_nusd);
+                    used.cached = used.cached.saturating_add(cached);
+                    used.calls += 1;
+                }
+                _ => {}
             }
         }
-        Ok(out)
+        if let Some(mut s) = span {
+            s.set("gen_ai.usage.input_tokens", used.prompt);
+            s.set("gen_ai.usage.output_tokens", used.completion);
+            s.end(SpanStatus::Ok);
+        }
+        Ok((out, used))
     }
 
     /// One plain answer of `model` and of it alone (no tool, no fallback), its text sent to `deltas`
@@ -1581,6 +1646,7 @@ impl Agent {
             // Not inherited: a child's in-memory history is sized for the default budget.
             max_rounds: MAX_TOOL_ROUNDS,
             rate_retry: false,
+            rate_bounds: self.rate_bounds,
             child: true,
             dynamic: self.dynamic.clone(),
             llm_gate: None,
@@ -1598,6 +1664,9 @@ impl Agent {
             redactor_known_only: self.redactor_known_only.clone(),
             plan_model: self.plan_model.clone(),
             turn_router: self.turn_router.clone(),
+            journal: None,
+            trace_source: None,
+            trace_scope: None,
             hooks: self.hooks.clone(),
             turn_context: None,
             taint_policy: self.taint_policy,
@@ -1714,7 +1783,14 @@ impl Agent {
         self
     }
 
-    /// Waits and tries again (up to [`RATE_LIMIT_RETRIES`] times, [`RATE_LIMIT_MAX_WAIT_S`] at most
+    /// How many times a rate limited call is tried again, and the longest wait accepted for one, in
+    /// seconds (`fallback.rate_limit_retries`, `fallback.rate_limit_max_wait_secs`).
+    pub fn with_rate_limit_bounds(mut self, retries: u32, max_wait_s: u32) -> Agent {
+        self.rate_bounds = (retries, max_wait_s);
+        self
+    }
+
+    /// Waits and tries again (up to [`RATE_LIMIT_RETRIES`] times, [`RATE_LIMIT_MAX_WAIT_S`] at most by default
     /// each) when the provider rate limits a model call, telling the host through
     /// [`AgentEvent::RateLimited`]. Off by default; not inherited by the children.
     pub fn with_rate_limit_retry(mut self, on: bool) -> Agent {
@@ -1730,6 +1806,35 @@ impl Agent {
 
     pub fn tools(&self) -> &ToolRegistry {
         self.tools.as_ref()
+    }
+
+    /// Writes down what each call of a turn is about to do and did (see [`crate::journal`]).
+    /// Not inherited by the children ([`Agent::fork`]).
+    pub fn with_run_journal(mut self, journal: Arc<dyn RunJournal>) -> Agent {
+        self.journal = Some(journal);
+        self
+    }
+
+    /// Traces the turns of this agent (see [`crate::trace`]).
+    pub fn with_trace_source(mut self, source: Arc<dyn TraceSource>) -> Agent {
+        self.trace_source = Some(source);
+        self
+    }
+
+    /// Traces the turns of this agent (a sub-agent) under `scope`.
+    pub fn with_trace_scope(mut self, scope: TraceScope) -> Agent {
+        self.trace_scope = Some(scope);
+        self
+    }
+
+    fn turn_trace(&self, session: &str) -> Option<TraceScope> {
+        self.trace_scope
+            .clone()
+            .or_else(|| self.trace_source.as_ref().and_then(|s| s.scope(session)))
+    }
+
+    fn run_journal(&self) -> Option<&Arc<dyn RunJournal>> {
+        self.journal.as_ref().filter(|_| !self.child)
     }
 
     /// Forgets the `session` / `always` approvals remembered for `session`
@@ -1905,6 +2010,7 @@ impl Agent {
         interaction: &dyn TurnInteraction,
         mut st: TurnState,
     ) -> Result<TurnOutcome, AgentError> {
+        st.trace = self.turn_trace(session);
         let mut snap = self.repo.session(session).await?;
         let history = self.repo.history(session).await?;
         if history.last().map(|m| m.role.as_str()) != Some("user") {
@@ -1918,7 +2024,17 @@ impl Agent {
         // its rounds (the stored session keeps naming the routing alias).
         if let Some(router) = &self.turn_router {
             let prompt = history.last().map_or("", |m| m.content.as_str());
-            if let Some(r) = router.route(session, &snap.model, prompt).await {
+            let span = self
+                .turn_trace(session)
+                .map(|t| t.start(SpanKind::Model, "route model"));
+            let routed = router.route(session, &snap.model, prompt).await;
+            if let Some(mut s) = span {
+                if let Some(r) = &routed {
+                    s.set("gen_ai.request.model", r.model.as_str());
+                }
+                s.end(SpanStatus::Ok);
+            }
+            if let Some(r) = routed {
                 routed_model = Some(r.model.clone());
                 routed_tier = Some(r.tier.clone());
                 snap.model = r.model.clone();
@@ -2087,11 +2203,12 @@ impl Agent {
         let mut rounds = 0usize;
         // The cap was hit: the next (last) request offers no tools.
         let mut capped = false;
-        // The session's ceilings on this turn (the primary agent only), and the one that was crossed.
-        let budget = if self.child {
-            None
-        } else if let Some(explicit) = self.budgets.begin_turn(session) {
+        // The session's ceilings on this turn, and the one that was crossed. A child has only those
+        // set on it (a task of a workflow): the configured ones are the primary agent's.
+        let budget = if let Some(explicit) = self.budgets.begin_turn(session) {
             Some(explicit)
+        } else if self.child {
+            None
         } else if let Some(policy) = &self.budget_policy {
             // The configured budget: the day's first, since it stops the turn before any model call.
             if let Some(why) = policy.daily_exhausted(session).await {
@@ -2160,10 +2277,21 @@ impl Agent {
                     &tool_defs,
                 );
                 if est >= threshold && auto_done < crate::context::MAX_AUTO_PER_TURN {
-                    match self
+                    let span = st
+                        .trace
+                        .as_ref()
+                        .map(|t| t.start(SpanKind::Compaction, "compaction"));
+                    let compressed = self
                         .auto_compress(session, cfg, threshold, &cancel, &events)
-                        .await
-                    {
+                        .await;
+                    if let Some(span) = span {
+                        span.end(match compressed {
+                            compaction::Auto::Stop => SpanStatus::Cancelled,
+                            compaction::Auto::Skipped => SpanStatus::Error,
+                            compaction::Auto::Compressed => SpanStatus::Ok,
+                        });
+                    }
+                    match compressed {
                         compaction::Auto::Stop => {
                             return Ok(Self::interrupted(&events, st, None));
                         }
@@ -2320,6 +2448,18 @@ impl Agent {
                 .await?;
             rows_len += 1;
             st.last_assistant = Some(row);
+            // Written down before anything runs. When it cannot be, `dispatched` finds no step
+            // and nothing with an effect runs.
+            if let Some(j) = self.run_journal() {
+                let intents: Vec<CallIntent> = calls
+                    .iter()
+                    .map(|c| CallIntent {
+                        call_id: c.id.clone(),
+                        name: c.name.clone(),
+                    })
+                    .collect();
+                let _ = j.intent(session, &intents).await;
+            }
             if let Some(first) = calls.first() {
                 reasoning.notes = sent_notes;
                 thoughts.insert(first.id.clone(), reasoning);
@@ -2342,11 +2482,13 @@ impl Agent {
                     CallEnd {
                         content: NOT_RUN_CALL.into(),
                         interrupted: true,
+                        error: true,
                         stop: true,
                         images: Vec::new(),
                     }
                 } else {
                     let refused = if let (true, Some(l)) = (over_cap, budget_stop) {
+                        self.budgets.mark_cut(session);
                         Some(crate::budget::refusal(l))
                     } else if over_cap {
                         Some(format!(
@@ -2385,6 +2527,7 @@ impl Agent {
                         events: &events,
                         interaction,
                         taint: &taint,
+                        trace: st.trace.as_ref(),
                     };
                     self.run_call(sc, &call, refused).await
                 };
@@ -2420,6 +2563,16 @@ impl Agent {
                 )
                 .await?;
                 rows_len += 1;
+                if let Some(j) = self.run_journal() {
+                    let outcome = if end.interrupted {
+                        CallOutcome::Interrupted
+                    } else if end.error {
+                        CallOutcome::Failed
+                    } else {
+                        CallOutcome::Succeeded
+                    };
+                    j.settled(session, &call.id, outcome).await;
+                }
                 messages.push(tool_message(call.id, &content));
             }
             if stopped {
@@ -2483,6 +2636,15 @@ impl Agent {
         };
         let allowed = self.allowed_models(session);
         let req_model = req.model.clone();
+        // Dropped on an early return: recorded as cancelled.
+        let mut span = st
+            .trace
+            .as_ref()
+            .map(|t| t.start(SpanKind::Model, &format!("chat {req_model}")));
+        if let Some(s) = &mut span {
+            s.set("gen_ai.request.model", req_model.as_str());
+            s.set("neo.round", round as u64);
+        }
         let mut attempt = 0u32;
         let opened = loop {
             let ctx = RouteCtx {
@@ -2495,8 +2657,8 @@ impl Agent {
                 r = self.llm.stream_routed(req.clone(), &ctx) => r,
             };
             let wait = match &r {
-                Err(e) if self.rate_retry && attempt < RATE_LIMIT_RETRIES => {
-                    rate_limit_wait(e, attempt)
+                Err(e) if self.rate_retry && attempt < self.rate_bounds.0 => {
+                    rate_limit_wait(e, attempt, self.rate_bounds.1)
                 }
                 _ => None,
             };
@@ -2505,23 +2667,40 @@ impl Agent {
             let ev = AgentEvent::RateLimited {
                 retry_in_s: wait,
                 attempt,
-                max: RATE_LIMIT_RETRIES,
+                max: self.rate_bounds.0,
             };
             if let Sent::Stop = Self::send(events, cancel, ev).await {
                 break None;
             }
+            let retry = span.as_ref().map(|s| {
+                let mut r = s.scope().start(SpanKind::Retry, "rate limit wait");
+                r.set("neo.attempt", attempt);
+                r
+            });
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break None,
                 _ = tokio::time::sleep(Duration::from_secs(u64::from(wait))) => {}
             }
+            if let Some(r) = retry {
+                r.end(SpanStatus::Ok);
+            }
         };
+        if let Some(s) = &mut span {
+            if attempt > 0 {
+                s.set("neo.retries", attempt);
+            }
+        }
         let noted: Vec<FallbackEvent> = switches
             .lock()
             .map(|mut v| std::mem::take(&mut *v))
             .unwrap_or_default();
         for e in noted {
             if let FallbackEvent::Switched { from, to, reason } = e {
+                if let Some(s) = &mut span {
+                    s.set("neo.fallback.from", from.as_str());
+                    s.set("gen_ai.response.model", to.as_str());
+                }
                 let ev = AgentEvent::ModelFallback {
                     from,
                     to,
@@ -2544,6 +2723,9 @@ impl Agent {
             }
             Some(Ok(s)) => s,
             Some(Err(e)) => {
+                if let Some(span) = span {
+                    span.end(SpanStatus::Error);
+                }
                 let err = self
                     .fail(events, cancel, session, String::new(), e, &mut st)
                     .await;
@@ -2573,6 +2755,9 @@ impl Agent {
                 Some(Ok(LlmChunk::ContentDelta(d))) => {
                     if text.len() + d.len() > MAX_ASSISTANT_TEXT_BYTES {
                         drop(stream);
+                        if let Some(span) = span {
+                            span.end(SpanStatus::Error);
+                        }
                         if let Err(r) = self.persist_partial(session, text, &mut st).await {
                             return (Round::End(Err(r.into())), st);
                         }
@@ -2636,10 +2821,19 @@ impl Agent {
                     u.last_prompt = prompt;
                     st.usage_reported = true;
                     st.fresh_usage = Some((prompt, completion, cost_nusd, cached));
+                    if let Some(s) = &mut span {
+                        s.set("gen_ai.usage.input_tokens", prompt);
+                        s.set("gen_ai.usage.output_tokens", completion);
+                        s.set("gen_ai.usage.cache_read.input_tokens", cached);
+                        s.set("neo.cost_nusd", cost_nusd);
+                    }
                 }
                 Some(Ok(LlmChunk::Finish(_))) => {}
                 Some(Err(e)) => {
                     drop(stream);
+                    if let Some(span) = span {
+                        span.end(SpanStatus::Error);
+                    }
                     let err = self.fail(events, cancel, session, text, e, &mut st).await;
                     return (Round::End(Err(err)), st);
                 }
@@ -2657,6 +2851,9 @@ impl Agent {
             }
         }
 
+        if let Some(span) = span {
+            span.end(SpanStatus::Ok);
+        }
         let mut budget = MAX_ROUND_ARGS_BYTES;
         let calls = acc
             .into_iter()
@@ -2765,12 +2962,32 @@ impl Agent {
         let started = Instant::now();
         // One resolution per call (none for a refused one).
         let found = refused.is_none().then(|| self.find(sc.extra, &call.name));
+        let mut span = sc
+            .trace
+            .map(|t| t.start(SpanKind::Tool, &format!("tool {}", call.name)));
+        if let Some(s) = &mut span {
+            s.set("gen_ai.tool.name", call.name.as_str());
+            s.set("gen_ai.tool.call.id", call.id.as_str());
+            s.set(
+                "neo.tool.read_only",
+                crate::journal::replay_safe(&call.name),
+            );
+        }
+        // Approvals, nested calls and sub-agents of this call hang under it.
+        let inner = span.as_ref().map(|s| s.scope());
+        let sc = Scope {
+            trace: inner.as_ref(),
+            ..sc
+        };
         let mut rewrote = false;
         let exec = match Self::send(events, cancel, start).await {
             Sent::Stop => Exec::Stopped(None),
             Sent::Ok => match (refused, &found) {
                 (Some(r), _) => Exec::Done(Err(r)),
-                (None, Some(f)) => self.execute(sc, call, parsed, f, &mut rewrote).await,
+                (None, Some(f)) => {
+                    let run = self.execute(sc, call, parsed, f, &mut rewrote);
+                    trace::within(inner.clone(), run).await
+                }
                 (None, None) => unreachable!("resolved when not refused"),
             },
         };
@@ -2826,6 +3043,15 @@ impl Agent {
                 h.plan_approved(sc.session);
             }
         }
+        if let Some(span) = span {
+            span.end(if interrupted {
+                SpanStatus::Cancelled
+            } else if error {
+                SpanStatus::Error
+            } else {
+                SpanStatus::Ok
+            });
+        }
         let complete = AgentEvent::ToolComplete {
             tool_id: call.id.clone(),
             name: call.name.clone(),
@@ -2850,6 +3076,7 @@ impl Agent {
         CallEnd {
             content,
             interrupted,
+            error,
             stop,
             images: images.unwrap_or_default(),
         }
@@ -2908,12 +3135,28 @@ impl Agent {
         if let Some(h) = &self.hooks {
             h.notification(sc.session, self.child, "approval");
         }
+        // Its duration is the wait for the person. Stopped while asking: cancelled.
+        let mut span = sc
+            .trace
+            .map(|t| t.start(SpanKind::Approval, &format!("approval {}", tool.name())));
         let decision = tokio::select! {
             biased;
             _ = sc.cancel.cancelled() => return Err(Refusal::Stopped),
             _ = sc.events.closed() => return Err(Refusal::Stopped),
             d = sc.interaction.approve(sc.session, &spec, sc.cancel) => d,
         };
+        if let Some(mut s) = span.take() {
+            let (word, status) = match &decision {
+                ApprovalDecision::Once => ("once", SpanStatus::Ok),
+                ApprovalDecision::Session => ("session", SpanStatus::Ok),
+                ApprovalDecision::Always => ("always", SpanStatus::Ok),
+                ApprovalDecision::Deny => ("deny", SpanStatus::Error),
+                ApprovalDecision::Expired => ("expired", SpanStatus::Error),
+                ApprovalDecision::Refused(_) => ("refused", SpanStatus::Error),
+            };
+            s.set("neo.approval.decision", word);
+            s.end(status);
+        }
         if sc.cancel.is_cancelled() {
             return Err(Refusal::Stopped);
         }
@@ -3005,6 +3248,11 @@ impl Agent {
                 }
             }
         }
+        if let Some(j) = self.run_journal() {
+            if let Err(e) = j.permits(session, &call.name, &args).await {
+                return Exec::Done(Err(format!("error: not run: {e}")));
+            }
+        }
         match self.authorize(sc, tool, &schema, &args, None).await {
             Ok(()) => {}
             Err(Refusal::Error(e)) => return Exec::Done(Err(format!("error: {e}"))),
@@ -3026,6 +3274,13 @@ impl Agent {
             tool_id: call.id.clone(),
             chunk: prefix(&self.mask(&call.name, chunk), MAX_PROGRESS_CHUNK_BYTES).to_string(),
         };
+        // The last thing before the effect: once this returns, a crash leaves the call known as
+        // started. No journal, no call.
+        if let Some(j) = self.run_journal() {
+            if let Err(e) = j.dispatched(session, &call.id, &call.name, &args).await {
+                return Exec::Done(Err(format!("error: not run: {e}")));
+            }
+        }
         let fut = tool.call(ctx, args);
         tokio::pin!(fut);
         // The nested call being served (dropped with its approval card when
@@ -3082,6 +3337,56 @@ impl Agent {
                 Exec::Stopped(graced.ok().map(tool_result))
             }
         }
+    }
+
+    /// One tool call the server makes itself for a session, outside any turn: what checks a
+    /// deliverable (see the server's workflows). It has none of a model's latitude: the session's
+    /// own tools, the hooks of the human, the approval card and the floor, asked to `interaction`.
+    pub async fn run_check(
+        &self,
+        session: &str,
+        name: &str,
+        mut args: Value,
+        cancel: CancellationToken,
+        interaction: &dyn TurnInteraction,
+    ) -> Result<ToolOutput, String> {
+        let snap = self
+            .repo
+            .session(session)
+            .await
+            .map_err(|_| "unknown session".to_owned())?;
+        if let Some(h) = &self.hooks {
+            let view = self.mask_args(args.clone());
+            match h
+                .pre_tool_call(session, self.child, "check", name, &view, &cancel)
+                .await
+            {
+                crate::hooks::PreVerdict::Allow => {}
+                crate::hooks::PreVerdict::Deny(why) => {
+                    return Err(format!("refused by a hook declared in config.yaml: {why}"));
+                }
+                crate::hooks::PreVerdict::Rewrite(new) if new.is_object() => args = new,
+                crate::hooks::PreVerdict::Rewrite(_) => {
+                    return Err("refused by a hook declared in config.yaml".into());
+                }
+            }
+        }
+        // Held until the call ends: the approval gives up when this channel closes.
+        let (events, _events) = mpsc::channel(1);
+        let taint = Mutex::new(crate::taint::Taint::default());
+        let trace = crate::trace::current();
+        let sc = Scope {
+            session,
+            allowed: &snap.tools,
+            extra: &[],
+            cancel: &cancel,
+            events: &events,
+            interaction,
+            taint: &taint,
+            trace: trace.as_ref(),
+        };
+        self.run_nested(sc, "workflow", session, name, args, cancel.clone())
+            .await
     }
 
     /// Serves one nested request and answers it (nothing when the
@@ -3156,6 +3461,10 @@ impl Agent {
         }
         let args = tool.prepare_args(session, args);
         let args_for_taint = args.clone();
+        // The outer call is the journaled step; a call that must not run again is refused here too.
+        if let Some(j) = self.run_journal() {
+            j.permits(session, name, &args).await?;
+        }
         match self.authorize(sc, tool, &schema, &args, Some(via)).await {
             Ok(()) => {}
             Err(Refusal::Error(e)) => return Err(e),
@@ -3170,6 +3479,12 @@ impl Agent {
             progress: ptx,
             host: None,
         };
+        let span = sc.trace.map(|t| {
+            let mut s = t.start(SpanKind::Tool, &format!("tool {name}"));
+            s.set("gen_ai.tool.name", name);
+            s.set("neo.tool.via", via);
+            s
+        });
         let fut = tool.call(ctx, args);
         tokio::pin!(fut);
         // The nested progress is not shown: drained so the tool never stalls.
@@ -3180,6 +3495,13 @@ impl Agent {
                 Some(_) = prx.recv() => {}
             }
         };
+        if let Some(span) = span {
+            span.end(if r.is_ok() {
+                SpanStatus::Ok
+            } else {
+                SpanStatus::Error
+            });
+        }
         let cap = tool.max_output_bytes();
         match r {
             Ok(out) => {
@@ -3559,17 +3881,29 @@ mod rate_limit_tests {
     #[test]
     fn the_wait_follows_retry_after_and_is_capped() {
         let throttled = |s| LlmError::Throttled { retry_after_s: s };
-        assert_eq!(rate_limit_wait(&throttled(7), 0), Some(7));
-        assert_eq!(rate_limit_wait(&throttled(0), 0), Some(1));
-        assert_eq!(rate_limit_wait(&throttled(31), 0), None);
+        assert_eq!(
+            rate_limit_wait(&throttled(7), 0, RATE_LIMIT_MAX_WAIT_S),
+            Some(7)
+        );
+        assert_eq!(
+            rate_limit_wait(&throttled(0), 0, RATE_LIMIT_MAX_WAIT_S),
+            Some(1)
+        );
+        assert_eq!(
+            rate_limit_wait(&throttled(31), 0, RATE_LIMIT_MAX_WAIT_S),
+            None
+        );
         let plain = LlmError::Status {
             code: 429,
             class: ErrorClass::RateLimited,
             detail: Default::default(),
         };
-        assert_eq!(rate_limit_wait(&plain, 0), Some(5));
-        assert_eq!(rate_limit_wait(&plain, 1), Some(15));
-        assert_eq!(rate_limit_wait(&LlmError::Truncated, 0), None);
+        assert_eq!(rate_limit_wait(&plain, 0, RATE_LIMIT_MAX_WAIT_S), Some(5));
+        assert_eq!(rate_limit_wait(&plain, 1, RATE_LIMIT_MAX_WAIT_S), Some(15));
+        assert_eq!(
+            rate_limit_wait(&LlmError::Truncated, 0, RATE_LIMIT_MAX_WAIT_S),
+            None
+        );
     }
 
     #[test]

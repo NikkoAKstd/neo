@@ -18,6 +18,8 @@ export interface Editor {
   writeFile(path: string, text: string): Promise<void>;
   /** The `optionId` picked, `undefined`: no answer. */
   permission(session: string, call: Json, options: Json[]): Promise<string | undefined>;
+  /** A question with free text or several choices (`_neo/ask`), `undefined`: no answer. */
+  ask(session: string, question: Json): Promise<string | undefined>;
   update(session: string, update: Json): void;
   output(terminal: string, text: string): void;
   log(text: string): void;
@@ -73,6 +75,7 @@ export class Agent {
         fs: { readTextFile: true, writeTextFile: true },
         terminal: true,
         auth: { terminal: true },
+        _meta: { neo: { ask: true } },
       },
     });
     if (r.protocolVersion !== 1) throw new Error("this version of neo speaks another protocol: update it");
@@ -118,6 +121,10 @@ export class Agent {
       case "session/request_permission": {
         const optionId = await this.editor.permission(p.sessionId, p.toolCall, p.options ?? []);
         return { outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } };
+      }
+      case "_neo/ask": {
+        const answer = await this.editor.ask(p.sessionId, p);
+        return answer ? { answer } : { outcome: "cancelled" };
       }
       case "terminal/create":
         return this.terminals.create(p);

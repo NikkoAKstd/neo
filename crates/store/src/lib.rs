@@ -4,6 +4,8 @@
 //! `spawn_blocking`. A pool of 2 connections serves reads; writes are
 //! serialized by a single write lock so only one connection writes at a time.
 
+mod agent_runs;
+pub use agent_runs::{NewRun, RunRecord, RunStatus, StepRecord, StepStatus};
 mod approval_rules;
 mod artifact_live;
 mod auth;
@@ -54,11 +56,17 @@ mod sessions;
 mod settings;
 pub mod shared_workspaces;
 mod shares;
+mod skill_lifecycle;
 pub mod skills_config;
+pub use skill_lifecycle::{SkillEvent, SkillRecord};
 mod skills_state;
 pub mod sql;
 mod subagent_tasks;
 mod todos;
+mod workflow_runs;
+pub use workflow_runs::WorkflowRow;
+mod trace_spans;
+pub use trace_spans::{SpanRow, TraceSummary};
 mod upstream_import;
 mod usage;
 

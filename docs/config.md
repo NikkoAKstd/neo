@@ -151,13 +151,17 @@ With `auto_install`, the version is installed when the server is **idle** (no tu
 | `check_interval_h` | `u32` | `168` | Hours between two checks (1..=720) |
 | `idle_min` | `u32` | `10` | Minutes of inactivity before installing (5..=1440) |
 
-### `telemetry` — OpenTelemetry export
+### `telemetry` — Traces and OpenTelemetry export
 
-Without `otlp_endpoint`, nothing goes out. With it, each finished turn is sent to your collector (OTLP/HTTP JSON, `POST <otlp_endpoint>/v1/traces`): one span `neo.turn` (model `gen_ai.request.model`, tokens `gen_ai.usage.*`, outcome `neo.outcome` = `ok` / `error` / `interrupted`, session) and one child span `tool <name>` per tool call, with their duration. **No content** (message, argument, result) is exported. Sending never slows a turn down (bounded queue; an extra span is dropped); a failure is counted in the log, without the body of the response. Configuration floor: the agent cannot redirect the export.
+Each turn is traced: model calls, tools, approvals, retries, sub-agents. The traces stay in the local database; without `otlp_endpoint`, nothing goes out. What is recorded, how to read it and the limits: [tracing.md](tracing.md). Configuration floor: the agent cannot change these settings.
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
-| `otlp_endpoint` | `String?` | `null` | Base of the collector (`https://collector:4318`); `http://` only to loopback |
+| `traces` | `bool` | `true` | Keep the traces in the local database |
+| `sample_percent` | `u32` | `100` | Share of the turns traced (0..=100); `0` turns tracing off |
+| `retention_days` | `u32` | `7` | Local spans older than this are removed (1..=365) |
+| `max_spans_per_trace` | `u32` | `1000` | Spans of one turn at most (10..=10000) |
+| `otlp_endpoint` | `String?` | `null` | Base of a collector (`https://collector:4318`), to export the spans; `http://` only to loopback |
 | `headers` | `Map` | `{}` | Headers sent to the collector (token, tenant); `${NAME}` is replaced with a secret |
 | `service_name` | `String` | `neo` | Attribute `service.name` |
 | `timeout_s` | `u32` | `5` | Time limit for a send (1..=60) |
@@ -292,8 +296,11 @@ There is no `kind` per vendor, only a generic mechanism.
 | `approval_timeout_s` | `u32` | `300` | Time to answer a card (10..600) |
 | `max_rounds` | `usize` | `50` | Tool rounds at most per turn (1..200) |
 | `max_turn_s` | `u64` | `1800` | Maximum duration of a turn (s) before it is cancelled ("turn exceeded the maximum duration"), 60..14400: a protection, not a constraint. The time spent waiting for an approval counts. Applied when the server restarts |
+| `max_concurrent_turns` | `usize` | `2` | Turns running at once on the whole server (1..8): the chat, the Kanban, scheduled jobs and rooms share these slots, a person's message first. Applied when the server restarts |
 | `shell.timeout_s` | `u32` | `60` | Time limit of a shell command (1..300) |
 | `shell.compact_output` | `bool` | `true` | Shortens the output of common commands (tests, builds, git…) before the model reads it, with rtk when it is installed. See [compact-output.md](administration/compact-output.md) |
+| `code_intel.enabled` | `bool` | `false` | Offers `code_intel`: where a name is defined or used, and syntax errors, from an index of the code. Read-only. See [code-intelligence.md](code-intelligence.md) |
+| `code_intel.language_server` | `bool` | `false` | Editor only (`neo acp` with its tools on your machine): ask rust-analyzer first. It may run code of the repository: trusted repositories only |
 | `lazy` | `Vec<String>` | seven tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |
 | `allow.always` | `Vec<String>` | `[]` | Approvals granted for good (64 at most). Filled by "always" on a card; each key is worth one exact action, **including in scheduled tasks**, with nobody in front of the screen |
 
@@ -493,7 +500,7 @@ The table (`crates/core/src/effort_table.rs`) comes from [models.dev](https://mo
 
 `xhigh` and `max` are only sent if you choose them: they do not count in the scale of the last four lines. When the middle or the lowest level can only be `high`, neo sends `none` if the model accepts it (example: `none`, `high`, `xhigh`). Unknown levels: `low` without a choice, otherwise the level requested, capped at `high`. A provider that refuses an effort you did not choose (400 or 422) receives the request without it. Nothing is sent to a model the catalog says has no reasoning.
 
-**Anthropic's API.** The effort goes in `output_config.effort`, only when the levels are known; at `xhigh` and `max`, the answer can reach 64,000 tokens instead of 16,384, because thinking counts in it. Anthropic's OpenAI-compatible address ignores the effort: prefer `kind: anthropic-messages`.
+**Anthropic's API.** The effort goes in `output_config.effort`, only when the levels are known; at `xhigh` and `max`, the answer can reach 64,000 tokens instead of 16,384, because thinking counts in it. A `max_output_tokens` declared on the model (Settings → Models) replaces both values. Anthropic's OpenAI-compatible address ignores the effort: prefer `kind: anthropic-messages`.
 
 **External harnesses.** The level you choose is passed to the program (`--effort` for Claude Code, `model_reasoning_effort` for Codex, `--variant` for OpenCode, `--reasoning-effort` for Copilot). Without a choice, or without known levels, nothing is passed: it keeps its own setting. Codex's `ultra` and `persistent` modes are not offered: they change its way of working, not only the effort; put them in `args` if needed.
 
@@ -548,18 +555,38 @@ Never for a scheduled task or a hidden turn, nor for a conversation served by an
 
 **Secrets of an environment.** They are in the same vault, one per variable, and require `security.redact_tool_output: true`. Rules and limits: [web.md](web.md#code-mode--working-on-a-github-or-gitlab-repository).
 
+### `fallback` — Fallback models and rate limits
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `on` | `[String]` | `[rate_limit, server_error, timeout, network]` | Failures that switch to a model's `fallbacks` (also `auth`, `context_exceeded`). `[]`: never |
+| `cooldown_secs` | `u64` | `30` | A model that just failed is avoided for this long (0..600) |
+| `max_switches` | `usize` | `4` | Switches at most per call (0..4) |
+| `rate_limit_retries` | `u32` | `2` | When the provider answers "too many requests" (429) and no fallback took over, how many times the turn waits and tries again (0..10) |
+| `rate_limit_max_wait_secs` | `u32` | `30` | Longest wait accepted before such a try (1..600): a longer `Retry-After` ends the turn with the error |
+
+Config floor. Applied when the server restarts.
+
 ### `delegation` — Sub-agents
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
 | `max_children` | `u8` | `3` | Sub-agents running in parallel at most (1..5) |
 | `max_rounds` | `usize` | `50` | Tool rounds at most per sub-agent (1..200) |
+| `child_timeout_s` | `u64` | `600` | Longest a sub-agent may run, in seconds (60..14400), Matrix mode's included: beyond that it is stopped. Config floor (cost). Restart required |
+| `llm_concurrency` | `usize` | `2` | Model calls sub-agents make at once, on the whole server (1..16); Matrix mode has its own limit, `fan_out.concurrency`. Time spent waiting counts in `child_timeout_s`. Config floor (cost). Restart required |
+| `explore_rounds` | `usize` | `25` | Tool rounds of one `explore` (1..200), never above `max_rounds`. Config floor (cost). Restart required |
 | `worktrees` | `bool` | `false` | A sub-agent can work in its own Git copy (*worktree*), with a card each time. Configuration floor |
 | `fallback` | `bool` | `false` | A sub-agent on a model **cheaper** than its parent's (`routing.delegation`, a custom agent's `model:`) that **fails** (model error) or **loops** (reaches `max_rounds`) is started again **once** on the parent's model, from the same task. Its tokens count at each model's price (budget and Spending widget); not for a sub-agent with a worktree; never after an interruption or a timeout. Configuration floor (costs) |
 | `fan_out.enabled` | `bool` | `true` | Offers **Matrix mode** (see below). `false`: it disappears from the web interface, the CLI and the tools |
 | `fan_out.concurrency` | `u8` | `6` | Sub-agents of a dispatch working at the same time (1..16), in addition to `max_children` |
 | `fan_out.max_agents` | `u16` | `60` | Sub-agents of a dispatch, all phases included (1..200); the items in excess are not processed, and the report says so |
 | `fan_out.confirm_above` | `u16` | `25` | Beyond this number of agents, a card asks for your approval before starting (0..200; `0`: always) |
+| `workflow.enabled` | `bool` | `false` | Offers the `workflow` tool: [graphs of dependent tasks](workflows.md), each checked before the next one. Configuration floor (costs) |
+| `workflow.max_tasks`, `max_depth`, `max_fan_out` | `u8` | `20`, `8`, `8` | Size of a graph: tasks, longest chain, tasks waiting for one (1..50, 1..20, 1..20) |
+| `workflow.concurrency`, `max_retries` | `u8` | `3`, `2` | Tasks at work at once (1..8), further attempts a task may ask for (0..5) |
+| `workflow.max_tokens`, `max_cost_usd`, `max_seconds` | `u64` | `2000000`, `0`, `3600` | What one run may spend: tokens, whole dollars (0: none of its own), working seconds |
+| `workflow.auto_resume` | `bool` | `false` | At the start of the server, resume the runs it was cut in when nothing forbids it ([workflows](workflows.md#resuming)) |
 
 **Matrix mode** (dispatch to sub-agents, `fan_out` tool). The agent breaks work down into phases: one sub-agent per item ("review each of these files"), then one per finding if needed to check it, then a single one for the synthesis. Only the synthesis comes back into the conversation; the details stay with the sub-agents.
 
@@ -588,6 +615,8 @@ The tool is only offered to the agent if **you** wanted it: the session's switch
 | `disabled` | `Vec<String>` | `[]` | Names of skills disabled by default (the app wins, through SQLite) |
 | `index_max_bytes` | `u32` | `8192` | Budget of the skills index in the prompt (1024..32768) |
 | `locked` | `[String]` | `[]` | Skills the interface cannot delete |
+| `require_evaluation` | `bool` | `false` | A skill the agent writes or changes is served only once its [test cases](skills.md#test-cases) pass |
+| `model_review` | `bool` | `false` | A model with no tool reads each version the checks find nothing in, and can hold it for a person ([skills](skills.md#the-life-of-an-agents-skill)) |
 
 Skills are in `skills/` of the data folder (cannot be changed). Creation by the agent: see [what the agent writes by itself](skills.md#what-the-agent-writes-by-itself). Hub and automatic sorting: see the [full example](examples/config.example.yaml).
 

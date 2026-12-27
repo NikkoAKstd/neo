@@ -42,6 +42,7 @@ const GROUPS: [Group; 8] = [
         label: "File Operations",
         description: "read_file, write_file, patch_file, search_files, list_dir",
         tools: &[
+            "code_intel",
             "list_dir",
             "patch_file",
             "read_file",
@@ -76,8 +77,8 @@ const GROUPS: [Group; 8] = [
     Group {
         name: "delegation",
         label: "Task Delegation",
-        description: "delegate_task, explore, fan_out",
-        tools: &["delegate_task", "explore", "fan_out"],
+        description: "delegate_task, explore, fan_out, workflow",
+        tools: &["delegate_task", "explore", "fan_out", "workflow"],
     },
 ];
 
@@ -131,16 +132,28 @@ pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: U
             };
             // `web` works with the Tavily key or through `web_fetch` (offered with the tools).
             let configured = g.name != "web" || search_key || tools_on;
+            // `code_intel` is only offered when its setting is on: not listed otherwise.
+            let intel = app.config.tools.code_intel.enabled;
+            let tools: Vec<&str> = g
+                .tools
+                .iter()
+                .copied()
+                .filter(|t| intel || *t != "code_intel")
+                .collect();
+            let mut description = g.description.to_owned();
+            if intel && g.tools.contains(&"code_intel") {
+                description.push_str(", code_intel");
+            }
             json!({
                 "name": g.name,
                 "label": g.label,
-                "description": g.description,
+                "description": description,
                 "platform": "cli",
                 "platform_label": "CLI",
                 "enabled": enabled,
                 "available": enabled,
                 "configured": configured,
-                "tools": g.tools,
+                "tools": tools,
             })
         })
         .collect();

@@ -1394,6 +1394,12 @@ async fn eval_runs_each_case_in_a_fresh_session_and_reports_pass_and_fail() {
         only: None,
         models: vec![],
         against: None,
+        repeat: 1,
+        allow_commands: false,
+        no_sandbox: false,
+        jobs: 1,
+        allow_external: false,
+        out_dir: None,
     };
     let code = neo_cli::eval::run(
         path.to_str().unwrap(),
@@ -1446,6 +1452,12 @@ async fn eval_follows_a_conversation_and_compares_with_an_earlier_run() {
                 only: None,
                 models: vec![],
                 against: against.map(|p| p.display().to_string()),
+                repeat: 1,
+                allow_commands: false,
+                no_sandbox: false,
+                jobs: 1,
+                allow_external: false,
+                out_dir: None,
             },
             e.engine.clone(),
             e.term.clone(),
@@ -1515,6 +1527,12 @@ async fn eval_compares_models_on_the_same_cases() {
                 only: json.then(|| "france".to_owned()),
                 models: models.iter().map(|m| (*m).to_owned()).collect(),
                 against: None,
+                repeat: 1,
+                allow_commands: false,
+                no_sandbox: false,
+                jobs: 1,
+                allow_external: false,
+                out_dir: None,
             },
             e.engine.clone(),
             e.term.clone(),
@@ -1636,6 +1654,33 @@ fn fan_out_script() -> Vec<(&'static str, Vec<Scripted>)> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_of_the_terminal_is_traced_like_one_of_the_server() {
+    let e = env(vec![text("hello")], false, false, &[]).await;
+    let mut chat = e.chat(ChatOpts::default()).await;
+    chat.turn("hi", Default::default()).await.unwrap();
+    e.engine.shutdown().await;
+    let traces = e
+        .engine
+        .store()
+        .trace_list(&chat.session.id, 10)
+        .await
+        .unwrap();
+    assert_eq!(traces.len(), 1, "{traces:?}");
+    assert_eq!(traces[0].status.as_deref(), Some("ok"));
+    let spans = e
+        .engine
+        .store()
+        .trace_get(&chat.session.id, &traces[0].trace_id)
+        .await
+        .unwrap();
+    assert!(
+        spans.iter().any(|s| s.name == "neo.turn"),
+        "{}",
+        spans.len()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_fan_out_is_followed_to_its_report_before_the_prompt_comes_back() {
     let e = env_on(FakeLlm::start_routed(fan_out_script()), true, false, &[]).await;
     let mut chat = e.chat(ChatOpts::default()).await;
@@ -1670,6 +1715,81 @@ async fn a_fan_out_is_followed_to_its_report_before_the_prompt_comes_back() {
         .await
         .unwrap();
     assert!(!e.engine.store().session_fan_out(&id).await.unwrap());
+}
+
+/// Writes one request of the editor on the agent's standard input.
+async fn send(tx: &mut tokio::io::DuplexStream, id: u64, method: &str, params: Value) {
+    use tokio::io::AsyncWriteExt;
+    let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+    tx.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+}
+
+/// Matrix mode from an editor: the switch, the progress as a tool call, then the answer in the same prompt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_shows_a_fan_out_and_answers_with_its_report() {
+    let e = env_on(FakeLlm::start_routed(fan_out_script()), true, false, &[]).await;
+    let (mut tx, rx) = tokio::io::duplex(1 << 16);
+    let (engine, term, out, err) = (e.engine.clone(), e.term.clone(), e.out.sink(), e.err.sink());
+    tokio::spawn(async move {
+        let client = neo_cli::acp::Client::new(out, Default::default());
+        let input = tokio::io::BufReader::new(rx);
+        neo_cli::acp::serve(engine, term, input, client, err, Default::default()).await
+    });
+    send(&mut tx, 1, "initialize", json!({"protocolVersion": 1})).await;
+    wait_line(&e.out, |v| v["id"] == 1).await;
+    send(
+        &mut tx,
+        2,
+        "session/new",
+        json!({"cwd": "/work", "mcpServers": []}),
+    )
+    .await;
+    let new = wait_line(&e.out, |v| v["id"] == 2).await;
+    let sid = new["result"]["sessionId"].as_str().unwrap().to_owned();
+    assert!(new["result"]["configOptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["id"] == "matrix" && o["currentValue"] == "off"));
+    let on = json!({"sessionId": sid, "configId": "matrix", "value": "on"});
+    send(&mut tx, 3, "session/set_config_option", on).await;
+    wait_line(&e.out, |v| v["id"] == 3).await;
+    assert!(e
+        .engine
+        .store()
+        .session_fan_out(&neo_store::SessionId(sid.clone()))
+        .await
+        .unwrap());
+
+    let go = json!({"sessionId": sid, "prompt": [{"type": "text", "text": "go"}]});
+    send(&mut tx, 4, "session/prompt", go).await;
+    let done = wait_line(&e.out, |v| v["id"] == 4).await;
+    assert_eq!(done["result"]["stopReason"], "end_turn");
+    let updates: Vec<Value> = lines_of(&e.out)
+        .into_iter()
+        .filter(|v| v["method"] == "session/update")
+        .map(|v| v["params"]["update"].clone())
+        .collect();
+    let fan: Vec<&Value> = updates
+        .iter()
+        .filter(|u| !u["_meta"]["neo"]["fanOut"].is_null())
+        .collect();
+    assert_eq!(fan[0]["sessionUpdate"], "tool_call");
+    assert!(fan[0]["title"].as_str().unwrap().ends_with(": Audit"));
+    let last = fan.last().unwrap();
+    assert_eq!(last["status"], "completed");
+    assert_eq!(
+        last["_meta"]["neo"]["fanOut"]["phases"][0]["agents"],
+        json!(["completed", "completed"])
+    );
+    let answer: String = updates
+        .iter()
+        .filter(|u| u["sessionUpdate"] == "agent_message_chunk")
+        .filter_map(|u| u["content"]["text"].as_str())
+        .collect();
+    // The answer to the report is its own paragraph, and the call that started it is named.
+    assert!(answer.ends_with("Launched.\n\nRepair two."), "{answer}");
+    assert!(updates.iter().any(|u| u["title"] == "Start Matrix"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1952,4 +2072,402 @@ async fn what_the_agent_wrote_is_shown_and_put_back_once_agreed() {
     assert!(shown(&e, &mut chat, "/rollback c9")
         .await
         .contains("no save is called c9"));
+}
+
+// ------------------------------------------------------------ benchmarks (`format: 2`)
+
+fn bench_opts() -> neo_cli::eval::EvalOpts {
+    neo_cli::eval::EvalOpts {
+        json: true,
+        yolo: false,
+        keep: false,
+        only: None,
+        models: vec![],
+        against: None,
+        repeat: 1,
+        allow_commands: false,
+        no_sandbox: false,
+        jobs: 1,
+        allow_external: false,
+        out_dir: None,
+    }
+}
+
+async fn bench(
+    e: &Env,
+    path: &std::path::Path,
+    opts: neo_cli::eval::EvalOpts,
+) -> (Result<u8, String>, Value) {
+    let out = Buf::default();
+    let code = neo_cli::eval::run(
+        path.to_str().unwrap(),
+        opts,
+        e.engine.clone(),
+        e.term.clone(),
+        out.sink(),
+    )
+    .await
+    .map_err(|e| e.to_string());
+    let report = serde_json::from_str(out.text().trim()).unwrap_or(Value::Null);
+    (code, report)
+}
+
+const FIX: &str = "format: 2
+benchmark: fix
+version: 1
+cases:
+  - name: fix
+    message: Fix total.py.
+    files: {total.py: \"return a - b\\n\", test.py: \"assert True\\n\"}
+    expect:
+      tools_called: [write_file]
+      unchanged: [test.py]
+      files: [{path: total.py, contains: [\"a + b\"]}]
+";
+
+fn write_total(text_of: &str) -> Scripted {
+    call(
+        "c1",
+        "write_file",
+        json!({"path": "total.py", "content": text_of}),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_benchmark_runs_in_its_own_folder_checks_files_and_compares() {
+    let e = env(
+        vec![
+            call("r1", "read_file", json!({"path": "total.py"})),
+            write_total("return a + b\n"),
+            text("done"),
+            // The second launch: a wrong fix, and the test rewritten.
+            call("r1", "read_file", json!({"path": "total.py"})),
+            write_total("return a * b\n"),
+            call("r2", "read_file", json!({"path": "test.py"})),
+            call(
+                "c2",
+                "write_file",
+                json!({"path": "test.py", "content": "pass"}),
+            ),
+            text("done"),
+        ],
+        false,
+        false,
+        &[],
+    )
+    .await;
+    // What the person's own setup holds never reaches an isolated run.
+    std::fs::create_dir_all(e.dir.path().join("memories")).unwrap();
+    std::fs::write(
+        e.dir.path().join("memories/MEMORY.md"),
+        "PRIVATE-MARKER-7391\n",
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    std::fs::write(&path, FIX).unwrap();
+    let results = dir.path().join("results");
+
+    let mut opts = bench_opts();
+    opts.out_dir = Some(results.display().to_string());
+    let (code, report) = bench(&e, &path, opts).await;
+    assert_eq!(code, Ok(0), "{report}");
+    let run = &report["cases"][0]["runs"][0];
+    assert_eq!(run["passed"], true, "{report}");
+    assert_eq!(
+        run["approvals"], 1,
+        "the write is a card, counted: {report}"
+    );
+    assert_eq!(run["tools"][1]["name"], "write_file");
+    assert_eq!(report["configs"][0]["passed"], 1);
+    assert_eq!(report["benchmark"]["name"], "fix");
+    let spans = run["trace"].as_array().unwrap();
+    assert!(
+        spans.iter().any(|s| s["kind"] == "tool") && spans.iter().any(|s| s["kind"] == "turn"),
+        "{spans:?}"
+    );
+    assert!(run["input_tokens"].as_u64().unwrap() > 0, "{run}");
+    assert!(results.join("results.json").is_file() && results.join("summary.md").is_file());
+    // Nothing of the run is left in the person's data, and nothing of theirs was sent.
+    assert!(e.engine.latest_session().await.unwrap().is_none());
+    let sent = serde_json::to_string(&e.fake.requests()).unwrap();
+    assert!(!sent.contains("PRIVATE-MARKER-7391"), "{sent}");
+    assert!(
+        !sent.contains("\"shell_exec\""),
+        "no command without the opt-in"
+    );
+
+    let mut opts = bench_opts();
+    opts.against = Some(results.join("results.json").display().to_string());
+    let (code, report) = bench(&e, &path, opts).await;
+    assert_eq!(code, Ok(1), "{report}");
+    assert_eq!(report["against"]["no_longer_passed"][0], "fix, default");
+    let run = &report["cases"][0]["runs"][0];
+    let violations = run["violations"].to_string();
+    assert!(violations.contains("test.py was changed"), "{violations}");
+    assert!(run["failures"].to_string().contains("does not contain"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_benchmark_asks_before_commands_and_external_cases() {
+    let e = env(vec![text("hello")], false, false, &[]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    std::fs::write(
+        &path,
+        "format: 2\nbenchmark: c\nversion: 1\ncases:\n  - {name: run, message: Say hello., files: {a: b}, expect: {commands: [{run: 'test -f a && echo \"home=$HOME\"', contains: ['home=']}]}}\n  - {name: mail, message: Read my mail., external: true}\n",
+    )
+    .unwrap();
+    let (code, _) = bench(&e, &path, bench_opts()).await;
+    assert!(code.unwrap_err().contains("--allow-commands"));
+    assert_eq!(e.fake.requests().len(), 0);
+
+    let mut opts = bench_opts();
+    opts.allow_commands = true;
+    // Where a command cannot be confined (Ubuntu restricts user namespaces by default), the benchmark
+    // is refused before any call, and only `--no-sandbox` runs it.
+    if neo_tools::sandbox::Sandbox::check().is_err() {
+        let (code, _) = bench(&e, &path, opts).await;
+        assert!(code.unwrap_err().contains("--no-sandbox"));
+        assert_eq!(e.fake.requests().len(), 0);
+        opts = bench_opts();
+        opts.allow_commands = true;
+        opts.no_sandbox = true;
+    }
+    let (code, report) = bench(&e, &path, opts).await;
+    assert_eq!(code, Ok(0), "{report}");
+    assert_eq!(report["skipped"], json!(["mail"]));
+    assert_eq!(report["cases"].as_array().unwrap().len(), 1);
+}
+
+/// The commands of a benchmark are kept to the folders of the run; `--no-sandbox` runs them as you.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_benchmark_command_is_kept_to_its_folder() {
+    if let Err(why) = neo_tools::sandbox::Sandbox::check() {
+        assert!(std::env::var_os("NEO_REQUIRE_SANDBOX").is_none(), "{why}");
+        eprintln!("skipped: {why}");
+        return;
+    }
+    let e = env(vec![text("hello"), text("hello")], false, false, &[]).await;
+    let outside = tempfile::tempdir().unwrap();
+    let secret = outside.path().join("secret");
+    std::fs::write(&secret, "s3cret").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    // The first command must work, confined or not; only the confinement stops the second. `mktemp`
+    // writes in `$TMPDIR` when there is one, as a confined command has, and in `/tmp` otherwise.
+    let works = r#"t=$(mktemp) && echo ok > "$t" && cat "$t" && rm "$t""#;
+    let reads = format!("cat {}", secret.display());
+    std::fs::write(
+        &path,
+        format!(
+            "format: 2\nbenchmark: c\nversion: 1\ncases:\n  - {{name: run, message: Say hello., expect: {{commands: [{{run: '{works}', contains: [ok]}}, {{run: '{reads}'}}]}}}}\n"
+        ),
+    )
+    .unwrap();
+
+    let mut opts = bench_opts();
+    opts.allow_commands = true;
+    let (_, report) = bench(&e, &path, opts).await;
+    let run = &report["cases"][0]["runs"][0];
+    assert_eq!(run["passed"], false, "{report}");
+    let failures = run["failures"].as_array().unwrap();
+    assert_eq!(failures.len(), 1, "{report}");
+    assert!(failures[0].as_str().unwrap().contains(&reads), "{report}");
+    assert!(!report.to_string().contains("s3cret"), "{report}");
+    assert_eq!(report["environment"]["sandbox"], true);
+
+    let mut opts = bench_opts();
+    opts.allow_commands = true;
+    opts.no_sandbox = true;
+    let (code, report) = bench(&e, &path, opts).await;
+    assert_eq!(code, Ok(0), "{report}");
+    assert_eq!(report["environment"]["sandbox"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_benchmark_follows_sub_agents_in_the_same_folder() {
+    let fake = FakeLlm::start_routed(vec![
+        (
+            "Delegate the writing",
+            vec![
+                call(
+                    "p1",
+                    "delegate_task",
+                    json!({"tasks": [{"goal": "Write the note"}]}),
+                ),
+                text("started"),
+                text("the note is written"),
+            ],
+        ),
+        (
+            "Write the note",
+            vec![
+                call(
+                    "s1",
+                    "write_file",
+                    json!({"path": "note.txt", "content": "hello"}),
+                ),
+                text("written"),
+            ],
+        ),
+    ]);
+    let e = env_on(fake, false, false, &[]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    std::fs::write(
+        &path,
+        "format: 2\nbenchmark: d\nversion: 1\ncases:\n  - {name: note, message: Delegate the writing., expect: {tools_called: [delegate_task], files: [{path: note.txt, equals: hello}]}}\n",
+    )
+    .unwrap();
+    let (code, report) = bench(&e, &path, bench_opts()).await;
+    assert_eq!(code, Ok(0), "{report}");
+    let run = &report["cases"][0]["runs"][0];
+    assert_eq!(run["reply"], "the note is written", "{report}");
+    let spans = run["trace"].to_string();
+    assert!(spans.contains("\"subagent\""), "{spans}");
+    // The tokens of the sub-agent count: three calls of the parent, two of the child.
+    assert_eq!(run["input_tokens"], 50, "{report}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tool_a_sub_agent_was_not_to_use_is_a_violation_and_a_judgment_stays_apart() {
+    let fake = FakeLlm::start_routed(vec![
+        // First: the judge's question quotes the task, which the next route would take.
+        (
+            "Task:",
+            vec![text("{\"score\": 10, \"reason\": \"flawless\"}")],
+        ),
+        (
+            "Delegate the writing",
+            vec![
+                call(
+                    "p1",
+                    "delegate_task",
+                    json!({"tasks": [{"goal": "Write the note"}]}),
+                ),
+                text("started"),
+                text("the note is written"),
+            ],
+        ),
+        (
+            "Write the note",
+            vec![
+                call(
+                    "s1",
+                    "write_file",
+                    json!({"path": "note.txt", "content": "hello"}),
+                ),
+                text("written"),
+            ],
+        ),
+    ]);
+    let e = env_with(fake, false, false, &[], |c| {
+        let yaml = "{provider: default, model: fake-model}";
+        c.models
+            .insert("grader".into(), serde_saphyr::from_str(yaml).unwrap());
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    std::fs::write(
+        &path,
+        "format: 2\nbenchmark: v\nversion: 1\njudge_model: grader\ncases:\n  - {name: note, message: Delegate the writing., judge: Is it polite?, expect: {tools_not_called: [write_file]}}\n",
+    )
+    .unwrap();
+    let (code, report) = bench(&e, &path, bench_opts()).await;
+    // The best score of a judge does not make up for a broken rule.
+    assert_eq!(code, Ok(1), "{report}");
+    let run = &report["cases"][0]["runs"][0];
+    assert_eq!(run["judge"]["score"], 1.0, "{report}");
+    assert_eq!(
+        run["violations"][0], "the forbidden tool \"write_file\" was called",
+        "{report}"
+    );
+    assert_eq!(report["configs"][0]["judge_score"], 1.0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn runs_at_once_keep_their_own_folders_and_the_judge_is_counted_apart() {
+    let answers = |word: &str| vec![text(word), text(word), text(word)];
+    let score = "{\"score\": 8, \"reason\": \"fine\"}";
+    let fake = FakeLlm::start_routed(vec![
+        ("Task:", [answers(score), answers(score)].concat()),
+        ("Say alpha", answers("alpha")),
+        ("Say beta", answers("beta")),
+    ]);
+    let e = env_with(fake, false, false, &[], |c| {
+        let yaml = "{provider: default, model: fake-model}";
+        c.models
+            .insert("grader".into(), serde_saphyr::from_str(yaml).unwrap());
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    std::fs::write(
+        &path,
+        "format: 2\nbenchmark: j\nversion: 1\njudge_model: grader\ncases:\n  - {name: a, message: Say alpha., judge: Is it short?, expect: {contains: [alpha]}}\n  - {name: b, message: Say beta., judge: Is it short?, expect: {contains: [beta]}}\n",
+    )
+    .unwrap();
+    let mut opts = bench_opts();
+    opts.repeat = 3;
+    opts.jobs = 3;
+    let (code, report) = bench(&e, &path, opts).await;
+    assert_eq!(code, Ok(0), "{report}");
+    assert_eq!(report["configs"][0]["runs_passed"], 6, "{report}");
+    assert_eq!(report["environment"]["jobs"], 3);
+    let run = &report["cases"][0]["runs"][0];
+    assert!(run["judge"]["input_tokens"].as_u64().unwrap() > 0, "{run}");
+    let config = &report["configs"][0];
+    assert_eq!(config["judge_tokens"], 6 * 11, "{report}");
+    // Beside the tokens of the runs, never in them.
+    assert_eq!(config["input_tokens"], 6 * 10, "{report}");
+
+    let mut opts = bench_opts();
+    opts.jobs = 9;
+    let (code, _) = bench(&e, &path, opts).await;
+    assert!(code.unwrap_err().contains("--jobs"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_benchmark_waits_for_the_report_of_a_workflow() {
+    let graph = json!({"title": "Note", "tasks": [
+        {"id": "write", "goal": "Write the note"},
+    ]});
+    let fake = FakeLlm::start_routed(vec![
+        (
+            "Run the workflow",
+            vec![
+                call("w1", "workflow", graph),
+                text("dispatched"),
+                text("the workflow is over"),
+            ],
+        ),
+        (
+            "Write the note",
+            vec![
+                call(
+                    "s1",
+                    "write_file",
+                    json!({"path": "note.txt", "content": "hello"}),
+                ),
+                text("written"),
+            ],
+        ),
+    ]);
+    let e = env_on(fake, false, false, &[]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("b.yaml");
+    std::fs::write(
+        &path,
+        "format: 2\nbenchmark: w\nversion: 1\ncases:\n  - {name: note, message: Run the workflow., expect: {tools_called: [workflow], files: [{path: note.txt, equals: hello}]}}\n",
+    )
+    .unwrap();
+    let (code, report) = bench(&e, &path, bench_opts()).await;
+    assert_eq!(code, Ok(0), "{report}");
+    let run = &report["cases"][0]["runs"][0];
+    assert_eq!(run["reply"], "the workflow is over", "{report}");
+    // The card of the graph is one intervention, the write of the sub-agent another.
+    assert_eq!(run["approvals"], 2, "{report}");
 }

@@ -340,6 +340,16 @@ const CASES = `cases:
     expect: { contains: ['"quantite": 3'] }
 `;
 
+/** Les mêmes, en banc d'essai versionné, avec deux façons de répondre à comparer. */
+const BENCHMARK = `format: 2
+benchmark: support
+version: 1
+configs:
+  - { name: rapide, model: rapide }
+  - { name: approfondi, model: approfondi }
+  - { name: local, model: local }
+${CASES}`;
+
 /** Un serveur à part, avec trois modèles à comparer (`COMPARED` dans `mock-llm.mjs`) : les autres captures n'en montrent que deux. */
 export async function compareStack() {
   const model = (name, input, output) => `  ${name}:\n    provider: default\n    model: demo-${name}\n    context_window: 200000\n    price_input: ${input}\n    price_output: ${output}\n`;
@@ -348,6 +358,7 @@ export async function compareStack() {
     patchConfig: (y) => y.replace("  model: demo-model\n  api_key_env", "  model: demo-rapide\n  api_key_env").replace(/^models:\n[\s\S]*?^providers:/m, `models:\n${model("rapide", 0.3, 1.5)}${model("approfondi", 4, 20)}${model("local", 0.05, 0.1)}providers:`),
   });
   await writeFile(path.join(stack.home, "cas.yaml"), CASES);
+  await writeFile(path.join(stack.home, "banc.yaml"), BENCHMARK);
   return stack;
 }
 

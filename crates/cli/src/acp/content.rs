@@ -19,7 +19,7 @@ const MAX_TITLE: usize = 120;
 pub fn tool_kind(name: &str) -> &'static str {
     match name {
         "read_file" | "list_dir" | "vision_analyze" | "skill_view" | "skills_list" => "read",
-        "search_files" | "web_search" | "session_search" | "tool_search" => "search",
+        "search_files" | "code_intel" | "web_search" | "session_search" | "tool_search" => "search",
         "write_file" | "patch_file" => "edit",
         "shell_exec" | "execute_code" | "process" | "cli_run" => "execute",
         "web_fetch" | "web_extract" | "browser" => "fetch",
@@ -101,6 +101,12 @@ pub fn title(name: &str, args: &Value) -> String {
         ("read_file", Some(p)) => format!("Read {p}"),
         ("write_file", Some(p)) => format!("Write {p}"),
         ("patch_file", Some(p)) => format!("Edit {p}"),
+        // Les arguments de ces deux outils sont des structures : leur JSON ne dit rien à la personne.
+        ("clarify", _) => match args["questions"][0]["question"].as_str() {
+            Some(q) => format!("Ask: {q}"),
+            None => "Ask a question".to_owned(),
+        },
+        (neo_core::fan_out::TOOL, _) => format!("Start {}", neo_core::fan_out::NAME),
         _ => format!("{name} {}", summarize_args(args)),
     };
     truncate(&one_line(t.trim()), MAX_TITLE)
@@ -183,7 +189,15 @@ pub fn replay(rows: &[MessageRecord], folder: Option<&Path>) -> Vec<Value> {
             Role::User if said => out.push(chunk("user_message_chunk", &m.content)),
             Role::Assistant => {
                 if said {
-                    out.push(chunk("agent_message_chunk", &m.content));
+                    // Deux réponses de suite (un rapport caché entre elles) restent deux paragraphes.
+                    let after_text = out
+                        .last()
+                        .is_some_and(|u: &Value| u["sessionUpdate"] == "agent_message_chunk");
+                    let content = match after_text {
+                        true => format!("\n\n{}", m.content),
+                        false => m.content.clone(),
+                    };
+                    out.push(chunk("agent_message_chunk", &content));
                 }
                 let calls: Vec<Value> = m
                     .tool_calls_json

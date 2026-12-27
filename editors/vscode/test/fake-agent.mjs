@@ -31,15 +31,19 @@ async function prompt({ sessionId }, cwd) {
   got.outside = await ask("fs/read_text_file", { sessionId, path: "/etc/passwd" });
   got.above = await ask("fs/write_text_file", { sessionId, path: `${cwd}/../x`, content: "" });
   got.unknown = await ask("fs/other", {});
+  got.client = client;
+  got.answered = await ask("_neo/ask", { sessionId, question: "Which ones?", choices: ["a", "b"], multiSelect: true });
+  got.skipped = await ask("_neo/ask", { sessionId, question: "And then?", choices: [], multiSelect: false });
   return { stopReason: "end_turn", got };
 }
 
-let cwd;
+let cwd, client;
 readline.createInterface({ input: process.stdin }).on("line", async (l) => {
   const m = JSON.parse(l);
   if (!m.method) {
     waiting.get(m.id)(m.error ?? m.result);
   } else if (m.method === "initialize") {
+    client = m.params.clientCapabilities;
     send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } });
   } else if (process.argv.includes("--die")) {
     process.stderr.write("starting\nthe key is missing\n");
