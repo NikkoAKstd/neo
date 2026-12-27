@@ -40,5 +40,6 @@ Kit prêt : $KIT
   sbx secret set openrouter                                   # la clé reste sur ce poste
   sbx run -d --name neo --publish 4180:4180 "$KIT" ~/mon-projet
   sbx exec -u root neo neo-sandbox password             # puis http://localhost:4180
+                                                              # ou « password --off » : sans mot de passe
   sbx exec -it neo neo                                  # le terminal
 TXT

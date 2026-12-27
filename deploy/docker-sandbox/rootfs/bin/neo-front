@@ -1,0 +1,147 @@
+#!/usr/bin/python3
+"""La porte d'entrée sans mot de passe du sandbox (`neo-sandbox password --off`), à la place d'oauth2-proxy.
+
+Usage : neo-front IDENTITÉ [PORT [PORT_DU_SERVEUR]]
+
+Elle pose l'en-tête d'identité que le serveur croit, et ne demande rien. Deux contrôles, contre les sites web ouverts dans le
+navigateur : `Host` doit nommer la machine elle-même (pas un nom qu'un site aurait fait pointer ici), et `Origin`, quand le
+navigateur l'envoie, doit être cette même page. Un programme de la machine, lui, passe.
+
+Une connexion, une requête : la réponse est relayée telle quelle jusqu'à sa fermeture. Seul un WebSocket reste ouvert dans les
+deux sens.
+"""
+import re
+import select
+import socket
+import socketserver
+import sys
+import time
+
+HEAD_MAX = 64 * 1024
+HEAD_TIMEOUT = 30
+LOCAL_HOST = re.compile(r"(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?", re.I)
+REQUEST_LINE = re.compile(r"[A-Z]+ /[!-~]* HTTP/1\.[01]")
+FIELD_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+# Ce que le serveur lit pour savoir qui parle : jamais repris du navigateur.
+IDENTITY = {"x-forwarded-user", "x-forwarded-email", "x-forwarded-preferred-username", "tailscale-user-login", "tailscale-funnel-request"}
+HOP = {"connection", "keep-alive", "proxy-connection", "upgrade"}
+
+
+class Refused(Exception):
+    def __init__(self, status, why):
+        super().__init__(why)
+        self.status = status
+
+
+def rewrite(head, login):
+    """L'en-tête à envoyer au serveur, la longueur du corps, et si la connexion devient un WebSocket."""
+    lines = head.decode("latin-1").split("\r\n")
+    if not REQUEST_LINE.fullmatch(lines[0]):
+        raise Refused("400 Bad Request", "requête illisible")
+    fields = []
+    for line in lines[1:]:
+        name, colon, value = line.partition(":")
+        if not colon or not FIELD_NAME.fullmatch(name) or any(c in value for c in "\r\n\0"):
+            raise Refused("400 Bad Request", "en-tête illisible")
+        fields.append((name.lower(), name, value.strip(" \t")))
+
+    def values(key):
+        return [v for k, _, v in fields if k == key]
+
+    hosts, origins, lengths = values("host"), values("origin"), values("content-length")
+    if len(hosts) != 1 or not LOCAL_HOST.fullmatch(hosts[0]):
+        raise Refused("403 Forbidden", "sans mot de passe, Neo ne répond qu'à http://localhost")
+    if len(origins) > 1 or (origins and origins[0].lower() != "http://" + hosts[0].lower()):
+        raise Refused("403 Forbidden", "requête venue d'un autre site")
+    if values("transfer-encoding"):
+        raise Refused("411 Length Required", "Content-Length attendu")
+    if len(lengths) > 1 or (lengths and not re.fullmatch(r"[0-9]{1,12}", lengths[0])):
+        raise Refused("400 Bad Request", "Content-Length illisible")
+    length = int(lengths[0]) if lengths else 0
+    websocket = [v.lower() for v in values("upgrade")] == ["websocket"]
+    if websocket and length:
+        raise Refused("400 Bad Request", "WebSocket avec un corps")
+
+    out = [lines[0]]
+    # `_` compte comme `-` : aucune autre écriture de ces noms ne passe.
+    out += [f"{name}: {value}" for key, name, value in fields if key.replace("_", "-") not in IDENTITY | HOP]
+    out += ["Connection: Upgrade", "Upgrade: websocket"] if websocket else ["Connection: close"]
+    out += [f"X-Forwarded-User: {login}", "", ""]
+    return "\r\n".join(out).encode("latin-1"), length, websocket
+
+
+def read_head(client):
+    data, deadline = b"", time.monotonic() + HEAD_TIMEOUT
+    while b"\r\n\r\n" not in data:
+        left = deadline - time.monotonic()
+        if left <= 0 or len(data) > HEAD_MAX:
+            raise OSError("en-tête trop long à venir")
+        client.settimeout(left)
+        chunk = client.recv(8192)
+        if not chunk:
+            raise OSError("connexion fermée")
+        data += chunk
+    client.settimeout(None)
+    head, _, rest = data.partition(b"\r\n\r\n")
+    return head, rest
+
+
+def relay(client, server, body_left, websocket):
+    """Recopie jusqu'à la fin de la réponse. Hors WebSocket, rien ne suit le corps annoncé vers le serveur."""
+    while True:
+        for sock in select.select([client, server], [], [])[0]:
+            data = sock.recv(65536)
+            if not data:
+                return
+            if sock is server:
+                client.sendall(data)
+                continue
+            if not websocket:
+                data = data[:body_left]
+                body_left -= len(data)
+            server.sendall(data)
+
+
+class Front(socketserver.BaseRequestHandler):
+    def handle(self):
+        client = self.request
+        try:
+            head, rest = read_head(client)
+            try:
+                head, length, websocket = rewrite(head, self.server.login)
+            except Refused as refused:
+                body = f"neo : {refused}\n".encode()
+                client.sendall(
+                    f"HTTP/1.1 {refused.status}\r\nContent-Type: text/plain; charset=utf-8\r\n"
+                    f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body
+                )
+                return
+            with socket.create_connection(("127.0.0.1", self.server.upstream), timeout=10) as server:
+                server.settimeout(None)
+                if not websocket:
+                    rest, length = rest[:length], length - len(rest[:length])
+                server.sendall(head + rest)
+                relay(client, server, length, websocket)
+        except OSError:
+            pass  # le navigateur ou le serveur a raccroché
+
+
+class Listener(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+    request_queue_size = 128
+
+
+def main(argv):
+    if not argv:
+        sys.exit("usage : neo-front IDENTITÉ [PORT [PORT_DU_SERVEUR]]")
+    port = int(argv[1]) if len(argv) > 1 else 4180
+    with Listener(("0.0.0.0", port), Front) as listener:
+        listener.login = argv[0]
+        listener.upstream = int(argv[2]) if len(argv) > 2 else 9119
+        print(f"neo-front : sans mot de passe, port {listener.server_address[1]}", flush=True)
+        listener.serve_forever()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
