@@ -10,7 +10,7 @@ set -euo pipefail
 [ -n "$PREVIOUS" ] || die "la version stable précédente est requise"
 case $(kubectl config current-context) in kind-*) ;; *) die "contexte kubectl inattendu : un cluster kind seulement" ;; esac
 CHARTS=oci://ghcr.io/nikkoakstd/charts/neo
-export NEO_ORIGIN=http://127.0.0.1:19119 NEO_IDENTITY_HEADER=X-Forwarded-Email NEO_TOOLS_UID=10002
+export NEO_ORIGIN=http://127.0.0.1:19119 NEO_IDENTITY_HEADER=X-Forwarded-Email NEO_TOOLS_UID=65534 # une commande sans réseau tourne dans un espace de noms où son uid (10002) n'a pas de nom
 k() { kubectl -n neo "$@"; }
 
 prepare() {
@@ -54,10 +54,25 @@ YAML
     k wait --for=condition=Ready pod/model --timeout=180s
 }
 ready() { k rollout status deploy/neo --timeout=300s || { k get pods; k describe pods -l app.kubernetes.io/name=neo | tail -40; k logs deploy/neo --all-containers --tail=30; return 1; }; }
+# Jusqu'à la 1.19.0, la sonde de Kubernetes peut tomber dans le cgroup du démon pendant qu'il le prépare : les commandes
+# restent alors refusées jusqu'au redémarrage du conteneur. Contourné et DIT pour ces versions, un échec ensuite.
+commands_on() { # VERSION
+    local why n
+    for n in 1 2 3 4 5 6; do
+        why=$(k logs deploy/neo -c tools | grep 'are disabled' || true)
+        [ -n "$why" ] || return 0
+        echo "$why"
+        [ "$(printf '%s\n1.19.0\n' "${1%%-*}" | sort -V | tail -1)" = 1.19.0 ] || return 1
+        row skipped "Commands refused after the start of $1 (try $n)" "known, fixed in the next version: pod restarted. $why"
+        k delete pod -l app.kubernetes.io/name=neo --wait
+        ready
+    done
+    return 1
+}
 in_pod() { is_version "$1" kubectl -n neo exec deploy/neo -c neo -- neo-server; }
-install_previous() { helm install neo "$CHARTS" --version "${PREVIOUS#v}" -n neo -f "$WORK/values.yaml"; ready; in_pod "${PREVIOUS#v}"; }
+install_previous() { helm install neo "$CHARTS" --version "${PREVIOUS#v}" -n neo -f "$WORK/values.yaml"; ready; commands_on "${PREVIOUS#v}"; in_pod "${PREVIOUS#v}"; }
 # Une préversion n'a pas de chart publié : celui de ses sources, avec l'image publiée.
-upgrade() { helm upgrade neo "$ROOT/deploy/helm/neo" -n neo -f "$WORK/values.yaml" --set "image.tag=$VERSION"; ready; in_pod "$VERSION"; }
+upgrade() { helm upgrade neo "$ROOT/deploy/helm/neo" -n neo -f "$WORK/values.yaml" --set "image.tag=$VERSION"; ready; commands_on "$VERSION"; in_pod "$VERSION"; }
 through_forward() { # commande… : le serveur n'écoute qu'en loopback du pod
     local pid rc=0
     kubectl -n neo port-forward deploy/neo 19119:9119 >"$WORK/forward.log" 2>&1 &

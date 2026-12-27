@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034 # variables lues par les scripts qui sourcent celui-ci
 # Commun aux essais en conditions réelles (scripts/trials/*.sh) : une ligne par étape dans $TRIAL_REPORT
 # (RÉSULTAT<tab>OÙ<tab>ÉTAPE<tab>DÉTAIL), que report.mjs met en tableau. RÉSULTAT : ok, failed ou skipped, jamais deviné.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

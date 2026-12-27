@@ -31,6 +31,8 @@ pub const MCP_PREFIX: &str = "mcp-";
 const CONTROLLERS: [&str; 3] = ["memory", "pids", "cpu"];
 /// How long `remove` waits for the killed processes to be gone.
 const REMOVE_WAIT: Duration = Duration::from_secs(5);
+/// How long the daemon waits, at startup, for a process passing through its cgroup to leave.
+const PASSER_WAIT: Duration = Duration::from_secs(5);
 
 /// Resource limits of one call cgroup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +52,21 @@ impl Default for CgroupLimits {
             memory_max: 256 * 1024 * 1024,
             pids_max: 64,
             cpu_percent: 100,
+        }
+    }
+}
+
+/// Runs `enable` again while the kernel answers EBUSY: another process is in the cgroup. In a pod,
+/// the readiness probe is started in the container's cgroup, possibly at this very moment; it is
+/// gone a few milliseconds later. Without this wait, commands stayed refused until a restart.
+fn when_empty(wait: Duration, mut enable: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    let end = Instant::now() + wait;
+    loop {
+        match enable() {
+            Err(e) if e.raw_os_error() == Some(libc::EBUSY) && Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            r => return r,
         }
     }
 }
@@ -150,7 +167,8 @@ impl Delegation {
             .map(|c| format!("+{c}"))
             .collect::<Vec<_>>()
             .join(" ");
-        write(&base.join("cgroup.subtree_control"), &enable).map_err(|e| {
+        let control = base.join("cgroup.subtree_control");
+        when_empty(PASSER_WAIT, || write(&control, &enable)).map_err(|e| {
             format!("cannot enable the cgroup controllers (is a process left in the daemon's cgroup?): {e}")
         })?;
         let d = Delegation {
@@ -308,6 +326,27 @@ impl Cgroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_process_passing_through_the_cgroup_is_waited_for() {
+        let busy = || io::Error::from_raw_os_error(libc::EBUSY);
+        let mut left = 3;
+        let r = when_empty(Duration::from_secs(5), || {
+            left -= 1;
+            if left > 0 { Err(busy()) } else { Ok(()) }
+        });
+        assert!(r.is_ok() && left == 0);
+
+        // One that stays is reported, and any other error is immediate.
+        let r = when_empty(Duration::from_millis(50), || Err(busy()));
+        assert_eq!(r.unwrap_err().raw_os_error(), Some(libc::EBUSY));
+        let mut calls = 0;
+        let r = when_empty(Duration::from_secs(5), || {
+            calls += 1;
+            Err(io::Error::from_raw_os_error(libc::EACCES))
+        });
+        assert!(r.is_err() && calls == 1);
+    }
 
     #[test]
     fn cpu_usage_is_read_from_cpu_stat() {
