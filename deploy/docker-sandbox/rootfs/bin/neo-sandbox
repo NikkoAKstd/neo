@@ -1,6 +1,7 @@
 #!/bin/bash
 # Les services de Neo dans un sandbox Docker (docs/installation/docker-sandboxes.md), et leur administration depuis le Mac :
 #   sbx exec -u root neo neo-sandbox password             nouveau mot de passe de la page web (affiché une fois)
+#   sbx exec -u root neo neo-sandbox password --off       plus de mot de passe (un seul utilisateur, sur sa propre machine)
 #   sbx exec -i -u root neo neo-sandbox sso EMAIL... < sso.env    connexion par un fournisseur d'identité ; --off l'arrête
 #   sbx exec -u root neo neo-sandbox network [HÔTE...]    hôtes que les commandes de l'agent peuvent joindre
 #   sbx exec -u root neo neo-sandbox status | logs | restart
@@ -124,7 +125,14 @@ run_front() {
         # shellcheck disable=SC1090,SC1091
         . "$ADMIN/sso.env"
         OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE=$ADMIN/emails
+    elif [ -e "$ADMIN/no-password" ]; then
+        set +a
+        # Rien à demander : neo-front pose l'identité, sous un compte qui ne lit rien de Neo.
+        exec setpriv --reuid 65534 --regid 65534 --clear-groups --no-new-privs -- \
+            env -i PATH=/usr/local/bin:/usr/bin:/bin neo-front "$LOGIN"
     else
+        # Un an : sur son propre poste, le mot de passe ne se retape pas chaque semaine (un nouveau ferme les sessions).
+        OAUTH2_PROXY_COOKIE_EXPIRE=8760h
         OAUTH2_PROXY_HTPASSWD_FILE=$ADMIN/htpasswd
         # Aucun fournisseur d'identité : valeurs exigées mais inutilisées, et aucun e-mail n'est admis par là.
         OAUTH2_PROXY_CLIENT_ID=none
@@ -185,8 +193,18 @@ serve() {
 
 password() {
     local pw
+    [ $# -eq 0 ] || [ "$*" = --off ] || die "usage : neo-sandbox password [--off]"
     prepare
     [ ! -s "$ADMIN/sso.env" ] || die "la connexion passe par le fournisseur d'identité ; pour revenir au mot de passe : neo-sandbox sso --off"
+    if [ "${1:-}" = --off ]; then
+        touch "$ADMIN/no-password"
+        restart front
+        echo "Plus de mot de passe : http://localhost:4180 s'ouvre directement."
+        echo "Tout programme de votre machine peut alors piloter Neo ; gardez le port publié sur localhost."
+        echo "Pour le remettre : neo-sandbox password"
+        return
+    fi
+    rm -f "${ADMIN:?}/no-password"
     pw=$(openssl rand -base64 18 | tr '+/' '-_')
     set_password "$pw"
     # Un nouveau mot de passe ferme aussi les sessions déjà ouvertes.
@@ -199,7 +217,7 @@ sso() {
     local e
     if [ "${1:-}" = --off ]; then
         prepare
-        rm -f "${ADMIN:?}/sso.env" "${ADMIN:?}/emails"
+        rm -f "${ADMIN:?}/sso.env" "${ADMIN:?}/emails" "${ADMIN:?}/no-password"
         (cd / && as_server "$CLI" config set auth.allowed_logins "[\"$LOGIN\"]")
         restart server
         restart front
@@ -215,6 +233,7 @@ sso() {
     printf '%s\n' "$@" >"$ADMIN/emails"
     (cd / && as_server "$CLI" config set auth.allowed_logins "$(printf '%s\n' "$@" | jq -Rnc '[inputs]')")
     mv "$ADMIN/sso.new" "$ADMIN/sso.env"
+    rm -f "${ADMIN:?}/no-password"
     restart server
     restart front
     echo "Connexion par le fournisseur d'identité, pour : $*"
@@ -245,6 +264,8 @@ status() {
     done
     if [ -s "$ADMIN/sso.env" ]; then
         echo "connexion : fournisseur d'identité"
+    elif [ -e "$ADMIN/no-password" ]; then
+        echo "connexion : sans mot de passe (neo-sandbox password le remet)"
     else
         echo "connexion : mot de passe (neo-sandbox password en crée un nouveau)"
     fi
@@ -253,14 +274,14 @@ status() {
 [ "$(id -u)" = 0 ] || die "à lancer en root : sbx exec -u root neo neo-sandbox ${1:-}"
 case "${1:-}" in
     serve) serve ;;
-    password) password ;;
+    password) shift && password "$@" ;;
     sso) shift && sso "$@" ;;
     network) shift && network "$@" ;;
     status) status ;;
     logs) tail -n "${2:-40}" "$LOGS"/*.log ;;
     restart) for s in tools server front; do restart $s; done ;;
     *)
-        sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
         exit 2
         ;;
 esac

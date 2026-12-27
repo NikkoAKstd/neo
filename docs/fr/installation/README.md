@@ -21,14 +21,14 @@ Vous hésitez ? Pour essayer en quelques minutes : [poste local](local.md). Pour
 | Outils de l'agent isolés (fichiers, commandes, code) | oui | en option | oui | non : dans l'éditeur, ils tournent sous votre compte |
 | Tâches planifiées, Kanban, salons | oui | oui | oui | seulement quand `neo-server` tourne |
 | Mise à jour | `neo update` | nouvelle image | nouveau kit | `neo update` sur Mac, à la main sur Linux |
-| Déjà essayé en conditions réelles | oui | en partie : sur un cluster K3s à un nœud, variante SSO | **non** : jamais lancé avec `sbx` sur un Mac | oui |
+| Déjà essayé en conditions réelles | oui | en partie : sur un cluster K3s à un nœud, variante SSO | oui : avec `sbx` sur un Mac | oui |
 
 *Outils isolés* : les commandes de l'agent tournent dans un programme séparé, sous un autre utilisateur, sans accès à vos clés ni aux données de neo.
 
 ## Ce qu'il faut dans tous les cas
 
 - **Un modèle de langage** : une clé d'API (OpenRouter par défaut, Anthropic, OpenAI ou toute API compatible), ou un modèle local comme Ollama. Voir [`config.md`](../config.md#providers--providers-de-modèles).
-- **Une façon de prouver qui vous êtes**, pour l'interface web : Tailscale, l'annuaire de l'entreprise, ou un mot de passe (Docker Sandboxes). Le serveur n'écoute que sur sa propre machine et refuse toute personne absente de `auth.allowed_logins`.
+- **Une façon de prouver qui vous êtes**, pour l'interface web : Tailscale, l'annuaire de l'entreprise, ou un mot de passe (Docker Sandboxes, où un utilisateur seul sur son poste peut [le retirer](docker-sandboxes.md#sans-mot-de-passe)). Le serveur n'écoute que sur sa propre machine et refuse toute personne absente de `auth.allowed_logins`.
 
 > L'image Docker seule n'est pas un mode d'installation : le serveur n'écoute que sur l'adresse locale du conteneur, donc `docker run -p` ne le rend pas joignable. Il lui faut un voisin qui vérifie l'identité, ce que fournissent les modes Kubernetes et Docker Sandboxes.
 
