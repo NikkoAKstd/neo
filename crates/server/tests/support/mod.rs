@@ -319,8 +319,13 @@ pub async fn connect_as(srv: &Srv, login: &str) -> Client {
 }
 
 pub async fn next_json(c: &mut Client) -> Value {
+    next_json_within(c, Duration::from_secs(10)).await
+}
+
+/// [`next_json`] for what takes longer than a server of tests.
+pub async fn next_json_within(c: &mut Client, limit: Duration) -> Value {
     loop {
-        let m = tokio::time::timeout(Duration::from_secs(10), c.next())
+        let m = tokio::time::timeout(limit, c.next())
             .await
             .expect("timed out waiting for a frame")
             .expect("connection ended")

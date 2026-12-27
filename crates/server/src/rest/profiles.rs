@@ -258,6 +258,16 @@ async fn delete_inner(app: &AppState, name: &str) -> Result<Json<Value>, RestErr
             Err(_) => return Err(RestError::internal()),
         }
     }
+    // What was allowed to it goes before the profile itself: left behind, a later profile of the same name
+    // would inherit it. On a failure the profile is still there, and its deletion can be asked again.
+    app.store
+        .forget_profile_approvals(&canon)
+        .await
+        .map_err(|_| RestError::internal())?;
+    app.store
+        .clear_profile_extensions(&canon)
+        .await
+        .map_err(|_| RestError::internal())?;
     let registry = app.sessions.profiles.clone();
     let target = canon.clone();
     tokio::task::spawn_blocking(move || registry.delete(&target))
@@ -284,9 +294,6 @@ async fn delete_inner(app: &AppState, name: &str) -> Result<Json<Value>, RestErr
         app.secrets.forget_of_environment(&e.id, &none);
     }
     let _ = app.store.forget_profile_code(&canon).await;
-    let _ = app.store.forget_profile_approvals(&canon).await;
-    // Its skill activations go with it (a later profile of the same name starts clean).
-    let _ = app.store.clear_profile_extensions(&canon).await;
     if let Some(ext) = app.sessions.extensions.as_ref() {
         ext.refresh_overrides().await;
     }

@@ -94,7 +94,7 @@ async fn rig(cgroups: Option<Delegation>) -> Option<Rig> {
         .iter()
         .all(|p| Path::new(p).exists())
     {
-        eprintln!("SKIP: Xvfb and xterm are needed");
+        neo_testkit::skip("Xvfb and xterm are needed");
         return None;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -131,7 +131,7 @@ async fn rig(cgroups: Option<Delegation>) -> Option<Rig> {
     };
     let first = r.raw(json!({"op": "check"})).await;
     if first.content.contains("namespaces") {
-        eprintln!("SKIP: {}", first.content);
+        neo_testkit::skip(&first.content);
         return None;
     }
     assert!(first.ok, "{}", first.content);
@@ -298,7 +298,7 @@ async fn the_programs_have_the_workspace_and_nothing_of_the_daemon() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_only_way_out_is_the_proxy() {
     if !Path::new("/usr/bin/curl").exists() {
-        eprintln!("SKIP: no curl");
+        neo_testkit::skip("no curl");
         return;
     }
     let Some(r) = rig(None).await else { return };

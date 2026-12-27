@@ -1,5 +1,7 @@
 //! Embedded, versioned migrations (tracked with `PRAGMA user_version`).
 
+use std::path::{Path, PathBuf};
+
 use crate::sql::Connection;
 use crate::StoreError;
 
@@ -214,6 +216,86 @@ pub fn latest_version() -> u32 {
     MIGRATIONS.last().map_or(0, |(v, _)| *v)
 }
 
+/// The copies kept in [`UPGRADE_COPIES`].
+const KEEP_COPIES: usize = 3;
+/// Beside the database file.
+const UPGRADE_COPIES: &str = "backups/upgrades";
+/// Set to `1`, the database is upgraded without a copy (no room for one, or one was just made).
+const SKIP_COPY: &str = "NEO_SKIP_UPGRADE_COPY";
+
+/// Copies a database that is about to be upgraded: an older neo refuses it afterwards, and going back
+/// needs the file as it was. Nothing on a new or up-to-date database. If the copy cannot be written the
+/// upgrade does not happen: the previous version still opens the database.
+pub(crate) fn copy_before_upgrade(conn: &Connection, path: &Path) -> Result<(), StoreError> {
+    let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if current == 0 || current >= latest_version() {
+        return Ok(());
+    }
+    if std::env::var(SKIP_COPY).is_ok_and(|v| v == "1") {
+        return Ok(());
+    }
+    let dir = path
+        .parent()
+        .unwrap_or_else(|| Path::new(""))
+        .join(UPGRADE_COPIES);
+    let copy = || -> Result<PathBuf, StoreError> {
+        crate::create_private_dir_all(&dir)?;
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let dest = dir.join(format!("{stem}-schema{current:04}-{at}.db"));
+        // Another process is upgrading the same file, and copied it this very second.
+        if dest.exists() {
+            return Ok(dest);
+        }
+        // Written under another name first: a file that ends with `.db` is a whole copy. SQLite accepts
+        // an existing empty file, which keeps the mode given here.
+        let part = dir.join(format!(".{stem}-{}.part", std::process::id()));
+        let _ = std::fs::remove_file(&part);
+        crate::create_private_file(&part)?;
+        let written = conn
+            .execute(
+                "VACUUM INTO ?1",
+                crate::sql::params![part.to_string_lossy().into_owned()],
+            )
+            .map_err(StoreError::from)
+            .and_then(|_| Ok(std::fs::rename(&part, &dest)?));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        written.map(|()| dest)
+    };
+    let dest = copy().map_err(|e| StoreError::UpgradeCopy {
+        dir: dir.clone(),
+        why: e.to_string(),
+    })?;
+    eprintln!(
+        "neo: the database goes from version {current} to {}; the copy from before is {}",
+        latest_version(),
+        dest.display()
+    );
+    prune_copies(&dir);
+    Ok(())
+}
+
+/// Keeps the [`KEEP_COPIES`] most recent copies.
+fn prune_copies(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut copies: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|x| x == "db"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    copies.sort();
+    let extra = copies.len().saturating_sub(KEEP_COPIES);
+    for (_, old) in &copies[..extra] {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
 /// Applies every pending migration, each in its own transaction. No-op on an
 /// up-to-date database; refuses a database newer than this binary.
 pub fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
@@ -268,6 +350,12 @@ fn migrate_pg(pg: &crate::sql::pg::PgConn) -> Result<(), StoreError> {
                 found: current,
                 supported: latest,
             });
+        }
+        if current > 0 && current < latest {
+            eprintln!(
+                "neo: the PostgreSQL database goes from version {current} to {latest}; an older neo will \
+                 refuse it. neo does not copy it: going back needs your own backup (pg_dump, snapshots)"
+            );
         }
         for (version, sql) in PG_MIGRATIONS.iter().filter(|(v, _)| *v > current) {
             pg.native(sql)?;

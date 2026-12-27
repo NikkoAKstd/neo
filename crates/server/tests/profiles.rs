@@ -336,6 +336,27 @@ async fn deleting_a_profile_removes_its_sessions_and_only_its_own() {
     assert_eq!(names(&list), ["default"]);
 }
 
+/// What was allowed to a profile must not wait for the next one of that name.
+#[tokio::test]
+async fn a_profile_stays_when_its_approvals_cannot_be_forgotten() {
+    let srv = server(vec![]).await;
+    let r = rest(&srv).await;
+    srv.state
+        .store
+        .exec_for_tests("ALTER TABLE approval_rules RENAME TO away", &[])
+        .unwrap();
+    let (st, _) = r.send("DELETE", "/api/profiles/coder", None, true).await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(srv.state.sessions.profiles.exists("coder"));
+    srv.state
+        .store
+        .exec_for_tests("ALTER TABLE away RENAME TO approval_rules", &[])
+        .unwrap();
+    let (st, v) = r.send("DELETE", "/api/profiles/coder", None, true).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert!(!srv.state.sessions.profiles.exists("coder"));
+}
+
 #[tokio::test]
 async fn a_running_session_stops_the_deletion_and_nothing_is_deleted() {
     let srv = server(vec![]).await;

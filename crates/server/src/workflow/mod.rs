@@ -27,6 +27,7 @@ use neo_store::{SessionId, Store, WorkflowRow};
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::runs::Owners;
 use neo_core::budget::TurnBudget;
@@ -376,7 +377,13 @@ impl WorkflowService {
                 ready
             };
             for i in ready {
-                work.push(self.attempt(run.clone(), i, halt.clone()));
+                // On its own task: `save` below waits for the lock an attempt may hold, and an attempt that
+                // only this loop polls would never let it go.
+                let attempt = self.clone().attempt(run.clone(), i, halt.clone());
+                let trace = neo_core::trace::current();
+                let task = tokio::spawn(neo_core::trace::within(trace, attempt));
+                let task = AbortOnDropHandle::new(task);
+                work.push(async move { (i, task.await.unwrap_or_else(|_| broken())) });
             }
             let _ = self.save(&run).await;
             if work.is_empty() {
@@ -435,16 +442,11 @@ impl WorkflowService {
     }
 
     /// One attempt at task `i`: its agent, then the checks of its deliverable.
-    async fn attempt(
-        self: &Arc<Self>,
-        run: Arc<Run>,
-        i: usize,
-        stop: CancellationToken,
-    ) -> (usize, Attempt) {
+    async fn attempt(self: Arc<Self>, run: Arc<Run>, i: usize, stop: CancellationToken) -> Attempt {
         let started = Instant::now();
         let mut a = self.try_task(&run, i, &stop).await;
         a.seconds = started.elapsed().as_secs_f64();
-        (i, a)
+        a
     }
 
     async fn try_task(
@@ -715,6 +717,15 @@ fn left(run: &Run, i: usize) -> TurnBudget {
     TurnBudget {
         max_tokens: Some(tokens),
         max_cost_usd: cost,
+        ..Default::default()
+    }
+}
+
+/// An attempt that ended on a bug of neo: the run goes on without it.
+fn broken() -> Attempt {
+    Attempt {
+        error: Some("the task stopped on an internal error".to_owned()),
+        fatal: true,
         ..Default::default()
     }
 }

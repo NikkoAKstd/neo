@@ -35,7 +35,9 @@ fn run(net: ChildNet, script: &str) -> Option<Output> {
             if e.kind() == std::io::ErrorKind::PermissionDenied
                 || e.raw_os_error() == Some(libc::EINVAL) =>
         {
-            eprintln!("SKIP: unprivileged user namespaces are not available here ({e})");
+            neo_testkit::skip(format!(
+                "unprivileged user namespaces are not available here ({e})"
+            ));
             None
         }
         Err(e) => panic!("spawn failed: {e}"),

@@ -27,7 +27,9 @@ mod cron_options;
 pub mod default_provider;
 pub mod deployment_config;
 mod extensions;
+mod failures;
 mod fan_out_runs;
+pub use failures::{failures, on_failure};
 mod feed;
 mod governance;
 pub mod ha;
@@ -145,7 +147,9 @@ pub use todos::TodoList;
 pub use usage::{ledger_usd, MonthUsage, SessionUsage, Spent, UsageCounts, UsageGroup};
 
 use crate::sql::Connection;
-use std::path::Path;
+use std::future::Future;
+use std::panic::Location;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -168,6 +172,12 @@ pub enum StoreError {
     NotFound(String),
     #[error("database schema version {found} is newer than supported version {supported}")]
     FromTheFuture { found: u32, supported: u32 },
+    #[error(
+        "the database must be upgraded and could not be copied first into {}: {why}. Nothing was \
+         changed. Make room, or back it up yourself and start once with NEO_SKIP_UPGRADE_COPY=1",
+        dir.display()
+    )]
+    UpgradeCopy { dir: PathBuf, why: String },
     #[error("corrupt data: {0}")]
     Corrupt(String),
     #[error("sqlite: {0}")]
@@ -269,6 +279,7 @@ impl Store {
             Ok(Connection::Lite(c))
         };
         let mut first = lite(path)?;
+        migrations::copy_before_upgrade(&first, path)?;
         migrations::migrate(&mut first)?;
         let mut conns = vec![Mutex::new(first)];
         for _ in 1..POOL_SIZE {
@@ -348,32 +359,44 @@ impl Store {
     }
 
     /// Runs `f` on a pooled connection inside `spawn_blocking`.
-    pub(crate) async fn read<T, F>(&self, f: F) -> Result<T>
+    ///
+    /// Not an `async fn`: `track_caller` then names the method that asked, for [`on_failure`].
+    #[track_caller]
+    pub(crate) fn read<T, F>(&self, f: F) -> impl Future<Output = Result<T>> + Send
     where
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     {
+        let at = Location::caller();
         let inner = self.inner.clone();
-        run_blocking(move || {
-            let mut guard = checkout(&inner);
-            f(&mut guard)
-        })
-        .await
+        async move {
+            let r = run_blocking(move || {
+                let mut guard = checkout(&inner);
+                f(&mut guard)
+            })
+            .await;
+            failures::observed(at, r)
+        }
     }
 
     /// Like [`Store::read`] but holding the single write lock.
-    pub(crate) async fn write<T, F>(&self, f: F) -> Result<T>
+    #[track_caller]
+    pub(crate) fn write<T, F>(&self, f: F) -> impl Future<Output = Result<T>> + Send
     where
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> Result<T> + Send + 'static,
     {
+        let at = Location::caller();
         let inner = self.inner.clone();
-        run_blocking(move || {
-            let _w = lock(&inner.write);
-            let mut guard = checkout(&inner);
-            f(&mut guard)
-        })
-        .await
+        async move {
+            let r = run_blocking(move || {
+                let _w = lock(&inner.write);
+                let mut guard = checkout(&inner);
+                f(&mut guard)
+            })
+            .await;
+            failures::observed(at, r)
+        }
     }
 
     /// Reads a PRAGMA on every pooled connection (diagnostics and tests).

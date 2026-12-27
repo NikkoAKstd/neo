@@ -161,6 +161,7 @@ In personal mode, the log is on by default (useful to know what an agent did whi
 | `neo_access_denied_total`, `neo_rate_limited_total` | counter | Refusals by role / separation, 429 |
 | `neo_audit_events_total` | counter | Audit entries written |
 | `neo_db_backups_total`, `neo_db_backup_failures_total` | counter | Database copies |
+| `neo_db_errors_total` | counter | Database operations that failed (disk full, damaged file, lost connection); the log says which |
 | `neo_sessions_purged_total` | counter | Sessions deleted by retention |
 
 For traces, see `telemetry` (OpenTelemetry) in [config.md](config.md).

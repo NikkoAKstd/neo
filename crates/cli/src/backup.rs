@@ -44,7 +44,14 @@ const OLD_DB_FILE: &str = "hermes.db";
 /// Secrets : seulement avec `--with-secrets`.
 const SECRETS: [&str; 4] = [".env", "vault.enc", "mcp-tokens", "hooks.key"];
 /// Jamais sauvegardés : recréables ou propres à la machine.
-const SKIPPED: [&str; 4] = ["cache", ".neo-envs", "neo.db-wal", crate::remote::SIGN_INS];
+/// `backups` : les copies de la base, déjà dans l'archive telle qu'elle est maintenant.
+const SKIPPED: [&str; 5] = [
+    "cache",
+    ".neo-envs",
+    "neo.db-wal",
+    "backups",
+    crate::remote::SIGN_INS,
+];
 
 // ------------------------------------------------------------------------------------------ tar
 

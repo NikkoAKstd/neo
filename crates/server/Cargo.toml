@@ -34,7 +34,7 @@ subtle = "2.6"
 thiserror = "2"
 mimalloc = { version = "0.1", default-features = false }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "sync", "time", "macros", "signal"] }
-tokio-util = "0.7"
+tokio-util = { version = "0.7", features = ["rt"] }
 url = "2"
 croner = "5.1.0"
 chrono-tz = "0.10.4"

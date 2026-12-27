@@ -227,6 +227,39 @@ async fn independent_tasks_run_together_and_a_failed_check_blocks_only_what_wait
     assert_eq!(task(&run, "after-right")["status"], "skipped");
 }
 
+/// A task that starts writes the run, and one that ends makes the supervisor write it: with many at the
+/// same moment, neither may wait for the other for ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn tasks_that_start_and_end_at_the_same_moment_do_not_block_the_run() {
+    const CHAINS: usize = 6;
+    const RUNS: usize = 8;
+    let tasks: Vec<Value> = (0..CHAINS)
+        .flat_map(|i| {
+            [
+                json!({"id": format!("a{i}"), "goal": "Step one", "check": {"expect": ["one"]}}),
+                json!({"id": format!("b{i}"), "goal": "Step two", "needs": [format!("a{i}")]}),
+            ]
+        })
+        .collect();
+    for _ in 0..RUNS {
+        let routes: Routes = vec![
+            ("Step one", (0..CHAINS).map(|_| text("one")).collect()),
+            ("Step two", (0..CHAINS).map(|_| text("two")).collect()),
+            parent(json!({"title": "Many", "tasks": tasks})),
+        ];
+        let srv = start_with(routes, |c| {
+            on(c);
+            c.delegation.workflow.concurrency = CHAINS;
+        })
+        .await;
+        let mut c = connect(&srv).await;
+        let (rt, _, _, _) = launch(&mut c).await;
+        report(&srv, 3).await;
+        let run = latest(&mut c, &rt).await;
+        assert_eq!(run["status"], "completed", "{run}");
+    }
+}
+
 #[tokio::test]
 async fn a_retry_is_told_why_and_a_failing_command_is_not_taken_on_its_word() {
     let routes: Routes = vec![
