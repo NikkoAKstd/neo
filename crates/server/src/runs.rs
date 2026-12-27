@@ -16,6 +16,7 @@ use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use neo_core::journal::{replay_safe, CallIntent, CallOutcome, RunJournal};
@@ -430,6 +431,11 @@ impl Runs {
     /// conversation says what is known, and resumes nothing. Returns how many need a person to
     /// reconcile them.
     pub async fn recover(&self) -> usize {
+        if let Ok(n @ 1..) = self.store.runs_reopen_unresumed().await {
+            self.log.info(&format!(
+                "runs: {n} resume(s) that never started, the turns can be gone on with again"
+            ));
+        }
         self.recover_where(None, true).await
     }
 
@@ -714,10 +720,19 @@ impl Runs {
     /// The turn of a claimed resume could not start: the run is as before.
     pub async fn release(&self, session: &str, id: &str, resume: Resume) {
         lock(&self.claimed).remove(session);
-        let _ = self
-            .store
-            .run_set_status(id, RunStatus::Resumed, resume.from, None)
-            .await;
+        // Left `resumed`, the run could not be gone on with any more: worth more than one try. If the
+        // database stays unusable, the next start of the server reopens it (see `recover`).
+        for wait_ms in [0, 200, 1_000] {
+            tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+            if self
+                .store
+                .run_set_status(id, RunStatus::Resumed, resume.from, None)
+                .await
+                .is_ok()
+            {
+                return;
+            }
+        }
     }
 
     async fn guarded(&self, run: &RunRecord, steps: &[StepRecord]) -> Result<Guarded, StoreError> {

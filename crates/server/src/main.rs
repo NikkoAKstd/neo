@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use neo_server::app::RESTART_EXIT;
-use neo_server::log::{log_startup_warnings, Logger};
+use neo_server::log::{log_startup_warnings, Logger, RateLimitedWarn};
 use neo_server::runtime::build_runtime;
 use neo_server::{
     bind_listener, connect_mcp, connect_tools, router, run_token_purge, serve_until, AppState,
@@ -228,6 +228,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
     let config = Arc::new(config);
+    // Every failure of the database is said, including where the caller has no one to report it to.
+    {
+        let (log, limited) = (
+            log.clone(),
+            RateLimitedWarn::new(std::time::Duration::from_secs(10)),
+        );
+        neo_store::on_failure(move |at, e| {
+            limited.warn(
+                &log,
+                &format!("database: {e} (at {}:{})", at.file(), at.line()),
+            );
+        });
+    }
     let store = match &db_url {
         Some(url) => Store::open_postgres(url)?,
         None => Store::open(&config.data_dir.join(DB_FILE))?,

@@ -32,6 +32,8 @@ scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
 
 Sur GitHub, `ci.yml` vérifie aussi le code propre à macOS, depuis Linux (tâche `macos`), et lance les tests de la base et du serveur sur PostgreSQL, répartis entre deux machines (`scripts/test-shard.sh`) ; le contrôle `postgres` en fait le bilan.
 
+Un test à qui il manque quelque chose sur votre machine (un navigateur, `Xvfb` et `xterm`, `tesseract`, les espaces de noms) affiche `SKIP` et passe. La CI installe ce qu'il faut et pose `NEO_REQUIRE_ALL_TESTS=1` : un tel test échoue alors. Dans un nouveau test, utilisez `neo_testkit::skip`.
+
 Il faut la version de Rust de `rust-toolchain.toml` et Node 22. `target/` peut dépasser 50 Go : voir [`CLAUDE.md`](../../../CLAUDE.md).
 
 Tests de la base sur PostgreSQL :
@@ -77,6 +79,8 @@ Le numéro est écrit dans un commit que seul le tag porte : sur les branches, `
 
 `release.yml` publie les archives Linux (x86_64 et arm64), les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Les notes sont les titres des commits, rangés par type.
 
+Rien n'est publié avant que la CI du même commit soit verte (`scripts/release-wait-ci.sh`) ; les archives se compilent pendant ce temps. Si la CI échoue, rien ne sort : une fois relancée avec succès, utilisez *Re-run failed jobs* sur l'exécution de Release.
+
 C'est aussi le moment de rafraîchir ce que Neo sait des modèles, avec `scripts/model-table/gen_efforts.py` (niveaux d’effort), `gen_vision.py` (modèles sans vision) et `gen_prices.py` (prix) : le serveur ne va jamais les chercher lui-même.
 
 L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikkoakstd`), pour les versions stables seulement. Aucun jeton n'est enregistré : le Marketplace fait confiance à ce dépôt et au fichier `release.yml` (« Trusted Publishing »), donc renommer ce fichier arrête la publication. En cas d'échec, relancez le job `marketplace` seul. L'extension s'y appelle « Neo Agent » : le Marketplace refuse un nom affiché déjà utilisé, et « Neo » l'est. Open VSX n'est pas utilisé pour le moment : son étape est sautée tant que le secret `OVSX_PAT` n'existe pas. Les versions stables écrivent aussi la formule Homebrew (`scripts/homebrew-formula.sh`) dans `<propriétaire>/homebrew-tap` quand le secret `HOMEBREW_TAP_TOKEN` existe ; le dépôt tap n'existe pas encore. Avec une installation Homebrew, `neo update` et l'interface web renvoient à `brew upgrade neo`. Les versions stables publient aussi le kit Docker Sandboxes sur `ghcr.io/<propriétaire>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, fait des deux archives Linux), à rendre public une fois lui aussi. Les versions stables poussent aussi le chart Helm sur `oci://ghcr.io/<propriétaire>/charts/neo` (un second paquet à rendre public une fois). Elle appelle aussi `docker.yml`, qui pousse l'image Docker sur `ghcr.io/<propriétaire>/neo` pour amd64 et arm64 ; `latest` ne suit que les versions stables. Le propriétaire doit rendre le paquet public une fois, dans ses réglages GitHub. `docker.yml` se lance toujours à la main.
@@ -121,6 +125,7 @@ Compiler directement sur le serveur : `deploy/build-on-vps.sh`, à lancer en roo
 | `scripts/screenshots/capture.mjs --check` | cohérence des captures |
 | `scripts/next-version.sh` | calcule la prochaine version d'après les titres des commits |
 | `scripts/release-notes.sh`, `scripts/bump-version.sh` | notes de version ; écrit la version dans les fichiers |
+| `scripts/release-wait-ci.sh` | attend la CI du commit avant de publier |
 | `scripts/check-pr.sh` | titre et branche visée d'une pull request |
 | `.github/dependabot.yml` | mises à jour des dépendances |
 | `deploy/get.sh`, `deploy/install.sh` | installation et mise à jour |

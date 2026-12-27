@@ -2245,8 +2245,7 @@ async fn a_benchmark_asks_before_commands_and_external_cases() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_benchmark_command_is_kept_to_its_folder() {
     if let Err(why) = neo_tools::sandbox::Sandbox::check() {
-        assert!(std::env::var_os("NEO_REQUIRE_SANDBOX").is_none(), "{why}");
-        eprintln!("skipped: {why}");
+        neo_testkit::skip(why);
         return;
     }
     let e = env(vec![text("hello"), text("hello")], false, false, &[]).await;

@@ -9,7 +9,7 @@ shift
 [ $# -gt 0 ] || { echo "release-attach: aucun fichier" >&2; exit 1; }
 for f in "$@"; do [ -f "$f" ] || { echo "release-attach: fichier absent : $f" >&2; exit 1; }; done
 
-for _ in $(seq 1 "${ATTACH_TRIES:-135}"); do # 45 minutes, la limite du job `linux`
+for _ in $(seq 1 "${ATTACH_TRIES:-360}"); do # 2 heures, la limite du job `linux`
     if gh release view "$TAG" >/dev/null 2>&1; then
         exec gh release upload "$TAG" "$@" --clobber
     fi

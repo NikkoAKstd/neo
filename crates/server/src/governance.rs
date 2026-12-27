@@ -253,6 +253,12 @@ impl Metrics {
             &one(g(&self.db_backup_failures)),
         );
         metric(
+            "neo_db_errors_total",
+            "counter",
+            "Database operations that failed (disk full, damaged file, lost connection).",
+            &one(neo_store::failures()),
+        );
+        metric(
             "neo_sessions_purged_total",
             "counter",
             "Sessions deleted by the retention policy.",

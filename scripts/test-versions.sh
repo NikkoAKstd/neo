@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Test de scripts/next-version.sh, release-notes.sh, bump-version.sh, release-commit.sh, release-attach.sh et check-pr.sh,
+# Test de scripts/next-version.sh, release-notes.sh, bump-version.sh, release-commit.sh, release-wait-ci.sh, release-attach.sh
+# et check-pr.sh,
 # sans réseau : dépôt git jetable.
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -102,6 +103,24 @@ attach late && grep -q "release upload v1.0.0 $T/f --clobber" "$T/upload" && pas
 attach broken || [ "$(wc -l <"$T/views")" != 1 ] || [ -e "$T/upload" ] && fail "release-attach : job linux en échec" || pass "release-attach : s'arrête si le job linux a échoué"
 attach never && fail "release-attach : release jamais créée" || pass "release-attach : abandonne si la release ne vient pas"
 attach late "$T/absent" && fail "release-attach : fichier absent accepté" || pass "release-attach : fichier absent refusé"
+
+# release-wait-ci, avec un faux gh : pas encore d'exécution, en cours, puis finie.
+cat >"$T/bin/gh" <<'GH'
+#!/usr/bin/env bash
+echo "$2" >>"$T/asked"
+case "$MODE $(wc -l <"$T/asked")" in
+    down*) exit 1 ;;
+    *" 1") ;;
+    slow*|*" 2") echo "in_progress  https://x/1" ;;
+    *) echo "completed $MODE https://x/1" ;;
+esac
+GH
+waitci() { rm -f "$T/asked"; MODE=$1 PATH="$T/bin:$PATH" GITHUB_REPOSITORY=o/r CI_DELAY=0 CI_TRIES=5 "$ROOT/scripts/release-wait-ci.sh" abc123 >/dev/null 2>&1; }
+if waitci success && [ "$(wc -l <"$T/asked")" = 3 ] && grep -q 'ci.yml/runs?head_sha=abc123&event=push' "$T/asked"; then pass "release-wait-ci : attend la CI verte de ce commit"; else fail "release-wait-ci : CI verte"; fi
+if waitci failure || [ "$(wc -l <"$T/asked")" != 3 ]; then fail "release-wait-ci : CI en échec"; else pass "release-wait-ci : s'arrête si la CI a échoué"; fi
+waitci cancelled && fail "release-wait-ci : CI annulée acceptée" || pass "release-wait-ci : une CI annulée ne vaut pas une CI verte"
+waitci slow && fail "release-wait-ci : CI jamais finie" || pass "release-wait-ci : abandonne si la CI ne finit pas"
+waitci down && fail "release-wait-ci : GitHub muet" || pass "release-wait-ci : sans réponse de GitHub, rien n'est publié"
 
 ok() { "$ROOT/scripts/check-pr.sh" "$@" >/dev/null 2>&1 && pass "PR acceptée : $*" || fail "PR refusée : $*"; }
 ko() { "$ROOT/scripts/check-pr.sh" "$@" >/dev/null 2>&1 && fail "PR acceptée : $*" || pass "PR refusée : $*"; }

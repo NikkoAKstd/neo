@@ -256,7 +256,7 @@ mod real {
     async fn the_server_and_the_real_daemon_agree() {
         let own = PathBuf::from("/opt/pw-browsers/chromium");
         let Some(program) = Some(own).filter(|p| p.exists()).or_else(find_program) else {
-            eprintln!("SKIP: no Chromium on this machine");
+            neo_testkit::skip("no Chromium on this machine");
             return;
         };
         let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -290,7 +290,7 @@ mod real {
         let tune = |c: &mut Config| c.web.policy.deny = vec!["bad.example".into()];
         let (cards, results, _srv) = turn_on(Arc::new(runner), calls, tune, "once").await;
         if results[0].contains("namespaces") {
-            eprintln!("SKIP: {}", results[0]);
+            neo_testkit::skip(&results[0]);
             return;
         }
         assert!(

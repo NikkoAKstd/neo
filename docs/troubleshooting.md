@@ -21,6 +21,7 @@ journalctl -u neo -n 50 --no-pager  # the server's log
 | `unknown field` | unknown key in `config.yaml` | `neo config validate` names the key; see [refused keys](config.md#obsolete-or-refused-keys) |
 | `Permission denied` on `/var/lib/neo` | wrong owner | `sudo chown -R neo: /var/lib/neo && sudo chmod 700 /var/lib/neo` |
 | The model does not answer, missing key | the variable named by `api_key_env` is missing | add it to `.env` (by default `OPEN_ROUTER_KEY=…`), then restart |
+| `the database must be upgraded and could not be copied first` | no room for the copy made before an update | free some space (the size of `neo.db`), then restart; see [rolling back](migration.md#rolling-back) |
 | The database is refused after going back to an older version | it was converted by a newer version | [rolling back](migration.md#rolling-back) |
 
 ## The web interface

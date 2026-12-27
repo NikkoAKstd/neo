@@ -77,7 +77,7 @@ async fn without_a_delegated_cgroup_the_script_never_runs() {
     let tmp = tempfile::tempdir().unwrap();
     let (root, ws) = workspace(&tmp);
     let Some(py) = find_python() else {
-        eprintln!("python3 not found in the daemon's PATH: skipped");
+        neo_testkit::skip("python3 not found in the daemon's PATH");
         return;
     };
     let runner = CodeRunner::new(root, ws, None, Some(py));
