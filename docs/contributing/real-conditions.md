@@ -29,7 +29,7 @@ The model is a small program that always gives the same answer (`scripts/trials/
 
 A release candidate has no Homebrew formula and no published chart. The formula is written by the same script and installed from a local tap; the chart is the one of the sources, with the published image.
 
-The endurance test (`nightly.yml`) runs every night: 2000 turns, then ten connections at once. It fails beyond 15 MiB of growth, 100 MiB at rest or 150 MiB with ten connections.
+The endurance test (`nightly.yml`) runs every night: 8000 turns, then ten connections at once. The memory grows until the caches are full, around turn 5000, then stays: the test fails beyond 15 MiB of growth after that, 100 MiB at rest or 150 MiB with ten connections.
 
 ## What is not tried
 

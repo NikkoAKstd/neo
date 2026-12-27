@@ -3,8 +3,8 @@ name: Nightly soak
 # Endurance and resource tests of the real neo-server binary against a
 # fake LLM, under the VPS constraints: 1 GiB, 2 CPUs.
 
-# Chaque nuit, et à la main. Il échoue au-delà des seuils de crates/server/tests/soak.rs : 15 Mio de croissance entre le tour
-# 200 et le tour 2000, 100 Mio au repos, 150 Mio avec dix connexions.
+# Chaque nuit, et à la main. Il échoue au-delà des seuils de crates/server/tests/soak.rs : 15 Mio de croissance une fois
+# la mémoire stabilisée (vers le tour 5000 sur 8000), 100 Mio au repos, 150 Mio avec dix connexions.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -12,7 +12,7 @@ on:
     inputs:
       turns:
         description: "Number of turns of the plateau test"
-        default: "2000"
+        default: "8000"
 
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
       - name: Run the soak tests under --memory=1g --cpus=2
         shell: bash
         env:
-          TURNS: ${{ github.event.inputs.turns || '2000' }}
+          TURNS: ${{ github.event.inputs.turns || '8000' }}
         run: |
           [[ "$TURNS" =~ ^[0-9]+$ ]] || { echo "turns input must be a non-negative integer, got: '$TURNS'"; exit 1; }
           mkdir -p soak-out

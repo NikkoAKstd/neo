@@ -10,7 +10,7 @@
 //! information. On Linux an unreadable RSS is a FAILURE, never a silent pass.
 //!
 //! Environment:
-//! - `NEO_SOAK_TURNS` (default 2000): turns of `rss_plateaus_over_2000_turns`.
+//! - `NEO_SOAK_TURNS` (default 8000): turns of `rss_plateaus`.
 //! - `NEO_SOAK_SUMMARY`: file the measured numbers are appended to
 //!   (markdown table rows; used for the CI job summary).
 
@@ -384,17 +384,16 @@ fn soak_turns() -> usize {
     std::env::var("NEO_SOAK_TURNS")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(2000)
+        .unwrap_or(8000)
 }
 
 // ------------------------------------------------------------ the tests
 
 #[tokio::test]
 #[ignore = "endurance test, run by the nightly CI (Linux)"]
-async fn rss_plateaus_over_2000_turns() {
+async fn rss_plateaus() {
     let turns = soak_turns();
-    assert!(turns >= 10, "NEO_SOAK_TURNS must be at least 10");
-    let checkpoint = if turns >= 400 { 200 } else { turns / 10 };
+    assert!(turns >= 80, "NEO_SOAK_TURNS must be at least 80");
     // More replies than turns: the server also asks the model for the title of each conversation.
     let fake = FakeLlm::start(short_replies(turns * 2));
     let srv = Server::start(&format!("{}/v1", fake.base_url));
@@ -412,7 +411,8 @@ async fn rss_plateaus_over_2000_turns() {
         conns.push((c, sessions));
     }
 
-    let mut at_checkpoint = None;
+    // `(turn, RSS)`, eighty times over the run.
+    let mut samples = Vec::new();
     for turn in 1..=turns {
         let n = conns.len();
         let (c, sessions) = &mut conns[turn % n];
@@ -420,26 +420,37 @@ async fn rss_plateaus_over_2000_turns() {
         next_id += 1;
         start_turn(c, next_id, &session).await;
         finish_turn(c).await;
-        if turn == checkpoint {
-            at_checkpoint = srv.rss();
+        if turn % (turns / 80).max(1) == 0 {
+            samples.extend(srv.rss().map(|r| (turn, r)));
+            fake.forget_requests();
         }
     }
-    let last = srv.rss();
     let stats = server_stats(srv.addr).await;
     println!("SOAK server stats after {turns} turns: {stats}");
-    if let (Some(a), Some(b)) = (at_checkpoint, last) {
-        report("rss_plateaus", &format!("RSS after turn {checkpoint}"), a);
-        report("rss_plateaus", &format!("RSS after turn {turns}"), b);
-        let growth = b.saturating_sub(a);
-        check_below(
-            "rss_plateaus",
-            &format!("growth between turn {checkpoint} and {turns}"),
-            growth,
-            15 * MIB,
-        );
-    } else {
-        rss_unavailable("rss_plateaus");
+    if samples.is_empty() {
+        return rss_unavailable("rss_plateaus");
     }
+    // The memory grows until the caches are full and the conversations reach the size at which they are summed up,
+    // then stays: what is judged is the second part of the run, on medians, since one reading moves by several MiB.
+    let median = |from: usize, to: usize| {
+        let window = samples.iter().filter(|(t, _)| (from..=to).contains(t));
+        let mut v: Vec<u64> = window.map(|(_, r)| *r).collect();
+        v.sort_unstable();
+        v[v.len() / 2]
+    };
+    let eighth = turns / 8;
+    let (early, settled) = (median(1, eighth), median(5 * eighth, 6 * eighth));
+    let last = median(7 * eighth, turns);
+    report("rss_plateaus", "RSS at the start", early);
+    let what = format!("RSS around turn {}", 11 * turns / 16);
+    report("rss_plateaus", &what, settled);
+    report("rss_plateaus", "RSS at the end", last);
+    check_below(
+        "rss_plateaus",
+        &format!("growth over the last turns of {turns}"),
+        last.saturating_sub(settled),
+        15 * MIB,
+    );
 }
 
 #[tokio::test]

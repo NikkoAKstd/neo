@@ -29,7 +29,7 @@ Le modèle est un petit programme qui répond toujours la même chose (`scripts/
 
 Une préversion n'a ni formule Homebrew ni chart publié. La formule est écrite par le même script et installée depuis un tap local ; le chart est celui des sources, avec l'image publiée.
 
-Le test d'endurance (`nightly.yml`) tourne chaque nuit : 2000 tours, puis dix connexions à la fois. Il échoue au-delà de 15 Mio de croissance, de 100 Mio au repos ou de 150 Mio avec dix connexions.
+Le test d'endurance (`nightly.yml`) tourne chaque nuit : 8000 tours, puis dix connexions à la fois. La mémoire monte jusqu'à ce que les caches soient pleins, vers le tour 5000, puis se stabilise : le test échoue au-delà de 15 Mio de croissance ensuite, de 100 Mio au repos ou de 150 Mio avec dix connexions.
 
 ## Ce qui n'est pas essayé
 
