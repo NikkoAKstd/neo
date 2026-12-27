@@ -64,7 +64,8 @@ N'activez `language_server` **que pour des dépôts de confiance** : rust-analyz
 dossier désigne, et un dépôt peut leur faire exécuter ses propres programmes. Il est donc **isolé** (Linux) : il lit
 le dossier, le système et les toolchains, n'écrit que dans un dossier temporaire à lui et n'a pas de réseau. Là où
 c'est impossible, il n'est pas lancé et l'index répond ; `language_server_unsandboxed: true` le lance sous votre
-compte. neo réduit aussi ce qu'il exécute :
+compte. Ubuntu 23.10 et suivants brident par défaut les espaces de noms utilisateur : il n'y est donc pas lancé, sauf si
+un administrateur les autorise (`kernel.apparmor_restrict_unprivileged_userns=0`). neo réduit aussi ce qu'il exécute :
 
 - scripts de build, macros procédurales, `cargo check` et préchauffage du cache sont coupés ;
 - cargo est hors ligne (`CARGO_NET_OFFLINE`) : lancez `cargo fetch` une fois pour avoir les références entre crates ;

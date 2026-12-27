@@ -2224,6 +2224,16 @@ async fn a_benchmark_asks_before_commands_and_external_cases() {
 
     let mut opts = bench_opts();
     opts.allow_commands = true;
+    // Where a command cannot be confined (Ubuntu restricts user namespaces by default), the benchmark
+    // is refused before any call, and only `--no-sandbox` runs it.
+    if neo_tools::sandbox::Sandbox::check().is_err() {
+        let (code, _) = bench(&e, &path, opts).await;
+        assert!(code.unwrap_err().contains("--no-sandbox"));
+        assert_eq!(e.fake.requests().len(), 0);
+        opts = bench_opts();
+        opts.allow_commands = true;
+        opts.no_sandbox = true;
+    }
     let (code, report) = bench(&e, &path, opts).await;
     assert_eq!(code, Ok(0), "{report}");
     assert_eq!(report["skipped"], json!(["mail"]));
@@ -2235,6 +2245,7 @@ async fn a_benchmark_asks_before_commands_and_external_cases() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_benchmark_command_is_kept_to_its_folder() {
     if let Err(why) = neo_tools::sandbox::Sandbox::check() {
+        assert!(std::env::var_os("NEO_REQUIRE_SANDBOX").is_none(), "{why}");
         eprintln!("skipped: {why}");
         return;
     }
