@@ -232,7 +232,16 @@ impl AppState {
         let home = config.data_dir.clone();
         let secrets = crate::secrets::Secrets::install(config.clone(), &home);
         let models = Arc::new(ModelsLive::detached(&config));
-        AppState::with_secrets(store, config, agent, watchdog, secrets, models)
+        // An agent built by the caller has no run journal.
+        AppState::with_secrets(
+            store,
+            config,
+            agent,
+            watchdog,
+            secrets,
+            models,
+            Journal::default(),
+        )
     }
 
     fn with_secrets(
@@ -242,6 +251,7 @@ impl AppState {
         watchdog: Watchdog,
         secrets: Arc<crate::secrets::Secrets>,
         models: Arc<ModelsLive>,
+        journal: Journal,
     ) -> AppState {
         let interaction = Arc::new(ServerInteraction::new(SessionRegistry::new(
             methods::REGISTRY_CAP,
@@ -262,6 +272,7 @@ impl AppState {
             Arc::default(),
             secrets,
             models,
+            journal,
         )
     }
 
@@ -282,6 +293,7 @@ impl AppState {
         link: Arc<crate::agent_tools::AgentLink>,
         secrets: Arc<crate::secrets::Secrets>,
         models: Arc<ModelsLive>,
+        journal: Journal,
     ) -> AppState {
         let auth = Arc::new(AuthState {
             codes: CodeStore::new(),
@@ -338,16 +350,22 @@ impl AppState {
             .with_webhooks(webhooks)
             .with_push(crate::push::PushService::new(&config.data_dir))
             .with_models_live(models.clone())
-            .with_telemetry(crate::telemetry::Telemetry::start(
-                &config,
-                config.data_dir.clone(),
-            ))
             .with_registered_tools(agent.tools().names())
             .with_plan_modes(agent.plan_modes().clone())
             .with_budgets(agent.budgets().clone())
             .with_watchdog(watchdog.clone())
             .with_supervisor(supervisor.clone()),
         );
+        if let Some(runs) = journal.runs {
+            // The workflows tell a process that is gone from one at work the same way.
+            if let Some(workflows) = sessions.workflows() {
+                workflows.set_owners(runs.owners());
+            }
+            let _ = sessions.runs.set(runs);
+        }
+        if let Some(tracing) = journal.tracing {
+            let _ = sessions.tracing.set(tracing);
+        }
         if let Some(sub) = &subagents {
             let sink: Arc<dyn DelegationSink> =
                 Arc::new(ParentDelivery::new(Arc::downgrade(&sessions)));
@@ -407,6 +425,14 @@ impl AppState {
         link.bind(&sessions, &cron, &agent);
         if let Some(c) = code {
             let _ = sessions.code.set(c);
+        }
+        let _ = sessions.skill_agent.set(agent.clone());
+        if let Some(ext) = &sessions.extensions {
+            ext.lifecycle()
+                .set_reviewer(Arc::new(crate::skill_lifecycle::ModelReviewer {
+                    layer: Arc::downgrade(&sessions),
+                    default_model: config.default_model.clone(),
+                }));
         }
         // The background reviews. Always built (an interval of 0 only turns the AUTOMATIC trigger
         // off: a person can still ask for one with `session.learn`); each checks its own gates.
@@ -514,7 +540,7 @@ impl AppState {
     ) -> AppState {
         let secrets = crate::secrets::Secrets::install(config.clone(), home);
         let models = Arc::new(ModelsLive::new(&config, home));
-        let mut agent = Agent::new(
+        let agent = Agent::new(
             models.provider().expect("a router"),
             Arc::new(store.clone()),
             ToolRegistry::new(),
@@ -524,6 +550,7 @@ impl AppState {
             config: config.clone(),
         }))
         .with_compaction_observer(crate::context::observer(Logger::stderr()));
+        let (journal, mut agent) = Journal::attach(&store, &config, agent);
         if config.security.redact_tool_output {
             agent = agent
                 .with_output_redactor(secrets.redact_fn())
@@ -534,7 +561,15 @@ impl AppState {
                     vec!["session_search".to_owned()],
                 );
         }
-        AppState::with_secrets(store, config, Arc::new(agent), watchdog, secrets, models)
+        AppState::with_secrets(
+            store,
+            config,
+            Arc::new(agent),
+            watchdog,
+            secrets,
+            models,
+            journal,
+        )
     }
 
     /// Like [`AppState::build`] with the tools offered to the model: the
@@ -721,6 +756,12 @@ impl AppState {
                 };
                 registry.register(Box::new(p));
             }
+            if t.code_intel.enabled {
+                registry.register(Box::new(ProxyTool::code_intel_tool(
+                    client.clone(),
+                    Some(roots_view.clone()),
+                )));
+            }
             if t.checkpoints.enabled {
                 registry.register(Box::new(ProxyTool::checkpoint_tool(
                     client.clone(),
@@ -875,34 +916,21 @@ impl AppState {
             }
             // Children run in this process with the tools above (bound to
             // the agent once it exists, see `assemble`).
-            let sub = Arc::new(
-                SubagentRegistry::new(interaction.clone(), config.delegation.max_children)
-                    .with_llm_concurrency(config.delegation.llm_concurrency),
+            let worktrees: Option<Arc<dyn crate::subagents::Worktrees>> =
+                config.delegation.worktrees.then(|| {
+                    Arc::new(crate::subagents::worktree::GitWorktrees::new(
+                        client.clone(),
+                    )) as Arc<dyn crate::subagents::Worktrees>
+                });
+            let sub = delegation_tools(
+                &mut registry,
+                interaction.clone(),
+                &config,
+                &store,
+                home,
+                place.clone(),
+                worktrees,
             );
-            sub.set_explore_rounds(config.delegation.explore_rounds);
-            sub.set_max_rounds(config.delegation.max_rounds);
-            sub.set_child_timeout(Duration::from_secs(config.delegation.child_timeout_s));
-            sub.set_fallback(config.delegation.fallback);
-            sub.bind_store(store.clone());
-            sub.bind_agents(home.to_path_buf());
-            sub.bind_place(place);
-            if config.delegation.worktrees {
-                sub.bind_worktrees(Arc::new(crate::subagents::worktree::GitWorktrees::new(
-                    client.clone(),
-                )));
-            }
-            registry.register(Box::new(DelegateTaskTool::new(sub.clone())));
-            registry.register(Box::new(crate::subagents::explore::ExploreTool::new(
-                sub.clone(),
-            )));
-            if config.delegation.fan_out.enabled {
-                let service = Arc::new(crate::fan_out::FanOutService::new(
-                    sub.clone(),
-                    config.delegation.fan_out.clone(),
-                ));
-                sub.bind_fan_out(&service);
-                registry.register(Box::new(crate::fan_out::FanOutTool::new(service)));
-            }
             subagents = Some(sub);
             if config.code.enabled {
                 registry.register(Box::new(crate::code::tool::CodeRemoteTool::new(
@@ -953,8 +981,24 @@ impl AppState {
         // A folder of this machine, open in an editor: its files and commands, and what the server itself serves.
         if let Some(local) = &local {
             registry.register(Box::new(ClarifyTool::new(interaction.clone())));
+            if config.tools.code_intel.enabled {
+                let code = &config.tools.code_intel;
+                local.allow_code_intel(code.language_server, code.language_server_unsandboxed);
+            }
             for t in local.tools() {
                 registry.register(t);
+            }
+            // No worktrees there: they are made by the tool daemon.
+            if local.delegates() {
+                subagents = Some(delegation_tools(
+                    &mut registry,
+                    interaction.clone(),
+                    &config,
+                    &store,
+                    home,
+                    place.clone(),
+                    None,
+                ));
             }
             register_web_search(&mut registry, &config, home);
             if crate::agent_tools::vision::available(&config) {
@@ -1136,6 +1180,7 @@ impl AppState {
                 config.clone(),
             )));
         }
+        let (journal, agent) = Journal::attach(&store, &config, agent);
         let agent = Arc::new(agent);
         AppState::assemble(
             store,
@@ -1153,6 +1198,34 @@ impl AppState {
             link,
             secrets,
             models,
+            journal,
+        )
+    }
+}
+
+/// What records the turns of an agent: its durable runs and its traces.
+#[derive(Default)]
+struct Journal {
+    runs: Option<Arc<crate::runs::Runs>>,
+    tracing: Option<Arc<crate::tracing::Tracing>>,
+}
+
+impl Journal {
+    fn attach(store: &Store, config: &Config, agent: Agent) -> (Journal, Agent) {
+        let runs = crate::runs::Runs::new(store.clone(), Logger::stderr());
+        runs.in_folder(&config.data_dir);
+        let export = crate::telemetry::Telemetry::start(config, config.data_dir.clone());
+        let tracing = crate::tracing::Tracing::new(store.clone(), config, export);
+        let mut agent = agent.with_run_journal(runs.clone());
+        if let Some(t) = &tracing {
+            agent = agent.with_trace_source(t.clone());
+        }
+        (
+            Journal {
+                runs: Some(runs),
+                tracing,
+            },
+            agent,
         )
     }
 }
@@ -1276,6 +1349,54 @@ pub fn file_policy(config: &Config) -> FilePolicy {
 
 /// `web_search`, run by the server itself; offered only when some provider of `web.search` can serve (a key, or
 /// the URL of a SearXNG instance): the first, then its fallbacks in order.
+/// `delegate_task`, `explore` and, when turned on, `fan_out` and `workflow`, with the registry of the
+/// children they start.
+fn delegation_tools(
+    registry: &mut ToolRegistry,
+    interaction: Arc<ServerInteraction>,
+    config: &Arc<Config>,
+    store: &Store,
+    home: &Path,
+    place: crate::system_prompt::Place,
+    worktrees: Option<Arc<dyn crate::subagents::Worktrees>>,
+) -> Arc<SubagentRegistry> {
+    let sub = Arc::new(
+        SubagentRegistry::new(interaction, config.delegation.max_children)
+            .with_llm_concurrency(config.delegation.llm_concurrency),
+    );
+    sub.set_explore_rounds(config.delegation.explore_rounds);
+    sub.set_max_rounds(config.delegation.max_rounds);
+    sub.set_child_timeout(Duration::from_secs(config.delegation.child_timeout_s));
+    sub.set_fallback(config.delegation.fallback);
+    sub.bind_store(store.clone());
+    sub.bind_agents(home.to_path_buf());
+    sub.bind_place(place);
+    if let Some(w) = worktrees {
+        sub.bind_worktrees(w);
+    }
+    registry.register(Box::new(DelegateTaskTool::new(sub.clone())));
+    registry.register(Box::new(crate::subagents::explore::ExploreTool::new(
+        sub.clone(),
+    )));
+    if config.delegation.fan_out.enabled {
+        let service = Arc::new(crate::fan_out::FanOutService::new(
+            sub.clone(),
+            config.delegation.fan_out.clone(),
+        ));
+        sub.bind_fan_out(&service);
+        registry.register(Box::new(crate::fan_out::FanOutTool::new(service)));
+    }
+    if config.delegation.workflow.enabled {
+        let service = Arc::new(crate::workflow::WorkflowService::new(
+            sub.clone(),
+            config.delegation.workflow.clone(),
+        ));
+        sub.bind_workflows(&service);
+        registry.register(Box::new(crate::workflow::WorkflowTool::new(service)));
+    }
+    sub
+}
+
 fn register_web_search(registry: &mut ToolRegistry, config: &Config, home: &Path) {
     let backends: Vec<_> = config
         .web_search_backends(home)

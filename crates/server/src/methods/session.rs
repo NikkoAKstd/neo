@@ -41,7 +41,25 @@ impl SessionLayer {
         model: Option<String>,
         cwd: Option<String>,
     ) -> Result<neo_store::SessionRecord, RpcError> {
-        self.new_session_of(profile, model, cwd, None, None).await
+        self.new_session_of(profile, model, cwd, None, None, Tweak::default())
+            .await
+    }
+
+    /// A session of a benchmark (`neo eval`): the usual one, with `instructions` added to its system
+    /// prompt and the tools of `without` taken away. A comparison can only narrow what a session may do.
+    pub async fn new_benchmark_session(
+        &self,
+        model: Option<String>,
+        cwd: Option<String>,
+        instructions: Option<&str>,
+        without: &[String],
+    ) -> Result<neo_store::SessionRecord, RpcError> {
+        let tweak = Tweak {
+            instructions,
+            without,
+        };
+        self.new_session_of(None, model, cwd, None, None, tweak)
+            .await
     }
 
     /// [`Self::new_session`], owned by `login`.
@@ -52,7 +70,8 @@ impl SessionLayer {
         model: Option<String>,
         cwd: Option<String>,
     ) -> Result<neo_store::SessionRecord, RpcError> {
-        self.new_session_of(profile, model, cwd, None, login).await
+        self.new_session_of(profile, model, cwd, None, login, Tweak::default())
+            .await
     }
 
     /// A code session (see `crate::code`), its folder being made. `login`: who opens it.
@@ -64,7 +83,7 @@ impl SessionLayer {
         start: &crate::code::Start,
     ) -> Result<neo_store::SessionRecord, RpcError> {
         let rec = self
-            .new_session_of(profile, model, None, Some(start), login)
+            .new_session_of(profile, model, None, Some(start), login, Tweak::default())
             .await?;
         // A review is called as what it reads.
         let title = start.review.as_ref().map(|r| validate_title(&r.title));
@@ -86,6 +105,7 @@ impl SessionLayer {
         cwd: Option<String>,
         code: Option<&crate::code::Start>,
         login: Option<&str>,
+        tweak: Tweak<'_>,
     ) -> Result<neo_store::SessionRecord, RpcError> {
         let choice = self.choose_profile(profile)?;
         // The permissions of the profile, resolved now and frozen with the session. A refused
@@ -97,6 +117,10 @@ impl SessionLayer {
             let given = crate::code::tool::names(start.review.is_some());
             tool_names.extend(given.map(str::to_owned));
         }
+        if let Some(more) = tweak.instructions.filter(|i| !i.trim().is_empty()) {
+            system_prompt = format!("{system_prompt}\n\n{more}");
+        }
+        tool_names.retain(|n| !tweak.without.contains(n));
         let mcp_tools_json = self.frozen_mcp_tools_json(&choice.name).await;
         let rec = self
             .store
@@ -124,6 +148,13 @@ impl SessionLayer {
         self.freeze_policy(&rec.id, policy.as_ref()).await?;
         Ok(rec)
     }
+}
+
+/// What a session of a benchmark changes to the usual one.
+#[derive(Default)]
+struct Tweak<'a> {
+    instructions: Option<&'a str>,
+    without: &'a [String],
 }
 
 impl SessionLayer {
@@ -509,6 +540,12 @@ pub(super) async fn resume(
         "status": status,
         "resumed": rec.id.0,
     });
+    // A turn a previous stop cut short, for a client that offers to go on with it.
+    if !running {
+        if let Some(cut) = super::runs::waiting(layer.as_ref(), &rec.id.0).await {
+            out["interrupted_run"] = cut;
+        }
+    }
     if let Some(text) = layer.prompt_queue.pending(&rec.id.0) {
         // The accepted next-turn prompt, for a client that reconnects while it still waits.
         out["queued"] = json!({ "user": text });

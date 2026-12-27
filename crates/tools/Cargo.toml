@@ -32,6 +32,7 @@ tree-sitter-python = "0.25"
 tree-sitter-ruby = "0.23"
 tree-sitter-rust = "0.24"
 tree-sitter-typescript = "0.23"
+tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 neo-desktop = { path = "../desktop" }
@@ -42,7 +43,6 @@ libc = "0.2.191"
 
 [dev-dependencies]
 neo-testkit = { path = "../testkit" }
-tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "net", "time"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

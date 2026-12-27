@@ -28,6 +28,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use futures::FutureExt;
+use neo_core::trace::{SpanKind, SpanStatus};
 use neo_core::{
     Agent, AgentEvent, EphemeralRepo, NewHistoryMessage, NoInteraction, SessionRepo,
     SessionSnapshot, TurnOutcome,
@@ -314,10 +315,21 @@ impl SkillReviewer {
         )
         .await
         .map_err(|_| "the review could not start")?;
-        let reviewer = self
+        let mut reviewer = self
             .agent
             .fork_with_snapshot_tools(repo)
             .with_max_tool_rounds(REVIEW_ROUNDS);
+        // Its calls show in the trace of the last turn of the conversation.
+        let span = layer.tracing.get().and_then(|t| t.latest(stored)).map(|t| {
+            let name = match self.kind {
+                Kind::Memory => "memory review",
+                Kind::Skills => "skill review",
+            };
+            t.start(SpanKind::Subagent, name)
+        });
+        if let Some(s) = &span {
+            reviewer = reviewer.with_trace_scope(s.scope());
+        }
         let cancel = CancellationToken::new();
         let (tx, mut rx) = mpsc::channel(64);
         let turn = reviewer.run_turn_persisted(stored, cancel.clone(), tx, &NoInteraction);
@@ -382,6 +394,13 @@ impl SkillReviewer {
                 both.await
             }
         };
+        if let Some(span) = span {
+            span.end(match &r {
+                Ok(TurnOutcome::Completed { .. }) => SpanStatus::Ok,
+                Ok(TurnOutcome::Interrupted { .. }) => SpanStatus::Cancelled,
+                Err(_) => SpanStatus::Error,
+            });
+        }
         match r {
             Ok(TurnOutcome::Completed { .. }) | Ok(TurnOutcome::Interrupted { .. }) => {}
             Err(_) => return Err("the model call failed"),

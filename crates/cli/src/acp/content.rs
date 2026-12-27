@@ -19,7 +19,7 @@ const MAX_TITLE: usize = 120;
 pub fn tool_kind(name: &str) -> &'static str {
     match name {
         "read_file" | "list_dir" | "vision_analyze" | "skill_view" | "skills_list" => "read",
-        "search_files" | "web_search" | "session_search" | "tool_search" => "search",
+        "search_files" | "code_intel" | "web_search" | "session_search" | "tool_search" => "search",
         "write_file" | "patch_file" => "edit",
         "shell_exec" | "execute_code" | "process" | "cli_run" => "execute",
         "web_fetch" | "web_extract" | "browser" => "fetch",

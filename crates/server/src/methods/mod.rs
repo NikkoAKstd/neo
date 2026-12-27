@@ -48,6 +48,7 @@ pub mod queue;
 mod registry;
 mod rollback;
 pub mod rooms;
+mod runs;
 mod session;
 mod shared;
 mod side;
@@ -56,7 +57,9 @@ pub mod slash;
 mod subagent;
 pub mod supervisor;
 mod title;
-mod turn;
+mod traces;
+pub(crate) mod turn;
+mod workflow;
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -156,6 +159,20 @@ pub trait TurnRunner: Send + Sync {
         _messages: Vec<neo_core::llm::ChatMessage>,
     ) -> BoxFuture<'a, Result<String, String>> {
         Box::pin(async { Err("completions are not available".to_owned()) })
+    }
+
+    /// [`TurnRunner::complete_text`] with what the call took.
+    fn complete_text_counted<'a>(
+        &'a self,
+        model: &'a str,
+        messages: Vec<neo_core::llm::ChatMessage>,
+    ) -> BoxFuture<'a, Result<(String, neo_core::TurnUsage), String>> {
+        Box::pin(async move {
+            Ok((
+                self.complete_text(model, messages).await?,
+                Default::default(),
+            ))
+        })
     }
 
     /// [`TurnRunner::complete_text`] whose fallbacks are limited to the declared models in
@@ -260,6 +277,18 @@ impl TurnRunner for Agent {
         Some(Box::pin(async move { tool.call(ctx, args).await }))
     }
 
+    fn complete_text_counted<'a>(
+        &'a self,
+        model: &'a str,
+        messages: Vec<neo_core::llm::ChatMessage>,
+    ) -> BoxFuture<'a, Result<(String, neo_core::TurnUsage), String>> {
+        Box::pin(async move {
+            Agent::complete_text_counted(self, model, messages)
+                .await
+                .map_err(|e| e.to_string())
+        })
+    }
+
     fn complete_text<'a>(
         &'a self,
         model: &'a str,
@@ -352,16 +381,21 @@ pub struct SessionLayer {
     pub automations: std::sync::OnceLock<crate::automations::Automations>,
     /// Notifications push de hermex (rien n'est envoyé sans `HERMEX_PUSH_RELAY_URL`).
     pub push: std::sync::OnceLock<Arc<crate::push::PushService>>,
-    /// OpenTelemetry export (`telemetry.otlp_endpoint`), when configured.
-    pub telemetry: std::sync::OnceLock<Arc<crate::telemetry::Telemetry>>,
     /// Gouvernance (métriques des tours, audit), posée par `AppState`.
     pub governance: std::sync::OnceLock<Arc<crate::governance::Governance>>,
     /// The skill review (`skills.creation_nudge_interval`): set once the agent exists.
+    /// Runs the fixtures of the skills being evaluated.
+    pub skill_agent: std::sync::OnceLock<Arc<Agent>>,
     pub skill_review: std::sync::OnceLock<Arc<crate::skill_review::SkillReviewer>>,
     /// The memory review (`memory.review_interval`): same machinery, one tool, counted in turns.
     pub memory_review: std::sync::OnceLock<Arc<crate::skill_review::SkillReviewer>>,
     /// Oracle, the assistant that runs Neo (see `crate::oracle`): set once the state is assembled.
     pub oracle: std::sync::OnceLock<Arc<crate::oracle::Oracle>>,
+    /// The durable runs of the turns (see `crate::runs`); unset on a layer whose agent has no
+    /// journal.
+    pub runs: std::sync::OnceLock<Arc<crate::runs::Runs>>,
+    /// The traces of the turns (see `crate::tracing`); unset when nothing would receive them.
+    pub tracing: std::sync::OnceLock<Arc<crate::tracing::Tracing>>,
     /// The code mode (`None`: `code.enabled: false`, or tools off).
     pub code: std::sync::OnceLock<Arc<crate::code::CodeMode>>,
     /// What the server is doing for the Group Chat rooms (hermex).
@@ -488,12 +522,14 @@ impl SessionLayer {
             webhooks: std::sync::OnceLock::new(),
             automations: std::sync::OnceLock::new(),
             push: std::sync::OnceLock::new(),
-            telemetry: std::sync::OnceLock::new(),
             governance: std::sync::OnceLock::new(),
             skill_review: std::sync::OnceLock::new(),
+            skill_agent: std::sync::OnceLock::new(),
             computers: std::sync::OnceLock::new(),
             memory_review: std::sync::OnceLock::new(),
             oracle: std::sync::OnceLock::new(),
+            runs: std::sync::OnceLock::new(),
+            tracing: std::sync::OnceLock::new(),
             code: std::sync::OnceLock::new(),
             rooms: rooms::RoomRuntime::with_limits(&config.rooms),
             store,
@@ -837,14 +873,6 @@ impl SessionLayer {
             .map_or_else(|| Arc::new(self.root_config.clone()), |m| m.config())
     }
 
-    /// Plugs the OpenTelemetry export.
-    pub fn with_telemetry(self, t: Option<Arc<crate::telemetry::Telemetry>>) -> SessionLayer {
-        if let Some(t) = t {
-            let _ = self.telemetry.set(t);
-        }
-        self
-    }
-
     /// Plugs the push notifications.
     pub fn with_push(self, p: Arc<crate::push::PushService>) -> SessionLayer {
         let _ = self.push.set(p);
@@ -956,6 +984,7 @@ impl SessionLayer {
             "delegate_task",
             crate::subagents::explore::TOOL_NAME,
             neo_core::fan_out::TOOL,
+            crate::workflow::TOOL,
             "cli_run",
             "process",
             "checkpoint",
@@ -1264,6 +1293,11 @@ impl SessionLayer {
     /// `false`: no local front-end, nothing was sent.
     pub(crate) fn local_send(&self, event: impl FnOnce() -> crate::subagents::LocalEvent) -> bool {
         self.local.get().is_some_and(|to| to(event()))
+    }
+
+    /// The workflows (`None`: tools off, or `delegation.workflow.enabled: false`).
+    pub fn workflows(&self) -> Option<Arc<crate::workflow::WorkflowService>> {
+        self.subagents.as_ref()?.workflows()
     }
 
     /// The fan-out runs (`None`: tools off, or `delegation.fan_out.enabled: false`).
@@ -1755,6 +1789,15 @@ pub fn register(d: &mut Dispatcher, layer: Arc<SessionLayer>) {
     d.register("fan_out.list", handler(&layer, fan_out::list));
     d.register("fan_out.stop", handler(&layer, fan_out::stop));
     d.register("fan_out.pause", handler(&layer, fan_out::pause));
+    d.register("workflow.list", handler(&layer, workflow::list));
+    d.register("workflow.cancel", handler(&layer, workflow::cancel));
+    d.register("workflow.resume", handler(&layer, workflow::resume));
+    d.register("run.list", handler(&layer, runs::list));
+    d.register("run.reconcile", handler(&layer, runs::reconcile));
+    d.register("run.resume", handler(&layer, runs::resume));
+    d.register("run.abandon", handler(&layer, runs::abandon));
+    d.register("trace.list", handler(&layer, traces::list));
+    d.register("trace.get", handler(&layer, traces::get));
     d.register("code.status", handler(&layer, code::status));
     d.register("code.repos", handler(&layer, code::repos));
     d.register("code.branches", handler(&layer, code::branches));

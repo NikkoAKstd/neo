@@ -551,9 +551,42 @@ pub fn vault_for(home: &Path) -> Option<Arc<Vault>> {
         .cloned()
 }
 
+/// Secrets lent to a throwaway `home`, in memory only (see [`lend_secrets`]).
+static LENT: RwLock<BTreeMap<PathBuf, BTreeMap<String, String>>> = RwLock::new(BTreeMap::new());
+
+/// Gives `home` the values of `names` as `from` resolves them, for as long as the returned guard lives:
+/// a benchmark runs in a data folder of its own, which needs the keys of the model providers and nothing
+/// else. Nothing is written to disk.
+pub fn lend_secrets(from: &Path, home: &Path, names: &[String]) -> Lent {
+    let values = names
+        .iter()
+        .filter_map(|n| resolve_secret(from, n).map(|v| (n.clone(), v)))
+        .collect();
+    LENT.write()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(home.to_path_buf(), values);
+    Lent(home.to_path_buf())
+}
+
+/// Takes the lent secrets back when dropped.
+pub struct Lent(PathBuf);
+
+impl Drop for Lent {
+    fn drop(&mut self) {
+        LENT.write()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.0);
+    }
+}
+
 /// Un secret par nom et sa provenance : `.env`, environnement du processus, puis coffre. Une valeur
 /// d'environnement vide cède la place au coffre (elle reste le résultat s'il n'a rien).
 pub fn resolve_secret_source(home: &Path, name: &str) -> Option<(String, SecretSource)> {
+    let lent = LENT.read().unwrap_or_else(|p| p.into_inner());
+    if let Some(v) = lent.get(home).and_then(|l| l.get(name)) {
+        return Some((v.clone(), SecretSource::Env));
+    }
+    drop(lent);
     let env = crate::config::read_env_secret(home, name);
     if let Some(v) = env.as_ref().filter(|v| !v.trim().is_empty()) {
         return Some((v.clone(), SecretSource::Env));
@@ -811,4 +844,22 @@ pub fn known_secret_values(config: &Config, home: &Path) -> Vec<String> {
     out.sort();
     out.dedup();
     out
+}
+
+#[cfg(test)]
+mod lent_tests {
+    use super::*;
+
+    #[test]
+    fn lent_secrets_last_as_long_as_the_guard() {
+        let from = tempfile::tempdir().unwrap();
+        let to = tempfile::tempdir().unwrap();
+        fs::write(from.path().join(".env"), "LENT_A=one\nLENT_B=two\n").unwrap();
+        let guard = lend_secrets(from.path(), to.path(), &["LENT_A".to_owned()]);
+        assert_eq!(resolve_secret(to.path(), "LENT_A").as_deref(), Some("one"));
+        assert_eq!(resolve_secret(to.path(), "LENT_B"), None);
+        assert!(!to.path().join(".env").exists());
+        drop(guard);
+        assert_eq!(resolve_secret(to.path(), "LENT_A"), None);
+    }
 }

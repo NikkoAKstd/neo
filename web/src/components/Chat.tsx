@@ -23,6 +23,8 @@ import { fmtDuration } from "@/lib/duration";
 import { useSuggestions } from "@/lib/useSuggestions";
 import { useDraft } from "@/lib/useDraft";
 import { QueueBar } from "./QueueBar";
+import { WorkflowPanel } from "./Workflows";
+import { RunRecovery } from "./RunRecovery";
 import { TurnSummary } from "./TurnSummary";
 import { FindBar } from "./FindBar";
 import { TurnMap } from "./TurnMap";
@@ -1345,6 +1347,8 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
           {!coding && !st.running && turnChanges && (
             <TurnSummary changes={turnChanges} disabled={st.running} onUndo={() => conv.undo().then(() => undefined, fail)} onOpenFiles={() => { setReview(false); setFiles(true); }} onReview={() => { setFiles(false); setReview(true); }} />
           )}
+          {st.interrupted && !st.running && <RunRecovery run={st.interrupted} />}
+          {st.workflow && <WorkflowPanel run={st.workflow} />}
           {st.cards.length > 0 && (
             <div className="status" role="status">
               <Mascot state="waiting" width={46} className="status-mascot" />
@@ -1360,7 +1364,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
               {runningTool && runningTool.kind === "tool" ? tr("Outil en cours : {0}", runningTool.name) : st.status || (answering ? tr("Rédaction de la réponse…") : reasoning === "hidden" ? <Thinking /> : tr("Réflexion…"))}
             </div>
           )}
-          {!st.running && (outcome || unanswered) && (
+          {!st.running && !st.interrupted && (outcome || unanswered) && (
             <div className="status done" role="status">
               <Mascot state={outcome && outcome !== "success" ? outcome : unanswered ? "error" : "success"} width={46} className="status-mascot" />
               {outcome === "error" || unanswered

@@ -5,7 +5,7 @@
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
-use tree_sitter::{Language, Node, ParseOptions, ParseState, Parser};
+use tree_sitter::{Language, Node, ParseOptions, ParseState, Parser, Tree};
 
 /// Largest file parsed; anything bigger is generated or data.
 const PARSE_MAX: usize = 4 * 1024 * 1024;
@@ -211,17 +211,17 @@ const WRAPPERS: [&str; 9] = [
 
 /// A definition; lines are 1-indexed and included.
 #[derive(Debug, Clone, PartialEq)]
-struct Symbol {
-    name: String,
+pub(crate) struct Symbol {
+    pub(crate) name: String,
     /// The definitions it is in, outermost first.
-    within: Vec<String>,
-    signature: String,
+    pub(crate) within: Vec<String>,
+    pub(crate) signature: String,
     /// First line with its comments and attributes, then the line of the signature, then the last one.
-    from: usize,
-    line: usize,
-    to: usize,
+    pub(crate) from: usize,
+    pub(crate) line: usize,
+    pub(crate) to: usize,
     /// An `impl` block: it completes a type defined elsewhere.
-    adds: bool,
+    pub(crate) adds: bool,
 }
 
 impl Symbol {
@@ -474,6 +474,43 @@ fn headings(src: &str) -> Vec<Symbol> {
     found.into_iter().map(|(_, s)| s).collect()
 }
 
+/// The syntax tree of a source file; `None`: not a language with a grammar, too large, or too slow to parse.
+pub(crate) fn parse(path: &str, src: &str) -> Option<Tree> {
+    let grammar = Lang::of(path)?.grammar()?;
+    if src.len() > PARSE_MAX {
+        return None;
+    }
+    let mut parser = Parser::new();
+    parser.set_language(&grammar).ok()?;
+    let end = Instant::now() + PARSE_TIME;
+    let mut late = |_: &ParseState| match Instant::now() > end {
+        true => ControlFlow::Break(()),
+        false => ControlFlow::Continue(()),
+    };
+    let bytes = src.as_bytes();
+    parser.parse_with_options(
+        &mut |at, _| bytes.get(at..).unwrap_or(&[]),
+        None,
+        Some(ParseOptions::new().progress_callback(&mut late)),
+    )
+}
+
+/// The definitions of a source file whose tree is already made.
+pub(crate) fn definitions_of(path: &str, src: &str, tree: &Tree) -> Vec<Symbol> {
+    let Some(lang) = Lang::of(path) else {
+        return Vec::new();
+    };
+    let (leaves, groups) = lang.definitions();
+    let mut walk = Walk {
+        src,
+        leaves,
+        groups,
+        found: Vec::new(),
+    };
+    walk.enter(tree.root_node(), &[], 0);
+    walk.found
+}
+
 fn symbols(path: &str, src: &str) -> Result<Vec<Symbol>, String> {
     let lang = Lang::of(path).ok_or(
         "no outline for this kind of file (code in Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, \
@@ -485,37 +522,14 @@ fn symbols(path: &str, src: &str) -> Result<Vec<Symbol>, String> {
                 .to_owned(),
         );
     }
-    let Some(grammar) = lang.grammar() else {
+    if lang.grammar().is_none() {
         return Ok(headings(src));
-    };
-    let failed = || {
+    }
+    let tree = parse(path, src).ok_or_else(|| {
         "this file could not be parsed; read it with `offset` and `limit`, or use search_files"
             .to_owned()
-    };
-    let mut parser = Parser::new();
-    parser.set_language(&grammar).map_err(|_| failed())?;
-    let end = Instant::now() + PARSE_TIME;
-    let mut late = |_: &ParseState| match Instant::now() > end {
-        true => ControlFlow::Break(()),
-        false => ControlFlow::Continue(()),
-    };
-    let bytes = src.as_bytes();
-    let tree = parser
-        .parse_with_options(
-            &mut |at, _| bytes.get(at..).unwrap_or(&[]),
-            None,
-            Some(ParseOptions::new().progress_callback(&mut late)),
-        )
-        .ok_or_else(failed)?;
-    let (leaves, groups) = lang.definitions();
-    let mut walk = Walk {
-        src,
-        leaves,
-        groups,
-        found: Vec::new(),
-    };
-    walk.enter(tree.root_node(), &[], 0);
-    Ok(walk.found)
+    })?;
+    Ok(definitions_of(path, src, &tree))
 }
 
 /// What the file defines: one line each, `FIRST-LAST|signature`, nested by indentation; and whether it was cut.

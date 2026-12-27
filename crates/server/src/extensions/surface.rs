@@ -123,6 +123,8 @@ impl Extensions {
         };
         let diff = self.catalog().diff(&fresh);
         let total = fresh.skills().len();
+        // Before the new catalogue is served: a new or changed agent skill is judged first.
+        self.lifecycle().sync(&fresh).await;
         self.set_catalog(fresh);
         SkillReload { diff, total }
     }

@@ -83,6 +83,11 @@ Quand un tour échoue sur une panne **passagère** (réseau coupé, délai dépa
 | `neo update [--check] [--tag vX.Y.Z] [--force] [--download-only] [-- args d'install.sh]` | cherche, télécharge, vérifie (`.sha256`, puis `SHA256SUMS`) et installe la dernière release GitHub (`deploy/get.sh`, embarqué dans le binaire). Linux : `sudo ./install.sh update`, donc depuis un compte avec sudo (l'enveloppeur l'exécute sous VOTRE compte, pas sous `neo`) ; macOS : remplace `neo` et `neo-server` dans `~/.local`. Dépôt privé : `GH_TOKEN` ou `gh auth login` |
 | `neo sessions list [-n N] [--all]` | sessions récentes, à l'heure de la machine (runs cron et travaux du tableau exclus, comme dans la WebUI ; `--all` : archivées comprises) |
 | `neo sessions show <ID> [-n N]` | derniers messages d'une session |
+| `neo sessions trace <ID> [TRACE] [--otlp]` | les [traces](tracing.md) d'une session, ou l'une d'elles en arbre |
+| `neo sessions runs <ID>` | les derniers tours et leurs appels ; lequel a été [coupé](runs.md) |
+| `neo sessions reconcile <ID> <APPEL> --done` \| `--not-done` | dit si un appel au résultat inconnu a eu un effet |
+| `neo sessions resume <ID>` \| `abandon <ID>` | reprend le tour coupé, ou l'abandonne |
+| `neo sessions workflows <ID>` \| `resume <ID> --workflow <RUN>` | les [graphes de sous-agents](workflows.md#reprise) de la conversation et leurs tâches, ou la reprise de l'un d'eux |
 | `neo sessions rename <ID> <titre…>` | renomme |
 | `neo sessions delete <ID> [-y]` | supprime (demande confirmation sans `-y`) ; supprime aussi l'espace de travail des outils, au mieux |
 | `neo config path` / `show` | chemin et contenu de `config.yaml` (les secrets vivent dans `.env`) |
@@ -92,6 +97,7 @@ Quand un tour échoue sur une panne **passagère** (réseau coupé, délai dépa
 | `neo setup` | configuration pas à pas : fournisseur (OpenRouter, OpenAI, Groq, passerelle LiteLLM ou Ollama à l'adresse de votre choix, personnalisé), clé d'API (saisie masquée, Ctrl-C annule, écrite dans `.env` en 0600), modèle par défaut, **options** (refusées par défaut : mode d'approbation, démon d'outils, environnements Python/Node, skills autonomes), résumé ; rien n'est écrit avant la confirmation. Proposée automatiquement au premier lancement en terminal ; `NO_COLOR` désactive les couleurs, `NEO_ASCII=1` remplace les glyphes Unicode par de l'ASCII ; menu à flèches (↑↓, chiffres, Entrée, Échap) sur un terminal, numéros sinon |
 | `neo studio status [--json]` | ce qui est installé du Studio (draw.io, Mermaid, Excalidraw) |
 | `neo studio install drawio\|mermaid\|excalidraw\|ffmpeg\|drawio-mcp [--from <fichier ou dossier>]` | télécharge l'éditeur (release officielle de draw.io, ou paquets npm officiels), vérifie ses empreintes épinglées (SHA-256 / SHA-512) puis le met en service sous `<dossier de données>/studio/<éditeur>/` ; `--from` : un `draw.war` local, ou un dossier contenant les `.tgz` npm. `drawio-mcp` installe le **serveur MCP** de draw.io (`@drawio/mcp`, npm, Node ≥ 18.14 requis) sous `<dossier de données>/studio/drawio-mcp/` puis déclare `mcp_servers.drawio` s'il n'existe pas (`--from` : un cache npm local, `--offline`) |
+| `neo skills list` \| `show` \| `accept` \| `deprecate` \| `revoke` \| `rollback` \| `evaluate` | les [skills écrits par l'agent](skills.md#la-vie-dun-skill-de-lagent) : état, constats, historique et décisions |
 | `neo plugins` | sélecteur texte (hors terminal : message) |
 | `neo plugins list` (`ls`) `[--enabled] [--user\|--no-bundled] [--plain] [--json]` | plugins et état (`enabled`, `disabled`, `not enabled`) |
 | `neo plugins show <nom>` (`info`) | détails d'un plugin installé |
@@ -108,7 +114,7 @@ Quand un tour échoue sur une panne **passagère** (réseau coupé, délai dépa
 | `neo commit [CONSIGNE] [-a] [-y] [--print] [-m MODÈLE] [-p PROFIL] [--server ADRESSE]` | écrit le [message du commit](#message-de-commit--neo-commit) à partir des changements indexés, le montre, et ne commite qu'avec votre accord |
 | `neo logout <ADRESSE>` | oublie la connexion gardée pour un [serveur distant](#serveur-distant--neo---server) derrière un SSO |
 | `neo completion bash\|zsh\|fish` | écrit le script de [complétion du shell](#complétion-du-shell--neo-completion) |
-| `neo eval FICHIER.yaml [-m MODÈLES] [--json] [--yolo] [--keep] [--only TEXTE]` | lance des [cas de test](#cas-de-test--neo-eval) : un message par cas, dans une session neuve, puis des vérifications sur la réponse et les outils appelés ; code 0 si tout passe, 1 sinon |
+| `neo eval FICHIER.yaml [-m MODÈLES] [--json] [--yolo] [--keep] [--only TEXTE]` (bancs d'essai : `--repeat`, `--jobs`, `--allow-commands`, `--no-sandbox`, `--allow-external`, `--out`) | lance des [cas de test](#cas-de-test--neo-eval) : un message par cas, dans une session neuve, puis des vérifications sur la réponse et les outils appelés ; code 0 si tout passe, 1 sinon |
 | `neo agents new <nom>` | crée `<dossier de données>/agents/<nom>.md` à partir d'un modèle commenté (jamais d'écrasement) |
 | `neo acp` | serveur [Agent Client Protocol](#éditeurs--neo-acp) sur stdin/stdout, pour Zed et JetBrains |
 | `neo mcp serve [--only GROUPES] [--write] [-p PROFIL] [--server ADRESSE]` | laisse un [autre agent](mcp-serve.md) (Claude Code, Cursor, Codex…) lire vos conversations, votre mémoire, vos documents et vos tâches ; avec `--write`, y ajouter une tâche ou un souvenir, avec votre accord à chaque fois |
@@ -358,6 +364,8 @@ neo eval cas.yaml --yolo --against avant.json
 Le tableau donne, pour les cas joués les deux fois : cas réussis, tokens, part relue du cache, coût, durée, et l'écart de chacun. Un cas qui ne réussit plus est nommé.
 
 [`eval-tokens.yaml`](../examples/eval-tokens.yaml) est un jeu tout prêt : un long fichier de code, une longue sortie de commande, une conversation, un outil cherché à la demande, une question répartie sur beaucoup de fichiers. Il n'écrit que dans le dossier `token-check` de l'espace de travail, d'où `--yolo`. Les modèles sont vraiment appelés, et facturés. Les réponses varient d'un essai à l'autre : un écart de quelques pour cent ne veut rien dire.
+
+Pour comparer des configurations sur des tâches avec des fichiers, dans des dossiers isolés, avec des validateurs et une référence, écrivez un [banc d'essai](benchmarks.md) (`format: 2`).
 
 ## Essayer ses comptes : `neo doctor --live`
 

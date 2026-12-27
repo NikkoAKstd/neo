@@ -184,6 +184,11 @@ pub enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// The skills the agent writes: their state, and accept, roll back or withdraw them.
+    Skills {
+        #[command(subcommand)]
+        action: SkillsAction,
+    },
     /// Manage plugins: list, inspect, enable, disable, validate.
     Plugins {
         #[command(subcommand)]
@@ -284,6 +289,25 @@ pub enum Command {
         /// Compare with an earlier run, saved with --json: tokens, cache, cost, cases passed.
         #[arg(long, value_name = "FILE")]
         against: Option<String>,
+        /// Benchmark: run each case this many times, to see what varies (1 to 20).
+        #[arg(long, value_name = "N", default_value_t = 1)]
+        repeat: u32,
+        /// Benchmark: run up to this many at once (1 to 8). Durations then include the wait on each other.
+        #[arg(long, value_name = "N", default_value_t = 1)]
+        jobs: u32,
+        /// Benchmark: let the agent and the validators run commands on this machine. They are kept to
+        /// the case's folder, without network (Linux).
+        #[arg(long)]
+        allow_commands: bool,
+        /// Benchmark: run those commands as you, with your files and network, instead of isolated.
+        #[arg(long, requires = "allow_commands")]
+        no_sandbox: bool,
+        /// Benchmark: also run the cases marked `external`, on your real setup and data.
+        #[arg(long)]
+        allow_external: bool,
+        /// Benchmark: write results.json and summary.md into this folder.
+        #[arg(long = "out", value_name = "DIR")]
+        out_dir: Option<String>,
     },
     /// Read-only checks: data folder, config.yaml, database and its index, default model key.
     Doctor {
@@ -485,6 +509,39 @@ pub enum PluginsAction {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum SkillsAction {
+    /// The skills the agent wrote and the state of their current version.
+    List,
+    /// What the checks found, the history and the text of one of them.
+    Show { name: String },
+    /// Put the current version in use.
+    Accept {
+        name: String,
+        /// The version read, as `show` prints it: needed when the checks found something.
+        #[arg(long, value_name = "HASH")]
+        version: Option<String>,
+        #[arg(long, value_name = "TEXT", default_value = "")]
+        reason: String,
+    },
+    /// Stop using it, keeping it.
+    Deprecate {
+        name: String,
+        #[arg(long, value_name = "TEXT", default_value = "")]
+        reason: String,
+    },
+    /// Withdraw it: its text is never accepted again.
+    Revoke {
+        name: String,
+        #[arg(long, value_name = "TEXT", default_value = "")]
+        reason: String,
+    },
+    /// Go back to the last approved version.
+    Rollback { name: String },
+    /// Run its fixtures against the model (one call per case).
+    Evaluate { name: String },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum SessionsAction {
     /// Recent sessions (scheduled runs and board work excluded).
     List {
@@ -508,6 +565,48 @@ pub enum SessionsAction {
         #[arg(required = true, num_args = 1..)]
         title: Vec<String>,
     },
+    /// The traces of a session: model calls, tools, approvals and sub-agents of its turns, with their
+    /// durations. No message, argument or result is recorded.
+    Trace {
+        session: String,
+        /// A trace (its id or the first characters of it); without it, the list of traces.
+        trace: Option<String>,
+        /// The trace as an OTLP/JSON document, ready to post to a collector.
+        #[arg(long, requires = "trace")]
+        otlp: bool,
+    },
+    /// The last turns of a session and their tool calls; which one was cut off and waits.
+    Runs { session: String },
+    /// Say whether a call of unknown outcome took effect, after checking.
+    Reconcile {
+        session: String,
+        /// The number of the call, as `neo sessions runs` shows it.
+        step: i64,
+        /// It did happen: it will not be run again.
+        #[arg(
+            long,
+            required_unless_present = "not_done",
+            conflicts_with = "not_done"
+        )]
+        done: bool,
+        /// It did not happen: it may be run again.
+        #[arg(long)]
+        not_done: bool,
+        /// What you saw, for the agent.
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// Go on with the turn that was cut off, in this terminal. Nothing already done is run again.
+    Resume {
+        session: String,
+        /// Resume this workflow instead of the turn (its id, as `neo sessions workflows` shows it).
+        #[arg(long, value_name = "RUN")]
+        workflow: Option<String>,
+    },
+    /// The workflows of a session and the state of their tasks.
+    Workflows { session: String },
+    /// Give up the turn that was cut off.
+    Abandon { session: String },
     /// Delete a session and its messages.
     Delete {
         session: String,

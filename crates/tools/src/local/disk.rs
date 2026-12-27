@@ -12,6 +12,8 @@ use super::{Exit, Host, Ran, ReadError, Run};
 pub struct Disk {
     /// Variables a command does not get: the keys this process works with. `NEO_*` never pass.
     pub hidden: Vec<String>,
+    /// Commands are kept to these folders, without network (see [`crate::sandbox`]).
+    pub confine: Option<std::sync::Arc<crate::sandbox::Sandbox>>,
 }
 
 /// Kills the group of a command when the call ends, whatever the way: also when its future is dropped.
@@ -130,7 +132,7 @@ impl Host for Disk {
                 command.env_remove(&name);
             }
         }
-        let mut child = command
+        command
             .arg("-c")
             .arg(run.command)
             .current_dir(run.cwd)
@@ -138,7 +140,12 @@ impl Host for Disk {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0)
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        if let Some(sandbox) = &self.confine {
+            // Refused rather than run unconfined.
+            sandbox.apply(command.as_std_mut())?;
+        }
+        let mut child = command
             .spawn()
             .map_err(|e| format!("the command could not start: {e}"))?;
         let mut group = child.id().map(|id| Group(id as i32));

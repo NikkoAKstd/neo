@@ -1,7 +1,8 @@
 //! OTLP export: a finished turn reaches the collector as one POST /v1/traces, with the configured header
 //! (its `${VAR}` expanded from the secrets) and no content.
 
-use neo_server::telemetry::{now_ns, Telemetry, ToolSpan, TurnSpan};
+use neo_core::trace::{Span, SpanKind, SpanStatus};
+use neo_server::telemetry::{now_ns, Telemetry};
 use neo_store::config::Config;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -48,20 +49,31 @@ async fn a_turn_is_posted_to_the_collector_with_its_header() {
         .headers
         .insert("authorization".into(), "Bearer ${OTEL_TOKEN}".into());
     let t = Telemetry::start(&cfg, dir.path().to_path_buf()).unwrap();
-    t.turn(TurnSpan {
-        session: "s1".into(),
-        model: "m".into(),
-        end_ns: now_ns(),
-        duration_s: 1.0,
-        outcome: "ok",
-        usage: Some((3, 4)),
-        tools: vec![ToolSpan {
-            name: "bash".into(),
-            end_ns: now_ns(),
-            duration_s: 0.5,
-            error: false,
-        }],
-    });
+    let span = |id: &str, parent: Option<&str>, kind, name: &str| {
+        (
+            "s1".to_owned(),
+            Span {
+                trace_id: "0".repeat(32),
+                span_id: id.into(),
+                parent_id: parent.map(str::to_owned),
+                kind,
+                name: name.into(),
+                start_ns: now_ns(),
+                end_ns: now_ns(),
+                status: SpanStatus::Ok,
+                attrs: Vec::new(),
+            },
+        )
+    };
+    t.spans(vec![
+        span("1111111111111111", None, SpanKind::Turn, "neo.turn"),
+        span(
+            "2222222222222222",
+            Some("1111111111111111"),
+            SpanKind::Tool,
+            "tool bash",
+        ),
+    ]);
     let got = tokio::time::timeout(std::time::Duration::from_secs(5), rx)
         .await
         .unwrap()

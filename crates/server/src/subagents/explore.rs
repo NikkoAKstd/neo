@@ -121,6 +121,9 @@ impl Tool for ExploreTool {
             first_index: 0,
             task_count: 1,
             fan_out: None,
+            max_rounds: None,
+            timeout: None,
+            budget: None,
         };
         let launched = self
             .registry

@@ -26,7 +26,8 @@ pub const EPHEMERAL_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// The tools a child may be offered, intersected with what
 /// the parent session has. Everything else (`delegate_task`, `clarify`,
 /// `execute_code`, `cronjob_manage`, …) is unavailable to a child.
-pub const SUBAGENT_TOOLS: [&str; 8] = [
+pub const SUBAGENT_TOOLS: [&str; 9] = [
+    "code_intel",
     "read_file",
     "list_dir",
     "search_files",

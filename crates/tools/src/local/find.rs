@@ -41,6 +41,62 @@ fn in_project(root: &Path, path: &Path) -> String {
         .into_owned()
 }
 
+/// The files of `under`, a path of the project folder `root`, for the code index.
+pub(super) struct Sources {
+    pub(super) root: PathBuf,
+    pub(super) under: PathBuf,
+}
+
+impl crate::intel::Sources for Sources {
+    fn walk(&self, visit: &mut crate::intel::Visit<'_>) -> Result<bool, String> {
+        let mut builder = walk(&self.under);
+        builder.filter_entry(|e| {
+            let dir = e.file_type().is_some_and(|t| t.is_dir());
+            let name = e.file_name();
+            // Folders of other people's code, and of what cargo built.
+            !(name == ".git"
+                || name == "node_modules"
+                || (dir && e.depth() > 0 && e.path().join("CACHEDIR.TAG").is_file()))
+        });
+        let mut entries = 0;
+        for e in builder.build().flatten() {
+            entries += 1;
+            if entries > FILES_MAX {
+                return Ok(true);
+            }
+            if !e.file_type().is_some_and(|t| t.is_file()) {
+                continue;
+            }
+            let rel = in_project(&self.root, e.path());
+            if sensitive::is_sensitive_path(&rel) {
+                continue;
+            }
+            let Ok(meta) = e.metadata() else {
+                continue;
+            };
+            let stamp = crate::intel::Stamp {
+                modified_ns: meta
+                    .modified()
+                    .ok()
+                    .and_then(|m| m.duration_since(SystemTime::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_nanos()),
+                size: meta.len(),
+            };
+            visit(&rel, stamp, &mut || std::fs::read(e.path()).ok());
+        }
+        Ok(false)
+    }
+
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        let full = self.root.join(path);
+        // Still a plain file of the folder, not a link put there since the walk.
+        let meta = std::fs::symlink_metadata(&full).ok()?;
+        (meta.is_file() && meta.len() <= crate::intel::index::FILE_BYTES_MAX)
+            .then(|| std::fs::read(full).ok())
+            .flatten()
+    }
+}
+
 /// Names next to a missing file that look like it; at most 5.
 pub(super) fn similar(path: &Path) -> Vec<String> {
     let Some(want) = path.file_name().map(|n| n.to_string_lossy().to_lowercase()) else {

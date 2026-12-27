@@ -89,6 +89,11 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo update [--check] [--tag vX.Y.Z] [--force] [--download-only] [-- install.sh args]` | finds, downloads, verifies (`.sha256`, then `SHA256SUMS`) and installs the latest GitHub release (`deploy/get.sh`, embedded in the binary). Linux: `sudo ./install.sh update`, so from an account with sudo (the wrapper runs it under YOUR account, not under `neo`); macOS: replaces `neo` and `neo-server` in `~/.local`. Private repository: `GH_TOKEN` or `gh auth login` |
 | `neo sessions list [-n N] [--all]` | recent sessions, in the machine's time (cron runs and board work excluded, as in the web interface; `--all`: archived ones included) |
 | `neo sessions show <ID> [-n N]` | a session's latest messages |
+| `neo sessions trace <ID> [TRACE] [--otlp]` | the [traces](tracing.md) of a session, or one of them as a tree |
+| `neo sessions runs <ID>` | the last turns and their calls; which one was [cut off](runs.md) |
+| `neo sessions reconcile <ID> <CALL> --done` \| `--not-done` | says whether a call of unknown outcome took effect |
+| `neo sessions resume <ID>` \| `abandon <ID>` | goes on with the turn that was cut off, or gives it up |
+| `neo sessions workflows <ID>` \| `resume <ID> --workflow <RUN>` | the [graphs of sub-agents](workflows.md#resuming) of the conversation and their tasks, or resumes one |
 | `neo sessions rename <ID> <title…>` | renames |
 | `neo sessions delete <ID> [-y]` | deletes (asks for confirmation without `-y`); also deletes the tools' workspace, on a best-effort basis |
 | `neo config path` / `show` | path and content of `config.yaml` (secrets live in `.env`) |
@@ -98,6 +103,7 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo setup` | step-by-step configuration: provider (OpenRouter, OpenAI, Groq, a LiteLLM or Ollama gateway at the address of your choice, custom), API key (masked input, Ctrl-C cancels, written to `.env` in 0600), default model, **options** (declined by default: approval mode, tools daemon, Python/Node environments, autonomous skills), summary; nothing is written before the confirmation. Offered automatically on the first run in a terminal; `NO_COLOR` turns colors off, `NEO_ASCII=1` replaces Unicode glyphs with ASCII; arrow menu (↑↓, digits, Enter, Esc) on a terminal, numbers otherwise |
 | `neo studio status [--json]` | what is installed of the Studio (draw.io, Mermaid, Excalidraw) |
 | `neo studio install drawio\|mermaid\|excalidraw\|ffmpeg\|drawio-mcp [--from <file or folder>]` | downloads the editor (draw.io's official release, or the official npm packages), verifies its pinned hashes (SHA-256 / SHA-512), then puts it into service under `<data folder>/studio/<editor>/`; `--from`: a local `draw.war`, or a folder containing the npm `.tgz` files. `drawio-mcp` installs draw.io's **MCP server** (`@drawio/mcp`, npm, Node ≥ 18.14 required) under `<data folder>/studio/drawio-mcp/`, then declares `mcp_servers.drawio` if it does not exist (`--from`: a local npm cache, `--offline`) |
+| `neo skills list` \| `show` \| `accept` \| `deprecate` \| `revoke` \| `rollback` \| `evaluate` | the [skills the agent wrote](skills.md#the-life-of-an-agents-skill): state, findings, history and decisions |
 | `neo plugins` | text selector (outside a terminal: a message) |
 | `neo plugins list` (`ls`) `[--enabled] [--user\|--no-bundled] [--plain] [--json]` | plugins and their state (`enabled`, `disabled`, `not enabled`) |
 | `neo plugins show <name>` (`info`) | details of an installed plugin |
@@ -114,7 +120,7 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo commit [INSTRUCTION] [-a] [-y] [--print] [-m MODEL] [-p PROFILE] [--server ADDRESS]` | writes the [commit message](#commit-message-neo-commit) from the staged changes, shows it, and only commits with your agreement |
 | `neo logout <ADDRESS>` | forgets the sign-in kept for a [remote server](#remote-server--neo---server) behind an SSO |
 | `neo completion bash\|zsh\|fish` | writes the [shell completion](#shell-completion-neo-completion) script |
-| `neo eval FILE.yaml [-m MODELS] [--json] [--yolo] [--keep] [--only TEXT]` | runs [test cases](#test-cases--neo-eval): one message per case, in a fresh session, then checks on the answer and the tools called; code 0 if everything passes, 1 otherwise |
+| `neo eval FILE.yaml [-m MODELS] [--json] [--yolo] [--keep] [--only TEXT]` (benchmarks: `--repeat`, `--jobs`, `--allow-commands`, `--no-sandbox`, `--allow-external`, `--out`) | runs [test cases](#test-cases--neo-eval): one message per case, in a fresh session, then checks on the answer and the tools called; code 0 if everything passes, 1 otherwise |
 | `neo agents new <name>` | creates `<data folder>/agents/<name>.md` from a commented template (never overwrites) |
 | `neo acp` | [Agent Client Protocol](#editors-neo-acp) server on stdin/stdout, for Zed and JetBrains |
 | `neo mcp serve [--only GROUPS] [--write] [-p PROFILE] [--server ADDRESS]` | lets [another agent](mcp-serve.md) (Claude Code, Cursor, Codex…) read your conversations, memory, documents and tasks; with `--write`, add a task or a memory, with your agreement each time |
@@ -372,6 +378,8 @@ neo eval cases.yaml --yolo --against before.json
 The table shows, for the cases played both times: cases passed, tokens, share read from the cache, cost, time, and the change of each. A case that no longer passes is named.
 
 [`eval-tokens.yaml`](examples/eval-tokens.yaml) is a ready-made set: a long code file, a long command output, a conversation, a tool looked up on demand, a question spread over many files. It writes only in the `token-check` folder of the workspace, hence `--yolo`. The models are really called, and billed. Answers vary from one run to the next: a change of a few percent means nothing.
+
+To compare configurations on tasks with files, in isolated folders, with validators and a baseline, write a [benchmark](benchmarks.md) (`format: 2`).
 
 ## Trying your accounts: `neo doctor --live`
 

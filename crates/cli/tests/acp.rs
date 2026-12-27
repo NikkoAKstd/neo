@@ -468,6 +468,40 @@ async fn an_image_needs_a_model_that_sees() {
     assert_eq!(std::fs::read_dir(kept).unwrap().count(), 1);
 }
 
+#[tokio::test]
+async fn an_editor_gets_code_intelligence_when_the_setting_is_on() {
+    let script = vec![
+        call(
+            "c1",
+            "code_intel",
+            json!({"action": "definition", "symbol": "greet"}),
+        ),
+        text("found it"),
+    ];
+    let mut ed = editor(script, all_caps(), |c| c.tools.code_intel.enabled = true).await;
+    std::fs::write(ed.root.join("lib.rs"), "pub fn greet() {}\n").unwrap();
+    let session = ed
+        .request("session/new", json!({"cwd": ed.root, "mcpServers": []}))
+        .await
+        .unwrap();
+    let prompt = json!({
+        "sessionId": session["sessionId"],
+        "prompt": [{"type": "text", "text": "Where is greet?"}]
+    });
+    ed.request("session/prompt", prompt).await.unwrap();
+    // No card: it only reads.
+    assert!(
+        ed.seen
+            .iter()
+            .all(|m| m["method"] != "session/request_permission"),
+        "{:?}",
+        ed.seen
+    );
+    let requests = ed.fake.requests();
+    let told = requests.last().unwrap().to_string();
+    assert!(told.contains("pub fn greet()"), "{told}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_editor_that_takes_questions_gets_them_and_others_only_single_choices() {
     let ask = json!({"questions": [

@@ -7,16 +7,19 @@ import { ThemePanel } from "./ConfigPanel";
 import { DocPanel } from "../Doc";
 import { useState } from "react";
 import { Err, reveal, Switch, useLoad } from "./common";
-import { actionStatus, curator, curatorRun, hubInstall, hubSearch, hubUninstall, deleteSkill, listSkills, skillContent, toggleSkill, type HubHit } from "@/lib/settings";
+import { actionStatus, curator, curatorRun, hubInstall, hubSearch, hubUninstall, deleteSkill, listSkills, skillContent, skillLifecycle, toggleSkill, type HubHit } from "@/lib/settings";
 import { HttpError } from "@/lib/api";
 import { errorText } from "@/lib/rpc";
 import { CommandsPanel } from "./CommandsPanel";
+import { SKILL_STATES, SkillReview } from "./SkillReview";
 import { HubSources, HubUpdates, ProposalsPanel, ScanButton } from "./SkillsExtras";
 import { Info } from "../Info";
 
 export function SkillsTab() {
   const skills = useLoad(listSkills);
   const cur = useLoad(curator);
+  const lifecycle = useLoad(skillLifecycle);
+  const [review, setReview] = useState("");
   const [view, setView] = useState<{ name: string; text: string } | null>(null);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<HubHit[] | null>(null);
@@ -25,7 +28,12 @@ export function SkillsTab() {
   const [log, setLog] = useState("");
   const [err, setErr] = useState("");
 
-  const run = (fn: () => Promise<unknown>) => fn().then(skills.reload).catch((e) => setErr(errorText(e)));
+  const reload = () => {
+    skills.reload();
+    lifecycle.reload();
+  };
+  const run = (fn: () => Promise<unknown>) => fn().then(reload).catch((e) => setErr(errorText(e)));
+  const records = new Map((lifecycle.data ?? []).map((r) => [r.name, r]));
 
   const install = async (id: string) => {
     setLog(tr("Installation…"));
@@ -59,6 +67,7 @@ export function SkillsTab() {
               <button className="row-main" onClick={() => skillContent(s.name).then((text) => setView({ name: s.name, text })).catch((e) => setErr(errorText(e)))}>
                 <span>
                   <b>{s.name}</b> {s.category ? <span className="pill">{s.category}</span> : null}
+                  {records.has(s.name) && records.get(s.name)?.state !== "active" ? <span className="pill paused">{tr(SKILL_STATES[records.get(s.name)!.state] ?? records.get(s.name)!.state)}</span> : null}
                 </span>
                 <span className="muted small clamp">{s.description}</span>
               </button>
@@ -71,7 +80,7 @@ export function SkillsTab() {
               {s.provenance !== "hub" && (
                 <Menu
                   label={tr("Actions du skill {0}", s.name)}
-                  items={[{ label: tr("Supprimer"), icon: "trash", danger: true, onSelect: () => void askConfirm({ title: tr("Supprimer le skill {0} ?", s.name), help: tr("Une sauvegarde est gardée dans le dossier des skills (.backups)."), ok: tr("Supprimer"), danger: true }).then((ok) => void (ok && run(() => deleteSkill(s.name)))) }]}
+                  items={[...(records.has(s.name) ? [{ label: tr("Revue et historique"), icon: "shield" as const, onSelect: () => setReview(s.name) }] : []), { label: tr("Supprimer"), icon: "trash", danger: true, onSelect: () => void askConfirm({ title: tr("Supprimer le skill {0} ?", s.name), help: tr("Une sauvegarde est gardée dans le dossier des skills (.backups)."), ok: tr("Supprimer"), danger: true }).then((ok) => void (ok && run(() => deleteSkill(s.name)))) }]}
                 />
               )}
             </li>
@@ -79,6 +88,11 @@ export function SkillsTab() {
           {skills.data?.length === 0 && <li className="muted pad">{tr("Aucun skill.")} <Info about={tr("Aucun skill.")}>{tr("Déposez-les dans")}{" "}<code>&lt;données&gt;/skills/&lt;nom&gt;/SKILL.md</code>{" "}{tr("ou installez-en depuis le hub.")}</Info></li>}
         </ul>
       </section>
+      {review && (
+        <div key={review} ref={reveal}>
+          <SkillReview name={review} onChanged={reload} onClose={() => setReview("")} />
+        </div>
+      )}
       {view && (
         <div key={view.name} ref={reveal}>
         <DocPanel

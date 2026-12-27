@@ -28,7 +28,7 @@ use std::time::Duration;
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use serde_json::{json, Value};
 
-pub(crate) use registry::{prefix, random_hex, Group};
+pub(crate) use registry::{prefix, random_hex, Group, CHILD_TOOLSETS};
 pub use registry::{
     ChildResult, Delegation, DelegationReport, DelegationSink, DeliveryTicket, EndedChild,
     SpawnError, SteerError, SubagentEvent, SubagentEventKind, SubagentId, SubagentInfo,
@@ -537,6 +537,12 @@ impl DelegationSink for ParentDelivery {
                 run: run.clone(),
             });
             crate::methods::publish_fan_out(&layer, parent, run);
+        }
+    }
+
+    fn workflow_finished(&self, parent: String, text: String, delivery: DeliveryTicket) {
+        if let Some(layer) = self.layer.upgrade() {
+            deliver(layer, parent, None, text, delivery);
         }
     }
 

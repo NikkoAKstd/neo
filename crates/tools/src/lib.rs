@@ -24,6 +24,9 @@ pub mod code;
 pub mod daemon;
 #[cfg(unix)]
 pub mod engine_client;
+/// Definitions, references and syntax errors of a project (`code_intel`).
+#[cfg(unix)]
+pub mod intel;
 #[cfg(unix)]
 pub mod local;
 #[cfg(unix)]
@@ -32,6 +35,7 @@ pub mod mcp_client;
 pub mod provision;
 #[cfg(unix)]
 pub mod proxy;
+pub mod sandbox;
 
 /// En-têtes fixes d'un provider en `HeaderMap` ; les noms ou valeurs invalides sont ignorés.
 pub(crate) fn extra_headers(list: &[(String, String)]) -> reqwest::header::HeaderMap {

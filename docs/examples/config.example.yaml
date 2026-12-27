@@ -22,8 +22,12 @@ auth:
 server:
   listen: 127.0.0.1:9119
 
-# --- Export OpenTelemetry (OTLP/HTTP JSON) : un span par tour et par appel d'outil, sans aucun contenu. ---
+# --- Traces d'un tour (modèle, outils, approbations, sous-agents), sans aucun contenu ; voir docs/fr/tracing.md. ---
 telemetry:
+  traces: true                           # gardées dans la base locale
+  sample_percent: 100                    # part des tours tracés ; 0 : aucun
+  retention_days: 7                      # 1..=365
+  max_spans_per_trace: 1000              # 10..=10000
   otlp_endpoint: null                    # https://collector:4318 (http:// seulement vers le loopback) ; null : rien ne sort
   headers: {}                            # { authorization: "Bearer ${OTEL_TOKEN}" } (${VAR} = secret)
   service_name: neo
@@ -412,6 +416,16 @@ tools:
     max_per_session: 20                 # instantanés gardés par session, 1..=100
     max_bytes: 16777216                 # octets gardés par session, 1048576..=268435456
 
+  # Outil `code_intel` : où un nom est défini ou utilisé, et ce qui ne s'analyse pas, d'après un index
+  # syntaxique du code (Rust, Python, TypeScript, Go…). En lecture seule. Désactivé.
+  code_intel:
+    enabled: false
+    # Dans l'éditeur (`neo acp`, outils sur la machine) seulement : demander d'abord à rust-analyzer (à
+    # installer). Il peut exécuter du code du dépôt (toolchain, configuration de cargo) : dépôts de confiance uniquement.
+    language_server: false
+    # true : rust-analyzer tourne avec vos droits et le réseau, au lieu d'être confiné.
+    language_server_unsandboxed: false
+
   # Chargement PARESSEUX des outils. Par défaut, cinq outils peu fréquents (ci-dessous) ne sont pas
   # décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens ; liste VIDE : tous le
   # sont. Les noms listés (outils enregistrés, en
@@ -544,6 +558,20 @@ delegation:
     concurrency: 6                      # sous-agents au travail en même temps par exécution, 1..=16 (en plus de max_children)
     max_agents: 60                      # sous-agents d'une exécution, toutes phases comprises, 1..=200
     confirm_above: 25                   # au-delà, une carte demande votre accord avant de lancer, 0..=200 (0 : toujours)
+  # Workflows (docs/workflows.md) : l'outil `workflow` enchaîne des tâches dépendantes, chacune confiée à un sous-agent et
+  # vérifiée avant que celles qui l'attendent démarrent. Chaque lancement demande votre accord. Ce sont des COÛTS : au
+  # plancher de l'outil `config`. Redémarrage requis.
+  workflow:
+    enabled: false                      # true : l'outil est offert à l'agent
+    max_tasks: 20                       # tâches d'un graphe, 1..=50
+    max_depth: 8                        # tâches de la plus longue chaîne, 1..=20
+    max_fan_out: 8                      # tâches qui peuvent attendre la même, 1..=20
+    concurrency: 3                      # tâches au travail en même temps, 1..=8
+    max_retries: 2                      # nouveaux essais qu'une tâche peut demander, 0..=5
+    max_tokens: 2000000                 # jetons d'une exécution, 1000..=100000000
+    max_cost_usd: 0                     # dollars d'une exécution (entier), 0..=10000 (0 : pas de limite propre)
+    max_seconds: 3600                   # temps de travail d'une exécution, 10..=86400
+    auto_resume: false                  # true : après un redémarrage, le serveur reprend seul les graphes sans appel à effet resté sans résultat
 
 # --- Mode Code (docs/web.md, docs/cli.md) : une session liée à un dépôt GitHub ou GitLab, une branche, un environnement. Le
 #     serveur clone, pousse et ouvre la PR ; le jeton n'entre jamais dans le bac à sable de l'agent. Le dossier de travail
@@ -632,6 +660,8 @@ skills:
   index_max_bytes: 8192                 # index dans le prompt, 1024..=32768
   index_desc_limit: 200                # description par skill dans l index, 0..=400
   agent_created_scope: all             # all | profile : un skill créé par l agent est actif pour tous les profils, ou seulement pour le sien
+  require_evaluation: false            # une version d'un skill de l'agent n'est active qu'après la réussite de ses fixtures (docs/fr/skills.md)
+  model_review: false                   # true : un modèle sans outil relit chaque version et peut la retenir, jamais l'activer
   locked: []                           # skills verrouillés contre l agent (lecture seule pour lui)
   agent_create: true                    # l'agent peut créer un skill (skill_create) : actif par défaut, c'est lui qui apprend
   agent_manage: true                    # l'agent peut améliorer ses skills (skill_manage). Au PLANCHER de l'outil `config`

@@ -53,6 +53,10 @@ impl TurnBudget {
 
     /// Dollars dépensés par `u` au prix du modèle.
     pub fn cost_usd(&self, u: &TurnUsage) -> f64 {
+        // No price given: what the calls themselves were billed.
+        if self.price == Price::default() {
+            return u.cost_nusd as f64 / 1e9;
+        }
         self.price
             .usd(u.prompt.into(), u.completion.into(), u.cached.into())
     }
@@ -117,6 +121,8 @@ pub fn closing_fallback(limit: Limit) -> String {
 struct Entry {
     budget: TurnBudget,
     hit: Option<Limit>,
+    /// A call was refused because of it: the turn ended short of what it was doing.
+    cut: bool,
 }
 
 /// Les budgets des sessions (id stocké). Bon marché à cloner : l'état est partagé.
@@ -142,6 +148,7 @@ impl Budgets {
                     Entry {
                         budget: b,
                         hit: None,
+                        cut: false,
                     },
                 );
             }
@@ -157,6 +164,7 @@ impl Budgets {
         let mut g = self.lock();
         let e = g.get_mut(session)?;
         e.hit = None;
+        e.cut = false;
         // An entry that only remembers what stopped a turn (configured budgets) is no budget.
         (!e.budget.is_empty()).then(|| e.budget.clone())
     }
@@ -171,9 +179,25 @@ impl Budgets {
             .or_insert_with(|| Entry {
                 budget: TurnBudget::default(),
                 hit: None,
+                cut: false,
             })
             .hit
             .get_or_insert(limit);
+    }
+
+    /// A call of the running turn was refused because of its budget.
+    pub fn mark_cut(&self, session: &str) {
+        if let Some(e) = self.lock().get_mut(session) {
+            e.cut = true;
+        }
+    }
+
+    /// What cut the last turn short, when a call of it was refused for its budget.
+    pub fn cut(&self, session: &str) -> Option<Limit> {
+        self.lock()
+            .get(session)
+            .filter(|e| e.cut)
+            .and_then(|e| e.hit)
     }
 
     /// Ce qui a arrêté le dernier tour, s'il l'a été.

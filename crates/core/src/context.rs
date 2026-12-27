@@ -223,7 +223,8 @@ const PRUNE_MIN_SHARE: u64 = 40;
 const PRUNE_MIN_RESULT: u64 = 400;
 /// Les outils dont un résultat peut être redemandé. Ce qu'une personne a répondu, un skill chargé, le
 /// rapport d'un sous-agent ou le schéma d'un outil n'en sont pas.
-const PRUNABLE_TOOLS: [&str; 14] = [
+const PRUNABLE_TOOLS: [&str; 15] = [
+    "code_intel",
     "read_file",
     "list_dir",
     "search_files",
