@@ -115,8 +115,9 @@ The limit is checked at the end of each call to the model: the last one can exce
 | `neo plugins enable <name>` / `disable <name>` | writes `plugins.enabled` / `plugins.disabled` (canonical key) |
 | `neo oracle [status\|say\|brief\|night\|new\|work\|show\|close\|notes\|on\|off\|set]` | [Oracle](oracle.md#in-the-terminal-neo-oracle), the single assistant: talk to it (`say` waits for the reports of the delegated work), follow and close its work, its notes, its settings |
 | `neo feed post TITLE [--status S] [--link URL]` | adds a free line to the Dashboard's activity feed (script, deployment, home-made alert); http(s) links only |
-| `neo backup [-o FILE] [--with-secrets]` | `.tar.gz` archive of the data folder; the database is copied live (`VACUUM INTO`), `.env`, `vault.enc` and `mcp-tokens/` are only included with `--with-secrets`; never overwrites |
-| `neo restore ARCHIVE [--force]` | restores into the data folder (empty, or set aside as `<folder>.avant-restauration-<date>` with `--force`); each entry is judged (no `..`, link or special file) |
+| `neo backup [-o FILE] [--with-secrets]` | `.tar.gz` archive of the data folder; the database is copied live (`VACUUM INTO`), `.env`, `vault.enc` and `mcp-tokens/` are only included with `--with-secrets`; never overwrites; read back before it is announced |
+| `neo restore ARCHIVE [--force]` | restores into the data folder (empty, or set aside as `<folder>.avant-restauration-<date>` with `--force`); each entry is judged (no `..`, link or special file) and compared with the manifest of the archive; a failure changes nothing |
+| `neo restore ARCHIVE --check` | says whether the archive can be restored: tried in a temporary folder, the data folder is not touched ([Disaster recovery](recovery.md)) |
 | `neo commit [INSTRUCTION] [-a] [-y] [--print] [-m MODEL] [-p PROFILE] [--server ADDRESS]` | writes the [commit message](#commit-message-neo-commit) from the staged changes, shows it, and only commits with your agreement |
 | `neo logout <ADDRESS>` | forgets the sign-in kept for a [remote server](#remote-server--neo---server) behind an SSO |
 | `neo completion bash\|zsh\|fish` | writes the [shell completion](#shell-completion-neo-completion) script |

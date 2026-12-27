@@ -9,12 +9,15 @@ Les mêmes vérifications tournent sur votre poste et sur GitHub.
 | `pull-request.yml` | à chaque pull request : vérifie son titre et la branche visée | GitHub |
 | `release.yml` | à chaque merge : préversion depuis `develop`, version stable depuis `main` | GitHub |
 | `site.yml` | à chaque merge sur `main` qui touche la documentation : publie le site | GitHub |
+| `security.yml` | chaque lundi et à la main : [tous les tests de sécurité](security-tests.md) ; `ci.yml` lance les rapides | GitHub |
+| `attest-files.yml`, `attest-image.yml` | appelés par une release : [signent et vérifient](supply-chain.md) ce qu'elle publie | GitHub |
+| `reproducibility.yml` | chaque mois et à la main : construit deux fois le même commit et compare | GitHub |
 | `nightly.yml`, `docker.yml` | à la main (*Actions › Run workflow*) | GitHub |
 
 ## Vérifier en local
 
 ```bash
-scripts/ci-local.sh                     # fmt, clippy, test, web, vscode, shell
+scripts/ci-local.sh                     # fmt, clippy, test, web, vscode, shell, supply
 scripts/ci-local.sh --full              # ajoute deny, audit et le banc d'isolation Linux
 scripts/ci-local.sh --only web          # une seule étape
 scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
@@ -27,6 +30,7 @@ scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
 | `web` | types, tests et construction de l'interface ; cohérence des captures d'écran ; liens, traductions et vocabulaire de la documentation |
 | `vscode` | l'extension VS Code |
 | `shell` | les scripts d'installation, sans réseau ni root |
+| `supply` | licences et failles connues des paquets npm, liste des composants des releases, matrice des tests de sécurité |
 | `deny`, `audit` | licences et vulnérabilités (sautées si `cargo-deny` ou `cargo-audit` manque) |
 | `privileged` | confinement du démon d'outils (Linux, cgroup v2) |
 
@@ -70,20 +74,20 @@ neo update --tag v1.14.0-rc.1
 
 La version stable suivante est ensuite proposée comme d'habitude.
 
-Le numéro est écrit dans un commit que seul le tag porte : sur les branches, `Cargo.toml` en garde un plus ancien. Compilez depuis un tag pour avoir le bon.
+Le numéro est écrit dans un commit que seul le tag porte : sur les branches, `Cargo.toml` en garde un plus ancien. Ce commit y met aussi `release = true`, et les programmes n'affichent le numéro tel quel que dans ce cas. Compilés depuis une branche, ils affichent `1.18.0-dev+4c56139` : la dernière version stable que contient le code, puis le commit (`scripts/build-version.sh`). `neo update` ne leur propose alors qu'une version stable plus récente. Sans git ni tags, par exemple depuis une archive des sources, il ne reste que le numéro de `Cargo.toml` : `1.13.0-dev`. `NEO_BUILD_VERSION` en impose un autre.
 
 ## Publier une version stable
 
 1. Ouvrez une pull request de `develop` vers `main`, intitulée `Release X.Y.Z`.
 2. Fusionnez avec un **commit de merge**, pas un squash : la version se calcule sur les titres des commits.
 
-`release.yml` publie les archives Linux (x86_64 et arm64), les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Les notes sont les titres des commits, rangés par type.
+`release.yml` publie les archives Linux (x86_64 et arm64), les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Chaque fichier et chaque image part avec la liste de ses composants et une signature, que l'exécution vérifie : voir [Vérifier une version](supply-chain.md). Les notes sont les titres des commits, rangés par type.
 
 Rien n'est publié avant que la CI du même commit soit verte (`scripts/release-wait-ci.sh`) ; les archives se compilent pendant ce temps. Si la CI échoue, rien ne sort : une fois relancée avec succès, utilisez *Re-run failed jobs* sur l'exécution de Release.
 
 C'est aussi le moment de rafraîchir ce que Neo sait des modèles, avec `scripts/model-table/gen_efforts.py` (niveaux d’effort), `gen_vision.py` (modèles sans vision) et `gen_prices.py` (prix) : le serveur ne va jamais les chercher lui-même.
 
-L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikkoakstd`), pour les versions stables seulement. Aucun jeton n'est enregistré : le Marketplace fait confiance à ce dépôt et au fichier `release.yml` (« Trusted Publishing »), donc renommer ce fichier arrête la publication. En cas d'échec, relancez le job `marketplace` seul. L'extension s'y appelle « Neo Agent » : le Marketplace refuse un nom affiché déjà utilisé, et « Neo » l'est. Open VSX n'est pas utilisé pour le moment : son étape est sautée tant que le secret `OVSX_PAT` n'existe pas. Les versions stables écrivent aussi la formule Homebrew (`scripts/homebrew-formula.sh`) dans `<propriétaire>/homebrew-tap` quand le secret `HOMEBREW_TAP_TOKEN` existe ; le dépôt tap n'existe pas encore. Avec une installation Homebrew, `neo update` et l'interface web renvoient à `brew upgrade neo`. Les versions stables publient aussi le kit Docker Sandboxes sur `ghcr.io/<propriétaire>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, fait des deux archives Linux), à rendre public une fois lui aussi. Les versions stables poussent aussi le chart Helm sur `oci://ghcr.io/<propriétaire>/charts/neo` (un second paquet à rendre public une fois). Elle appelle aussi `docker.yml`, qui pousse l'image Docker sur `ghcr.io/<propriétaire>/neo` pour amd64 et arm64 ; `latest` ne suit que les versions stables. Le propriétaire doit rendre le paquet public une fois, dans ses réglages GitHub. `docker.yml` se lance toujours à la main.
+L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikkoakstd`), pour les versions stables seulement. Aucun jeton n'est enregistré : le Marketplace fait confiance à ce dépôt et au fichier `release.yml` (« Trusted Publishing »), donc renommer ce fichier arrête la publication. En cas d'échec, relancez le job `marketplace` seul. L'extension s'y appelle « Neo Agent » : le Marketplace refuse un nom affiché déjà utilisé, et « Neo » l'est. Open VSX n'est pas utilisé pour le moment : son étape est sautée tant que le secret `OVSX_PAT` n'existe pas. Les versions stables écrivent aussi la formule Homebrew (`scripts/homebrew-formula.sh`) dans `<propriétaire>/homebrew-tap` quand le secret `HOMEBREW_TAP_TOKEN` existe. Avec une installation Homebrew, `neo update` et l'interface web renvoient à `brew upgrade neo`. Les versions stables publient aussi le kit Docker Sandboxes sur `ghcr.io/<propriétaire>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, fait des deux archives Linux), à rendre public une fois lui aussi. Les versions stables poussent aussi le chart Helm sur `oci://ghcr.io/<propriétaire>/charts/neo` (un second paquet à rendre public une fois). Elle appelle aussi `docker.yml`, qui pousse l'image Docker sur `ghcr.io/<propriétaire>/neo` pour amd64 et arm64 ; `latest` ne suit que les versions stables. Le propriétaire doit rendre le paquet public une fois, dans ses réglages GitHub. `docker.yml` se lance toujours à la main.
 
 ### Un correctif urgent
 
@@ -93,7 +97,7 @@ L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikko
 
 ### Si une publication échoue
 
-Relancez la tâche en échec (*Actions › Release › Re-run failed jobs*). Les autres archives, l'image Docker et l'extension VS Code s'ajoutent à une version déjà publiée : leur échec ne bloque pas Linux x86_64.
+Relancez la tâche en échec (*Actions › Release › Re-run failed jobs*). Les autres archives, l'image Docker et l'extension VS Code s'ajoutent à une version déjà publiée : leur échec ne bloque pas Linux x86_64. Les jobs de signature (`attest-*`) se relancent de même.
 
 Tout se compile en même temps, sur une machine par système et par architecture. macOS attend souvent une machine : GitHub abandonne au bout d'une quinzaine de minutes, et il faut relancer la tâche plus tard.
 
@@ -126,6 +130,8 @@ Compiler directement sur le serveur : `deploy/build-on-vps.sh`, à lancer en roo
 | `scripts/next-version.sh` | calcule la prochaine version d'après les titres des commits |
 | `scripts/release-notes.sh`, `scripts/bump-version.sh` | notes de version ; écrit la version dans les fichiers |
 | `scripts/release-wait-ci.sh` | attend la CI du commit avant de publier |
+| `scripts/sbom.mjs`, `scripts/check-npm.mjs` | liste des composants d'une archive ; licences et failles connues des paquets npm |
+| `scripts/security-tests.mjs` | matrice des tests de sécurité, et leur lancement |
 | `scripts/check-pr.sh` | titre et branche visée d'une pull request |
 | `.github/dependabot.yml` | mises à jour des dépendances |
 | `deploy/get.sh`, `deploy/install.sh` | installation et mise à jour |

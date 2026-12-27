@@ -66,7 +66,7 @@ HOW=
 case ${NEO_INSTALL_KIND:-$(cat "${NEO_INSTALL_KIND_FILE:-/usr/local/share/neo/install-kind}" 2>/dev/null || true)} in
     homebrew) HOW="installation Homebrew : brew upgrade neo" ;;
     docker) HOW="image Docker : mettez l'image à jour et recréez le conteneur" ;;
-    docker-sandbox) HOW="sandbox Docker : reconstruisez le kit sur votre poste et recréez le sandbox (docs/fr/installation/docker-sandboxes.md)" ;;
+    docker-sandbox) HOW="sandbox Docker : sur votre poste, recréez le sandbox depuis le dernier kit publié (docs/fr/installation/docker-sandboxes.md)" ;;
 esac
 if [ -n "$HOW" ] && [ "$CHECK" != 1 ] && [ "$DOWNLOAD_ONLY" != 1 ]; then die "pas de mise à jour ici ($HOW)"; fi
 
@@ -145,6 +145,11 @@ case $CURRENT in
         if [ -z "$TAG" ] && [ "$base" != "$LATEST_NUM" ] &&
             [ "$(printf '%s\n%s\n' "$base" "$LATEST_NUM" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1)" = "$base" ]; then AHEAD=1; fi
         ;;
+    # Compilé depuis les sources, à partir de cette version (1.18.0-dev+4c56139) : la 1.18.0 publiée serait plus ancienne.
+    *-dev | *-dev+*)
+        base=${CURRENT%%-*}
+        if [ -z "$TAG" ] && [ "$(printf '%s\n%s\n' "$base" "$LATEST_NUM" | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1)" = "$base" ]; then AHEAD=1; fi
+        ;;
 esac
 
 if [ "$CHECK" = 1 ]; then
@@ -153,7 +158,7 @@ if [ "$CHECK" = 1 ]; then
     elif [ "$CURRENT" = "$LATEST_NUM" ]; then
         echo "À jour : $CURRENT"
     elif [ "$AHEAD" = 1 ]; then
-        echo "À jour : $CURRENT (préversion, plus récente que $LATEST_NUM)"
+        echo "À jour : $CURRENT (pas une version stable ; la dernière est $LATEST_NUM)"
     else
         echo "Mise à jour disponible : $CURRENT -> $LATEST_NUM   (${HOW:-neo update})"
     fi

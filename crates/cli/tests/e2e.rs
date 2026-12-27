@@ -1248,7 +1248,9 @@ fn the_neo_binary_answers_a_query_without_any_server() {
     assert!(String::from_utf8_lossy(&listed.stdout).contains("ping"));
 
     let version = run(&["--version"]);
-    assert!(String::from_utf8_lossy(&version.stdout).starts_with("neo "));
+    let shown = format!("neo {}\n", neo_server::VERSION);
+    assert_eq!(String::from_utf8_lossy(&version.stdout), shown);
+    assert_eq!(String::from_utf8_lossy(&run(&["version"]).stdout), shown);
     let unknown = run(&["-m", "nope", "-q", "x"]);
     assert!(!unknown.status.success());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown model"));

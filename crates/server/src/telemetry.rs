@@ -118,7 +118,7 @@ fn envelope(service: &str, spans: Vec<Value>) -> Value {
     json!({"resourceSpans": [{
         "resource": {"attributes": [
             attr("service.name", s(service)),
-            attr("service.version", s(env!("CARGO_PKG_VERSION"))),
+            attr("service.version", s(crate::VERSION)),
         ]},
         "scopeSpans": [{"scope": {"name": "neo"}, "spans": spans}],
     }]})

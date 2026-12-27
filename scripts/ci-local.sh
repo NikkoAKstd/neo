@@ -2,8 +2,8 @@
 # Les vérifications de .github/workflows/ci.yml, EN LOCAL (les crédits GitHub Actions sont réservés aux releases).
 #
 # Usage : scripts/ci-local.sh [--only ETAPE]... [--skip ETAPE]... [--full] [--keep-going]
-#   étapes : fmt clippy test web vscode shell deny audit privileged
-#   par défaut : fmt clippy test web vscode shell ; --full ajoute deny audit (si les outils sont là) et privileged (Linux,
+#   étapes : fmt clippy test web vscode shell supply deny audit privileged
+#   par défaut : fmt clippy test web vscode shell supply ; --full ajoute deny audit (si les outils sont là) et privileged (Linux,
 #   cgroup v2 délégué, root ou sudo : le banc d'isolation)
 #   --keep-going : continue après un échec et résume (sinon s'arrête au premier)
 #
@@ -14,7 +14,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 export CARGO_TERM_COLOR=${CARGO_TERM_COLOR:-always} CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 
-ALL="fmt clippy test web vscode shell deny audit privileged"
+ALL="fmt clippy test web vscode shell supply deny audit privileged"
 ONLY=() SKIP=() FULL=0 KEEP=0
 while [ $# -gt 0 ]; do
     case $1 in
@@ -61,6 +61,8 @@ step_shell() {
     done
     return $rc
 }
+# Paquets npm livrés et nomenclature des releases (docs/contributing/supply-chain.md) ; `npm audit` demande le réseau.
+step_supply() { node --test scripts/supply-chain.test.mjs && node scripts/check-npm.mjs && node scripts/security-tests.mjs --check; }
 step_deny() { command -v cargo-deny >/dev/null 2>&1 && cargo deny check || { echo "cargo-deny absent (cargo install cargo-deny) : étape sautée"; return 0; }; }
 step_audit() { command -v cargo-audit >/dev/null 2>&1 && cargo audit || { echo "cargo-audit absent (cargo install cargo-audit) : étape sautée"; return 0; }; }
 step_privileged() { [ "$(uname -s)" = Linux ] && scripts/linux-test.sh --privileged || { echo "Linux seulement : étape sautée"; return 0; }; }

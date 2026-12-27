@@ -60,7 +60,9 @@ for b in $BINARIES; do
     [ -f "$RELEASE_DIR/$b" ] || die "binaire absent : $RELEASE_DIR/$b"
 done
 
-VERSION=$(git describe --tags --always --dirty 2>/dev/null || git rev-parse --short HEAD 2>/dev/null || echo inconnue)
+# Version : le tag, sinon celle de développement (scripts/build-version.sh) ; suffixe -dirty si l'arbre est modifié.
+VERSION=$(git describe --tags --exact-match 2>/dev/null || { v=$(scripts/build-version.sh 2>/dev/null) && echo "v$v"; } || git rev-parse --short HEAD 2>/dev/null || echo inconnue)
+[ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || VERSION=$VERSION-dirty
 VERSION=$(printf '%s' "$VERSION" | tr -c 'A-Za-z0-9._\n-' '-')
 NAME=neo-$VERSION-$ARCH-macos
 OUT=$ROOT/dist

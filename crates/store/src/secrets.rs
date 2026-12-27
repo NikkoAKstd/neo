@@ -793,7 +793,7 @@ pub fn declared_secrets(config: &Config) -> BTreeMap<String, DeclaredSecret> {
         }
     }
     for (srv, e) in &config.mcp_servers {
-        // Read again when the MCP servers are reloaded, which storing it triggers: no restart.
+        // Read again when the MCP servers are reloaded, which storing one of these triggers: no restart.
         if let Some(var) = e
             .oauth
             .as_ref()
@@ -816,7 +816,7 @@ pub fn declared_secrets(config: &Config) -> BTreeMap<String, DeclaredSecret> {
                     "tool",
                     format!("secret used by the MCP server {srv}"),
                     None,
-                    true,
+                    false,
                 );
             }
         }

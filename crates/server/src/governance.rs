@@ -37,7 +37,18 @@ struct Cached {
     disabled: bool,
     provisioned: bool,
     loaded: bool,
+    /// The database did not answer: nothing is known of this login, and nobody gets in on a guess.
+    unknown: bool,
     seen: Option<Instant>,
+}
+
+/// What an open connection was let in with. When it is no longer what the login has, the connection is closed:
+/// the client comes back and is judged afresh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Access {
+    pub role: Role,
+    /// Grows when conversations are taken away from the login (transfer, erasure).
+    pub epoch: u64,
 }
 
 fn merge_scim(c: &mut Cached, scim: Option<(bool, Vec<String>)>) {
@@ -58,6 +69,8 @@ pub enum Denied {
     RateLimited,
     /// `enterprise.scim.require_provisioned` : ce login n'a pas été provisionné par l'IdP.
     NotProvisioned,
+    /// The database could not say whether this login still has access.
+    Unavailable,
 }
 
 /// Compteurs exposés par `GET /metrics`.
@@ -140,7 +153,7 @@ impl Metrics {
             &[(
                 format!(
                     "{{version=\"{}\",mode=\"{}\"}}",
-                    env!("CARGO_PKG_VERSION"),
+                    crate::VERSION,
                     mode.as_str()
                 ),
                 1,
@@ -274,6 +287,10 @@ pub struct Governance {
     pub metrics: Metrics,
     users: Mutex<HashMap<String, Cached>>,
     rate: Mutex<HashMap<String, (u64, u32)>>,
+    /// See [`Access::epoch`].
+    epochs: Mutex<HashMap<String, u64>>,
+    /// Bumped whenever what a login may do changes: open connections and running turns look again.
+    changes: tokio::sync::watch::Sender<u64>,
     file: Option<Mutex<std::fs::File>>,
     log: Logger,
 }
@@ -325,6 +342,8 @@ impl Governance {
             metrics: Metrics::default(),
             users: Mutex::new(HashMap::new()),
             rate: Mutex::new(HashMap::new()),
+            epochs: Mutex::new(HashMap::new()),
+            changes: tokio::sync::watch::Sender::new(0),
             file,
             log,
         })
@@ -352,8 +371,19 @@ impl Governance {
         if let Some(c) = lock(&self.users).get(&key).filter(|c| c.loaded) {
             return c.clone();
         }
-        let row = self.store.user_get(login).await.ok().flatten();
-        let scim = self.scim_state(login).await;
+        let (row, scim) = match (
+            self.store.user_get(login).await,
+            self.scim_state(login).await,
+        ) {
+            (Ok(row), Ok(scim)) => (row, scim),
+            // Not kept: asked again at the next request.
+            _ => {
+                return Cached {
+                    unknown: true,
+                    ..Cached::default()
+                }
+            }
+        };
         let mut users = lock(&self.users);
         let c = users.entry(key).or_default();
         if let Some(r) = row {
@@ -391,13 +421,21 @@ impl Governance {
     /// Ce login a-t-il encore accès (ni désactivé, ni retiré par l'IdP) ? Sans compter de requête : pour ce que le
     /// serveur envoie de lui-même.
     pub async fn may_enter(&self, login: &str) -> bool {
+        if login == crate::auth::LOCAL_LOGIN {
+            return true;
+        }
         let c = self.cached(login).await;
-        !c.disabled && (!self.scim_required() || c.provisioned || self.declared_admin(login))
+        !c.unknown
+            && !c.disabled
+            && (!self.scim_required() || c.provisioned || self.declared_admin(login))
     }
 
     /// Un login authentifié peut-il passer ? (désactivé, limite de requêtes). Note aussi sa visite.
     pub async fn admit(&self, login: &str) -> Result<(), Denied> {
         let c = self.cached(login).await;
+        if c.unknown {
+            return Err(Denied::Unavailable);
+        }
         if c.disabled {
             self.metrics.access_denied.fetch_add(1, Ordering::Relaxed);
             return Err(Denied::Disabled);
@@ -462,8 +500,11 @@ impl Governance {
                     .collect();
                 raw
             });
-        if let Ok(row) = self.store.user_seen(login, groups).await {
-            let scim = self.scim_state(login).await;
+        let before = self.role(login).await;
+        if let (Ok(row), Ok(scim)) = (
+            self.store.user_seen(login, groups).await,
+            self.scim_state(login).await,
+        ) {
             let mut users = lock(&self.users);
             let c = users.entry(login.to_ascii_lowercase()).or_default();
             c.groups = row.groups;
@@ -473,6 +514,9 @@ impl Governance {
             c.seen = Some(Instant::now());
         }
         let role = self.role(login).await;
+        if role != before {
+            self.changed();
+        }
         self.audit(
             login,
             "auth.login",
@@ -485,10 +529,50 @@ impl Governance {
     /// Désactive ou réactive un login, et l'applique tout de suite.
     pub async fn set_disabled(&self, login: &str, disabled: bool) -> neo_store::Result<()> {
         self.store.user_set_disabled(login, disabled).await?;
-        let mut users = lock(&self.users);
-        let c = users.entry(login.to_ascii_lowercase()).or_default();
-        c.disabled = disabled;
+        lock(&self.users)
+            .entry(login.to_ascii_lowercase())
+            .or_default()
+            .disabled = disabled;
+        self.changed();
         Ok(())
+    }
+
+    /// Told each time what a login may do changes (see [`Governance::access`]).
+    pub fn changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
+    fn changed(&self) {
+        self.changes.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    /// What `login` has right now; `None` when it may not enter any more.
+    pub async fn access(&self, login: &str) -> Option<Access> {
+        if login == crate::auth::LOCAL_LOGIN {
+            return Some(Access {
+                role: Role::Admin,
+                epoch: 0,
+            });
+        }
+        if !self.may_enter(login).await {
+            return None;
+        }
+        let epoch = lock(&self.epochs)
+            .get(&login.to_ascii_lowercase())
+            .copied()
+            .unwrap_or(0);
+        Some(Access {
+            role: self.role(login).await,
+            epoch,
+        })
+    }
+
+    /// Conversations were taken away from `login`: what it has open must be asked for again.
+    pub fn sessions_moved(&self, login: &str) {
+        *lock(&self.epochs)
+            .entry(login.to_ascii_lowercase())
+            .or_default() += 1;
+        self.changed();
     }
 
     /// SCIM est-il actif (mode `enterprise` et `enterprise.scim.enabled`) ?
@@ -508,16 +592,17 @@ impl Governance {
             .any(|a| neo_store::config::login_matches(a, login))
     }
 
-    async fn scim_state(&self, login: &str) -> Option<(bool, Vec<String>)> {
+    async fn scim_state(&self, login: &str) -> neo_store::Result<Option<(bool, Vec<String>)>> {
         if !self.scim_enabled() {
-            return None;
+            return Ok(None);
         }
-        self.store.scim_login_state(login).await.ok()
+        self.store.scim_login_state(login).await.map(Some)
     }
 
     /// Oublie ce qu'on sait d'un login (après une purge, ou un changement SCIM) : relu à la prochaine requête.
     pub fn forget(&self, login: &str) {
         lock(&self.users).remove(&login.to_ascii_lowercase());
+        self.changed();
     }
 
     /// `login` (de rôle `role`) peut-il ouvrir la session `id` ? Toujours en `personal` ; en `enterprise`
@@ -739,6 +824,33 @@ impl Governance {
 
 /// Plafond du jour d'un login (mode `enterprise`, `enterprise.user_daily_*`) : `Some(raison)` quand il est
 /// atteint.
+/// Is the account that owns `session` closed (disabled, or withdrawn by the identity provider)? Asked before any
+/// turn, sub-agent run or workflow step starts. A database that does not answer closes it: nothing is started
+/// for someone whose access could not be checked. A session without an owner belongs to the server.
+pub(crate) async fn owner_closed(store: &Store, config: &Config, session: &SessionId) -> bool {
+    let owner = match store.session_owner(session).await {
+        Ok(Some(owner)) if owner != crate::auth::LOCAL_LOGIN => owner,
+        Ok(_) => return false,
+        Err(_) => return true,
+    };
+    match store.user_get(&owner).await {
+        Ok(Some(row)) if row.disabled => return true,
+        Ok(_) => {}
+        Err(_) => return true,
+    }
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || !e.scim.enabled
+        || !e.scim.require_provisioned
+        || e.admins
+            .iter()
+            .any(|a| neo_store::config::login_matches(a, &owner))
+    {
+        return false;
+    }
+    !matches!(store.scim_login_state(&owner).await, Ok((true, _)))
+}
+
 pub async fn user_daily_exhausted(store: &Store, config: &Config, login: &str) -> Option<String> {
     if !config.deployment.mode.is_enterprise() {
         return None;

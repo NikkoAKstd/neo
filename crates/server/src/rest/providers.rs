@@ -53,6 +53,7 @@ fn row(cfg: &Config, home: &Path, name: &str, p: &ProviderEntry) -> Value {
         "client_secret_env": p.oauth.as_ref().map(|o| o.client_secret_env.clone()),
         "headers": p.headers.keys().collect::<Vec<_>>(),
         "query": p.query.keys().collect::<Vec<_>>(),
+        "timeout_s": p.timeout_s,
         "credentials_set": cfg.provider_credentials_set(home, name),
         "builtin": name == "default",
         "is_default": match cfg.default_provider_name() {
@@ -126,13 +127,17 @@ async fn save_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestErr
             "invalid name (a-z, 0-9, - and _; `default` is reserved)",
         ));
     }
-    let entry: ProviderEntry =
+    let mut entry: ProviderEntry =
         serde_json::from_value(body.get("provider").cloned().unwrap_or(Value::Null))
             .map_err(|e| RestError::bad_request(&format!("invalid provider: {e}")))?;
     let home = home(app).to_path_buf();
     let n = name.clone();
     tokio::task::spawn_blocking(move || {
         let mut cfg = load(&home)?;
+        // The form does not know this key: saving it again must not lose the value of config.yaml.
+        if entry.timeout_s.is_none() && !neo_store::config::is_engine_kind(&entry.kind) {
+            entry.timeout_s = cfg.providers.get(&n).and_then(|p| p.timeout_s);
+        }
         cfg.providers.insert(n, entry);
         write(&home, &cfg)
     })

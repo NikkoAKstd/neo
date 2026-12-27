@@ -29,7 +29,8 @@ if [ -n "$FROM" ]; then
     mkdir "$KIT/files"
     cp -R "$FROM"/. "$KIT/files/"
 else
-    docker buildx build --target binaries --output "type=local,dest=$KIT/files" "$@" .
+    docker buildx build --target binaries --output "type=local,dest=$KIT/files" \
+        --build-arg "NEO_BUILD_VERSION=$(scripts/build-version.sh 2>/dev/null || true)" "$@" .
 fi
 for f in bin/neo bin/neo-server bin/neo-toolrunner web/index.html rtk/rtk libexec/neo-tools-entrypoint; do
     [ -s "$KIT/files/$f" ] || die "il manque $f"

@@ -98,7 +98,7 @@ La **CLI** `neo` ouvre le même dossier de données que le serveur : une convers
 | Je veux… | Mode |
 |---|---|
 | mon agent partout, téléphone compris | [Serveur Linux](docs/fr/installation/vps-linux.md) |
-| l'essayer dans mon terminal ou mon éditeur | [Poste local](docs/fr/installation/local.md) |
+| l'essayer dans mon terminal ou mon éditeur | [Poste local](docs/fr/installation/local.md) (sur un Mac : `brew install nikkoakstd/tap/neo`) |
 | tout sur mon Mac ou mon PC, outils isolés compris | [Docker Sandboxes](docs/fr/installation/docker-sandboxes.md) |
 | le déployer sur un cluster | Kubernetes, avec [Tailscale](docs/fr/installation/kubernetes-tailscale.md) ou un [SSO d'entreprise](docs/fr/installation/kubernetes-sso.md) |
 

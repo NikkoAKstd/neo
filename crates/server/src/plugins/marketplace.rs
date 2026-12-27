@@ -782,7 +782,7 @@ impl MarketplaceService {
             opts.accept_caution = Some(accept_caution);
             let env = neo_plugins::InstallEnv {
                 plugins_dir: &plugins_dir,
-                neo_version: neo_plugins::running_neo_version(),
+                neo_version: crate::VERSION,
                 scanner: &crate::agent_tools::plugin_install::GuardScanner,
                 scan_decision: None,
                 removal: None,

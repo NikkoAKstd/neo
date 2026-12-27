@@ -1246,20 +1246,24 @@ fn answer_text(v: Option<&Value>) -> Option<String> {
     }
 }
 
-/// Finds the turn holding the card `srq_id`.
-fn turn_with_card(layer: &SessionLayer, srq_id: &str) -> Option<Arc<Inflight>> {
-    layer
+/// Finds the turn holding the card `srq_id`, in a session the asker may open: knowing the id of someone else's card
+/// is not enough (it then does not exist, as an unknown one).
+async fn turn_with_card(layer: &SessionLayer, ctx: &Ctx, srq_id: &str) -> Option<Arc<Inflight>> {
+    let (session, turn) = layer
         .registry
         .running_turns()
         .into_iter()
-        .map(|(_, t)| t.inflight)
-        .find(|i| i.cards.has(srq_id))
+        .find(|(_, t)| t.inflight.cards.has(srq_id))?;
+    layer
+        .may_open(ctx, &session.stored_id)
+        .await
+        .then_some(turn.inflight)
 }
 
 /// `clarify.lock` / `clarify.respond {request_id, question_id?, answer}`.
 pub(super) async fn clarify_lock(
     layer: Arc<SessionLayer>,
-    _ctx: Ctx,
+    ctx: Ctx,
     params: Value,
 ) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
@@ -1271,7 +1275,7 @@ pub(super) async fn clarify_lock(
         return expired;
     };
     let qid = p.get("question_id").and_then(Value::as_str);
-    let Some(inflight) = turn_with_card(&layer, srq_id) else {
+    let Some(inflight) = turn_with_card(&layer, &ctx, srq_id).await else {
         return expired;
     };
     match inflight.cards.clarify_answer(srq_id, qid, answer) {
@@ -1286,27 +1290,47 @@ pub(super) async fn clarify_lock(
 
 /// `request.answer`: answers a card with a request instead of a response frame. `false` when the
 /// card is not open any more (`expired`).
-pub fn answer_request(layer: &SessionLayer, id: &RpcId, result: &Value) -> bool {
+pub async fn answer_request(layer: &SessionLayer, ctx: &Ctx, id: &RpcId, result: &Value) -> bool {
     let RpcId::Str(srq_id) = id else {
         return false;
     };
-    if turn_with_card(layer, srq_id).is_none() {
+    let Some(inflight) = turn_with_card(layer, ctx, srq_id).await else {
         return false;
-    }
-    client_response(layer, id, Some(result), false);
+    };
+    respond_to_card(&inflight, srq_id, Some(result), false);
     true
 }
 
 /// A response frame to a card (`{id:"srq-…", result|error}`): the app answers
 /// a single clarify question this way (`{answer}`), or every question at
 /// once (`{answers:{qid:answer}}`). An error withdraws the card.
-pub fn client_response(layer: &SessionLayer, id: &RpcId, result: Option<&Value>, failed: bool) {
+///
+/// A frame goes through no method, so what the dispatcher checks for `clarify.respond` is checked here.
+pub async fn client_response(
+    layer: &SessionLayer,
+    ctx: &Ctx,
+    id: &RpcId,
+    result: Option<&Value>,
+    failed: bool,
+) {
     let RpcId::Str(srq_id) = id else {
         return;
     };
-    let Some(inflight) = turn_with_card(layer, srq_id) else {
+    if let Some(g) = layer.governance.get() {
+        let Some(access) = g.access(&ctx.identity.login).await else {
+            return;
+        };
+        ctx.state.set_role(access.role);
+    }
+    if !crate::roles::ws_allowed(ctx.state.role(), "clarify.respond") {
         return;
-    };
+    }
+    if let Some(inflight) = turn_with_card(layer, ctx, srq_id).await {
+        respond_to_card(&inflight, srq_id, result, failed);
+    }
+}
+
+fn respond_to_card(inflight: &Inflight, srq_id: &str, result: Option<&Value>, failed: bool) {
     if !failed {
         if let Some(a) = answer_text(result.and_then(|r| r.get("answer"))) {
             if let Lock::Done(card, answers) = inflight.cards.clarify_answer(srq_id, None, a) {

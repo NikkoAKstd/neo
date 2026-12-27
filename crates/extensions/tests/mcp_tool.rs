@@ -75,6 +75,59 @@ async fn sans_approbation_aucune_carte() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_first_rule_that_applies_decides() {
+    use neo_extensions::mcp::ToolGrant::{Allow, Ask, AskEachTime, Off};
+    let mut s = http("github");
+    let v = |l: &[&str]| l.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+    assert_eq!(s.grant("a"), (Ask, "require_approval"));
+    s.require_approval = false;
+    assert_eq!(s.grant("a"), (Allow, "require_approval"));
+    s.ask = v(&["a", "b", "c"]);
+    s.allow = v(&["a", "d"]);
+    s.include = v(&["a", "b", "d"]);
+    s.exclude = v(&["b"]);
+    assert_eq!(
+        s.grant("a"),
+        (AskEachTime, "tools.ask"),
+        "ask wins over allow"
+    );
+    assert_eq!(
+        s.grant("b"),
+        (Off, "tools.exclude"),
+        "exclude wins over all"
+    );
+    assert_eq!(s.grant("c"), (Off, "tools.include"), "not in the list");
+    assert_eq!(s.grant("d"), (Allow, "tools.allow"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tool_that_asks_each_time_never_offers_to_remember() {
+    let (f, d) = setup();
+    let mut gh = http("github");
+    gh.require_approval = false;
+    gh.ask = vec!["echo".into()];
+    f.pool.reload(vec![gh]);
+    let card = resolve(&d, "mcp:github:echo").approval(&json!({})).unwrap();
+    assert!(!card.allow_session && !card.allow_permanent);
+    // What was granted for good under the name of the tool does not cover it.
+    assert_ne!(card.pattern_key, "mcp__github__echo");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tool_switched_off_is_refused_to_who_already_holds_it() {
+    let (f, d) = setup();
+    let held = resolve(&d, "mcp:github:echo");
+    let mut gh = http("github");
+    gh.exclude = vec!["echo".into()];
+    f.pool.reload(vec![gh]);
+    let out = held
+        .call(ctx(CancellationToken::new()), json!({"text": "x"}))
+        .await;
+    let text = format!("{out:?}");
+    assert!(text.contains("switched off by the administrator"), "{text}");
+}
+
+#[tokio::test(start_paused = true)]
 async fn resolution_par_la_definition_courante() {
     let (f, d) = setup();
     assert!(d.resolve("mcp:nope:x").is_none());

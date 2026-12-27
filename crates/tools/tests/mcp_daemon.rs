@@ -849,6 +849,7 @@ async fn the_client_starts_talks_to_and_stops_a_server() {
             &["-I".into(), fake_mcp(), "--stdio".into()],
             &BTreeMap::new(),
             limits(),
+            true,
         )
         .await
         .unwrap();
@@ -863,7 +864,7 @@ async fn the_client_starts_talks_to_and_stops_a_server() {
     assert!(h.exited().is_none());
     // A second start of the same name is refused by the client itself.
     let again = client
-        .start("cli", "/bin/cat", &[], &BTreeMap::new(), limits())
+        .start("cli", "/bin/cat", &[], &BTreeMap::new(), limits(), true)
         .await;
     assert_eq!(again.err().as_deref(), Some("mcp_exists"));
     let info = h.stop().await.expect("the exit is reported");
@@ -879,12 +880,12 @@ async fn the_client_reports_the_daemons_refusals() {
     let client = McpDaemonClient::connect_with(&d.path, client_caps());
     assert!(client.wait_ready(Duration::from_secs(5)).await);
     let e = client
-        .start("r", "python3", &[], &BTreeMap::new(), limits())
+        .start("r", "python3", &[], &BTreeMap::new(), limits(), true)
         .await
         .err();
     assert_eq!(e.as_deref(), Some("mcp_not_absolute"));
     let e = client
-        .start("n", "/usr/bin/npx", &[], &BTreeMap::new(), limits())
+        .start("n", "/usr/bin/npx", &[], &BTreeMap::new(), limits(), true)
         .await
         .err();
     assert_eq!(e.as_deref(), Some("mcp_launcher_refused"));
@@ -905,6 +906,7 @@ async fn the_client_sees_a_server_exit_by_itself() {
             ],
             &BTreeMap::new(),
             limits(),
+            true,
         )
         .await
         .unwrap();
@@ -921,7 +923,7 @@ async fn the_client_fails_fast_without_a_daemon_then_reconnects() {
     let path = dir.path().join("late.sock");
     let client = McpDaemonClient::connect_with(&path, client_caps());
     let e = client
-        .start("a", "/bin/cat", &[], &BTreeMap::new(), limits())
+        .start("a", "/bin/cat", &[], &BTreeMap::new(), limits(), true)
         .await
         .err()
         .unwrap();
@@ -936,7 +938,7 @@ async fn the_client_fails_fast_without_a_daemon_then_reconnects() {
     tokio::spawn(serve_mcp(listener, Arc::new(d)));
     assert!(client.wait_ready(Duration::from_secs(5)).await);
     let h = client
-        .start("a", "/bin/cat", &[], &BTreeMap::new(), limits())
+        .start("a", "/bin/cat", &[], &BTreeMap::new(), limits(), true)
         .await
         .unwrap();
     h.send(json!({"k": 1})).unwrap();
@@ -958,6 +960,7 @@ async fn dropping_a_handle_stops_its_server() {
             ],
             &BTreeMap::new(),
             limits(),
+            true,
         )
         .await
         .unwrap();
@@ -972,7 +975,7 @@ async fn the_client_refuses_an_oversized_message() {
     let client = McpDaemonClient::connect_with(&d.path, client_caps());
     assert!(client.wait_ready(Duration::from_secs(5)).await);
     let h = client
-        .start("big", "/bin/cat", &[], &BTreeMap::new(), limits())
+        .start("big", "/bin/cat", &[], &BTreeMap::new(), limits(), true)
         .await
         .unwrap();
     let big = Value::String("x".repeat(neo_tools::wire::MCP_MAX_MESSAGE_BYTES));

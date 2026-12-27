@@ -28,4 +28,8 @@ for pair in amd64:x86_64 arm64:aarch64; do
 done
 
 docker buildx build "$KIT" -f "$KIT/neo.yaml" --platform linux/amd64,linux/arm64 --build-arg MULTIARCH=1 \
+    --sbom=true --provenance=mode=max --metadata-file "$ROOT/dist/docker-sandbox/metadata.json" \
     -t "$IMAGE:${TAG#v}" -t "$IMAGE:latest" --push
+# L'empreinte de ce qui vient d'être poussé, que release.yml fait signer.
+sed -n 's/.*"containerimage.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' "$ROOT/dist/docker-sandbox/metadata.json" >"$ROOT/dist/docker-sandbox/digest"
+[ -s "$ROOT/dist/docker-sandbox/digest" ] || die "empreinte de l'image introuvable"

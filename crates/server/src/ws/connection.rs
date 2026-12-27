@@ -7,7 +7,9 @@
 //! - no frame of any kind (data, ping, pong) within `idle_timeout`: 1001;
 //! - read error (oversized message, bad framing): 1009;
 //! - outbound queue full (peer not reading) or a write stalled for
-//!   `write_timeout`: 1013, the stuck send is abandoned and the socket dropped.
+//!   `write_timeout`: 1013, the stuck send is abandoned and the socket dropped;
+//! - what the login may do changed (disabled, other role, conversations taken away): 1008. The client comes
+//!   back with a new ticket, or is refused one. What it was still receiving stops with the socket.
 //!
 //! Handlers can hand connection-scoped tasks to this loop through
 //! `Ctx::spawn`; they run in the same `JoinSet` and are aborted with it.
@@ -46,17 +48,22 @@ pub(crate) async fn run(
     profile: Option<String>,
     app: AppState,
 ) {
+    let mut changes = app.governance.changes();
+    let Some(access) = app.governance.access(&identity.login).await else {
+        return;
+    };
     let _gauge = app.connections.enter();
     let cfg = app.ws.clone();
     let cancel = CancellationToken::new();
     let conn = Arc::new(ConnState::default());
     conn.set_replay_epoch(cfg.replay_epoch.clone());
-    conn.set_role(app.governance.role(&identity.login).await);
+    conn.set_role(access.role);
     if let Some(p) = profile {
         conn.set_default_profile(p);
     }
     let (tx, rx) = mpsc::channel::<String>(cfg.outbound_queue);
     let (spawn_tx, mut spawn_rx) = mpsc::channel::<ConnTask>(limits::SPAWN_QUEUE);
+    let login = identity.login.clone();
     let ctx = Ctx::new(identity, tx, spawn_tx, cancel.clone(), conn.clone());
     let (sink, mut stream) = socket.split();
 
@@ -83,6 +90,13 @@ pub(crate) async fn run(
                     conn.set_close_code(1001);
                     break;
                 }
+                Ok(()) = changes.changed() => {
+                    if app.governance.access(&login).await == Some(access) {
+                        continue;
+                    }
+                    conn.set_close_code(1008);
+                    break;
+                }
                 // A handler hands a connection-scoped task to this loop,
                 // which owns the JoinSet.
                 Some(task) = spawn_rx.recv() => {
@@ -106,7 +120,7 @@ pub(crate) async fn run(
             };
             match msg {
                 Message::Text(t) => {
-                    handle_text(t.as_str(), &ctx, &app, &inflight, &mut set);
+                    handle_text(t.as_str(), &ctx, &app, &inflight, &mut set).await;
                 }
                 Message::Binary(_) => {
                     let e = RpcError::new(codes::INVALID_REQUEST, "binary frames not supported");
@@ -131,7 +145,7 @@ pub(crate) async fn run(
     set.shutdown().await;
 }
 
-fn handle_text(
+async fn handle_text(
     text: &str,
     ctx: &Ctx,
     app: &AppState,
@@ -142,7 +156,14 @@ fn handle_text(
         Ok(Incoming::Request(r)) => r,
         // Answers to server-initiated requests (cards) go to the session layer.
         Ok(Incoming::Response { id, result, error }) => {
-            crate::methods::client_response(&app.sessions, &id, result.as_ref(), error.is_some());
+            crate::methods::client_response(
+                &app.sessions,
+                ctx,
+                &id,
+                result.as_ref(),
+                error.is_some(),
+            )
+            .await;
             return;
         }
         Err(e) => {
@@ -223,12 +244,12 @@ async fn writer(
     let _ = timeout(CLOSE_FLUSH_TIMEOUT, sink.close()).await;
 }
 
-/// Reason text of the Close frame for `code`: only 1013 carries one.
+/// Reason text of the Close frame for `code`: only 1008 and 1013 carry one.
 fn close_reason(code: u16) -> &'static str {
-    if code == 1013 {
-        super::CLOSE_REASON_OVERLOADED
-    } else {
-        ""
+    match code {
+        1008 => super::CLOSE_REASON_ACCESS,
+        1013 => super::CLOSE_REASON_OVERLOADED,
+        _ => "",
     }
 }
 
@@ -237,7 +258,8 @@ mod tests {
     use super::close_reason;
 
     #[test]
-    fn only_1013_carries_a_reason() {
+    fn a_reason_is_given_when_the_client_must_know() {
+        assert_eq!(close_reason(1008), "access changed");
         assert_eq!(close_reason(1013), "overloaded");
         assert_eq!(close_reason(1000), "");
         assert_eq!(close_reason(1001), "");

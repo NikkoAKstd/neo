@@ -25,7 +25,7 @@ use crate::app::AppState;
 /// Le script d'installation de cette version (le même que `neo update`).
 const GET_SCRIPT: &str = include_str!("../../../deploy/get.sh");
 
-pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
+pub const CURRENT: &str = crate::VERSION;
 
 /// Posé par les images Docker (Dockerfile, deploy/docker-sandbox) ; lu aussi par deploy/get.sh.
 pub(crate) const INSTALL_KIND_FILE: &str = "/usr/local/share/neo/install-kind";
@@ -48,7 +48,7 @@ impl Manual {
                 "this server runs from a Docker image: update the image and recreate the container"
             }
             Self::DockerSandbox => {
-                "this server runs in a Docker sandbox: rebuild the kit on the host and recreate the sandbox \
+                "this server runs in a Docker sandbox: recreate it on the host from the latest published kit \
                  (docs/installation/docker-sandboxes.md)"
             }
             Self::Homebrew => "neo was installed with Homebrew: run `brew upgrade neo`",
@@ -496,6 +496,16 @@ mod tests {
         assert!(!is_newer("v1.13.0", "1.14.0-rc.1"));
         assert!(!is_newer("v1.14.0-rc.1", "1.14.0"));
         assert!(!is_newer("v1.14.0-rc.1", "1.14.0-rc.1"));
+    }
+
+    /// Compilé depuis une branche : la version stable dont il part ne lui est pas proposée, la suivante si.
+    #[test]
+    fn a_development_build_is_offered_the_next_stable_version_only() {
+        assert!(!is_newer("v1.18.0", "1.18.0-dev+4c56139"));
+        assert!(!is_newer("v1.17.2", "1.18.0-dev+4c56139"));
+        assert!(is_newer("v1.18.1", "1.18.0-dev+4c56139"));
+        assert!(is_newer("v1.19.0", "1.18.0-dev"));
+        assert!(parse_version(CURRENT).is_some());
     }
 
     #[test]

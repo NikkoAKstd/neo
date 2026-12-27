@@ -75,8 +75,10 @@ pub fn event_json(ev: &AgentEvent) -> Value {
             retry_in_s,
             attempt,
             max,
+            reason,
         } => json!({
-            "type": "rate_limited", "retry_in_s": retry_in_s, "attempt": attempt, "max": max
+            "type": "rate_limited", "retry_in_s": retry_in_s, "attempt": attempt, "max": max,
+            "reason": reason
         }),
         AgentEvent::Compacting => json!({"type": "compacting"}),
         AgentEvent::Compacted {

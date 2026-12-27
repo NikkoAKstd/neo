@@ -40,9 +40,11 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
         }) => crate::backup::backup(output, with_secrets, out).await,
         Some(Command::Oracle { action }) => crate::oracle::run(action, term, out, err).await,
         Some(Command::Feed { action }) => crate::backup::feed(action, out).await,
-        Some(Command::Restore { archive, force }) => {
-            crate::backup::restore(archive, force, out).await
-        }
+        Some(Command::Restore {
+            archive,
+            force,
+            check,
+        }) => crate::backup::restore(archive, force, check, out).await,
         Some(Command::ImportHome {
             path,
             dry_run,
@@ -146,7 +148,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             let st = crate::ui::Style::stdout();
             put(
                 &out,
-                &format!("{} {}\n", st.accent("neo"), env!("CARGO_PKG_VERSION")),
+                &format!("{} {}\n", st.accent("neo"), neo_server::VERSION),
             );
             Ok(0)
         }

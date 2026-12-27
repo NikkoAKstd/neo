@@ -7,16 +7,20 @@
 //! espaces de travail de l'agent (`/var/lib/neo-tools`) et du démon MCP n'est pas dans le dossier
 //! de données : à sauvegarder à part.
 //!
-//! **restore** : décompresse dans le dossier de données, qui doit être vide de base ; avec
-//! `--force`, ce qui s'y trouve est mis de côté sous `<dossier>.avant-restauration-<date>`. Chaque
-//! entrée est jugée : chemin relatif sans `..`, ni lien ni fichier spécial, taille bornée.
+//! L'archive finit par un manifeste (`archive.rs`) : version, date, taille et empreinte de chaque fichier,
+//! nombre de conversations. Elle est relue avant d'être annoncée.
+//!
+//! **restore** : décompresse et juge l'archive dans un dossier à part, puis lui fait prendre la place du
+//! dossier de données, qui doit être vide ; avec `--force`, ce qui s'y trouve est mis de côté sous
+//! `<dossier>.avant-restauration-<date>`. Un échec, à n'importe quel moment, laisse les données telles
+//! qu'elles étaient. `--check` fait la même chose dans un dossier temporaire, et rien d'autre.
 //!
 //! **doctor** : des contrôles lecture seule (dossier, `config.yaml`, base et son index, clé du
 //! fournisseur par défaut, dossiers de skills) ; code de sortie 1 s'il y a un échec.
 
 use std::fs;
-use std::io::{Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -24,21 +28,14 @@ use flate2::Compression;
 use neo_store::config::{Config, CONFIG_FILE};
 use neo_store::Store;
 
+use crate::archive::{self, Contents, DatabaseCard, Entry, Manifest, Writer, ROOT};
 use crate::engine::home_dir;
 use crate::render::{put, Sink};
 use crate::{cli_err, CliError, Result};
 
-/// Plafond de l'archive (octets, avant compression) et d'un fichier.
-const MAX_TOTAL: u64 = 8 * 1024 * 1024 * 1024;
-const MAX_FILE: u64 = 2 * 1024 * 1024 * 1024;
-/// Entrées au plus d'une archive.
-const MAX_ENTRIES: usize = 200_000;
-/// Dossier racine de l'archive.
-const ROOT: &str = "neo-backup";
 const DB_FILE: &str = "neo.db";
-/// Les mêmes dans une sauvegarde d'avant le renommage : la base est renommée au premier lancement qui suit
+/// La même dans une sauvegarde d'avant le renommage : la base est renommée au premier lancement qui suit
 /// (`neo_store::legacy`).
-const OLD_ROOT: &str = "hermes-backup";
 const OLD_DB_FILE: &str = "hermes.db";
 
 /// Secrets : seulement avec `--with-secrets`.
@@ -52,134 +49,36 @@ const SKIPPED: [&str; 5] = [
     "backups",
     crate::remote::SIGN_INS,
 ];
+/// Nos dossiers de travail (suivis du numéro du processus) : ce qu'un arrêt brutal en laisse n'est pas à sauver.
+const BACKUP_TMP: &str = ".backup-tmp-";
+const RESTORE_TMP: &str = ".restore-tmp-";
+/// Ce qu'une restauration a mis de côté : `<dossier>.avant-restauration-<date>`, ou `avant-restauration-<date>`
+/// dans le dossier. Pas dans la sauvegarde suivante.
+const ASIDE: &str = ".avant-restauration-";
 
-// ------------------------------------------------------------------------------------------ tar
-
-fn put_octal(buf: &mut [u8], v: u64) {
-    let s = format!("{:0width$o}\0", v, width = buf.len() - 1);
-    buf.copy_from_slice(s.as_bytes());
-}
-
-/// Découpe un chemin en (préfixe, nom) du format ustar (100 + 155 octets) ; `None` s'il est trop long.
-fn split_name(path: &str) -> Option<(String, String)> {
-    if path.len() <= 100 {
-        return Some((String::new(), path.to_owned()));
-    }
-    let mut at = path.len().min(156);
-    while at > 0 {
-        if path.as_bytes()[at - 1] == b'/' {
-            let (p, n) = (&path[..at - 1], &path[at..]);
-            if p.len() <= 155 && !n.is_empty() && n.len() <= 100 {
-                return Some((p.to_owned(), n.to_owned()));
-            }
-        }
-        at -= 1;
-    }
-    None
-}
-
-fn header(path: &str, size: u64, mode: u32, mtime: u64, dir: bool) -> Option<[u8; 512]> {
-    let (prefix, name) = split_name(path)?;
-    let mut h = [0u8; 512];
-    h[..name.len()].copy_from_slice(name.as_bytes());
-    put_octal(&mut h[100..108], u64::from(mode & 0o7777));
-    put_octal(&mut h[108..116], 0);
-    put_octal(&mut h[116..124], 0);
-    put_octal(&mut h[124..136], size);
-    put_octal(&mut h[136..148], mtime);
-    h[148..156].copy_from_slice(b"        ");
-    h[156] = if dir { b'5' } else { b'0' };
-    h[257..263].copy_from_slice(b"ustar\0");
-    h[263..265].copy_from_slice(b"00");
-    h[345..345 + prefix.len()].copy_from_slice(prefix.as_bytes());
-    let sum: u32 = h.iter().map(|b| u32::from(*b)).sum();
-    let s = format!("{sum:06o}\0 ");
-    h[148..156].copy_from_slice(s.as_bytes());
-    Some(h)
-}
-
-struct Writer<W: Write> {
-    out: W,
-    total: u64,
-    entries: usize,
-    skipped: Vec<String>,
-}
-
-impl<W: Write> Writer<W> {
-    fn dir(&mut self, path: &str) -> Result<()> {
-        let p = format!("{path}/");
-        if let Some(h) = header(&p, 0, 0o755, 0, true) {
-            self.out.write_all(&h).map_err(cli_err)?;
-            self.entries += 1;
-        }
-        Ok(())
-    }
-
-    fn file(&mut self, path: &str, src: &Path) -> Result<()> {
-        let meta = fs::symlink_metadata(src).map_err(cli_err)?;
-        if !meta.file_type().is_file() {
-            return Ok(());
-        }
-        let size = meta.len();
-        if size > MAX_FILE || self.total + size > MAX_TOTAL || self.entries >= MAX_ENTRIES {
-            self.skipped
-                .push(format!("{path} (too large for the archive)"));
-            return Ok(());
-        }
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_secs());
-        #[cfg(unix)]
-        let mode = {
-            use std::os::unix::fs::PermissionsExt;
-            meta.permissions().mode()
-        };
-        #[cfg(not(unix))]
-        let mode = 0o644;
-        let Some(h) = header(path, size, mode & 0o755 | 0o600, mtime, false) else {
-            self.skipped.push(format!("{path} (name too long)"));
-            return Ok(());
-        };
-        let mut f = fs::File::open(src).map_err(cli_err)?;
-        self.out.write_all(&h).map_err(cli_err)?;
-        let copied = std::io::copy(&mut (&mut f).take(size), &mut self.out).map_err(cli_err)?;
-        if copied != size {
-            return Err(CliError(format!("{path} changed while it was read")));
-        }
-        let pad = (512 - (size % 512) as usize) % 512;
-        self.out.write_all(&vec![0u8; pad]).map_err(cli_err)?;
-        self.total += size;
-        self.entries += 1;
-        Ok(())
-    }
-
-    fn finish(mut self) -> Result<(u64, usize, Vec<String>)> {
-        self.out.write_all(&[0u8; 1024]).map_err(cli_err)?;
-        self.out.flush().map_err(cli_err)?;
-        Ok((self.total, self.entries, self.skipped))
-    }
-}
-
+/// `own` : l'archive en cours d'écriture, si elle est dans le dossier de données.
 fn walk<W: Write>(
     w: &mut Writer<W>,
     base: &Path,
     rel: &Path,
     with_secrets: bool,
-    top: bool,
+    own: &Path,
 ) -> Result<()> {
+    let top = rel.as_os_str().is_empty();
     let dir = base.join(rel);
     let mut names: Vec<_> = fs::read_dir(&dir)
-        .map_err(cli_err)?
-        .filter_map(|e| e.ok())
-        .collect();
+        .and_then(Iterator::collect::<std::io::Result<Vec<_>>>)
+        .map_err(|e| cli_err(format!("{}: {e}", dir.display())))?;
     names.sort_by_key(|e| e.file_name());
     for e in names {
         let name = e.file_name().to_string_lossy().into_owned();
         if top
             && (name == DB_FILE
+                || name == archive::MANIFEST
                 || name.starts_with("neo.db-")
+                || name.starts_with(BACKUP_TMP)
+                || name.starts_with(RESTORE_TMP)
+                || name.starts_with(&ASIDE[1..])
                 || SKIPPED.contains(&name.as_str())
                 || (!with_secrets && SECRETS.contains(&name.as_str())))
         {
@@ -190,11 +89,15 @@ fn walk<W: Write>(
         let ty = e.file_type().map_err(cli_err)?;
         if ty.is_dir() {
             w.dir(&archive_path)?;
-            walk(w, base, &rel_child, with_secrets, false)?;
+            walk(w, base, &rel_child, with_secrets, own)?;
         } else if ty.is_file() {
+            if e.path().canonicalize().is_ok_and(|p| p == own) {
+                continue;
+            }
             w.file(&archive_path, &e.path())?;
+        } else {
+            w.skip(&archive_path, "a link or a special file");
         }
-        // Links and special files are never archived.
     }
     Ok(())
 }
@@ -230,47 +133,43 @@ pub async fn backup_in(
             target.display()
         )));
     }
-    let tmp = tempfile_dir(home)?;
-    let snapshot = tmp.join(DB_FILE);
-    if home.join(DB_FILE).exists() {
-        let store = Store::open(&home.join(DB_FILE)).map_err(cli_err)?;
-        store.snapshot_to(&snapshot).await.map_err(cli_err)?;
-    }
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&target)
-        .map_err(cli_err)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o600));
-    }
-    let gz = GzEncoder::new(file, Compression::default());
-    let mut w = Writer {
-        out: gz,
-        total: 0,
-        entries: 0,
-        skipped: Vec::new(),
+    let mut manifest = Manifest {
+        neo: neo_server::VERSION.to_owned(),
+        created_at_ms: now_ms(),
+        with_secrets,
+        // A configuration that no longer loads is saved all the same.
+        postgres: Config::load(home).is_ok_and(|c| c.database.url_env.is_some()),
+        ..Manifest::default()
     };
-    w.dir(ROOT)?;
-    if snapshot.exists() {
-        w.file(&format!("{ROOT}/{DB_FILE}"), &snapshot)?;
+    let tmp = Scratch::new(home, BACKUP_TMP)?;
+    let snapshot = tmp.0.join(DB_FILE);
+    let mut unsound = Vec::new();
+    if home.join(DB_FILE).exists() {
+        let store = Store::open_sqlite(&home.join(DB_FILE)).map_err(cli_err)?;
+        store.snapshot_to(&snapshot).await.map_err(cli_err)?;
+        let report = neo_store::inspect_database(&snapshot).map_err(cli_err)?;
+        manifest.database = Some(DatabaseCard {
+            schema: report.schema,
+            sessions: report.sessions,
+            messages: report.messages,
+        });
+        unsound = report.problems;
     }
-    let r = walk(&mut w, home, Path::new(""), with_secrets, true);
-    let result = r.and_then(|()| w.finish());
-    let _ = fs::remove_dir_all(&tmp);
-    let (total, entries, skipped) = match result {
+    let written = write_archive(home, &target, &snapshot, manifest, with_secrets);
+    let (entries, total, manifest) = match written {
         Ok(v) => v,
         Err(e) => {
-            let _ = fs::remove_file(&target);
-            return Err(e);
+            // Nothing of ours is left when the file could not even be created.
+            if !matches!(&e, Failed::Create(_)) {
+                let _ = fs::remove_file(&target);
+            }
+            return Err(e.into());
         }
     };
     put(
         &out,
         &format!(
-            "backup: {} ({entries} entries, {} MiB before compression{})\n",
+            "backup: {} ({entries} entries, {} MiB before compression{}); read back and verified\n",
             target.display(),
             total / (1024 * 1024),
             if with_secrets {
@@ -280,10 +179,81 @@ pub async fn backup_in(
             }
         ),
     );
-    for s in skipped {
+    for s in &manifest.skipped {
         put(&out, &format!("backup: skipped {s}\n"));
     }
-    Ok(0)
+    if manifest.postgres {
+        put(
+            &out,
+            "backup: the conversations are in PostgreSQL (database.url_env): they are NOT in this archive; save them with pg_dump\n",
+        );
+    }
+    for p in &unsound {
+        put(&out, &format!("backup: the database is damaged: {p}\n"));
+    }
+    if !unsound.is_empty() {
+        put(
+            &out,
+            "backup: `neo restore` will refuse this archive; keep it with the previous one, and see `neo doctor`\n",
+        );
+    }
+    Ok(u8::from(!unsound.is_empty()))
+}
+
+enum Failed {
+    Create(CliError),
+    Write(CliError),
+}
+
+impl From<Failed> for CliError {
+    fn from(f: Failed) -> Self {
+        match f {
+            Failed::Create(e) | Failed::Write(e) => e,
+        }
+    }
+}
+
+/// Writes the archive, then reads it back: an archive that is announced is one that can be read.
+fn write_archive(
+    home: &Path,
+    target: &Path,
+    snapshot: &Path,
+    manifest: Manifest,
+    with_secrets: bool,
+) -> std::result::Result<(usize, u64, Manifest), Failed> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options
+        .open(target)
+        .map_err(|e| Failed::Create(cli_err(format!("{}: {e}", target.display()))))?;
+    let own = target
+        .canonicalize()
+        .map_err(|e| Failed::Write(cli_err(e)))?;
+    let write = || -> Result<(usize, u64, Manifest)> {
+        let mut w = Writer::new(GzEncoder::new(file, Compression::default()), manifest);
+        w.dir(ROOT)?;
+        if snapshot.exists() {
+            w.file(&format!("{ROOT}/{DB_FILE}"), snapshot)?;
+        }
+        walk(&mut w, home, Path::new(""), with_secrets, &own)?;
+        let (entries, total) = (w.entries, w.total);
+        let (gz, manifest) = w.finish()?;
+        let file = gz.finish().map_err(cli_err)?;
+        file.sync_all().map_err(cli_err)?;
+        archive::read(open_archive(target)?, |_| Ok(()))?;
+        Ok((entries, total, manifest))
+    };
+    write().map_err(Failed::Write)
+}
+
+fn open_archive(path: &Path) -> Result<GzDecoder<std::io::BufReader<fs::File>>> {
+    let f = fs::File::open(path).map_err(|e| cli_err(format!("{}: {e}", path.display())))?;
+    Ok(GzDecoder::new(std::io::BufReader::new(f)))
 }
 
 fn now_ms() -> i64 {
@@ -292,179 +262,449 @@ fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-fn tempfile_dir(home: &Path) -> Result<PathBuf> {
-    let p = home.join(format!(".backup-tmp-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&p);
-    fs::create_dir_all(&p).map_err(cli_err)?;
-    Ok(p)
+/// A folder of ours inside the data folder (same disk, so that a rename is enough), removed when it is
+/// no longer needed, whatever happens.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(home: &Path, prefix: &str) -> Result<Self> {
+        let p = home.join(format!("{prefix}{}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).map_err(|e| cli_err(format!("{}: {e}", p.display())))?;
+        private(&p);
+        Ok(Self(p))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn private(_dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(_dir, fs::Permissions::from_mode(0o700));
+    }
 }
 
 // -------------------------------------------------------------------------------------- restore
 
-fn field_str(b: &[u8]) -> String {
-    let end = b.iter().position(|c| *c == 0).unwrap_or(b.len());
-    String::from_utf8_lossy(&b[..end]).into_owned()
-}
-
-fn field_octal(b: &[u8]) -> Option<u64> {
-    let s = field_str(b);
-    u64::from_str_radix(s.trim(), 8).ok()
-}
-
-/// Un chemin d'archive jugé sûr, sans le dossier racine : relatif, sans `..`, `.` ni antislash.
-fn safe_rel(name: &str) -> Option<PathBuf> {
-    if name.contains('\\') || name.contains('\0') {
-        return None;
+/// `neo restore FILE [--force] [--check]`
+pub async fn restore(archive: String, force: bool, check: bool, out: Sink) -> Result<u8> {
+    if check {
+        return check_archive(Path::new(&archive), out).await;
     }
-    let p = Path::new(name);
-    let mut comps = p.components();
-    match comps.next() {
-        Some(Component::Normal(c)) if c == ROOT || c == OLD_ROOT => {}
-        _ => return None,
-    }
-    let mut out = PathBuf::new();
-    for c in comps {
-        match c {
-            Component::Normal(n) => out.push(n),
-            _ => return None,
-        }
-    }
-    Some(out)
-}
-
-/// `neo restore FILE [--force]`
-pub async fn restore(archive: String, force: bool, out: Sink) -> Result<u8> {
     restore_in(&home_dir()?, archive, force, out).await
 }
 
-/// [`restore`] on an explicit data folder.
+/// Writes what an archive holds in `dest`, an empty folder. An error leaves a folder to throw away.
+fn unpack(archive: &Path, dest: &Path) -> Result<Contents> {
+    let contents = archive::read(open_archive(archive)?, |e| match e {
+        Entry::Dir(rel) => fs::create_dir_all(dest.join(rel)).map_err(cli_err),
+        Entry::File(rel, executable, from) => {
+            let to = dest.join(rel);
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent).map_err(cli_err)?;
+            }
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(if executable { 0o700 } else { 0o600 });
+            }
+            #[cfg(not(unix))]
+            let _ = executable;
+            let mut f = options
+                .open(&to)
+                .map_err(|e| cli_err(format!("{}: {e}", rel.display())))?;
+            let written = |e| cli_err(format!("{}: {e}", rel.display()));
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                // Not `io::copy`: an archive that cannot be read is not a disk that is full.
+                match from.read(&mut buf).map_err(archive::truncated)? {
+                    0 => break,
+                    n => f.write_all(&buf[..n]).map_err(written)?,
+                }
+            }
+            f.sync_all().map_err(written)
+        }
+    })?;
+    if ![DB_FILE, OLD_DB_FILE, CONFIG_FILE]
+        .iter()
+        .any(|n| dest.join(n).is_file())
+    {
+        return Err(CliError(
+            "this archive holds neither neo.db nor config.yaml: it is not a neo backup".into(),
+        ));
+    }
+    Ok(contents)
+}
+
+/// Reads a data folder just unpacked as neo will: the configuration loads, the database is sound, of a
+/// version this neo can open, and has the conversations it had when it was saved. Each line is said.
+fn judge(dir: &Path, contents: &Contents, out: &Sink) -> Result<()> {
+    match &contents.manifest {
+        Some(m) => line(
+            out,
+            &Level::Ok,
+            &format!(
+                "archive: {} files, none missing or changed; written by neo {} on {} (UTC)",
+                contents.files.len(),
+                m.neo,
+                crate::util::fmt_ms_utc(m.created_at_ms)
+            ),
+        ),
+        None => line(
+            out,
+            &Level::Warn,
+            &format!(
+                "archive: {} files; written before backups had a manifest: what may be missing cannot be told",
+                contents.files.len()
+            ),
+        ),
+    }
+    let manifest = contents.manifest.clone().unwrap_or_default();
+    if dir.join(CONFIG_FILE).is_file() {
+        // The secrets may not be in the archive, and the configuration loads without them.
+        Config::load(dir).map_err(|e| CliError(format!("{CONFIG_FILE} of the archive: {e}")))?;
+        line(
+            out,
+            &Level::Ok,
+            &format!("{CONFIG_FILE} loads and validates"),
+        );
+    } else {
+        line(
+            out,
+            &Level::Warn,
+            &format!("no {CONFIG_FILE}: the defaults apply"),
+        );
+    }
+    let db = [DB_FILE, OLD_DB_FILE]
+        .iter()
+        .map(|n| dir.join(n))
+        .find(|p| p.is_file());
+    let Some(db) = db else {
+        if manifest.database.is_some() {
+            return Err(CliError("the database of the archive is missing".into()));
+        }
+        line(
+            out,
+            &Level::Warn,
+            if manifest.postgres {
+                "no conversation: they are in PostgreSQL, restore them with pg_restore"
+            } else {
+                "no database: the archive holds no conversation"
+            },
+        );
+        return Ok(());
+    };
+    let r = neo_store::inspect_database(&db)
+        .map_err(|e| CliError(format!("the database of the archive cannot be read: {e}")))?;
+    if let Some(p) = r.problems.first() {
+        return Err(CliError(format!(
+            "the database of the archive is damaged ({p}): take another archive"
+        )));
+    }
+    if r.schema > neo_store::latest_version() {
+        return Err(CliError(format!(
+            "the database of the archive (version {}) is more recent than this neo (version {}): update neo first",
+            r.schema,
+            neo_store::latest_version()
+        )));
+    }
+    if r.schema == 0 {
+        return Err(CliError(
+            "the database of the archive is not a database of neo".into(),
+        ));
+    }
+    if let Some(d) = &manifest.database {
+        if (d.schema, d.sessions, d.messages) != (r.schema, r.sessions, r.messages) {
+            return Err(CliError(format!(
+                "the database of the archive holds {} conversations and {} messages, not the {} and {} that were saved",
+                r.sessions, r.messages, d.sessions, d.messages
+            )));
+        }
+    }
+    line(
+        out,
+        &Level::Ok,
+        &format!(
+            "database: sound, version {}, {} conversations, {} messages",
+            r.schema, r.sessions, r.messages
+        ),
+    );
+    for o in &r.orphans {
+        line(out, &Level::Warn, &format!("database: {o}"));
+    }
+    if manifest.postgres {
+        line(
+            out,
+            &Level::Warn,
+            "the conversations were in PostgreSQL: this database is an older one, restore the other with pg_restore",
+        );
+    }
+    for s in &manifest.skipped {
+        line(out, &Level::Warn, &format!("not in the archive: {s}"));
+    }
+    Ok(())
+}
+
+/// The secrets an archive does not hold.
+fn missing_secrets(dir: &Path) -> Vec<&'static str> {
+    SECRETS
+        .into_iter()
+        .filter(|s| !dir.join(s).exists())
+        .collect()
+}
+
+/// `neo restore FILE --check`: restores into a temporary folder, upgrades the copy of the database, and
+/// throws everything away. The data folder is neither read nor written.
+pub async fn check_archive(archive: &Path, out: Sink) -> Result<u8> {
+    let tmp = tempfile::tempdir().map_err(cli_err)?;
+    private(tmp.path());
+    let dir = tmp.path().join("data");
+    fs::create_dir_all(&dir).map_err(cli_err)?;
+    let contents = unpack(archive, &dir)?;
+    judge(&dir, &contents, &out)?;
+    let (old, new) = (dir.join(OLD_DB_FILE), dir.join(DB_FILE));
+    if !new.exists() && old.exists() {
+        fs::rename(&old, &new).map_err(cli_err)?;
+    }
+    if new.exists() {
+        let before = neo_store::inspect_database(&new).map_err(cli_err)?;
+        let store = Store::open_sqlite(&new)
+            .map_err(|e| CliError(format!("the database does not open in this neo: {e}")))?;
+        let problems = store.integrity_report().await.map_err(cli_err)?;
+        if let Some(p) = problems.first() {
+            return Err(CliError(format!("the database, once opened: {p}")));
+        }
+        let after = dir.join("after.db");
+        store.snapshot_to(&after).await.map_err(cli_err)?;
+        let after = neo_store::inspect_database(&after).map_err(cli_err)?;
+        if after.sessions < before.sessions || after.messages < before.messages {
+            return Err(CliError(format!(
+                "the upgrade of the database from version {} to {} loses conversations",
+                before.schema, after.schema
+            )));
+        }
+        line(
+            &out,
+            &Level::Ok,
+            &if before.schema == after.schema {
+                "database: opens in this neo".to_owned()
+            } else {
+                format!(
+                    "database: opens in this neo, upgraded from version {} to {}",
+                    before.schema, after.schema
+                )
+            },
+        );
+    }
+    let without = missing_secrets(&dir);
+    if without.is_empty() {
+        line(
+            &out,
+            &Level::Ok,
+            "secrets: all there (but the key of the vault, which is never)",
+        );
+    } else {
+        line(
+            &out,
+            &Level::Warn,
+            &format!("not in the archive: {}", without.join(", ")),
+        );
+    }
+    put(
+        &out,
+        "restore: this archive can be restored; nothing was written in the data folder\n",
+    );
+    Ok(0)
+}
+
+/// Moves made one after the other, undone in the reverse order unless they are kept.
+#[derive(Default)]
+struct Moves {
+    done: Vec<(PathBuf, PathBuf)>,
+    keep: bool,
+}
+
+impl Moves {
+    fn go(&mut self, from: &Path, to: &Path) -> Result<()> {
+        fs::rename(from, to)
+            .map_err(|e| cli_err(format!("{} to {}: {e}", from.display(), to.display())))?;
+        self.done.push((from.to_owned(), to.to_owned()));
+        Ok(())
+    }
+}
+
+impl Drop for Moves {
+    fn drop(&mut self) {
+        if !self.keep {
+            for (from, to) in self.done.iter().rev() {
+                if let Err(e) = fs::rename(to, from) {
+                    eprintln!(
+                        "neo: {} could not be put back as {}: {e}",
+                        to.display(),
+                        from.display()
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Where what is in the data folder goes: beside it, or inside when it is a volume of its own or when its
+/// parent is not ours to write.
+fn aside_for(home: &Path) -> Result<PathBuf> {
+    let stamp = now_ms() / 1000;
+    let beside = PathBuf::from(format!("{}{ASIDE}{stamp}", home.display()));
+    if fs::create_dir(&beside).is_ok() {
+        private(&beside);
+        // On another disk a rename is refused: found out now, with an empty folder.
+        let (from, to) = (
+            home.join(format!("{RESTORE_TMP}probe")),
+            beside.join("probe"),
+        );
+        let same_disk = fs::create_dir(&from).is_ok() && fs::rename(&from, &to).is_ok();
+        let _ = fs::remove_dir(&from);
+        let _ = fs::remove_dir(&to);
+        if same_disk {
+            return Ok(beside);
+        }
+        let _ = fs::remove_dir(&beside);
+    }
+    let inside = home.join(format!("{}{stamp}", &ASIDE[1..]));
+    fs::create_dir(&inside).map_err(|e| cli_err(format!("{}: {e}", inside.display())))?;
+    private(&inside);
+    Ok(inside)
+}
+
+/// [`restore`] on an explicit data folder. The archive is first unpacked and judged beside the live data;
+/// only then do the two change places, and any failure puts everything back.
 pub async fn restore_in(home: &Path, archive: String, force: bool, out: Sink) -> Result<u8> {
-    let home = home.to_path_buf();
-    let occupied = home
-        .read_dir()
-        .map(|mut d| d.any(|e| e.is_ok_and(|e| !e.file_name().to_string_lossy().starts_with('.'))))
-        .unwrap_or(false);
+    let names = |dir: &Path| -> Vec<std::ffi::OsString> {
+        let mut v: Vec<_> = dir
+            .read_dir()
+            .map(|d| d.flatten().map(|e| e.file_name()).collect())
+            .unwrap_or_default();
+        v.sort();
+        v
+    };
+    let occupied = names(home)
+        .iter()
+        .any(|n| !n.to_string_lossy().starts_with('.'));
     if occupied && !force {
         return Err(CliError(format!(
             "{} is not empty: restore refuses to mix. Use --force to put what is there aside first",
             home.display()
         )));
     }
-    let input = fs::File::open(&archive).map_err(cli_err)?;
-    // First pass: judge every entry before writing anything.
-    let entries = read_entries(GzDecoder::new(input), |_, _, _| Ok(()))?;
-    if !entries
-        .iter()
-        .any(|e| e == DB_FILE || e == OLD_DB_FILE || e == "config.yaml")
-    {
-        return Err(CliError(
-            "this archive holds neither neo.db nor config.yaml: it is not a neo backup".into(),
-        ));
+    if neo_store::database_in_use(&home.join(DB_FILE)) {
+        return Err(CliError(format!(
+            "{} is in use: stop neo first",
+            home.join(DB_FILE).display()
+        )));
     }
-    if occupied {
-        let aside = PathBuf::from(format!(
-            "{}.avant-restauration-{}",
-            home.display(),
-            now_ms() / 1000
-        ));
-        fs::rename(&home, &aside).map_err(cli_err)?;
+    let existed = home.is_dir();
+    let staging = Scratch::new(home, RESTORE_TMP)?;
+    let refused = |e: CliError| {
+        CliError(format!(
+            "{}\nrestore: nothing was changed in {}",
+            e.0,
+            home.display()
+        ))
+    };
+    let judged = unpack(Path::new(&archive), &staging.0)
+        .and_then(|c| judge(&staging.0, &c, &out).map(|()| c));
+    let contents = match judged {
+        Ok(c) => c,
+        Err(e) => {
+            drop(staging);
+            if !existed {
+                let _ = fs::remove_dir(home);
+            }
+            return Err(refused(e));
+        }
+    };
+
+    let restored = names(&staging.0);
+    let aside_names: Vec<_> = names(home)
+        .into_iter()
+        .filter(|n| {
+            let s = n.to_string_lossy();
+            // Everything makes way when the folder was in use; otherwise only what would be overwritten.
+            !s.starts_with(RESTORE_TMP)
+                && !s.starts_with(&ASIDE[1..])
+                && (occupied || restored.contains(n))
+        })
+        .collect();
+    let mut aside = None;
+    let mut moves = Moves::default();
+    let mut swap = || -> Result<()> {
+        if !aside_names.is_empty() {
+            let dir = aside.insert(aside_for(home)?);
+            for n in &aside_names {
+                moves.go(&home.join(n), &dir.join(n))?;
+            }
+        }
+        for n in &restored {
+            moves.go(&staging.0.join(n), &home.join(n))?;
+        }
+        Ok(())
+    };
+    if let Err(e) = swap() {
+        drop(moves);
+        if let Some(dir) = aside {
+            let _ = fs::remove_dir(dir);
+        }
+        return Err(refused(e));
+    }
+    moves.keep = true;
+    drop(moves);
+    if let Some(dir) = &aside {
         put(
             &out,
             &format!(
                 "restore: what was in {} is now {}\n",
                 home.display(),
-                aside.display()
+                dir.display()
             ),
         );
     }
-    fs::create_dir_all(&home).map_err(cli_err)?;
-    let input = fs::File::open(&archive).map_err(cli_err)?;
-    let base = home.clone();
-    let n = read_entries(GzDecoder::new(input), move |rel, dir, data| {
-        let dest = base.join(rel);
-        if dir {
-            fs::create_dir_all(&dest).map_err(cli_err)?;
-            return Ok(());
-        }
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent).map_err(cli_err)?;
-        }
-        fs::write(&dest, data).map_err(cli_err)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(&dest, fs::Permissions::from_mode(0o600));
-        }
-        Ok(())
-    })?
-    .len();
     put(
         &out,
-        &format!("restore: {n} entries written in {}\n", home.display()),
+        &format!(
+            "restore: {} entries written in {}\n",
+            contents.entries,
+            home.display()
+        ),
     );
+    for s in missing_secrets(home) {
+        match aside.as_ref().map(|d| d.join(s)).filter(|p| p.exists()) {
+            Some(p) => put(
+                &out,
+                &format!(
+                    "restore: {s} is not in the archive; to take back the previous one: cp -a {} {}\n",
+                    p.display(),
+                    home.display()
+                ),
+            ),
+            None if s == ".env" => put(
+                &out,
+                "restore: .env is not in the archive: the keys have to be given again (neo setup)\n",
+            ),
+            None => {}
+        }
+    }
     put(
         &out,
         "restore: check ownership (the service user must own the folder), then restart the services\n",
     );
     Ok(0)
-}
-
-/// Reads a tar stream; judges each entry; calls `sink(relative path, is_dir, bytes)`. Returns the
-/// relative paths seen.
-fn read_entries<R: Read>(
-    mut r: R,
-    mut sink: impl FnMut(&Path, bool, &[u8]) -> Result<()>,
-) -> Result<Vec<String>> {
-    let mut seen = Vec::new();
-    let mut total = 0u64;
-    loop {
-        let mut h = [0u8; 512];
-        if r.read_exact(&mut h).is_err() {
-            break;
-        }
-        if h.iter().all(|b| *b == 0) {
-            break;
-        }
-        let name = {
-            let n = field_str(&h[..100]);
-            let p = field_str(&h[345..500]);
-            if p.is_empty() {
-                n
-            } else {
-                format!("{p}/{n}")
-            }
-        };
-        let kind = h[156];
-        let size = field_octal(&h[124..136]).ok_or_else(|| CliError("a damaged header".into()))?;
-        if seen.len() >= MAX_ENTRIES || size > MAX_FILE || total + size > MAX_TOTAL {
-            return Err(CliError("the archive is larger than the limits".into()));
-        }
-        let name_trim = name.trim_end_matches('/');
-        let is_dir = kind == b'5';
-        if !matches!(kind, b'0' | 0 | b'5') {
-            return Err(CliError(format!(
-                "entry `{}` is not a regular file or folder (links and special files are refused)",
-                name_trim.chars().take(80).collect::<String>()
-            )));
-        }
-        let Some(rel) = safe_rel(name_trim) else {
-            return Err(CliError(format!(
-                "entry `{}` leaves the backup folder: refused",
-                name_trim.chars().take(80).collect::<String>()
-            )));
-        };
-        let mut data = vec![0u8; size as usize];
-        r.read_exact(&mut data).map_err(cli_err)?;
-        let pad = (512 - (size % 512) as usize) % 512;
-        let mut skip = vec![0u8; pad];
-        r.read_exact(&mut skip).map_err(cli_err)?;
-        total += size;
-        if !rel.as_os_str().is_empty() {
-            sink(&rel, is_dir, &data)?;
-            seen.push(rel.to_string_lossy().into_owned());
-        }
-    }
-    Ok(seen)
 }
 
 // ---------------------------------------------------------------------------------------- import
@@ -871,28 +1111,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_split_for_ustar_and_unsafe_ones_are_refused() {
-        assert_eq!(split_name("a/b"), Some((String::new(), "a/b".into())));
-        let long = format!("{}/{}", "d".repeat(120), "f".repeat(20));
-        let (p, n) = split_name(&long).unwrap();
-        assert_eq!((p.len(), n.len()), (120, 20));
-        assert!(split_name(&"x".repeat(300)).is_none());
-        assert_eq!(
-            safe_rel("hermes-backup/skills/a.md"),
-            Some(PathBuf::from("skills/a.md"))
-        );
-        assert_eq!(
-            safe_rel("neo-backup/skills/a.md"),
-            Some(PathBuf::from("skills/a.md"))
-        );
-        for bad in [
-            "/etc/passwd",
-            "neo-backup/../x",
-            "other/x",
-            "neo-backup/a\\b",
-            "../x",
-        ] {
-            assert!(safe_rel(bad).is_none(), "{bad}");
+    fn moves_that_stop_half_way_are_undone() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |n: &str| d.path().join(n);
+        fs::write(at("a"), "live").unwrap();
+        fs::write(at("new-a"), "restored").unwrap();
+        {
+            let mut m = Moves::default();
+            m.go(&at("a"), &at("aside-a")).unwrap();
+            m.go(&at("new-a"), &at("a")).unwrap();
+            assert!(m.go(&at("missing"), &at("b")).is_err());
         }
+        assert_eq!(fs::read_to_string(at("a")).unwrap(), "live");
+        assert_eq!(fs::read_to_string(at("new-a")).unwrap(), "restored");
+        assert!(!at("aside-a").exists());
     }
 }

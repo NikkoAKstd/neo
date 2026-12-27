@@ -67,25 +67,37 @@ notes=$("$ROOT/scripts/release-notes.sh" v1.14.0)
 
 # bump-version sur une copie minimale (pas de Cargo.lock : cargo update sans effet).
 mkdir -p "$T/r/scripts" "$T/r/crates/a" "$T/r/editors/vscode"; cp "$ROOT/scripts/bump-version.sh" "$T/r/scripts/"; cd "$T/r" || exit 1
-printf '[workspace.package]\nversion = "1.2.3"\n\n[dependencies]\nfoo = { version = "1.2.3" }\n' >Cargo.toml
+printf '[workspace.metadata.neo]\nrelease = false\n\n[workspace.package]\nversion = "1.2.3"\n\n[dependencies]\nfoo = { version = "1.2.3" }\n' >Cargo.toml
 printf 'neo-x = { version = "1.2.3", path = "../x" }\n' >crates/a/Cargo.toml
 printf '{\n  "version": "1.2.3"\n}\n' | tee editors/vscode/package.json >editors/vscode/package-lock.json
 cargo() { :; }; export -f cargo
 scripts/bump-version.sh 1.3.0-rc.2 >/dev/null 2>&1
-grep -q '^version = "1.3.0-rc.2"' Cargo.toml && grep -q 'foo = { version = "1.2.3" }' Cargo.toml && grep -q '"1.3.0-rc.2", path' crates/a/Cargo.toml && grep -q '"version": "1.3.0"' editors/vscode/package.json &&
+grep -q '^version = "1.3.0-rc.2"' Cargo.toml && grep -qx 'release = true' Cargo.toml && grep -q 'foo = { version = "1.2.3" }' Cargo.toml && grep -q '"1.3.0-rc.2", path' crates/a/Cargo.toml && grep -q '"version": "1.3.0"' editors/vscode/package.json &&
     pass "bump : workspace et crates en rc, VS Code sans suffixe" || fail "bump : $(cat Cargo.toml crates/a/Cargo.toml editors/vscode/package.json)"
 for bad in "1.2.3" "1.3.0; x" "1.3" "minor" "1.3.0-rc2" ""; do
     scripts/bump-version.sh "$bad" >/dev/null 2>&1 && fail "bump « $bad » accepté" || pass "bump « $bad » refusé"
 done
 
+sed -i.bak '/^release = /d' Cargo.toml
+scripts/bump-version.sh 1.4.0 >/dev/null 2>&1 && fail "bump sans marqueur de release accepté" || pass "bump refusé si le marqueur de release manque"
+grep -qx 'release = false' "$ROOT/Cargo.toml" && pass "les branches ne se disent pas release" || fail "Cargo.toml : release = true hors d'un tag"
+
 # release-commit : deux jobs partis du même commit, à des moments différents, obtiennent le même.
-cp "$ROOT/scripts/release-commit.sh" scripts/ && printf '[workspace.package]\nversion = "1.2.3"\n' >Cargo.toml
+cp "$ROOT/scripts/release-commit.sh" scripts/ && printf '[workspace.metadata.neo]\nrelease = false\n\n[workspace.package]\nversion = "1.2.3"\n' >Cargo.toml
 git init -q . && git add -A && GIT_COMMITTER_DATE="2026-01-02T03:04:05+01:00" git commit -qm "feat: x"
 git clone -q . ../r2
 scripts/release-commit.sh v1.3.0-rc.1 >/dev/null 2>&1; sleep 1.1; (cd ../r2 && scripts/release-commit.sh v1.3.0-rc.1 >/dev/null 2>&1)
 one=$(git rev-parse "v1.3.0-rc.1^{commit}") two=$(git -C ../r2 rev-parse "v1.3.0-rc.1^{commit}")
 [ -n "$one" ] && [ "$one" = "$two" ] && [ "$(git describe --tags --dirty)" = v1.3.0-rc.1 ] && [ "$(git log -1 --format=%s)" = "release: 1.3.0-rc.1" ] &&
     pass "release-commit : même commit dans chaque job" || fail "release-commit : $one / $two"
+
+# build-version : le tag n'est pas sur la branche, seul son commit « release: » manque.
+bv() { "$ROOT/scripts/build-version.sh" 2>/dev/null; }
+git checkout -q -b dev HEAD^ && git commit -q --allow-empty -m "feat: y"; sha() { git rev-parse --short=7 HEAD; }
+bv && fail "build-version : une préversion prise pour base" || pass "build-version : aucun tag stable, refus"
+git tag v1.2.9 HEAD^; git commit -q --allow-empty -m "release: 1.3.0"; git tag v1.3.0; git reset -q --hard HEAD^
+[ "$(bv)" = "1.3.0-dev+$(sha)" ] && pass "build-version : la stable que la branche contient" || fail "build-version : $(bv)"
+git checkout -q HEAD^; [ "$(bv)" = "1.2.9-dev+$(sha)" ] && pass "build-version : pas une version plus récente que le code" || fail "build-version, ancien commit : $(bv)"
 
 # release-attach, avec un faux gh : la release apparaît au troisième essai, ou le job linux échoue.
 mkdir "$T/bin"; : >"$T/f"; export T

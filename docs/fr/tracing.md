@@ -34,7 +34,7 @@ Les clients de l'API WebSocket utilisent `trace.list {session_id}` et `trace.get
 | `chat <modèle>` | jetons (dont ceux lus du cache), coût, nouvelles tentatives, modèle de repli |
 | `tool <nom>` | lecture seule ou non ; `via` pour un appel fait par un script |
 | `approval <nom>` | la décision ; sa durée est l'attente de votre réponse |
-| `rate limit wait` | la tentative |
+| `wait before a retry` | la tentative |
 | `subagent <n>` | modèle, jetons, coût, issue, relance ou non sur le modèle du parent |
 | `output schema` | si une réponse structurée respectait son schéma |
 | `compaction` | un résumé du contexte |

@@ -343,7 +343,7 @@ fn banner(chat: &Chat) {
     let s = &chat.session;
     let text = crate::ui::banner(
         crate::ui::Style::new(chat.opts.color),
-        env!("CARGO_PKG_VERSION"),
+        neo_server::VERSION,
         &s.model,
         &s.id.0,
     );

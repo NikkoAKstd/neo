@@ -51,7 +51,7 @@ fn answer_args(mut args: impl Iterator<Item = String>) -> Option<ExitCode> {
     let first = args.next()?;
     match first.as_str() {
         "-h" | "--help" | "help" => print!("{USAGE}"),
-        "-V" | "--version" | "version" => println!("neo-server {}", env!("CARGO_PKG_VERSION")),
+        "-V" | "--version" | "version" => println!("neo-server {}", neo_server::VERSION),
         other => {
             eprintln!("neo-server: WARNING argument {other} ignored (see --help)");
             return None;
@@ -358,6 +358,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             shutdown.clone(),
         ));
     }
+    // Whoever loses their access loses what works for them too.
+    tasks.spawn(state.sessions.clone().watch_access(shutdown.clone()));
     // Scheduled jobs: recovery and retention always, the scheduler itself
     // only with `cron.enabled` (manual runs work either way).
     if config.cron.enabled {

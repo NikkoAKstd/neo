@@ -288,6 +288,7 @@ pub(super) async fn transfer(
     }
     match app.store.sessions_transfer(&login, &p.to).await {
         Ok(n) => {
+            app.governance.sessions_moved(&login);
             app.governance.audit(
                 &me,
                 "user.transfer",
@@ -378,6 +379,7 @@ pub(super) async fn purge_user(
     match app.store.purge_user(&login).await {
         Ok(n) => {
             app.governance.forget(&login);
+            app.governance.sessions_moved(&login);
             app.governance
                 .audit(&me, "user.purge", &login, "ok", json!({"sessions": n}));
             Json(json!({"deleted_sessions": n})).into_response()

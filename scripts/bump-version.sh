@@ -14,6 +14,9 @@ NEW=${1:-}
 [ "$NEW" != "$CUR" ] || die "déjà en $CUR"
 # Seule la version du workspace change (la première ligne `version = ` de [workspace.package]).
 sed -i.bak "/^\[workspace.package\]/,/^\[/{s/^version = \"$CUR\"/version = \"$NEW\"/;}" Cargo.toml && rm -f Cargo.toml.bak
+# Ce qui se compile à partir d'ici est une release : les binaires affichent ce numéro tel quel (crates/server/build.rs).
+sed -i.bak '/^\[workspace.metadata.neo\]/,/^\[workspace.package\]/{s/^release = false/release = true/;}' Cargo.toml && rm -f Cargo.toml.bak
+grep -qx 'release = true' Cargo.toml || die "[workspace.metadata.neo] release est introuvable dans Cargo.toml"
 # Les dépendances internes (`version = "…", path = "../…"`) suivent : sinon une version mineure ou
 # majeure ne satisfait plus leur exigence et rien ne compile.
 for f in crates/*/Cargo.toml; do

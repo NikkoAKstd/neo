@@ -23,7 +23,7 @@ The installer checks these points and stops before changing anything if somethin
    curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login EMAIL
    ```
 
-   The script downloads the latest version, verifies its checksum, then runs `install.sh`.
+   The script downloads the latest version, verifies its checksum, then runs `install.sh`. To also check who built it: [Verifying a release](../contributing/supply-chain.md).
 
 2. Answer the questions: confirmation, model key, Tavily key (optional, for web search).
 

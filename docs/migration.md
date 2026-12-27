@@ -44,11 +44,13 @@ An archive made with `--with-secrets` is worth all your keys. Store it according
 neo backup -o /tmp/neo-$(date +%F).tar.gz --with-secrets
 ```
 
-On a Linux server, the command runs under the `neo` account: write to an open folder such as `/tmp`, then store the archive outside the server (`sudo mv`, `scp`) and delete it from `/tmp`. An existing archive is never overwritten.
+On a Linux server, the command runs under the `neo` account: write to an open folder such as `/tmp`, then store the archive outside the server (`sudo mv`, `scp`) and delete it from `/tmp`. An existing archive is never overwritten. A new one is read back before it is announced.
 
-There are also two automatic backups: [configuration, profiles and skills to a private Git repository](config.md#backup--backup-to-a-private-git-repository), and [regular copies of the database](enterprise.md#database-copies-and-retention). With PostgreSQL, use `pg_dump`. Database copies (`backups/`) are not put in the archive: it already contains the database.
+There are also two automatic backups: [configuration, profiles and skills to a private Git repository](config.md#backup--backup-to-a-private-git-repository), and [regular copies of the database](enterprise.md#database-copies-and-retention). With PostgreSQL, use `pg_dump`: the conversations are not in the archive. Database copies (`backups/`) are not put in the archive: it already contains the database.
 
 ### Restoring
+
+First find out whether the archive is good, without touching anything: `neo restore backup.tar.gz --check`.
 
 On your own machine, stop `neo-server` if it is running, then:
 
@@ -56,7 +58,7 @@ On your own machine, stop `neo-server` if it is running, then:
 neo restore backup.tar.gz --force
 ```
 
-Without `--force`, neo refuses to restore over existing data. With it, neo first sets the old folder aside (`<folder>.avant-restauration-<date>`).
+Without `--force`, neo refuses to restore over existing data. With it, neo first sets the old folder aside (`<folder>.avant-restauration-<date>`). A damaged archive is refused and changes nothing.
 
 On a Linux server, this needs root, because the folder is replaced:
 
@@ -67,7 +69,9 @@ sudo chown -R neo: /var/lib/neo && sudo chmod 0700 /var/lib/neo
 sudo systemctl start neo
 ```
 
-If the archive does not contain the secrets, take `.env` from the folder set aside.
+If the archive does not contain the secrets, take `.env` from the folder set aside: the command to do it is shown.
+
+Loss of the server, order of the steps, undoing a restore: [Disaster recovery](recovery.md).
 
 ## Rolling back
 

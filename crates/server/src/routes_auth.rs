@@ -366,6 +366,10 @@ pub(crate) async fn authenticate(
             StatusCode::FORBIDDEN,
             "this login is not provisioned by your identity provider",
         )),
+        Err(crate::governance::Denied::Unavailable) => Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "access could not be checked: try again",
+        )),
     }
 }
 

@@ -112,7 +112,9 @@ What the REST API refuses to an operator, their agent cannot do either: the `con
 - `user_daily_tokens` / `user_daily_usd`: consumption per UTC day and per login (the owner of the session), sub-agents included. Once the limit is reached, a new turn is refused with a message. `user_limits` gives a login or a domain (`*@example.com`) its own limit; the exact entry wins.
 - The global limits of `budget` still apply on top.
 
-A login can be **disabled** (Settings › Organization, or `POST /api/users/{login}/disable`): it is refused (403) even if the identity provider still admits it. An administrator cannot disable themselves.
+A login can be **disabled** (Settings › Organization, or `POST /api/users/{login}/disable`): it is refused (403) even if the identity provider still admits it. **It takes effect at once**: its open tabs and terminals are disconnected, and the agents at work in its conversations stop before their next tool call. A change of role, or a transfer of conversations, disconnects the login in the same way: it comes back with what it has now. An administrator cannot disable themselves.
+
+Who owns each kind of data, and where it is enforced: [Isolation between accounts](contributing/tenant-isolation.md).
 
 ## SCIM 2.0 provisioning
 

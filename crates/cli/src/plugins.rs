@@ -14,9 +14,9 @@ use neo_plugins::{
     activate_key, capabilities_text, capability_rows, details_text, discover_all_plugins,
     doctor_plugin, find_plugin_entry, install_plugin, list_json, list_rows, plain_line,
     plugin_aliases, plugin_details, plugin_status, project_plugins_enabled, read_config_doc,
-    read_install_metadata, read_selection, remove_user_plugin, running_neo_version,
-    unknown_plugin_message, validate_plugin_dir, DiscoveryRoots, InstallEnv, InstallOptions,
-    ListFilters, ListRow, ScanFinding, ScanOutcome, ScanVerdict, Status, TreeScanner,
+    read_install_metadata, read_selection, remove_user_plugin, unknown_plugin_message,
+    validate_plugin_dir, DiscoveryRoots, InstallEnv, InstallOptions, ListFilters, ListRow,
+    ScanFinding, ScanOutcome, ScanVerdict, Status, TreeScanner,
 };
 
 use crate::args::PluginsAction;
@@ -264,7 +264,7 @@ pub async fn run_in(
         Some(PluginsAction::Capabilities { name }) => capabilities(ctx, name.as_deref(), out),
         Some(PluginsAction::Validate { path, json }) => validate(ctx, &path, json, out),
         Some(PluginsAction::Doctor { target, ci }) => {
-            let report = doctor_plugin(&target, running_neo_version(), &ctx.cwd, &ctx.roots);
+            let report = doctor_plugin(&target, neo_server::VERSION, &ctx.cwd, &ctx.roots);
             put(&out, &format!("{}\n", report.format_text()));
             Ok(u8::from(ci && !report.ok()))
         }
@@ -403,7 +403,7 @@ fn validate(ctx: &Ctx, path: &str, json: bool, out: Sink) -> Result<u8> {
     } else {
         ctx.cwd.join(path)
     };
-    let report = validate_plugin_dir(&dir, running_neo_version());
+    let report = validate_plugin_dir(&dir, neo_server::VERSION);
     if json {
         put(&out, &format!("{}\n", report.to_json_text()));
     } else {
@@ -637,7 +637,7 @@ async fn install(ctx: &Ctx, a: InstallArgs, term: Arc<dyn Terminal>, out: Sink) 
     opts.reference = a.reference.clone();
     opts.allow_removed = a.allow_removed;
     opts.clone_timeout = clone_timeout(ctx);
-    let (plugins_dir, version) = (ctx.roots.user.clone(), running_neo_version());
+    let (plugins_dir, version) = (ctx.roots.user.clone(), neo_server::VERSION);
     let (handle, t2) = (tokio::runtime::Handle::current(), term.clone());
     let outcome = tokio::task::spawn_blocking(move || {
         let ask = |o: &ScanOutcome| -> bool {

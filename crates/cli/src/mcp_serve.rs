@@ -788,7 +788,7 @@ impl Served {
                 json!({
                     "protocolVersion": version.unwrap_or(&VERSIONS[0]),
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "neo", "title": "neo", "version": env!("CARGO_PKG_VERSION")},
+                    "serverInfo": {"name": "neo", "title": "neo", "version": neo_server::VERSION},
                     "instructions": format!("{INSTRUCTIONS}{}", if self.write { WRITE_INSTRUCTIONS } else { "" }),
                 })
             }

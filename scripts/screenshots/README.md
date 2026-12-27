@@ -12,7 +12,7 @@ docs/assets/screenshots/
 ## Régénérer
 
 ```bash
-cargo build -p neo-server -p neo-cli      # les captures utilisent target/debug (ou --release)
+NEO_BUILD_VERSION=1.18.0 cargo build -p neo-server -p neo-cli   # target/debug (ou --release) ; la dernière version stable, que la bannière affiche
 (cd web && npm ci && npm run build)             # web/out : l'interface servie par le serveur
 cd scripts/screenshots
 npm ci                                          # xterm.js et Playwright (une fois)

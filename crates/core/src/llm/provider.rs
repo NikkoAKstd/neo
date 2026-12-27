@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use futures::stream::BoxStream;
+use futures::StreamExt;
 
 use super::reasoning::Levels;
 use super::{ChatRequest, EffortScale, ErrorClass, LlmChunk, LlmClient, LlmError};
@@ -271,6 +272,44 @@ pub struct FallbackSettings {
     pub cooldown: Duration,
     /// Nombre maximal de bascules par appel (0 : jamais de bascule).
     pub max_switches: usize,
+    /// Les secours sont essayés du moins cher au plus cher ([`ModelCaps::price`]), au lieu de l'ordre de
+    /// leur liste. Un prix inconnu passe en dernier.
+    pub cheapest_first: bool,
+}
+
+/// Ce qu'on sait d'un modèle pour le choisir comme secours. `None` : inconnu, il est alors essayé.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ModelCaps {
+    /// Fenêtre de contexte, en tokens.
+    pub window: Option<u64>,
+    pub vision: Option<bool>,
+    pub tools: Option<bool>,
+    /// Entrée + sortie, en dollars par million de tokens.
+    pub price: Option<f64>,
+}
+
+/// Pourquoi un modèle de secours n'a pas été essayé.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    /// Il vient d'échouer pour cette raison : il se repose.
+    Cooling(FallbackReason),
+    /// La requête est plus longue que sa fenêtre.
+    Window,
+    /// La requête porte des images, qu'il ne lit pas.
+    Images,
+    /// La requête porte des outils, qu'il ne sait pas appeler.
+    Tools,
+}
+
+impl fmt::Display for SkipReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SkipReason::Cooling(r) => write!(f, "cooling after {r}"),
+            SkipReason::Window => f.write_str("window too small"),
+            SkipReason::Images => f.write_str("does not read images"),
+            SkipReason::Tools => f.write_str("does not call tools"),
+        }
+    }
 }
 
 impl Default for FallbackSettings {
@@ -280,6 +319,7 @@ impl Default for FallbackSettings {
             per_model: BTreeMap::new(),
             cooldown: DEFAULT_COOLDOWN,
             max_switches: MAX_FALLBACKS,
+            cheapest_first: false,
         }
     }
 }
@@ -305,9 +345,13 @@ pub const MAX_COOLDOWN: Duration = Duration::from_secs(600);
 /// - seule la liste du modèle DEMANDÉ est suivie (pas de boucle) ;
 /// - `context_exceeded` ne passe qu'à un modèle de PLUS GRANDE fenêtre (`with_windows`) ;
 /// - un flux ouvert n'est jamais rejoué : ce qui arrive ensuite est l'erreur normale du flux ;
-/// - un modèle qui vient d'échouer est évité pendant `cooldown` (en mémoire, borné), sauf si tous
-///   les modèles de la chaîne le sont ; `context_exceeded` n'en arme pas (c'est la requête, pas la
-///   santé du modèle) ;
+/// - un modèle qui vient d'échouer, à l'ouverture ou au milieu de sa réponse, est évité pendant
+///   `cooldown`, ou plus longtemps si le provider dit quand revenir (en mémoire, borné par
+///   [`MAX_COOLDOWN`]), sauf si tous les modèles de la chaîne le sont ; un provider injoignable
+///   (`network`) fait éviter tous ses modèles ; `context_exceeded` n'en arme pas (c'est la requête, pas
+///   la santé du modèle) ;
+/// - un secours dont on SAIT qu'il ne peut pas répondre est sauté : fenêtre plus petite que la requête,
+///   images ou outils qu'il ne prend pas ([`ModelCaps`]) ;
 /// - les modèles hors de la liste `allowed` de l'appelant ne sont ni demandés ni utilisés en secours.
 pub struct ModelRouter {
     providers: BTreeMap<String, Arc<dyn LlmProvider>>,
@@ -318,10 +362,66 @@ pub struct ModelRouter {
     settings: FallbackSettings,
     /// Fenêtre de contexte (tokens) par nom de modèle déclaré.
     windows: BTreeMap<String, u64>,
-    /// Modèle -> (fin du refroidissement, raison), en durée depuis `started`.
-    cooling: Mutex<HashMap<String, (Duration, FallbackReason)>>,
+    caps: BTreeMap<String, ModelCaps>,
+    cooling: Arc<Cooling>,
+}
+
+/// Les modèles et les providers qui viennent d'échouer. Partagé avec les flux ouverts : une réponse coupée
+/// au milieu compte aussi.
+struct Cooling {
+    /// (provider ou modèle) -> (fin du refroidissement, raison), en durée depuis `started`.
+    until: Mutex<HashMap<Cooled, (Duration, FallbackReason)>>,
     started: Instant,
     clock: Option<Arc<dyn Fn() -> Duration + Send + Sync>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Cooled {
+    Model(String),
+    Provider(String),
+}
+
+impl Cooling {
+    fn now(&self) -> Duration {
+        match &self.clock {
+            Some(c) => c(),
+            None => self.started.elapsed(),
+        }
+    }
+
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<Cooled, (Duration, FallbackReason)>> {
+        self.until.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn reason(&self, model: &str, provider: &str) -> Option<FallbackReason> {
+        let now = self.now();
+        let map = self.map();
+        [
+            Cooled::Model(model.to_owned()),
+            Cooled::Provider(provider.to_owned()),
+        ]
+        .iter()
+        .find_map(|k| map.get(k).filter(|(until, _)| *until > now))
+        .map(|(_, r)| *r)
+    }
+
+    fn arm(&self, model: &str, provider: &str, reason: FallbackReason, wait: Duration) {
+        let now = self.now();
+        let mut map = self.map();
+        // Borné : une entrée par nom déclaré ; les expirées partent à l'occasion.
+        map.retain(|_, (until, _)| *until > now);
+        let until = (now + wait, reason);
+        if reason == FallbackReason::Network {
+            map.insert(Cooled::Provider(provider.to_owned()), until);
+        }
+        map.insert(Cooled::Model(model.to_owned()), until);
+    }
+
+    fn clear(&self, model: &str, provider: &str) {
+        let mut map = self.map();
+        map.remove(&Cooled::Model(model.to_owned()));
+        map.remove(&Cooled::Provider(provider.to_owned()));
+    }
 }
 
 /// Nombre maximal de modèles de secours par modèle (borne des tentatives : 1 + 4 requêtes au plus).
@@ -337,6 +437,8 @@ pub enum FallbackEvent {
         to: String,
         reason: FallbackReason,
     },
+    /// `model` est dans la liste de secours, et n'est pas essayé.
+    Skipped { model: String, why: SkipReason },
     /// Tous les modèles de la chaîne ont échoué ; `reason` est celle du dernier.
     Exhausted {
         tried: Vec<String>,
@@ -383,9 +485,12 @@ impl ModelRouter {
             observer: None,
             settings: FallbackSettings::default(),
             windows: BTreeMap::new(),
-            cooling: Mutex::new(HashMap::new()),
-            started: Instant::now(),
-            clock: None,
+            caps: BTreeMap::new(),
+            cooling: Arc::new(Cooling {
+                until: Mutex::new(HashMap::new()),
+                started: Instant::now(),
+                clock: None,
+            }),
         })
     }
 
@@ -456,16 +561,33 @@ impl ModelRouter {
         self
     }
 
-    /// Horloge du refroidissement (durée écoulée), pour les tests.
-    pub fn with_clock(mut self, clock: Arc<dyn Fn() -> Duration + Send + Sync>) -> ModelRouter {
-        self.clock = Some(clock);
+    /// Ce que chaque modèle déclaré sait faire, et son prix (voir [`ModelCaps`]).
+    pub fn with_caps(mut self, caps: BTreeMap<String, ModelCaps>) -> ModelRouter {
+        self.caps = caps;
         self
     }
 
-    fn now(&self) -> Duration {
-        match &self.clock {
-            Some(c) => c(),
-            None => self.started.elapsed(),
+    /// Horloge du refroidissement (durée écoulée), pour les tests.
+    pub fn with_clock(mut self, clock: Arc<dyn Fn() -> Duration + Send + Sync>) -> ModelRouter {
+        self.cooling = Arc::new(Cooling {
+            until: Mutex::new(HashMap::new()),
+            started: Instant::now(),
+            clock: Some(clock),
+        });
+        self
+    }
+
+    /// Pourquoi `model` ne pourrait pas répondre à `req`, `size` étant la longueur estimée de celle-ci.
+    fn unfit(&self, model: &str, req: &ChatRequest, size: u64) -> Option<SkipReason> {
+        let caps = self.caps.get(model).copied().unwrap_or_default();
+        if caps.window.is_some_and(|w| size > w) {
+            Some(SkipReason::Window)
+        } else if caps.vision == Some(false) && !req.images.is_empty() {
+            Some(SkipReason::Images)
+        } else if caps.tools == Some(false) && req.tools.as_ref().is_some_and(|t| !t.is_empty()) {
+            Some(SkipReason::Tools)
+        } else {
+            None
         }
     }
 
@@ -475,6 +597,12 @@ impl ModelRouter {
         }
         if let Some(o) = ctx.observer {
             o(&event);
+        }
+    }
+
+    fn observe_skips(&self, ctx: &RouteCtx<'_>, skipped: &mut Vec<(String, SkipReason)>) {
+        for (model, why) in skipped.drain(..) {
+            self.observe(ctx, FallbackEvent::Skipped { model, why });
         }
     }
 
@@ -501,40 +629,66 @@ impl ModelRouter {
         self.windows.get(model).copied()
     }
 
-    fn cooled(&self, model: &str, now: Duration) -> Option<FallbackReason> {
-        let map = self.cooling.lock().unwrap_or_else(|p| p.into_inner());
-        map.get(model)
-            .filter(|(until, _)| *until > now)
-            .map(|(_, r)| *r)
+    fn cooled(&self, model: &str) -> Option<FallbackReason> {
+        self.cooling.reason(model, self.route(model).0)
     }
 
-    fn cool(&self, model: &str, reason: FallbackReason) {
+    /// Combien de temps éviter un modèle après cet échec ; `None` : pas du tout.
+    fn rest_after(&self, err: &LlmError, reason: FallbackReason) -> Option<Duration> {
         if self.settings.cooldown.is_zero() || reason == FallbackReason::ContextExceeded {
-            return;
+            return None;
         }
-        let now = self.now();
-        let mut map = self.cooling.lock().unwrap_or_else(|p| p.into_inner());
-        // Borné : un modèle par nom déclaré ; les expirés partent à l'occasion.
-        map.retain(|_, (until, _)| *until > now);
-        map.insert(model.to_owned(), (now + self.settings.cooldown, reason));
-    }
-
-    fn uncool(&self, model: &str) {
-        let mut map = self.cooling.lock().unwrap_or_else(|p| p.into_inner());
-        map.remove(model);
+        let asked = Duration::from_secs(u64::from(err.retry_after().unwrap_or(0)));
+        Some(self.settings.cooldown.max(asked).min(MAX_COOLDOWN))
     }
 
     /// Modèles en refroidissement et raison (pour les tests et le diagnostic).
     pub fn cooling_models(&self) -> Vec<(String, FallbackReason)> {
-        let now = self.now();
-        let map = self.cooling.lock().unwrap_or_else(|p| p.into_inner());
+        let now = self.cooling.now();
+        let map = self.cooling.map();
         let mut v: Vec<_> = map
             .iter()
             .filter(|(_, (u, _))| *u > now)
-            .map(|(m, (_, r))| (m.clone(), *r))
+            .filter_map(|(k, (_, r))| match k {
+                Cooled::Model(m) => Some((m.clone(), *r)),
+                Cooled::Provider(_) => None,
+            })
             .collect();
         v.sort();
         v
+    }
+
+    /// `stream`, dont un échec au milieu de la réponse fait éviter le modèle aux appels suivants.
+    fn watched(
+        &self,
+        stream: BoxStream<'static, Result<LlmChunk, LlmError>>,
+        model: &str,
+    ) -> BoxStream<'static, Result<LlmChunk, LlmError>> {
+        let cooling = self.cooling.clone();
+        let (model, provider) = (model.to_owned(), self.route(model).0.to_owned());
+        let (triggers, cooldown) = (self.triggers(&model).to_vec(), self.settings.cooldown);
+        stream
+            .inspect(move |item| {
+                let Err(e) = item else { return };
+                // Une réponse coupée : le modèle, pas le provider, qui vient de répondre.
+                let reason = match e {
+                    LlmError::Truncated | LlmError::Network(_) => FallbackReason::ServerError,
+                    e => match e.fallback_reason() {
+                        Some(r) if r != FallbackReason::ContextExceeded => r,
+                        _ => return,
+                    },
+                };
+                if triggers.contains(&reason) && !cooldown.is_zero() {
+                    let asked = Duration::from_secs(u64::from(e.retry_after().unwrap_or(0)));
+                    cooling.arm(
+                        &model,
+                        &provider,
+                        reason,
+                        cooldown.max(asked).min(MAX_COOLDOWN),
+                    );
+                }
+            })
+            .boxed()
     }
 
     /// Niveaux de raisonnement et palier de service déclarés pour un nom de modèle.
@@ -614,29 +768,56 @@ impl LlmProvider for ModelRouter {
         // identifiant fournisseur sous un autre nom).
         let mut chain: Vec<String> = vec![first.clone()];
         let mut routes = vec![self.route(&first)];
-        for f in self.fallbacks.get(&first).into_iter().flatten() {
-            if ctx.allowed.is_some_and(|a| !self.is_allowed(f, a)) {
-                continue;
+        let mut spares: Vec<&String> = self.fallbacks.get(&first).into_iter().flatten().collect();
+        if self.settings.cheapest_first {
+            let price = |m: &String| self.caps.get(m).and_then(|c| c.price);
+            // Tri stable : à prix égal ou inconnu, l'ordre de la liste.
+            spares.sort_by(|a, b| {
+                let (a, b) = (price(a).unwrap_or(f64::MAX), price(b).unwrap_or(f64::MAX));
+                a.total_cmp(&b)
+            });
+        }
+        // Dits seulement si un modèle échoue : tant que le premier répond, personne n'est « sauté ».
+        let mut skipped: Vec<(String, SkipReason)> = Vec::new();
+        if self.settings.max_switches > 0 && !spares.is_empty() {
+            let size = crate::tokens::estimate_request(
+                req.notes.as_deref().unwrap_or_default(),
+                &req.messages,
+                req.tools.as_deref().unwrap_or_default(),
+            );
+            for f in spares {
+                if ctx.allowed.is_some_and(|a| !self.is_allowed(f, a)) {
+                    continue;
+                }
+                let (p, id) = self.route(f);
+                if routes.iter().any(|(rp, rid)| *rp == p && *rid == id) {
+                    continue;
+                }
+                if let Some(why) = self.unfit(f, &req, size) {
+                    skipped.push((f.clone(), why));
+                    continue;
+                }
+                routes.push((p, id));
+                chain.push(f.clone());
             }
-            let (p, id) = self.route(f);
-            if routes.iter().any(|(rp, rid)| *rp == p && *rid == id) {
-                continue;
-            }
-            routes.push((p, id));
-            chain.push(f.clone());
         }
         // Les modèles en refroidissement sont évités, sauf si toute la chaîne l'est.
-        let now = self.now();
         let mut candidates = chain.clone();
-        if chain.len() > 1 && self.settings.max_switches > 0 {
+        if chain.len() > 1 {
             let healthy: Vec<String> = chain
                 .iter()
-                .filter(|m| self.cooled(m, now).is_none())
+                .filter(|m| self.cooled(m).is_none())
                 .cloned()
                 .collect();
             if !healthy.is_empty() && healthy.len() < chain.len() {
-                if let (Some(reason), Some(to)) = (self.cooled(&first, now), healthy.first()) {
+                for m in &chain[1..] {
+                    if let Some(r) = self.cooled(m) {
+                        skipped.push((m.clone(), SkipReason::Cooling(r)));
+                    }
+                }
+                if let (Some(reason), Some(to)) = (self.cooled(&first), healthy.first()) {
                     if *to != first {
+                        self.observe_skips(ctx, &mut skipped);
                         self.observe(
                             ctx,
                             FallbackEvent::Switched {
@@ -671,23 +852,28 @@ impl LlmProvider for ModelRouter {
             tried.push(name.clone());
             let err = match provider.stream(attempt).await {
                 Ok(stream) => {
-                    if candidates.len() > 1 {
-                        self.uncool(&name);
+                    if chain.len() == 1 {
+                        return Ok(stream);
                     }
-                    return Ok(stream);
+                    self.cooling.clear(&name, self.route(&name).0);
+                    return Ok(self.watched(stream, &name));
                 }
                 Err(e) => e,
             };
             let Some(reason) = err.fallback_reason() else {
                 return Err(err);
             };
-            if candidates.len() == 1
-                || self.settings.max_switches == 0
-                || !self.triggers(&name).contains(&reason)
-            {
+            if self.settings.max_switches == 0 || !self.triggers(&name).contains(&reason) {
                 return Err(err);
             }
-            self.cool(&name, reason);
+            self.observe_skips(ctx, &mut skipped);
+            if candidates.len() == 1 {
+                return Err(err);
+            }
+            if let Some(wait) = self.rest_after(&err, reason) {
+                let provider = self.route(&name).0;
+                self.cooling.arm(&name, provider, reason, wait);
+            }
             // Le suivant : le prochain de la liste ; pour `context_exceeded`, le premier dont la
             // fenêtre est plus grande que celle du modèle qui vient d'échouer.
             let next = (idx + 1..candidates.len()).find(|&i| {

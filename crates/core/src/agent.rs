@@ -808,7 +808,7 @@ pub struct Agent {
     /// Wait and retry a model call the provider rate limited ([`Agent::with_rate_limit_retry`]).
     rate_retry: bool,
     /// Retries and longest wait of [`Agent::with_rate_limit_retry`].
-    rate_bounds: (u32, u32),
+    retry_bounds: RetryBounds,
     /// A sub-agent ([`Agent::fork`]): the tools of [`forbidden_for_child`]
     /// are refused by name.
     child: bool,
@@ -915,6 +915,8 @@ struct TurnState {
     usage_reported: bool,
     /// `(prompt, completion, cost, cached)` of the last model call, until the loop has taken it.
     fresh_usage: Option<(u32, u32, u64, u32)>,
+    /// The fallback that answered the last call, when the model asked for did not.
+    answered_by: Option<String>,
     /// What the model already wrote of a reply that is being continued (see [`MAX_CONTINUATIONS`]).
     carried: String,
     /// The closing reply is incomplete: the model reached its output limit.
@@ -1088,25 +1090,95 @@ impl ToolHost for NestedHost {
 /// [`Agent::with_rate_limit_bounds`] says otherwise.
 pub const RATE_LIMIT_RETRIES: u32 = 2;
 pub const RATE_LIMIT_MAX_WAIT_S: u32 = 30;
+/// Retries after a failure that passes (server error, network, timeout, stream cut before its first word),
+/// unless [`Agent::with_transient_retries`] says otherwise.
+pub const TRANSIENT_RETRIES: u32 = 2;
+/// A call that took the whole timeout is tried again once: each try costs that time again, and the
+/// provider may have worked, and billed, for nothing.
+const TIMEOUT_RETRIES: u32 = 1;
 
-/// How long to wait before trying again after `e`, or `None` when it is not a rate limit or the
-/// wait is too long. The provider's `Retry-After` wins; else 5 s, then 15 s.
-fn rate_limit_wait(e: &LlmError, attempt: u32, max_wait_s: u32) -> Option<u32> {
-    let wait = match e {
-        LlmError::Throttled { retry_after_s } => *retry_after_s,
-        LlmError::Status {
-            class: ErrorClass::RateLimited,
-            ..
-        } => {
-            if attempt == 0 {
-                5
-            } else {
-                15
-            }
+/// How often and how long a model call that failed is tried again.
+#[derive(Debug, Clone, Copy)]
+struct RetryBounds {
+    rate_limit: u32,
+    transient: u32,
+    max_wait_s: u32,
+}
+
+/// The tries of one model call.
+#[derive(Debug, Clone, Copy, Default)]
+struct Tries {
+    rate_limit: u32,
+    transient: u32,
+}
+
+/// The next try of a call: when, and which one it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Retry {
+    wait_s: u32,
+    attempt: u32,
+    max: u32,
+}
+
+impl RetryBounds {
+    /// Whether to try again after `e`, or `None` when it would fail the same way, when there were enough
+    /// tries, or when the provider asks to wait longer than accepted. Nothing of an answer was received and
+    /// no tool was run: the same request can be sent again. `jitter` (0 to 1) spreads the clients that
+    /// failed together.
+    fn next(&self, e: &LlmError, tries: &mut Tries, jitter: f64) -> Option<Retry> {
+        let rate_limited = matches!(
+            e,
+            LlmError::Throttled { .. }
+                | LlmError::Status {
+                    class: ErrorClass::RateLimited,
+                    ..
+                }
+        );
+        let (count, max, wait_s) = if rate_limited {
+            let after = tries.rate_limit;
+            (
+                &mut tries.rate_limit,
+                self.rate_limit,
+                if after == 0 { 5 } else { 15 },
+            )
+        } else {
+            let max = match e {
+                LlmError::Timeout(_) | LlmError::Status { code: 408, .. } => {
+                    self.transient.min(TIMEOUT_RETRIES)
+                }
+                LlmError::Network(_)
+                | LlmError::Truncated
+                | LlmError::Status {
+                    class: ErrorClass::Server,
+                    ..
+                } => self.transient,
+                // Every model of the chain was tried already, and nothing else changes by itself.
+                _ => return None,
+            };
+            // 1 s, 2 s, 4 s…, of which the second half is drawn at random.
+            let full = f64::from(1u32 << tries.transient.min(9));
+            let wait = (full / 2.0 + full / 2.0 * jitter.clamp(0.0, 1.0)).ceil() as u32;
+            (&mut tries.transient, max, wait.min(self.max_wait_s))
+        };
+        let wait_s = e.retry_after().unwrap_or(wait_s).max(1);
+        if *count >= max || wait_s > self.max_wait_s {
+            return None;
         }
-        _ => return None,
-    };
-    (wait <= max_wait_s).then_some(wait.max(1))
+        *count += 1;
+        Some(Retry {
+            wait_s,
+            attempt: *count,
+            max,
+        })
+    }
+}
+
+/// A number drawn between 0 and 1.
+fn jitter() -> f64 {
+    use ring::rand::SecureRandom;
+    let mut b = [0u8; 2];
+    let _ = ring::rand::SystemRandom::new().fill(&mut b);
+    f64::from(u16::from_le_bytes(b)) / f64::from(u16::MAX)
 }
 
 fn describe(e: &LlmError) -> String {
@@ -1197,7 +1269,11 @@ impl Agent {
             tool_cancel_grace: TOOL_CANCEL_GRACE,
             max_rounds: MAX_TOOL_ROUNDS,
             rate_retry: false,
-            rate_bounds: (RATE_LIMIT_RETRIES, RATE_LIMIT_MAX_WAIT_S),
+            retry_bounds: RetryBounds {
+                rate_limit: RATE_LIMIT_RETRIES,
+                transient: TRANSIENT_RETRIES,
+                max_wait_s: RATE_LIMIT_MAX_WAIT_S,
+            },
             child: false,
             dynamic: None,
             llm_gate: None,
@@ -1466,7 +1542,19 @@ impl Agent {
                 model: model.to_owned(),
                 ..ChatRequest::default()
             };
-            let mut stream = self.llm.stream_routed(req, &ctx).await?;
+            let mut tries = Tries::default();
+            let mut stream = loop {
+                match self.llm.stream_routed(req.clone(), &ctx).await {
+                    Ok(s) => break s,
+                    Err(e) if self.rate_retry => {
+                        let Some(r) = self.retry_bounds.next(&e, &mut tries, jitter()) else {
+                            return Err(e);
+                        };
+                        tokio::time::sleep(Duration::from_secs(u64::from(r.wait_s))).await;
+                    }
+                    Err(e) => return Err(e),
+                }
+            };
             let (before, mut cut) = (out.len(), false);
             while let Some(chunk) = stream.next().await {
                 match chunk? {
@@ -1710,8 +1798,8 @@ impl Agent {
             tool_cancel_grace: self.tool_cancel_grace,
             // Not inherited: a child's in-memory history is sized for the default budget.
             max_rounds: MAX_TOOL_ROUNDS,
-            rate_retry: false,
-            rate_bounds: self.rate_bounds,
+            rate_retry: self.rate_retry,
+            retry_bounds: self.retry_bounds,
             child: true,
             dynamic: self.dynamic.clone(),
             llm_gate: None,
@@ -1851,13 +1939,20 @@ impl Agent {
     /// How many times a rate limited call is tried again, and the longest wait accepted for one, in
     /// seconds (`fallback.rate_limit_retries`, `fallback.rate_limit_max_wait_secs`).
     pub fn with_rate_limit_bounds(mut self, retries: u32, max_wait_s: u32) -> Agent {
-        self.rate_bounds = (retries, max_wait_s);
+        self.retry_bounds.rate_limit = retries;
+        self.retry_bounds.max_wait_s = max_wait_s;
         self
     }
 
-    /// Waits and tries again (up to [`RATE_LIMIT_RETRIES`] times, [`RATE_LIMIT_MAX_WAIT_S`] at most by default
-    /// each) when the provider rate limits a model call, telling the host through
-    /// [`AgentEvent::RateLimited`]. Off by default; not inherited by the children.
+    /// How many times a call is tried again after a failure that passes (`fallback.transient_retries`).
+    pub fn with_transient_retries(mut self, retries: u32) -> Agent {
+        self.retry_bounds.transient = retries;
+        self
+    }
+
+    /// Waits and tries again (bounded: [`RATE_LIMIT_RETRIES`], [`TRANSIENT_RETRIES`],
+    /// [`RATE_LIMIT_MAX_WAIT_S`]) when the provider rate limits a model call or fails before its first word,
+    /// telling the host through [`AgentEvent::RateLimited`]. Off by default; inherited by the children.
     pub fn with_rate_limit_retry(mut self, on: bool) -> Agent {
         self.rate_retry = on;
         self
@@ -2461,7 +2556,8 @@ impl Agent {
                         .record_usage(
                             session,
                             UsageUpdate {
-                                model: routed_model.clone(),
+                                // The model that answered, when a fallback did: its prices apply.
+                                model: st.answered_by.take().or_else(|| routed_model.clone()),
                                 tier: routed_tier.clone(),
                                 prompt: u64::from(p),
                                 completion: u64::from(c),
@@ -2740,7 +2836,9 @@ impl Agent {
             s.set("gen_ai.request.model", req_model.as_str());
             s.set("neo.round", round as u64);
         }
-        let mut attempt = 0u32;
+        st.answered_by = None;
+        let mut tries = Tries::default();
+        let (mut attempts, mut skipped) = (0u32, Vec::new());
         let opened = loop {
             let ctx = RouteCtx {
                 allowed: allowed.as_deref(),
@@ -2751,66 +2849,98 @@ impl Agent {
                 _ = cancel.cancelled() => break None,
                 r = self.llm.stream_routed(req.clone(), &ctx) => r,
             };
-            let wait = match &r {
-                Err(e) if self.rate_retry && attempt < self.rate_bounds.0 => {
-                    rate_limit_wait(e, attempt, self.rate_bounds.1)
+            let noted: Vec<FallbackEvent> = switches
+                .lock()
+                .map(|mut v| std::mem::take(&mut *v))
+                .unwrap_or_default();
+            for e in noted {
+                match e {
+                    FallbackEvent::Switched { from, to, reason } => {
+                        if let Some(s) = &mut span {
+                            s.set("neo.fallback.from", from.as_str());
+                            s.set("neo.fallback.reason", reason.as_str());
+                            s.set("gen_ai.response.model", to.as_str());
+                        }
+                        st.answered_by = Some(to.clone());
+                        let ev = AgentEvent::ModelFallback {
+                            from,
+                            to,
+                            reason: reason.to_string(),
+                        };
+                        if let Sent::Stop = Self::send(events, cancel, ev).await {
+                            return self.stopped(session, events, st).await;
+                        }
+                    }
+                    FallbackEvent::Skipped { model, why } => {
+                        skipped.push(format!("{model}: {why}"));
+                        if let Some(s) = &mut span {
+                            s.set("neo.fallback.skipped", skipped.join(", ").as_str());
+                        }
+                    }
+                    FallbackEvent::Exhausted { .. } => {}
                 }
-                _ => None,
+            }
+            // A provider that accepts the call, then fails before its first word: nothing was shown, nothing is
+            // lost by asking again.
+            let r = match r {
+                Ok(stream) => {
+                    // Fused: an empty answer is polled again below.
+                    let mut stream = stream.fuse();
+                    tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => break None,
+                        first = stream.next() => match first {
+                            Some(Err(e)) => Err(e),
+                            first => Ok(futures::stream::iter(first).chain(stream)),
+                        },
+                    }
+                }
+                Err(e) => Err(e),
             };
-            let Some(wait) = wait else { break Some(r) };
-            attempt += 1;
+            let (why, retry) = match &r {
+                Err(e) if self.rate_retry => (
+                    e.log_cause(),
+                    self.retry_bounds.next(e, &mut tries, jitter()),
+                ),
+                _ => (String::new(), None),
+            };
+            let Some(retry) = retry else { break Some(r) };
+            attempts += 1;
+            if let Some(s) = &mut span {
+                s.set("neo.retries", attempts);
+            }
+            // The next try starts from the model asked for: it may be the one that answers.
+            st.answered_by = None;
             let ev = AgentEvent::RateLimited {
-                retry_in_s: wait,
-                attempt,
-                max: self.rate_bounds.0,
+                retry_in_s: retry.wait_s,
+                attempt: retry.attempt,
+                max: retry.max,
+                reason: why.clone(),
             };
             if let Sent::Stop = Self::send(events, cancel, ev).await {
                 break None;
             }
-            let retry = span.as_ref().map(|s| {
-                let mut r = s.scope().start(SpanKind::Retry, "rate limit wait");
-                r.set("neo.attempt", attempt);
+            let wait = span.as_ref().map(|s| {
+                let mut r = s.scope().start(SpanKind::Retry, "wait before a retry");
+                r.set("neo.attempt", attempts);
+                r.set("error.type", why.as_str());
                 r
             });
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break None,
-                _ = tokio::time::sleep(Duration::from_secs(u64::from(wait))) => {}
+                _ = tokio::time::sleep(Duration::from_secs(u64::from(retry.wait_s))) => {}
             }
-            if let Some(r) = retry {
-                r.end(SpanStatus::Ok);
+            if let Some(w) = wait {
+                w.end(SpanStatus::Ok);
             }
         };
-        if let Some(s) = &mut span {
-            if attempt > 0 {
-                s.set("neo.retries", attempt);
-            }
-        }
-        let noted: Vec<FallbackEvent> = switches
-            .lock()
-            .map(|mut v| std::mem::take(&mut *v))
-            .unwrap_or_default();
-        for e in noted {
-            if let FallbackEvent::Switched { from, to, reason } = e {
-                if let Some(s) = &mut span {
-                    s.set("neo.fallback.from", from.as_str());
-                    s.set("gen_ai.response.model", to.as_str());
-                }
-                let ev = AgentEvent::ModelFallback {
-                    from,
-                    to,
-                    reason: reason.to_string(),
-                };
-                if let Sent::Stop = Self::send(events, cancel, ev).await {
-                    return self.stopped(session, events, st).await;
-                }
-            }
-        }
         let mut stream = match opened {
             None => return self.stopped(session, events, st).await,
             Some(Ok(s)) => s,
             Some(Err(e)) => {
-                if let Some(span) = span {
+                if let Some(mut span) = span {
+                    span.set("error.type", e.log_cause().as_str());
                     span.end(SpanStatus::Error);
                 }
                 let err = self
@@ -2924,7 +3054,8 @@ impl Agent {
                 }
                 Some(Err(e)) => {
                     drop(stream);
-                    if let Some(span) = span {
+                    if let Some(mut span) = span {
+                        span.set("error.type", e.log_cause().as_str());
                         span.end(SpanStatus::Error);
                     }
                     let err = self.fail(events, cancel, session, text, e, &mut st).await;
@@ -3697,7 +3828,7 @@ mod tests {
         let e = LlmError::Status {
             code: 403,
             class: ErrorClass::Auth,
-            detail: crate::llm::ProviderDetail(Some("Key limit exceeded".into())),
+            detail: crate::llm::ProviderDetail(Some("Key limit exceeded".into()), None),
         };
         assert_eq!(
             describe(&e),
@@ -3706,7 +3837,7 @@ mod tests {
         let other = LlmError::Status {
             code: 400,
             class: ErrorClass::Other,
-            detail: crate::llm::ProviderDetail(Some("tools are not supported".into())),
+            detail: crate::llm::ProviderDetail(Some("tools are not supported".into()), None),
         };
         assert_eq!(
             describe(&other),
@@ -3999,32 +4130,94 @@ mod tests {
 mod rate_limit_tests {
     use super::*;
 
+    const BOUNDS: RetryBounds = RetryBounds {
+        rate_limit: 2,
+        transient: 3,
+        max_wait_s: 30,
+    };
+
+    fn status(code: u16, class: ErrorClass, after: Option<u32>) -> LlmError {
+        LlmError::Status {
+            code,
+            class,
+            detail: crate::llm::ProviderDetail(None, after),
+        }
+    }
+
+    /// The waits of a call that fails with `e` until it is given up.
+    fn waits(bounds: RetryBounds, e: &LlmError, jitter: f64) -> Vec<u32> {
+        let mut tries = Tries::default();
+        std::iter::from_fn(|| bounds.next(e, &mut tries, jitter).map(|r| r.wait_s)).collect()
+    }
+
     #[test]
     fn the_wait_follows_retry_after_and_is_capped() {
         let throttled = |s| LlmError::Throttled { retry_after_s: s };
-        assert_eq!(
-            rate_limit_wait(&throttled(7), 0, RATE_LIMIT_MAX_WAIT_S),
-            Some(7)
-        );
-        assert_eq!(
-            rate_limit_wait(&throttled(0), 0, RATE_LIMIT_MAX_WAIT_S),
-            Some(1)
-        );
-        assert_eq!(
-            rate_limit_wait(&throttled(31), 0, RATE_LIMIT_MAX_WAIT_S),
-            None
-        );
-        let plain = LlmError::Status {
-            code: 429,
-            class: ErrorClass::RateLimited,
-            detail: Default::default(),
+        assert_eq!(waits(BOUNDS, &throttled(7), 0.0), [7, 7]);
+        assert_eq!(waits(BOUNDS, &throttled(0), 0.0), [1, 1]);
+        assert_eq!(waits(BOUNDS, &throttled(31), 0.0), [0u32; 0]);
+        let plain = status(429, ErrorClass::RateLimited, None);
+        assert_eq!(waits(BOUNDS, &plain, 0.0), [5, 15]);
+        // An overloaded provider says when to come back too.
+        let busy = |after| status(503, ErrorClass::Server, after);
+        assert_eq!(waits(BOUNDS, &busy(Some(12)), 0.0), [12, 12, 12]);
+        assert_eq!(waits(BOUNDS, &busy(Some(300)), 0.0), [0u32; 0]);
+    }
+
+    #[test]
+    fn a_failure_that_passes_is_tried_again_later_and_later_and_not_for_ever() {
+        for e in [
+            status(500, ErrorClass::Server, None),
+            LlmError::Network("reset".into()),
+            LlmError::Truncated,
+        ] {
+            assert_eq!(waits(BOUNDS, &e, 1.0), [1, 2, 4], "{e}");
+            assert_eq!(waits(BOUNDS, &e, 0.0), [1, 1, 2], "{e}");
+        }
+        let many = RetryBounds {
+            transient: 10,
+            ..BOUNDS
         };
-        assert_eq!(rate_limit_wait(&plain, 0, RATE_LIMIT_MAX_WAIT_S), Some(5));
-        assert_eq!(rate_limit_wait(&plain, 1, RATE_LIMIT_MAX_WAIT_S), Some(15));
-        assert_eq!(
-            rate_limit_wait(&LlmError::Truncated, 0, RATE_LIMIT_MAX_WAIT_S),
-            None
-        );
+        let all = waits(many, &LlmError::Truncated, 1.0);
+        assert_eq!(all.len(), 10);
+        assert_eq!(all.iter().max(), Some(&30));
+        // Each try of a timeout costs the whole delay again.
+        assert_eq!(waits(BOUNDS, &LlmError::Timeout("60 s".into()), 1.0), [1]);
+        let none = RetryBounds {
+            transient: 0,
+            ..BOUNDS
+        };
+        assert_eq!(waits(none, &LlmError::Truncated, 1.0), [0u32; 0]);
+    }
+
+    #[test]
+    fn what_would_fail_the_same_way_is_not_tried_again() {
+        for e in [
+            status(400, ErrorClass::Other, None),
+            status(400, ErrorClass::ContextExceeded, None),
+            status(401, ErrorClass::Auth, Some(3)),
+            LlmError::Decode("not JSON".into()),
+            LlmError::OutputLimit,
+            LlmError::NotAllowed("m".into()),
+            LlmError::FallbackExhausted {
+                models: vec!["a".into(), "b".into()],
+                last: crate::llm::FallbackReason::ServerError,
+            },
+        ] {
+            assert_eq!(waits(BOUNDS, &e, 1.0), [0u32; 0], "{e}");
+        }
+    }
+
+    #[test]
+    fn a_limit_and_a_failure_are_counted_apart() {
+        let mut tries = Tries::default();
+        let limit = status(429, ErrorClass::RateLimited, None);
+        let mut next = |e: &LlmError| BOUNDS.next(e, &mut tries, 1.0).map(|r| (r.attempt, r.max));
+        assert_eq!(next(&limit), Some((1, 2)));
+        assert_eq!(next(&LlmError::Truncated), Some((1, 3)));
+        assert_eq!(next(&limit), Some((2, 2)));
+        assert_eq!(next(&limit), None);
+        assert_eq!(next(&LlmError::Truncated), Some((2, 3)));
     }
 
     #[test]

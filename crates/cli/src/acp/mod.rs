@@ -181,7 +181,7 @@ impl Acp {
                 "sessionCapabilities": {"list": {}, "resume": {}, "close": {}, "delete": {}}
             },
             "authMethods": auth,
-            "agentInfo": {"name": "neo", "title": "Neo", "version": env!("CARGO_PKG_VERSION")}
+            "agentInfo": {"name": "neo", "title": "Neo", "version": neo_server::VERSION}
         })
     }
 
