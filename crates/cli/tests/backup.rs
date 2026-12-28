@@ -221,7 +221,7 @@ async fn the_index_by_meaning_stays_out_of_a_backup() {
         ids: vec![0; 8],
         vectors: vec![1, 2],
     };
-    store.semantic_put("m", "here", doc).await.unwrap();
+    store.semantic_put("m", "here", doc, 1).await.unwrap();
     drop(store);
     let archive = root.path().join("b.tar.gz");
     let (ok, out, err) = neo(&home, &["backup", "-o", archive.to_str().unwrap()]);

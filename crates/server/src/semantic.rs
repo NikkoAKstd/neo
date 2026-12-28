@@ -434,7 +434,7 @@ impl Semantic {
 
     async fn pass_inner(&self) -> Result<Last, StoreError> {
         let mut last = Last::default();
-        let started = chrono::Utc::now().timestamp_millis();
+        let pass = self.store.semantic_pass().await?;
         let mut everywhere = true;
         let mut done: HashSet<String> = HashSet::new();
         for f in self.store.semantic_folders().await? {
@@ -459,7 +459,10 @@ impl Semantic {
                 continue;
             };
             let ids = listed.iter().map(|d| d.identity.clone()).collect();
-            let known = self.store.semantic_known(&self.signature, ids).await?;
+            let known = self
+                .store
+                .semantic_known(&self.signature, ids, pass)
+                .await?;
             let profile = self.profile_of(&session).await;
             for d in listed {
                 if known.contains(&d.identity) || !done.insert(d.identity.clone()) {
@@ -469,7 +472,7 @@ impl Semantic {
                 if last.problem.is_some() || last.budget || self.store.semantic_paused().await? {
                     continue;
                 }
-                match self.index(&session, &folder, &d, &profile).await {
+                match self.index(&session, &folder, &d, &profile, pass).await {
                     Ok(true) => last.waiting -= 1,
                     Ok(false) => {}
                     Err(Stop::Budget) => last.budget = true,
@@ -478,7 +481,7 @@ impl Semantic {
             }
         }
         if everywhere {
-            self.store.semantic_sweep(started).await?;
+            self.store.semantic_sweep(pass).await?;
         }
         Ok(last)
     }
@@ -490,6 +493,7 @@ impl Semantic {
         folder: &Value,
         d: &Listed,
         profile: &str,
+        pass: i64,
     ) -> Result<bool, Stop> {
         let mut passages: Vec<(u64, String)> = Vec::new();
         let mut args = folder.clone();
@@ -573,7 +577,7 @@ impl Semantic {
         };
         let put = self
             .store
-            .semantic_put(&self.signature, &d.place, doc)
+            .semantic_put(&self.signature, &d.place, doc, pass)
             .await;
         Ok(put.is_ok())
     }
