@@ -184,6 +184,28 @@ impl Store {
         .await
     }
 
+    /// The history to resume a task from: empty once it completed (its summary is its result; the lines
+    /// stay for whoever wants to see what it did).
+    pub async fn subagent_history_unfinished(&self, task_id: &str) -> Result<Vec<String>> {
+        let id = task_id.to_owned();
+        let done = self
+            .read(move |conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT 1 FROM subagent_tasks WHERE id = ?1 AND status = 'completed'",
+                        params![id],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some())
+            })
+            .await?;
+        if done {
+            return Ok(Vec::new());
+        }
+        self.subagent_history(task_id).await
+    }
+
     /// Retire les lignes d'une tâche à partir de `from` (0 : tout).
     pub async fn subagent_history_truncate(&self, task_id: &str, from: i64) -> Result<()> {
         let task_id = task_id.to_owned();

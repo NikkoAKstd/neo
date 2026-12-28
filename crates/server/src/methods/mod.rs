@@ -1895,6 +1895,7 @@ pub fn register(d: &mut Dispatcher, layer: Arc<SessionLayer>) {
     d.register("subagent.result", handler(&layer, subagent::result));
     d.register("subagent.wait", handler(&layer, subagent::wait));
     d.register("subagent.tasks", handler(&layer, subagent::tasks));
+    d.register("subagent.steps", handler(&layer, subagent::steps));
     d.register("fan_out.list", handler(&layer, fan_out::list));
     d.register("fan_out.stop", handler(&layer, fan_out::stop));
     d.register("fan_out.pause", handler(&layer, fan_out::pause));

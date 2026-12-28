@@ -2,6 +2,7 @@ import { interruptedRun, type InterruptedRun } from "./interrupted";
 import { readWorkflow, type Workflow } from "./workflows";
 import { addDelta, mergeCompare, readCompare, type Compare } from "./compare";
 import { fanActive, readRun, type FanRun } from "./fanOut";
+import { mergeTasks, onSubagentEvent, readTask, type SubTask } from "./subagents";
 import { tr } from "@/lib/i18n";
 // Modèle d'une conversation, distinct de son rendu : les événements arrivent ici, la page les affiche.
 //
@@ -128,6 +129,8 @@ export type ConvState = {
   interrupted?: InterruptedRun | null;
   /** Le dernier graphe de sous-agents, tant qu'il reste quelque chose à en faire ou qu'on ne l'a pas fermé. */
   workflow?: Workflow | null;
+  /** Les sous-agents lancés par `delegate_task` dans cette conversation, le plus récent d'abord (voir subagents.ts). */
+  subagents?: SubTask[];
   /** Mode d'approbation : "manual" | "smart" | "off" | "bypass". Modifiable via /model ou config.set. */
   approvalMode?: string;
   /** Niveau d'effort de raisonnement : "" (automatique) | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max". Modifiable. */
@@ -400,6 +403,13 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
     }
     case "session.info":
       return applyInfo(s, p);
+    case "subagent.start":
+    case "subagent.tool":
+    case "subagent.complete": {
+      const before = s.subagents ?? [];
+      const subagents = onSubagentEvent(before, e.type, p, Date.now());
+      return subagents === before ? s : { ...s, subagents };
+    }
     case "fan_out.update":
       return { ...s, fanRun: readRun(p) ?? s.fanRun };
     case "compare.update": {
@@ -771,6 +781,7 @@ export class Conversation {
     void this.loadFan(nav);
     void this.loadCompare(nav);
     void this.loadWorkflow(nav);
+    void this.loadSubagents(nav);
     return true;
   }
 
@@ -779,6 +790,19 @@ export class Conversation {
     const r = await this.call<{ runs?: unknown[] }>("fan_out.list").catch(() => null);
     const run = readRun(r?.runs?.[0]);
     if (nav === this.nav && run && fanActive(run) && !this.state.fanRun) this.set({ ...this.state, fanRun: run });
+  }
+
+  /** Les sous-agents de la conversation, ceux qui travaillent comme les récents. */
+  private async loadSubagents(nav: number): Promise<void> {
+    const r = await this.call<{ tasks?: unknown[] }>("subagent.tasks").catch(() => null);
+    const read = (r?.tasks ?? []).map(readTask).filter((t) => t !== null);
+    if (nav === this.nav && read.length > 0) this.set({ ...this.state, subagents: mergeTasks(this.state.subagents ?? [], read) });
+  }
+
+  /** Ce que le serveur dit d'un sous-agent que l'on suit : sa fin, si son événement s'est perdu. */
+  sawSubagent(task: SubTask): void {
+    const known = this.state.subagents?.find((t) => t.id === task.id);
+    if (known?.status === "running" && task.status !== "running") this.set({ ...this.state, subagents: mergeTasks(this.state.subagents ?? [], [task]) });
   }
 
   /** Un graphe inachevé (en cours, coupé, en échec) réapparaît ; un graphe fini, non. */

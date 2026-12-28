@@ -72,6 +72,14 @@ Pendant le travail, un panneau au-dessus du message montre une ligne par phase e
 
 ![Chat : une dispersion en cours](../assets/screenshots/web/chat-matrix-run.png)
 
+**Suivre un sous-agent.** Hors du mode Matrix aussi, l'agent peut confier une partie du travail à des sous-agents, qui avancent en arrière-plan. Pendant qu'ils travaillent, une ligne au-dessus du message dit combien ils sont, et **Suivre** ouvre un volet à droite. Le bouton *Sous-agents*, en haut de la conversation, rouvre ce volet plus tard : il liste les sous-agents de la conversation, au travail ou terminés.
+
+Ouvrez-en un pour voir ce qu'il fait : chaque outil appelé, avec ses **arguments** et sa **sortie**, ce qu'il a écrit en route, puis son compte rendu. Le volet se remplit pendant qu'il travaille. *Arrêter* ne met fin qu'à ce sous-agent ; l'agent en est averti.
+
+![Chat : suivre un sous-agent, ses outils, leurs arguments et leur sortie](../assets/screenshots/web/chat-subagents.png)
+
+Le détail est gardé pour les 50 sous-agents les plus récents du serveur, et part avec la conversation. Au-delà, le volet montre encore le compte rendu. Une sortie très longue est coupée dans le volet. Les sous-agents du mode Matrix ont leur propre panneau, ceux d'un [graphe](workflows.md) leur carte.
+
 ![Chat : le menu « + » joint une image ou un fichier et porte le mode plan](../assets/screenshots/web/chat-plus.png)
 
 **Commandes « / »** : taper `/` en début de message ouvre la liste des commandes de l'interface, des vôtres et des skills du profil (flèches, Entrée ou Tab pour choisir, Échap pour fermer). Commandes : `/compact` (compresse le contexte), `/new`, `/title <titre>`, `/model [nom]`, `/plan [on|off]`, `/matrix [on|off]`, `/yolo [on|off]`, `/undo`, `/apprendre` ou `/skill` (relit la conversation : retient ce qui compte en mémoire et crée un skill si une procédure se réutilise ; aussi dans le menu « + » : « Apprendre de cette conversation »), `/help`. Une commande ne part jamais au modèle ; un `/mot` inconnu n'est pas envoyé non plus. Une **commande personnalisée** (étiquette « perso ») ou un skill part comme un message et le serveur le déroule ; le texte de la commande est replié sous votre message.

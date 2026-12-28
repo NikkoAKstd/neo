@@ -386,6 +386,13 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/chat-subagents": {
+      "file": "web/chat-subagents.png",
+      "title": "Chat : suivre un sous-agent dans le volet, ses outils avec leurs arguments et leur sortie",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
     "web/chat-approval-rule": {
       "file": "web/chat-approval-rule.png",
       "title": "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander",
@@ -1110,6 +1117,13 @@
     "web/chat-conversation-en": {
       "file": "web/chat-conversation-en.png",
       "title": "Chat, in English: a conversation with a Markdown answer (table, code)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-subagents-en": {
+      "file": "web/chat-subagents-en.png",
+      "title": "Chat, in English: following a sub-agent, its tools with their arguments and output",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
