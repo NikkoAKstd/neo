@@ -200,6 +200,7 @@ sbx policy log neo                           # what Docker's firewall refused
 ```
 
 - **The agent has no shell**: `neo-sandbox logs` mentions cgroup. The `privileged` right was refused; create the sandbox again.
+- **A command is killed for lack of memory**: the agent's commands share three quarters of the sandbox's memory, and one command gets half of that share. [Choose the limits yourself](../administration/isolated-tools.md#more-memory-for-the-commands), or give the sandbox more memory.
 - **Zed cannot find `sbx`**: give its full path (`which sbx`).
 
 ## Building the kit yourself

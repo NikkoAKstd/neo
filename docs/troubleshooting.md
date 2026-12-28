@@ -41,6 +41,7 @@ journalctl -u neo -n 50 --no-pager  # the server's log
 |---|---|---|
 | `the tool daemon did not answer in time` | the tools service does not start, often because its disk is not mounted | `findmnt /var/lib/neo-tools`, `sudo mount /var/lib/neo-tools`, `journalctl -u neo-tools -n 20` |
 | `shell_exec is disabled`; files work | kernel older than 5.14, or missing cgroup delegation | `sudo scripts/diagnose-vps.sh`; update the kernel |
+| `npm install` or a build is killed; `the memory limit (256 MiB) was exceeded` | the limit neo sets on each command | [more memory for the commands](administration/isolated-tools.md#more-memory-for-the-commands) |
 | A write fails, disk full | the tools' space is limited | `df -h /var/lib/neo-tools`; delete files, or ask the agent to do it |
 | No domain name resolves | private DNS resolver | [DNS for the tools](administration/isolated-tools.md#3-dns-for-the-tools) |
 | The agent finds nothing in a PDF | scanned pages, so no text | [install character recognition](documents.md#scanned-pdfs) |

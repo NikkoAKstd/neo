@@ -49,6 +49,7 @@ mod privileged {
     use std::sync::{Arc, OnceLock};
     use std::time::{Duration, Instant};
 
+    use neo_core::call_limits::CallLimits;
     use neo_tools::daemon::cgroup::{Cgroup, CgroupLimits, Delegation, CGROUP_MOUNT};
     use neo_tools::daemon::server::{CallCtx, ExecCall};
     use neo_tools::daemon::shell::{ShellExit, ShellResult, ShellRunner, Spawn};
@@ -225,6 +226,46 @@ mod privileged {
         let r = e.run("f(){ f | f & }; f; sleep 3; echo after", 20).await;
         assert!(start.elapsed() < Duration::from_secs(15));
         assert!(r.content.contains("process limit"), "{}", r.content);
+    }
+
+    /// `tools.limits`: the command that dies at the default limit runs with a higher one.
+    #[tokio::test]
+    #[ignore = "needs cgroup v2 delegated in a privileged container"]
+    async fn the_limits_the_server_asks_for_apply() {
+        let e = env();
+        let run = |caps: Option<CallLimits>| {
+            let runner = &e.runner;
+            async move {
+                let (tx, _rx) = mpsc::channel(64);
+                let script = "x=$(head -c 200000000 /dev/zero | tr '\\0' a); echo survived; \
+                              cat /sys/fs/cgroup/$(sed -n 's/^0:://p' /proc/self/cgroup)/pids.max";
+                let args = ["-c".to_string(), script.to_string()];
+                let spawn = Spawn::Program {
+                    program: "/bin/sh",
+                    args: &args,
+                    env: &[],
+                };
+                let cancel = CancellationToken::new();
+                runner
+                    .run_program("s1", spawn, caps.as_ref(), super::limits(60), cancel, tx)
+                    .await
+                    .unwrap()
+            }
+        };
+        let r = run(None).await;
+        assert!(!r.content.contains("survived"), "{}", r.content);
+        assert!(
+            r.content.contains("tools.limits.memory_mb"),
+            "{}",
+            r.content
+        );
+        let r = run(Some(CallLimits {
+            memory_mb: 1024,
+            processes: 300,
+            cpu_percent: 0,
+        }))
+        .await;
+        assert!(r.content.contains("survived\n300"), "{}", r.content);
     }
 
     #[tokio::test]
@@ -542,6 +583,7 @@ mod privileged {
                         args: &args,
                         env: &env,
                     },
+                    None,
                     super::limits(10),
                     CancellationToken::new(),
                     tx,
@@ -614,6 +656,7 @@ mod privileged {
                     args: &["30".to_string()],
                     env: &[],
                 },
+                None,
                 super::limits(1),
                 CancellationToken::new(),
                 tx,

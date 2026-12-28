@@ -19,7 +19,7 @@ An *approval card* is the request shown before the action. The rules are changed
 
 **Workspace**: one folder per profile, shared by all its conversations. Deleting a conversation deletes no file. Deleting a profile deletes its folder; if that fails, the log says so (`tool workspace of deleted profile … not removed`).
 
-**Limits**: each command has at most 256 MiB of memory, 64 processes and one core. The whole daemon has 400 MiB, 320 tasks and one and a half cores. The file tools have a quota of 200 MiB per workspace.
+**Limits**: neo limits the memory, the processes and the processor time of each command. By default a command gets half of the memory of the tools daemon, and never less than 256 MiB, 64 processes and one core. The service installed on a VPS has 400 MiB, 320 tasks and one and a half cores, so a command has 256 MiB there: [give it more](#more-memory-for-the-commands) to install or build a project. The file tools have a quota of 200 MiB per workspace.
 
 To change that quota, edit the service's `--quota-bytes` value (it is **not** in `config.yaml`):
 
@@ -30,6 +30,42 @@ sudo systemctl restart neo-tools
 ```
 
 Keep the `--roots-file` and `--network-file` options of the original line: without them, the open folders and the network limit are no longer read.
+
+### More memory for the commands
+
+`npm install` with native modules, `next build` or `cargo build` need more than 256 MiB. The command is then killed, and its output says `the memory limit (256 MiB) was exceeded`. A process limit that is too low shows as `the process limit (64) was reached`.
+
+**First, give memory to the tools daemon.** Each command then gets half of it, with nothing else to set:
+
+| Installation | What to change |
+|---|---|
+| Linux server | `sudo systemctl edit neo-tools` (example below), then `sudo systemctl restart neo-tools`. With one daemon per profile: `neo-tools@.service`, then restart the daemons |
+| Kubernetes | `tools.resources.limits.memory: 4Gi` in `values.yaml`, then `helm upgrade` |
+| Docker sandbox | nothing: the commands share three quarters of the sandbox's memory |
+
+```ini
+[Service]
+MemoryHigh=4G
+MemoryMax=4400M
+TasksMax=2048
+CPUQuota=300%
+```
+
+Leave at least 1 GB to the server and the system. This example is also in the archive, `deploy/neo-tools.service.d/limits.conf.example`.
+
+**Then, only if half does not suit you**, choose the limits of one command in `config.yaml` or in Settings › Configuration, and restart the server:
+
+```yaml
+tools:
+  limits:
+    memory_mb: 3072     # MiB; 0: automatic
+    processes: 512
+    cpu_percent: 200    # two cores
+```
+
+A command never gets more memory than the daemon has: raising `memory_mb` alone changes nothing on a VPS whose service still has 400 MiB. These limits apply to `shell_exec`, `execute_code`, `cli_run` and background processes. The agent cannot change them.
+
+Also check the disk: a project's `node_modules` often weighs several hundred MiB ([the tools' disk](#2-the-tools-disk)). A command stops after `tools.shell.timeout_s` (300 s at most): a long installation runs better as a [background process](../config.md#tools--isolated-tools).
 
 ## 2. The tools' disk
 

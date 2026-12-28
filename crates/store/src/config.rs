@@ -1894,6 +1894,9 @@ pub struct ToolsSettings {
     /// seconds (60..=14400). Default 1800 (30 min). Time waiting for an approval counts.
     pub max_turn_s: u64,
     pub shell: ShellToolSettings,
+    /// What one command may use: memory, processes, processor (0: the tool daemon chooses from what
+    /// it has). Never more than the daemon itself has.
+    pub limits: neo_core::call_limits::CallLimits,
     // No workspace quota here: the daemon cannot read this file, its quota
     // is `--quota-bytes` in its unit.
     pub allow: ToolsAllow,
@@ -1967,6 +1970,7 @@ impl Default for ToolsSettings {
             credentials: BTreeMap::new(),
             roots: Vec::new(),
             network: neo_core::netpolicy::NetSettings::default(),
+            limits: Default::default(),
             packages: neo_core::PackagesMode::default(),
             lazy: DEFAULT_LAZY_TOOLS.map(str::to_owned).to_vec(),
             code_state: true,
@@ -2227,6 +2231,9 @@ impl ToolsSettings {
         if !SHELL_TIMEOUT_RANGE.contains(&self.shell.timeout_s) {
             return bad("tools.shell.timeout_s must be in 1..=300".into());
         }
+        self.limits
+            .check()
+            .map_err(|e| ConfigError::Invalid(format!("tools.limits.{e}")))?;
         let p = &self.process;
         if !PROCESS_PER_SESSION_RANGE.contains(&p.max_per_session) {
             return bad("tools.process.max_per_session must be in 1..=16".into());

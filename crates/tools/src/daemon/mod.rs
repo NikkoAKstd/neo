@@ -292,23 +292,25 @@ impl DaemonRunner {
         workspaces: PathBuf,
         cgroups: Option<cgroup::Delegation>,
     ) -> DaemonRunner {
-        let registry = Arc::new(process::ProcessRegistry::new(
-            root.clone(),
-            workspaces.clone(),
-            cgroups.clone(),
-        ));
+        let caps = cgroup::CallCaps::of(cgroups.as_ref());
+        let registry = Arc::new(
+            process::ProcessRegistry::new(root.clone(), workspaces.clone(), cgroups.clone())
+                .with_caps(caps),
+        );
         DaemonRunner {
             root: root.clone(),
             workspaces: workspaces.clone(),
             files: files::FileRunner::new(root.clone()),
             bytes: bytes::BytesRunner::new(root.clone()),
-            shell: shell::ShellRunner::new(root.clone(), workspaces.clone(), cgroups.clone()),
+            shell: shell::ShellRunner::new(root.clone(), workspaces.clone(), cgroups.clone())
+                .with_caps(caps),
             process: process::ProcessRunner::new(registry, root.clone()),
             #[cfg(target_os = "linux")]
             browser: browser::BrowserRunner::new(root.clone(), cgroups.clone()),
             #[cfg(target_os = "linux")]
             desktop: desktop::DesktopRunner::new(root.clone(), cgroups.clone()),
-            code: code::CodeRunner::new(root, workspaces, cgroups, code::find_python()),
+            code: code::CodeRunner::new(root, workspaces, cgroups, code::find_python())
+                .with_caps(caps),
             gate: cli::Gate::new(),
         }
     }
