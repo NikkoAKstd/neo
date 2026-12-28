@@ -53,6 +53,13 @@ wait_server() { # ORIGINE
     echo "le serveur ne répond pas sur $1"
     return 1
 }
+# Le serveur répond avant d'avoir joint le démon d'outils : une conversation ouverte entre les deux n'a pas d'outils.
+wait_tools() { # ORIGINE
+    local _
+    for _ in $(seq 60); do curl -fsS --max-time 3 "$1/api/status" 2>/dev/null | grep -Eq '"tools":\{[^}]*"state":"available"' && return 0; sleep 1; done
+    echo "les outils ne sont pas là : $(curl -fsS --max-time 3 "$1/api/status" 2>&1 | cut -c1-300)"
+    return 1
+}
 is_version() { # ATTENDUE COMMANDE… : `neo X.Y.Z` ou `neo-server X.Y.Z`
     local want=$1 got
     shift

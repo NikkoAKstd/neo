@@ -155,7 +155,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: trial-*
+          # Une release appelle ce fichier deux fois dans le même run : les essais du Mac n'ont pas à répéter les autres.
+          pattern: ${{ inputs.part == 'macos' && 'trial-macos' || 'trial-*' }}
           path: reports
         continue-on-error: true # aucun essai n'a pu écrire son résultat : le tableau le dit
       - id: table

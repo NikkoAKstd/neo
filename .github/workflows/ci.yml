@@ -90,6 +90,9 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xterm curl tesseract-ocr tesseract-ocr-fra poppler-utils
+          # Lu depuis le disque pour la première fois, le navigateur met 8 à 14 s à démarrer ici, et neo en attend 20.
+          browser=$(command -v chromium chromium-browser google-chrome-stable google-chrome | head -1) # l'ordre de launch.rs
+          time timeout 120 "$browser" --headless=new --disable-gpu --dump-dom about:blank
           cargo test --workspace --no-fail-fast --test x11 --test browser --test computer --test desktop --test documents \
             --test sandbox --test netns_isolation --test neo_tools_module --test execute_code --test execute_code_state \
             --test process_tool
