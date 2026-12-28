@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Test de scripts/next-version.sh, release-notes.sh, bump-version.sh, release-commit.sh, release-wait-ci.sh, release-attach.sh
-# et check-pr.sh,
+# Test de scripts/next-version.sh, release-notes.sh, bump-version.sh, release-commit.sh, release-wait-ci.sh, release-attach.sh,
+# release-retry-macos.sh et check-pr.sh,
 # sans réseau : dépôt git jetable.
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -133,6 +133,47 @@ if waitci failure || [ "$(wc -l <"$T/asked")" != 3 ]; then fail "release-wait-ci
 waitci cancelled && fail "release-wait-ci : CI annulée acceptée" || pass "release-wait-ci : une CI annulée ne vaut pas une CI verte"
 waitci slow && fail "release-wait-ci : CI jamais finie" || pass "release-wait-ci : abandonne si la CI ne finit pas"
 waitci down && fail "release-wait-ci : GitHub muet" || pass "release-wait-ci : sans réponse de GitHub, rien n'est publié"
+
+# release-retry-macos, avec un faux gh : $T/runs.json, $T/jobs-<exécution>.json, et les relances notées dans $T/rerun.
+cat >"$T/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$*" in
+    "api -X POST repos/o/r/actions/runs/"*"/rerun-failed-jobs") echo "$4" | cut -d/ -f6 >>"$T/rerun" ;;
+    "api repos/o/r/actions/workflows/release.yml/runs?"*) cat "$T/runs.json" ;;
+    "api repos/o/r/actions/runs/"*"/jobs?per_page=100") cat "$T/jobs-$(echo "$2" | cut -d/ -f6).json" ;;
+    *) echo "appel imprévu : $*" >&2; exit 1 ;;
+esac
+GH
+run() { # ID BRANCHE ÉTAT CONCLUSION ÂGE_EN_HEURES
+    jq -n --argjson i "$1" --arg b "$2" --arg s "$3" --arg c "$4" --argjson h "$5" \
+        '{id: $i, head_branch: $b, status: $s, conclusion: $c, created_at: (now - $h * 3600 | todate)}'
+}
+job() { jq -n --arg n "$1" --arg c "$2" --argjson r "$3" --argjson s "$4" '{name: $n, conclusion: $c, runner_id: $r, steps: [range($s)]}'; }
+jobs() { local f=$T/jobs-$1.json; shift; { job linux success 7 9; job homebrew skipped null 0; "$@"; } | jq -s '{jobs: .}' >"$f"; }
+nomac() { job "macos (aarch64)" success 8 13; job "macos (x86_64)" cancelled 0 0; }
+retry() { # LIBELLÉ ATTENDU [OPTION] ; exécutions sur l'entrée, par < <(…) : derrière un |, un échec ne serait pas compté
+    jq -s '{workflow_runs: .}' >"$T/runs.json"; rm -f "$T/rerun"; : >"$T/rerun"
+    if PATH="$T/bin:$PATH" GITHUB_REPOSITORY=o/r "$ROOT/scripts/release-retry-macos.sh" ${3:+"$3"} >"$T/out" 2>&1 \
+        && [ "$(paste -sd' ' "$T/rerun")" = "$2" ]; then pass "release-retry-macos : $1"; else fail "release-retry-macos : $1 (relancé : $(paste -sd' ' "$T/rerun")) $(cat "$T/out")"; fi
+}
+broken() { nomac; job "try-linux / linux" failure 9 4; }
+compile() { job "macos (x86_64)" failure 8 6; }
+stopped() { job "macos (x86_64)" cancelled 8 6; }
+jobs 1 nomac; jobs 2 nomac; jobs 3 broken; jobs 4 compile; jobs 5 stopped; jobs 6 true; jobs 7 job "macos (x86_64)" success 8 13
+retry "sans machine Mac, relancée, sur chaque branche" "1 2" < <(run 1 main completed failure 2; run 2 develop completed failure 3)
+retry "--dry-run ne relance rien" "" --dry-run < <(run 1 main completed failure 2)
+grep -q "1 serait relancée" "$T/out" && pass "release-retry-macos : --dry-run dit ce qu'il ferait" || fail "release-retry-macos : --dry-run muet"
+retry "publication complète : rien" "" < <(run 7 main completed success 2)
+retry "annulée par une personne : rien" "" < <(run 1 main completed cancelled 2)
+retry "trop ancienne : rien" "" < <(run 1 main completed failure 30)
+retry "un autre échec en plus : rien" "" < <(run 3 main completed failure 2)
+retry "la compilation Mac échoue : rien" "" < <(run 4 main completed failure 2)
+retry "annulée en pleine compilation : rien" "" < <(run 5 main completed failure 2)
+retry "aucune tâche en échec : rien" "" < <(run 6 main completed failure 2)
+retry "une publication attend sur la branche : l'autre branche seule" "1" < <(run 9 develop pending "" 0; run 2 develop completed failure 1; run 1 main completed failure 2)
+retry "une seule par branche, la plus récente qui s'y prête" "2" < <(run 3 develop completed failure 1; run 2 develop completed failure 3; run 1 develop completed failure 4)
+retry "une version suivante a ses archives Mac : rien" "" < <(run 7 develop completed success 1; run 2 develop completed failure 3)
+retry "un merge sans publication depuis : relancée quand même" "1" < <(run 6 main completed success 1; run 1 main completed failure 3)
 
 ok() { "$ROOT/scripts/check-pr.sh" "$@" >/dev/null 2>&1 && pass "PR acceptée : $*" || fail "PR refusée : $*"; }
 ko() { "$ROOT/scripts/check-pr.sh" "$@" >/dev/null 2>&1 && fail "PR acceptée : $*" || pass "PR refusée : $*"; }

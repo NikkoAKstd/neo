@@ -8,6 +8,7 @@ The same checks run on your machine and on GitHub.
 | `ci.yml` | on each pull request and each merge on `develop` or `main` | GitHub |
 | `pull-request.yml` | on each pull request: checks its title and target branch | GitHub |
 | `release.yml` | on each merge: release candidate from `develop`, stable version from `main` | GitHub |
+| `release-retry.yml` | every hour and by hand: runs a release again when GitHub had no Mac for it | GitHub |
 | `site.yml` | on each merge on `main` that touches the documentation: publishes the site | GitHub |
 | `security.yml` | every Monday and by hand: [all the security tests](security-tests.md); `ci.yml` runs the quick ones | GitHub |
 | `attest-files.yml`, `attest-image.yml` | called by a release: [sign and check](supply-chain.md) what it publishes | GitHub |
@@ -103,7 +104,7 @@ The extension is also published to the Visual Studio Marketplace (publisher `nik
 
 Run the failed job again (*Actions › Release › Re-run failed jobs*). The other archives, the Docker image and the VS Code extension are added to a version that is already published: their failure does not block Linux x86_64. The signing jobs (`attest-*`) can be run again in the same way.
 
-Everything is compiled at the same time, on one machine per system and architecture. macOS often waits for a machine: GitHub gives up after about fifteen minutes, and the job has to be run again later.
+Everything is compiled at the same time, on one machine per system and architecture. macOS often waits for a machine: GitHub gives up after about fifteen minutes. `release-retry.yml` then runs the job again every hour, for 24 hours. It only does so when nothing else failed, when no other release of the same branch is running or waiting, and as long as no later version has its macOS archives. To see what it would do: *Actions › Release retry › Run workflow*, with the box ticked.
 
 To try the whole build without publishing anything: *Actions › Release › Run workflow*. The archives stay in the artifacts of the run, and the Docker image is built from them and started.
 

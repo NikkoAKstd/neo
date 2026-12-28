@@ -401,8 +401,8 @@ jobs:
         run: gh release download "$TAG" -p neo-vscode.vsix -D ../../dist
       - run: npx vsce publish --oidc --skip-duplicate --packagePath ../../dist/neo-vscode.vsix
 
-  # macOS : une machine par architecture, dès le début. Jamais bloquant pour la release Linux ; si l'une échoue (GitHub
-  # manque parfois de machines Mac), on relance ce job seul (Re-run) : l'archive est ajoutée à la release existante.
+  # macOS : une machine par architecture, dès le début. Jamais bloquant pour la release Linux ; si GitHub n'a pas de
+  # machine Mac libre, release-retry.yml relance ce job seul toutes les heures : l'archive est ajoutée à la release existante.
   macos:
     needs: plan
     if: needs.plan.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && inputs.macos)
