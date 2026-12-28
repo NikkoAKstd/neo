@@ -4,7 +4,7 @@ Déposez des PDF ou des notes dans un projet, posez votre question : l'agent che
 
 ![Une réponse tirée des documents du projet, chaque source en lien vers sa page](../assets/screenshots/web/chat-citations.png)
 
-Rien ne part ailleurs pour la recherche : pas d'index à construire, pas de service à brancher. Seuls les passages trouvés sont donnés au modèle que vous avez choisi, comme pour tout fichier que l'agent lit.
+Par défaut, rien ne part ailleurs pour la recherche : pas d'index à construire, pas de service à brancher. Seuls les passages trouvés sont donnés au modèle que vous avez choisi, comme pour tout fichier que l'agent lit.
 
 ## Déposer des documents
 
@@ -36,7 +36,84 @@ La même recherche marche avec `neo` et dans [votre éditeur](editors.md), sur l
 | **Nombre** | 1 000 documents par recherche ; au-delà, l'agent doit viser un sous-dossier |
 | **Laissés de côté** | les dossiers cachés, `node_modules`, `target`, `vendor`, `dist` et les environnements Python |
 
-La recherche se fait sur les **mots** : accents, majuscules, pluriels et terminaisons courantes du français et de l'anglais sont ignorés. Elle ne connaît pas les synonymes ; l'agent reformule quand un premier essai ne donne rien.
+La recherche se fait sur les **mots** : accents, majuscules, pluriels et terminaisons courantes du français et de l'anglais sont ignorés. Elle ne connaît pas les synonymes ; l'agent reformule quand un premier essai ne donne rien, et vous pouvez ajouter une [recherche par le sens](#recherche-par-le-sens).
+
+## Recherche par le sens
+
+Chercher « vacances » ne trouve pas une page sur les « congés annuels ». Avec cette option, éteinte par défaut, neo cherche **aussi** ce qui veut dire la même chose que la question. Les mots restent : les deux classements sont fusionnés, et un nom ou un nombre exact est toujours trouvé en premier. Les citations ne changent pas.
+
+Il faut un **modèle d'embeddings**, qui transforme un texte en nombres comparables. Tout fournisseur qui a une adresse `/v1/embeddings` compatible OpenAI convient. Un administrateur l'allume.
+
+### Tout sur votre machine, avec Ollama
+
+1. Récupérez le modèle : `ollama pull bge-m3`.
+2. Dans `config.yaml` :
+
+   ```yaml
+   providers:
+     local:
+       kind: openai-compatible
+       base_url: http://127.0.0.1:11434/v1
+       api_key_env: ""
+   semantic:
+     enabled: true
+     provider: local
+     model: bge-m3
+   ```
+3. Redémarrez neo. *Réglages › Système* montre l'index, et le met en pause.
+
+![Réglages, Système : le modèle, ce qui est indexé et le bouton de pause](../assets/screenshots/web/semantic.png)
+
+### Avec un modèle sur une autre machine
+
+**Tout le texte des documents cherchés est envoyé à cette machine**, et pas seulement les passages trouvés. neo vous demande de le confirmer : recopiez le nom de la machine dans `semantic.send_to`. Tant que ce n'est pas celui de l'adresse du fournisseur, rien ne part, et la recherche se fait par les mots. Cela vaut pour toute adresse autre que `localhost`, même dans votre propre réseau.
+
+```yaml
+semantic:
+  enabled: true
+  provider: mistral
+  model: mistral-embed
+  send_to: api.mistral.ai
+  usd_per_million: 0.1      # pour les dépenses ; le prix du fournisseur
+```
+
+Les secrets que neo connaît sont masqués avant l'envoi.
+
+### Ce qui se passe ensuite
+
+- **L'index se fait en arrière-plan**, dossier par dossier, à partir de la première recherche dans un dossier. Tant qu'un document n'y est pas, il est cherché par les mots, et le résultat le dit.
+- **Il suit vos fichiers** : toutes les dix minutes, et à chaque recherche qui rencontre un document nouveau. Seuls les passages changés sont renvoyés. Un document supprimé quitte l'index au passage suivant. De même pour les documents auxquels seul un compte ou une conversation supprimés menaient, et pour les dossiers où personne n'a cherché depuis 30 jours.
+- **Les droits d'abord** : une recherche ne compare que les documents que sa conversation peut lire.
+- **Le modèle est arrêté, lent ou changé ?** Les mots répondent, et le résultat dit que le sens n'a pas servi. Changer de modèle refait l'index.
+- **Les dépenses** apparaissent avec les autres, sous le nom du modèle suivi de « (search by meaning) ». L'index s'arrête à `max_tokens_per_day` et reprend le lendemain.
+- **Les sauvegardes** laissent l'index de côté, et le disent : neo le refait. Éteindre l'option l'efface au démarrage suivant.
+- Les conversations et la mémoire se cherchent toujours par les mots, comme les documents dans un terminal ou un éditeur qui travaille sur votre propre machine.
+
+Tous les réglages : [`semantic`](config.md#semantic--recherche-par-le-sens).
+
+### À quoi s'attendre
+
+Mesuré sur la documentation de neo : 144 documents, 69 questions en français et en anglais. Le chiffre dit combien de fois le bon passage est parmi les 8 donnés à l'agent, par les mots seuls, puis avec le sens en plus.
+
+| Questions | Par les mots | Avec `bge-m3` | Avec `e5-small` |
+|---|---|---|---|
+| Posées avec d'autres mots (34) | 53 % | 79 % | 65 % |
+| Un nom exact (22) | 100 % | 100 % | 100 % |
+| Un nombre (13) | 100 % | 100 % | 100 % |
+
+Le choix du modèle compte. `e5-small` trouve davantage, mais met moins souvent le bon passage en première place que les mots seuls sur les questions posées avec d'autres mots (26 % contre 32 %) ; `bge-m3` le fait plus souvent (50 %).
+
+Sur 1 000 documents courts (2 984 passages), avec 2 processeurs pour neo et le modèle ensemble :
+
+| | `bge-m3` | `e5-small` |
+|---|---|---|
+| Faire l'index | 6 min 20 | 1 min 30 |
+| Place dans la base | 4 Mio | 1,4 Mio |
+| Mémoire de neo | 49 Mio, dont 6 en plus | 47 Mio, dont 3 en plus |
+| Mémoire du modèle, dans son propre programme | 1,3 Gio | 0,7 Gio |
+| Une recherche (par les mots seuls : 50 ms) | 180 ms | 130 ms |
+
+Un serveur de 1 Gio de mémoire porte neo et son index, mais pas `bge-m3` à côté : faites tourner le modèle sur une autre machine. Les modèles étaient dans leur version 8 bits ; le vôtre peut être plus lent, et donner des résultats un peu différents. [Comment mesurer sur vos documents](https://github.com/NikkoAKstd/neo/blob/main/scripts/semantic/README.md).
 
 ## Les PDF scannés
 

@@ -3932,6 +3932,8 @@ pub struct Config {
     pub api: crate::api_config::ApiSettings,
     /// Slack et Microsoft Teams, fermés par défaut. Au plancher de l'outil `config`.
     pub chat: crate::chat_config::ChatSettings,
+    /// Recherche par le sens dans les documents, éteinte par défaut. Au plancher de l'outil `config`.
+    pub semantic: crate::semantic_config::SemanticSettings,
     pub kanban: KanbanDispatchSettings,
     pub skills: SkillsSettings,
     /// Plugins : activation et installation, au plancher de l'outil `config`.
@@ -4105,6 +4107,7 @@ impl Config {
         self.cron.validate()?;
         self.api.validate()?;
         self.chat.validate()?;
+        self.semantic.validate()?;
         self.kanban.validate()?;
         self.skills.validate()?;
         self.plugins.validate()?;

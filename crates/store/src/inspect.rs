@@ -24,6 +24,17 @@ pub struct DatabaseReport {
     pub orphans: Vec<String>,
 }
 
+/// Takes the index of the search by meaning out of a copy of the database: it is large, and neo makes it again. Gives
+/// the documents it held.
+pub fn leave_out_index(copy: &Path) -> Result<u64> {
+    let conn = Connection::open(copy)?;
+    let n = conn.execute("DELETE FROM semantic_docs", [])?;
+    if n > 0 {
+        conn.execute_batch("VACUUM")?;
+    }
+    Ok(n as u64)
+}
+
 /// Reads a database file nobody has open: a snapshot, a restored copy. The file is not modified, and no
 /// other file is created beside it.
 pub fn inspect_database(path: &Path) -> Result<DatabaseReport> {

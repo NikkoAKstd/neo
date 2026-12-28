@@ -429,6 +429,11 @@ impl Store {
                  JOIN sessions s ON s.id = t.parent WHERE s.owner = ?1 COLLATE NOCASE)",
                 params![login],
             )?;
+            // The next pass of the index drops the vectors no other folder leads to.
+            tx.execute(
+                "DELETE FROM semantic_folders WHERE session IN (SELECT id FROM sessions WHERE owner = ?1 COLLATE NOCASE)",
+                params![login],
+            )?;
             let n = tx.execute("DELETE FROM sessions WHERE owner = ?1 COLLATE NOCASE", params![login])?;
             tx.execute(
                 "DELETE FROM artifact_versions WHERE artifact_id IN (SELECT id FROM artifacts WHERE LOWER(owner) = LOWER(?1))",

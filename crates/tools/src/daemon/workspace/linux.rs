@@ -1611,6 +1611,7 @@ impl Workspace {
             glob: spec.glob.clone(),
             mode: spec.mode,
             context: spec.context.min(CONTEXT_MAX),
+            most: spec.most.unwrap_or(SEARCH_HITS_MAX),
             stop,
             out: SearchOut {
                 hits: Vec::new(),
@@ -1845,6 +1846,7 @@ struct Searcher<'a> {
     glob: Option<String>,
     mode: SearchMode,
     context: usize,
+    most: usize,
     stop: &'a Stop,
     out: SearchOut,
     files: usize,
@@ -1992,7 +1994,7 @@ impl Searcher<'_> {
 
     /// Adds a hit, or stops the search at the cap.
     fn push(&mut self, hit: Hit) {
-        if self.out.hits.len() >= SEARCH_HITS_MAX {
+        if self.out.hits.len() >= self.most {
             self.out.truncated = true;
             self.done = true;
         } else {

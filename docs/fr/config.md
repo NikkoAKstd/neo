@@ -668,6 +668,21 @@ Fermé par défaut. [Ce que cela fait et comment le relier](chat.md). Au planche
 | `teams.agent` | `String` | `default` | Agent des discussions personnelles |
 | `teams.channels` | liste | `[]` | Canaux ouverts : `{id, agent}`. Tout autre reste fermé |
 
+### `semantic` — Recherche par le sens
+
+Éteinte par défaut. [Ce qu'elle fait, avec un exemple entièrement local](documents.md#recherche-par-le-sens). Plancher de configuration ; redémarrage requis.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Recherche par le sens dans les documents. `false` : ni index, ni appel |
+| `provider` | `String` | `""` | Un nom de `providers`, du genre `openai-compatible` ; `<base_url>/embeddings` est appelé |
+| `model` | `String` | `""` | Le modèle d'embeddings, tel que le nomme le fournisseur. Un autre refait l'index |
+| `send_to` | `String` | `""` | La machine qui peut recevoir **tout le texte** des documents : l'hôte du `base_url` du fournisseur, recopié. Inutile pour `localhost`. Rien ne part tant que c'en est une autre |
+| `query_prefix`, `document_prefix` | `String` | `""` | Ce que certains modèles veulent devant une question et devant un passage (`"query: "` et `"passage: "` pour e5) |
+| `max_tokens_per_day` | `u64` | `5000000` | L'index s'arrête à ce total, tous appels comptés, et reprend le lendemain (UTC). `0` : sans limite |
+| `usd_per_million` | `f64` | `0` | Prix du modèle en dollars par million de jetons, pour les dépenses et les budgets |
+| `timeout_ms` | `u64` | `3000` | Ce qu'une recherche attend le modèle (200..20000) ; au-delà, les mots répondent |
+
 ### `skills` — Skills
 
 | Clé | Type | Défaut | Description |

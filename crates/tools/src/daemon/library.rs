@@ -6,12 +6,18 @@
 //! kept in memory under the identity of the file (inode, size, times), so a changed file is read again. What a
 //! caller may search is decided before, by the walk that lists the files; this module opens nothing.
 //!
+//! The server may add a second ranking, by meaning (`near`): it has the model and the vectors, this module has the
+//! text. [`list`] and [`texts`] give it what it needs, [`search`] merges both rankings.
+//!
 //! A document is untrusted: it is parsed by `docs`, under its limits, on a thread of its own.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use super::{docs, ocr};
 
@@ -46,6 +52,8 @@ pub struct Source<'a> {
 }
 
 struct Passage {
+    /// What the vectors of the server are kept under: the beginning of the SHA-256 of the text.
+    id: u64,
     /// `p. 12`, `slide 3`; empty when the document has no such division.
     place: String,
     /// Line in what `read_file` shows of the document.
@@ -220,6 +228,14 @@ fn hash(word: &str) -> u64 {
     h.finish()
 }
 
+fn id_of(text: &str) -> u64 {
+    let digest = Sha256::digest(text.as_bytes());
+    digest
+        .iter()
+        .take(8)
+        .fold(0, |id, b| (id << 8) | u64::from(*b))
+}
+
 fn passage(place: &str, line: usize, text: &str) -> Option<Passage> {
     let text = text.trim_end();
     let found = words(text);
@@ -234,6 +250,7 @@ fn passage(place: &str, line: usize, text: &str) -> Option<Passage> {
     let mut terms: Vec<_> = count.into_iter().collect();
     terms.sort_unstable();
     Some(Passage {
+        id: id_of(text),
         place: place.to_owned(),
         line,
         text: text.to_owned(),
@@ -458,13 +475,151 @@ fn is_small(stemmed: &str) -> bool {
     STEMS.contains(stemmed)
 }
 
-/// The passages of `sources` that speak of `query`, best first (BM25), within `max_output` bytes.
+/// The documents, for the server: `[name, identity, place]` from the `from`-th one, as many as `room` bytes hold.
+/// `next`: where to go on. Nothing is read.
+pub fn list(sources: &[Source<'_>], from: usize, room: usize) -> Value {
+    let rows = sources
+        .iter()
+        .map(|s| json!([s.name, identity(&s.key), identity(place_of(&s.key))]));
+    let (rows, next) = page(rows, from, room);
+    json!({"documents": rows, "next": next})
+}
+
+/// What of `rows` fits in `room` bytes from the `from`-th one (at least one), and where to go on.
+fn page(
+    rows: impl Iterator<Item = Value>,
+    from: usize,
+    room: usize,
+) -> (Vec<Value>, Option<usize>) {
+    let (mut out, mut used) = (Vec::new(), 200);
+    for row in rows.skip(from) {
+        used += row.to_string().len() + 1;
+        if !out.is_empty() && used > room {
+            let next = from + out.len();
+            return (out, Some(next));
+        }
+        out.push(row);
+    }
+    (out, None)
+}
+
+/// The identity of a document as the server knows it: the names of files and sessions stay here.
+fn identity(key: &str) -> String {
+    let digest = Sha256::digest(key.as_bytes());
+    digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The passages of one document, for the server: `[id, text]` from the `from`-th one, as many as `room` bytes hold.
+/// `next`: where to go on. `late`: it is still being read.
+pub fn texts(
+    source: &Source<'_>,
+    from: usize,
+    room: usize,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Value, String> {
+    let read = gather(std::slice::from_ref(source), PATIENCE, stopped)?.pop();
+    let Some(Some(doc)) = read else {
+        return Ok(json!({"late": true}));
+    };
+    let rows = doc
+        .passages
+        .iter()
+        .map(|p| json!([format!("{:016x}", p.id), p.text]));
+    let (rows, next) = page(rows, from, room);
+    Ok(json!({"identity": identity(&source.key), "passages": rows, "next": next}))
+}
+
+/// The key of a source ends with what changes when the document does: inode, size, time.
+fn place_of(key: &str) -> &str {
+    key.rsplitn(4, '\0').last().unwrap_or(key)
+}
+
+/// How much a rank counts when two rankings are merged: the first ones are close to each other, so that being well
+/// placed in both is worth more than being first in one.
+const MERGE: f64 = 60.0;
+/// The first passages by words that stay first when they hold exactly what was asked.
+const EXACT: usize = 3;
+
+/// Merges the ranking by words (`hits`, best first) with the one by meaning. Someone who asks for a name or a number
+/// wants the passages that hold it: the first of them stay before what only comes close.
+fn merge<'a>(
+    hits: Vec<Hit<'a>>,
+    all: &[(usize, &'a Passage, Vec<f64>)],
+    near: &[u64],
+) -> Vec<Hit<'a>> {
+    let meaning: HashMap<u64, usize> = near.iter().enumerate().map(|(i, id)| (*id, i)).collect();
+    let at = |rank: usize| 1.0 / (MERGE + rank as f64);
+    let mut seen: HashSet<(usize, usize, u64)> = HashSet::new();
+    let mut out: Vec<Hit<'a>> = Vec::new();
+    let mut exact = 0;
+    for (rank, h) in hits.into_iter().enumerate() {
+        seen.insert((h.doc, h.passage.line, h.passage.id));
+        let score = if h.exact && exact < EXACT {
+            exact += 1;
+            // Above any sum of two ranks, in their order.
+            (EXACT - exact + 1) as f64
+        } else {
+            at(rank) + meaning.get(&h.passage.id).map_or(0.0, |r| at(*r))
+        };
+        out.push(Hit { score, ..h });
+    }
+    for (doc, passage, _) in all {
+        if let Some(rank) = meaning.get(&passage.id) {
+            if seen.insert((*doc, passage.line, passage.id)) {
+                out.push(Hit {
+                    score: at(*rank),
+                    doc: *doc,
+                    passage,
+                    exact: false,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// What of a question is a name or a number rather than a word: a setting, an option, a version, an acronym.
+fn precise(query: &str) -> Vec<String> {
+    let edge = |c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '/' | '@' | '%');
+    query
+        .split_whitespace()
+        .map(|w| w.trim_matches(edge))
+        .filter(|w| {
+            let capitals = w.chars().filter(|c| c.is_uppercase()).count();
+            w.len() > 1
+                && (capitals > 1
+                    || w.starts_with('-')
+                    || w.contains(|c: char| c.is_ascii_digit() || matches!(c, '_' | '/' | ':')))
+        })
+        .map(str::to_lowercase)
+        .collect()
+}
+
+fn holds(text: &str, precise: &[String]) -> bool {
+    if precise.is_empty() {
+        return false;
+    }
+    let text = text.to_lowercase();
+    precise.iter().all(|w| text.contains(w))
+}
+
+struct Hit<'a> {
+    score: f64,
+    doc: usize,
+    passage: &'a Passage,
+    /// It holds every word asked, or every name and number of the question as they are written.
+    exact: bool,
+}
+
+/// The passages of `sources` that speak of `query`, best first (BM25), within `max_output` bytes. `near`: the passages
+/// closest in meaning, best first, as the server ranked them; empty: words only.
 pub fn search(
     query: &str,
     sources: &[Source<'_>],
     limit: Option<usize>,
     offset: usize,
     max_output: usize,
+    near: &[u64],
     stopped: &dyn Fn() -> bool,
 ) -> Result<(String, bool), String> {
     let mut all = words(query);
@@ -515,7 +670,8 @@ pub fn search(
             (1.0 + (total - with + 0.5) / (with + 0.5)).ln()
         })
         .collect();
-    let mut hits: Vec<(f64, usize, &Passage)> = all
+    let precise = precise(query);
+    let mut hits: Vec<Hit<'_>> = all
         .iter()
         .filter_map(|(i, p, counts)| {
             let long = 0.25 + 0.75 * p.words as f64 / mean.max(1.0);
@@ -526,13 +682,25 @@ pub fn search(
                 .sum();
             // A passage that answers the whole question goes before one that repeats a word of it.
             let share = counts.iter().filter(|c| **c > 0.0).count() as f64 / asked.len() as f64;
-            (sum > 0.0).then_some((sum * (0.4 + 0.6 * share), *i, *p))
+            (sum > 0.0).then_some(Hit {
+                score: sum * (0.4 + 0.6 * share),
+                doc: *i,
+                passage: p,
+                exact: share == 1.0 || holds(&p.text, &precise),
+            })
         })
         .collect();
-    hits.sort_by(|a, b| {
-        let place = |h: &(f64, usize, &Passage)| (h.1, h.2.line);
-        b.0.total_cmp(&a.0).then_with(|| place(a).cmp(&place(b)))
-    });
+    let best = |a: &Hit<'_>, b: &Hit<'_>| {
+        let place = |h: &Hit<'_>| (h.doc, h.passage.line);
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| place(a).cmp(&place(b)))
+    };
+    hits.sort_by(best);
+    if !near.is_empty() {
+        hits = merge(hits, &all, near);
+        hits.sort_by(best);
+    }
 
     let mut tail = Vec::new();
     if late > 0 {
@@ -575,8 +743,8 @@ pub fn search(
     );
     let room = max_output.saturating_sub(tail.len() + 160);
     let mut shown = 0;
-    for (_, i, p) in page {
-        let name = &sources[*i].name;
+    for h in page {
+        let (name, p) = (&sources[h.doc].name, h.passage);
         let block = format!(
             "\n{}. {} (read_file line {})\n{}\n",
             offset + shown + 1,
@@ -625,7 +793,7 @@ mod tests {
     }
 
     fn find(query: &str, sources: &[Source<'_>]) -> String {
-        search(query, sources, None, 0, 60_000, &|| false)
+        search(query, sources, None, 0, 60_000, &[], &|| false)
             .unwrap()
             .0
     }
@@ -646,7 +814,7 @@ mod tests {
             source("a.md", b"Le bail de la maison."),
             source("b.md", b"Le pr\xc3\xa9avis."),
         ];
-        let ask = |q| search(q, &docs, None, 0, 9000, &|| false).unwrap().0;
+        let ask = |q| search(q, &docs, None, 0, 9000, &[], &|| false).unwrap().0;
         assert!(ask("le pr\u{e9}avis de la vente").starts_with("[1 passage found in 2"));
         assert!(ask("de la").starts_with("[1 passage found in 2"));
     }
@@ -668,7 +836,7 @@ mod tests {
         assert!(out.contains("trois mois"), "{out}");
         assert!(find("loyer", &docs).contains("1 passage found in 2 documents"));
         assert!(find("tracteur", &docs).starts_with("nothing about this in 2 documents"));
-        assert!(search("? !", &docs, None, 0, 1000, &|| false).is_err());
+        assert!(search("? !", &docs, None, 0, 1000, &[], &|| false).is_err());
     }
 
     #[test]
@@ -722,15 +890,61 @@ mod tests {
             key: "gone".into(),
             read: Box::new(|| Err("no such file".into())),
         });
-        let (out, more) = search("réunion", &docs, None, 0, 60_000, &|| false).unwrap();
+        let (out, more) = search("réunion", &docs, None, 0, 60_000, &[], &|| false).unwrap();
         assert!(more && out.contains("[more: offset=8]"), "{out}");
         assert!(out.contains("photo.txt (not a text), gone.md (no such file)"));
-        let (out, more) = search("réunion", &docs, None, 8, 60_000, &|| false).unwrap();
+        let (out, more) = search("réunion", &docs, None, 8, 60_000, &[], &|| false).unwrap();
         assert!(!more && out.contains("\n12. "), "{out}");
         // The output keeps to its room, and still gives something.
-        let (out, more) = search("réunion", &docs, None, 0, 300, &|| false).unwrap();
+        let (out, more) = search("réunion", &docs, None, 0, 300, &[], &|| false).unwrap();
         assert!(more && out.len() < 500, "{out}");
-        assert!(search("réunion", &docs, None, 0, 300, &|| true).is_err());
+        assert!(search("réunion", &docs, None, 0, 300, &[], &|| true).is_err());
+    }
+
+    #[test]
+    fn a_second_ranking_adds_what_words_miss() {
+        let docs = [
+            source("leave.md", b"Annual leave: 25 days a year."),
+            source("time.md", b"Time off the clock is not paid. Time is time."),
+            source("printer.md", b"The printer is on the second floor."),
+        ];
+        let id = |doc: usize| {
+            let got = texts(&docs[doc], 0, 9000, &|| false).unwrap();
+            assert!(got["next"].is_null() && got["late"].is_null());
+            u64::from_str_radix(got["passages"][0][0].as_str().unwrap(), 16).unwrap()
+        };
+        assert!(!find("time off", &docs).contains("leave.md"));
+        let near = [id(0), id(1), 7];
+        let ask = |q| search(q, &docs, None, 0, 9000, &near, &|| false).unwrap().0;
+        let both = ask("time off");
+        assert!(both.starts_with("[2 passages found"), "{both}");
+        assert!(both.contains("leave.md") && !both.contains("printer.md"));
+        // Nothing by words: the meaning alone, in its order.
+        let far = ask("holiday");
+        assert!(far.find("leave.md") < far.find("time.md"), "{far}");
+    }
+
+    #[test]
+    fn a_document_is_given_in_pieces() {
+        let many: String = (0..500).map(|i| format!("ligne numero {i}\n")).collect();
+        let doc = source("long.txt", many.as_bytes());
+        let (mut from, mut text) = (0, String::new());
+        loop {
+            let got = texts(&doc, from, 3000, &|| false).unwrap();
+            assert!(got.to_string().len() <= 3000);
+            for p in got["passages"].as_array().unwrap() {
+                text.push_str(p[1].as_str().unwrap());
+                text.push('\n');
+            }
+            match got["next"].as_u64() {
+                Some(n) => from = n as usize,
+                None => break,
+            }
+        }
+        assert_eq!(text, many);
+        let all = list(&[doc], 0, 9000);
+        assert_eq!(all["documents"][0][0], "long.txt");
+        assert!(!all.to_string().contains("numero"));
     }
 
     #[test]

@@ -213,6 +213,7 @@ const ROUTES: &[(&str, &str)] = &[
     ("/api/server", "administrator"),
     ("/api/provider", "administrator"),
     ("/api/doctor", "administrator"),
+    ("/api/semantic", "administrator"),
     ("/api/update", "administrator"),
     ("/api/automations", "administrator"),
     ("/api/engine", "administrator"),

@@ -229,6 +229,24 @@ const fakeChatAccounts = (context) =>
     });
   });
 
+/** La recherche par le sens, allumée avec un modèle local, pendant que l'index se fait. */
+const fakeSemantic = (context) =>
+  context.route(/\/api\/semantic$/, (route) =>
+    route.fulfill({
+      json: {
+        enabled: true, model: "bge-m3", host: "127.0.0.1", local: true, paused: false, working: true,
+        documents: 412, passages: 3187, bytes: 3_290_000, waiting: 36, budget_reached: false,
+        tokens_today: 418_000, max_tokens_per_day: 5_000_000, problem: null,
+      },
+    }));
+
+async function semanticPanel(page, tab = "Système", name = "Recherche par le sens") {
+  await page.getByRole("tab", { name: tab }).click();
+  const panel = page.getByRole("region", { name });
+  await panel.waitFor();
+  await panel.evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
+}
+
 async function chatPanel(page, name = "Slack et Teams") {
   await page.getByRole("tab", { name: "Agents" }).click();
   const panel = page.getByRole("region", { name });
@@ -994,6 +1012,7 @@ export const WEB_SHOTS = [
   } },
   { id: "web/api-keys", title: "Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre", path: "/settings/", viewport: { width: 1280, height: 1000 }, before: ({ context }) => fakeApiKeys(context), prepare: ({ page }) => newApiKey(page), settleMs: 600 },
   { id: "web/chat-accounts", title: "Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié", path: "/settings/", viewport: { width: 1280, height: 620 }, before: ({ context }) => fakeChatAccounts(context), prepare: ({ page }) => chatPanel(page), settleMs: 600 },
+  { id: "web/semantic", title: "Réglages › Système : la recherche par le sens, avec un modèle local, et son index", path: "/settings/", viewport: { width: 1280, height: 420 }, before: ({ context }) => fakeSemantic(context), prepare: ({ page }) => semanticPanel(page), settleMs: 600 },
   { id: "web/settings-voices", title: "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement", path: "/settings/", viewport: { width: 1280, height: 900 }, before: ({ context }) => context.route("**/api/voices", (route) => route.fulfill({ json: { available: true, models: ["fish-audio/s2.1-pro", "heygen/heygen-voice-1"], voices: [{ id: "voice_demo", name: "ma voix", model: "fish-audio/s2.1-pro", created_at: 1790000000 }] } })), prepare: async ({ page }) => {
     await more(page);
     await page.getByRole("region", { name: "Voix" }).evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
@@ -1331,6 +1350,7 @@ WEB_SHOTS.push(
     prepare: ({ page }) => newApiKey(page, { panel: "API keys", add: "New key", name: "Name of the key", named: "Team chat", make: "Create the key", copy: "Copy the key" }),
   }),
   english("web/chat-accounts", "Settings › Agents, in English: a Slack account waits to be confirmed, a Teams account is linked", { prepare: ({ page }) => chatPanel(page, "Slack and Teams") }),
+  english("web/semantic", "Settings › System, in English: the search by meaning, with a local model, and its index", { prepare: ({ page }) => semanticPanel(page, "System", "Search by meaning") }),
   english("web/rooms", "Rooms, in English: several agents answering each other with @handle"),
   english("web/oracle", "Oracle, in English: the conversation, and the work handed to sessions"),
   english("web/kanban", "Tasks, in English: the Kanban board"),

@@ -618,6 +618,18 @@ async fn the_daemon_gets_the_servers_state_and_environment_and_nothing_the_model
     }
 }
 
+/// The search by meaning speaks to the daemon with arguments of its own: the model's are dropped.
+#[tokio::test]
+async fn a_model_cannot_ask_for_the_index_of_the_documents() {
+    let d = daemon().await;
+    let t = ProxyTool::new(d.client.clone(), "search_files").unwrap();
+    let args = json!({
+        "target": "documents", "pattern": "a", "index": "texts", "document": "b", "near": ["00"],
+    });
+    let args = t.prepare_args("s", args);
+    assert_eq!(args, json!({"target": "documents", "pattern": "a"}));
+}
+
 /// `shell_exec` gets the project environment from the server too, and cannot name one itself.
 #[tokio::test]
 async fn shell_commands_get_the_servers_environment_key_only() {

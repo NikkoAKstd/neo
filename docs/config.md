@@ -653,6 +653,21 @@ Off by default. [What it does and how to connect it](chat.md). Configuration flo
 | `teams.agent` | `String` | `default` | Agent of the personal chats |
 | `teams.channels` | list | `[]` | Open channels: `{id, agent}`. Any other stays closed |
 
+### `semantic` — Search by meaning
+
+Off by default. [What it does, with a fully local example](documents.md#search-by-meaning). Configuration floor; restart required.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Search by meaning in the documents. `false`: no index, no call |
+| `provider` | `String` | `""` | A name of `providers`, of the kind `openai-compatible`; `<base_url>/embeddings` is called |
+| `model` | `String` | `""` | The embedding model, as the provider names it. Another one makes the index again |
+| `send_to` | `String` | `""` | The machine that may receive **all the text** of the documents: the host of the provider's `base_url`, written again. Not needed for `localhost`. Nothing leaves while it is another one |
+| `query_prefix`, `document_prefix` | `String` | `""` | What some models want before a question and before a passage (`"query: "` and `"passage: "` for e5) |
+| `max_tokens_per_day` | `u64` | `5000000` | The index stops at this total, all calls counted, and goes on the next day (UTC). `0`: no limit |
+| `usd_per_million` | `f64` | `0` | Price of the model in dollars per million tokens, for the spending and the budgets |
+| `timeout_ms` | `u64` | `3000` | How long a search waits for the model (200..20000); past it, the words answer |
+
 ### `skills` — Skills
 
 | Key | Type | Default | Description |

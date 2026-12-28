@@ -638,6 +638,13 @@
       "theme": "dark",
       "viewport": "1280x620"
     },
+    "web/semantic": {
+      "file": "web/semantic.png",
+      "title": "Réglages › Système : la recherche par le sens, avec un modèle local, et son index",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x420"
+    },
     "web/settings-voices": {
       "file": "web/settings-voices.png",
       "title": "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement",
@@ -1134,6 +1141,13 @@
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x620"
+    },
+    "web/semantic-en": {
+      "file": "web/semantic-en.png",
+      "title": "Settings › System, in English: the search by meaning, with a local model, and its index",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x420"
     },
     "web/rooms-en": {
       "file": "web/rooms-en.png",

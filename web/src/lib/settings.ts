@@ -446,6 +446,15 @@ export const apiKeys = () => apiJson<{ enabled: boolean; keys: ApiKey[] }>("/api
 export const createApiKey = (body: NewApiKey) => apiJson<{ key: string; row: ApiKey }>("/api/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 export const deleteApiKey = (id: string) => apiJson(`/api/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
 
+/** L'index de la recherche par le sens. `host` : la machine qui reçoit le texte des documents. */
+export type SemanticStatus = {
+  enabled: boolean; model: string; host: string | null; local: boolean | null; paused: boolean; working: boolean;
+  documents: number; passages: number; bytes: number; waiting: number; budget_reached: boolean;
+  tokens_today: number; max_tokens_per_day: number; problem: string | null;
+};
+export const semanticStatus = () => apiJson<SemanticStatus>("/api/semantic");
+export const pauseSemantic = (paused: boolean) => apiJson<SemanticStatus>("/api/semantic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paused }) });
+
 /** Un compte Slack ou Teams. `created_at` : lié ; `expires_at` : attend d'être confirmé. En secondes. */
 export type ChatAccount = { id: string; platform: string; name: string; account: string; created_at?: number; expires_at?: number };
 export type ChatAccounts = { platforms: { name: string; open: boolean; connected: boolean }[]; accounts: ChatAccount[]; waiting: ChatAccount[] };
