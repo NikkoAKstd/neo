@@ -8,6 +8,7 @@ Les mêmes vérifications tournent sur votre poste et sur GitHub.
 | `ci.yml` | à chaque pull request et à chaque merge sur `develop` ou `main` | GitHub |
 | `pull-request.yml` | à chaque pull request : vérifie son titre et la branche visée | GitHub |
 | `release.yml` | à chaque merge : préversion depuis `develop`, version stable depuis `main` | GitHub |
+| `release-retry.yml` | toutes les heures et à la main : relance une publication quand GitHub n'avait pas de Mac pour elle | GitHub |
 | `site.yml` | à chaque merge sur `main` qui touche la documentation : publie le site | GitHub |
 | `security.yml` | chaque lundi et à la main : [tous les tests de sécurité](security-tests.md) ; `ci.yml` lance les rapides | GitHub |
 | `attest-files.yml`, `attest-image.yml` | appelés par une release : [signent et vérifient](supply-chain.md) ce qu'elle publie | GitHub |
@@ -103,7 +104,7 @@ L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikko
 
 Relancez la tâche en échec (*Actions › Release › Re-run failed jobs*). Les autres archives, l'image Docker et l'extension VS Code s'ajoutent à une version déjà publiée : leur échec ne bloque pas Linux x86_64. Les jobs de signature (`attest-*`) se relancent de même.
 
-Tout se compile en même temps, sur une machine par système et par architecture. macOS attend souvent une machine : GitHub abandonne au bout d'une quinzaine de minutes, et il faut relancer la tâche plus tard.
+Tout se compile en même temps, sur une machine par système et par architecture. macOS attend souvent une machine : GitHub abandonne au bout d'une quinzaine de minutes. `release-retry.yml` relance alors la tâche toutes les heures, pendant 24 heures. Il ne le fait que si rien d'autre n'a échoué, si aucune autre publication de la même branche ne tourne ou n'attend, et tant qu'aucune version suivante n'a ses archives macOS. Pour voir ce qu'il ferait : *Actions › Release retry › Run workflow*, case cochée.
 
 Pour essayer toute la construction sans rien publier : *Actions › Release › Run workflow*. Les archives restent dans les artefacts de l'exécution, et l'image Docker en est faite puis démarrée.
 
