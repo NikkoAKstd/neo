@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byScore, chatChoices } from "./modelChoices";
+import { byScore, chatChoices, routingChoices } from "./modelChoices";
 import type { ProviderOpt } from "./settings";
 
 const d = (alias: string, id: string, extra: object = {}) => ({ alias, id, context_window: 1, supports_vision: false, supports_tools: true, supports_reasoning: false, fast: false, ...extra });
@@ -40,5 +40,28 @@ describe("chatChoices", () => {
 describe("byScore", () => {
   it("garde l'ordre d'origine à score égal", () => {
     expect(byScore(["a", "b", "c"], () => 5)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("routingChoices", () => {
+  const providers: ProviderOpt[] = [{
+    slug: "openrouter", name: "openrouter", is_current: true, authenticated: true,
+    models: ["typesafe/jev-1.16", "m/fast", "m/tts", "typesafe/jev-1.16"],
+    model_details: [
+      d("jev-1-16", "typesafe/jev-1.16", { output: "decisions", label: "typesafe/jev-1.16" }),
+      d("fast", "m/fast"),
+      d("tts", "m/tts", { output: "speech" }),
+      d("auto", "typesafe/jev-1.16", { auto_router: "typesafe/jev-1.16" }),
+    ],
+  }];
+  it("donne l'alias déclaré, seul nom que la configuration accepte, jamais l'identifiant du modèle", () => {
+    expect(routingChoices(providers, "router")).toEqual([
+      { value: "fast", label: "fast" },
+      { value: "tts", label: "tts" },
+      { value: "jev-1-16", label: "typesafe/jev-1.16" },
+    ]);
+  });
+  it("ne propose pour un palier que les modèles de texte", () => {
+    expect(routingChoices(providers, "tier")).toEqual([{ value: "fast", label: "fast" }]);
   });
 });
