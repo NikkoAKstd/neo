@@ -1,6 +1,7 @@
 // Tests des essais, sans réseau ni installation : `node --test scripts/trials/trials.test.mjs`.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
 import { test } from "node:test";
 import { decide, REPLY } from "./fake-model.mjs";
 import { table, withPart } from "./report.mjs";
@@ -48,4 +49,19 @@ test("nothing is installed on a machine that was not declared throwaway", () => 
     assert.equal(r.status, 1);
     assert.match(r.stderr, /NEO_THROWAWAY=1/);
   }
+});
+
+test("a conversation waits for the tools, not only for the server", async () => {
+  let asked = 0;
+  const server = createServer((_, res) => {
+    const available = ++asked > 2;
+    res.end(JSON.stringify({ sessions: { state: "available" }, tools: { available, enabled: true, state: available ? "available" : "unavailable" }, version: "1.0.0" }));
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const script = `set -- v1.0.0; . ${here}lib.sh; wait_tools "$ORIGIN_ASKED"`;
+  const env = { ...process.env, NEO_THROWAWAY: "1", WHERE: "x", ORIGIN_ASKED: `http://127.0.0.1:${server.address().port}` };
+  const failed = await new Promise((ok) => execFile("bash", ["-c", script], { env }, ok));
+  server.close();
+  assert.equal(failed, null);
+  assert.equal(asked, 3);
 });

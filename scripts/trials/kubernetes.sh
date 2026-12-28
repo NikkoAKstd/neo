@@ -85,7 +85,7 @@ through_forward() { # commande… : le serveur n'écoute qu'en loopback du pod
     local pid rc=0
     kubectl -n neo port-forward deploy/neo 19119:9119 >"$WORK/forward.log" 2>&1 &
     pid=$!
-    wait_server "$NEO_ORIGIN" && "$@" || rc=$?
+    wait_server "$NEO_ORIGIN" && wait_tools "$NEO_ORIGIN" && "$@" || rc=$?
     kill "$pid" 2>/dev/null || true
     return "$rc"
 }
