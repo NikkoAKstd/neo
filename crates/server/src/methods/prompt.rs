@@ -338,7 +338,13 @@ pub async fn deliver_to_parent(
         if shutdown.is_cancelled() {
             return false;
         }
-        match start_hidden_turn(&layer, &stored, &text).await {
+        // Neither loses the results: a server that starts, or that is short of memory for a moment.
+        let ready = layer.supervisor.is_running() && !layer.watchdog.over_limit();
+        let started = match ready {
+            true => start_hidden_turn(&layer, &stored, &text).await,
+            false => Background::Busy,
+        };
+        match started {
             Background::Started => return true,
             Background::Gone => {
                 layer.log.warn(&format!(

@@ -197,6 +197,56 @@ impl Store {
         .await
     }
 
+    /// The results of these tasks are owed to `parent`, until [`Store::subagent_owed_clear`].
+    pub async fn subagent_owe(&self, parent: &str, tasks: Vec<String>) -> Result<()> {
+        let parent = parent.to_owned();
+        self.write(move |conn| {
+            let tx = conn.transaction()?;
+            for id in &tasks {
+                tx.execute(
+                    "INSERT INTO subagent_owed (task_id, parent) VALUES (?1, ?2) \
+                     ON CONFLICT(task_id) DO NOTHING",
+                    params![id, parent],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The conversation has the results of these tasks, or nobody waits for them any more.
+    pub async fn subagent_owed_clear(&self, tasks: Vec<String>) -> Result<()> {
+        self.write(move |conn| {
+            let tx = conn.transaction()?;
+            for id in &tasks {
+                tx.execute("DELETE FROM subagent_owed WHERE task_id = ?1", params![id])?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The tasks whose results are still owed, by delegation and in order. Those of a deleted conversation are
+    /// forgotten.
+    pub async fn subagent_owed(&self) -> Result<Vec<SubagentTaskRow>> {
+        self.write(move |conn| {
+            conn.execute(
+                "DELETE FROM subagent_owed WHERE parent NOT IN (SELECT id FROM sessions) \
+                 OR task_id NOT IN (SELECT id FROM subagent_tasks)",
+                [],
+            )?;
+            let mut st = conn.prepare(&format!(
+                "SELECT {COLS} FROM subagent_tasks WHERE id IN (SELECT task_id FROM subagent_owed) \
+                 ORDER BY delegation_id, task_index"
+            ))?;
+            let rows = st.query_map([], row)?;
+            Ok(rows.collect::<crate::sql::Result<Vec<_>>>()?)
+        })
+        .await
+    }
+
     /// Au démarrage du serveur : toute tâche `running` est `interrupted` (son processus n'existe
     /// plus ; elle n'est JAMAIS relancée). Rend le nombre de tâches marquées.
     pub async fn subagent_tasks_interrupt_running(&self) -> Result<usize> {

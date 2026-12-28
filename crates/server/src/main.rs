@@ -379,6 +379,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(runs) = state.sessions.fan_out() {
         runs.resume(&state.governance, &log).await;
     }
+    // The results of sub-agents a previous server could not deliver.
+    if let Some(sub) = &state.subagents {
+        sub.resume_reports(&state.governance, &log).await;
+    }
     // Oracle: reports of the work it handed over, morning brief and night pass (nothing while it is off).
     tasks.spawn(state.oracle.clone().run());
     // Rooms that follow a Kanban board: the tasks done, blocked or given up are announced in them.
