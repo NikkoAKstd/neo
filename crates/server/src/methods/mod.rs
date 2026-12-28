@@ -96,12 +96,13 @@ pub use registry::{
     Attached, BeginError, DeleteGuard, HoldGuard, RegistryError, RunGuard, RunningTurn, SessionRef,
     SessionRegistry, MAX_YOLO_SESSIONS,
 };
+pub(crate) use session::interrupt_turn;
 pub use subagent::{
     event_payload as subagent_event_payload, publish_child_event, publish_delegation_status,
     status_text as subagent_status_text, MAX_TAIL_BYTES,
 };
 pub use supervisor::{SupervisorLoop, TurnSupervisor};
-pub use turn::{auto_title, BackgroundTurn};
+pub use turn::{auto_title, BackgroundTurn, Tap};
 
 /// Sessions kept in memory at once.
 pub const REGISTRY_CAP: usize = 256;
@@ -2055,6 +2056,12 @@ impl ProfileWorkspaces {
 /// Ids the server itself gives to tool calls that belong to no session (`roots_info`, host folders, the
 /// checks of the doctor and of the code mode).
 const INTERNAL_SESSIONS: &[&str] = &["roots", "fs-host", "doctor"];
+
+/// A route of the tools that is not a conversation: the files of a project, or a probe of the server.
+pub(crate) fn is_internal(session: &str) -> bool {
+    INTERNAL_SESSIONS.contains(&session)
+        || session.starts_with(neo_tools::client::PROJECT_FILES_PREFIX)
+}
 
 /// Sessions remembered before the memory is emptied (it refills on use).
 const WORKSPACE_CACHE_MAX: usize = 4096;

@@ -67,6 +67,18 @@ def call_tool(name, a, ask=None):
         try:
             socket.create_connection((a["host"], int(a["port"])), timeout=3).close()
             return text("ok")
+        except socket.timeout as silence:
+            # A cgroup firewall (IPAddressDeny=) drops the SYN: depending on the kernel, connect() waits in
+            # silence. The same firewall refuses a datagram to the same address at once, with EPERM.
+            try:
+                family, kind, _, _, to = socket.getaddrinfo(a["host"], int(a["port"]), 0, socket.SOCK_DGRAM)[0]
+                with socket.socket(family, kind) as probe:
+                    probe.sendto(b"x", to)
+            except PermissionError:
+                return text("EPERM")
+            except OSError:
+                pass
+            return text(str(silence))
         except OSError as e:
             return text(errno.errorcode.get(e.errno, str(e)) if e.errno else str(e))
     if name == "alloc":
@@ -194,7 +206,7 @@ def self_test():
         assert r["result"]["protocolVersion"] == "2025-03-26", r
         assert rpc(2, "initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == "2025-06-18"
         names = [t["name"] for t in rpc(3, "tools/list")["result"]["tools"]]
-        assert names[0] == "echo" and len(names) == 8, names
+        assert names[0] == "echo" and len(names) == 9, names
         r = rpc(4, "tools/call", {"name": "echo", "arguments": {"text": "hi"}})
         assert r["result"]["content"][0]["text"] == "hi", r
         assert rpc(5, "nope")["error"]["code"] == -32601

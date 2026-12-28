@@ -6,16 +6,22 @@
 
 mod agent_runs;
 pub use agent_runs::{NewRun, RunRecord, RunStatus, StepRecord, StepStatus};
+pub mod api_config;
+mod api_keys;
 mod approval_rules;
 mod artifact_live;
 mod auth;
 pub mod budget_config;
+mod chat;
+pub mod chat_config;
 mod code;
 pub mod code_config;
 mod code_issues;
 mod code_reviews;
 mod compaction;
 mod copy_pg;
+mod semantic;
+pub mod semantic_config;
 pub use copy_pg::CopyReport;
 pub mod artifacts;
 pub mod config;
@@ -37,7 +43,7 @@ pub mod hooks_config;
 pub mod http_tools;
 mod inspect;
 pub mod interface_config;
-pub use inspect::{database_in_use, inspect_database, DatabaseReport};
+pub use inspect::{database_in_use, inspect_database, leave_out_index, DatabaseReport};
 mod interviews;
 mod kanban;
 pub mod legacy;
@@ -74,6 +80,7 @@ pub use trace_spans::{SpanRow, TraceSummary};
 mod upstream_import;
 mod usage;
 
+pub use api_keys::{ApiKey, NewApiKey, MAX_API_KEYS};
 pub use approval_rules::{ApprovalHabit, ApprovalRule, MAX_APPROVAL_RULES};
 pub use artifact_live::ArtifactLive;
 pub use artifacts::{
@@ -83,6 +90,7 @@ pub use artifacts::{
     MAX_ARTIFACT_FOLDERS, MAX_PREVIEW_B64, NONE_FILTER,
 };
 pub use auth::{NewToken, RotatedTokens, Rotation, TokenKind, TokenRecord};
+pub use chat::{ChatAccount, ChatLink, ChatThread, MAX_CHAT_LINKS};
 pub use code::{
     CodeEnvironment, CodeSession, CodeState, CodeWatch, WatchState, MAX_ENVIRONMENTS,
     MAX_SETUP_BYTES,
@@ -118,6 +126,7 @@ pub use scim::{
     MAX_SCIM_MEMBERS,
 };
 pub use search::{search_text, ArtifactHit, TaskHit};
+pub use semantic::{SemanticDoc, SemanticFolder, SemanticTotals};
 pub use upstream_import::{
     read_upstream_sessions, UpstreamSession, MAX_UPSTREAM_MESSAGES, MAX_UPSTREAM_SESSIONS,
 };

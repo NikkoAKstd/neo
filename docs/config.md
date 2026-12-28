@@ -622,6 +622,52 @@ The tool is only offered to the agent if **you** wanted it: the session's switch
 | `hooks.max_per_minute` | `u32` | `30` | Calls accepted per address and per minute (1..600) |
 | `hooks.public_url` | `String` | `""` | Address through which senders reach neo, for display. Empty: the page's |
 
+### `api` — API for other programs
+
+Off by default. [What it does and how to use it](api.md). Configuration floor; restart required.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Opens `/v1`. `false`: every address answers 404, and no key can be made |
+| `max_per_minute` | `u32` | `60` | Calls accepted per key and per minute (1..6000) |
+| `max_concurrent` | `u32` | `4` | Calls of one key at the same time (1..64) |
+| `approval_timeout_s` | `u64` | `300` | Time waiting for a card before it is refused, for the keys that wait (10..3600) |
+
+### `chat` — Slack and Teams
+
+Off by default. [What it does and how to connect it](chat.md). Configuration floor; restart required.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `public_url` | `String` | `""` | Address neo is opened at, put in the messages; empty: no link |
+| `language` | `en` \| `fr` | `en` | Language of what neo writes itself (the agent follows the question) |
+| `max_per_minute` | `u32` | `20` | Messages accepted per login and per minute (1..600) |
+| `approval_timeout_s` | `u64` | `900` | Time a card or a question waits in a thread (30..86400) |
+| `slack.enabled` | `bool` | `false` | Connects to Slack |
+| `slack.app_token_env`, `slack.bot_token_env` | `String` | `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN` | Names of the variables (vault or `.env`) with the `xapp-…` and `xoxb-…` tokens |
+| `slack.agent` | `String` | `default` | Agent of the direct messages |
+| `slack.channels` | list | `[]` | Open channels: `{id, agent}`. Any other stays closed |
+| `teams.enabled` | `bool` | `false` | Opens `POST /api/chat/teams`; `false`: 404 |
+| `teams.app_id`, `teams.tenant_id` | `String` | `""` | Application (client) id of the bot, and its directory |
+| `teams.secret_env` | `String` | `TEAMS_APP_SECRET` | Name of the variable (vault or `.env`) with the client secret |
+| `teams.agent` | `String` | `default` | Agent of the personal chats |
+| `teams.channels` | list | `[]` | Open channels: `{id, agent}`. Any other stays closed |
+
+### `semantic` — Search by meaning
+
+Off by default. [What it does, with a fully local example](documents.md#search-by-meaning). Configuration floor; restart required.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Search by meaning in the documents. `false`: no index, no call |
+| `provider` | `String` | `""` | A name of `providers`, of the kind `openai-compatible`; `<base_url>/embeddings` is called |
+| `model` | `String` | `""` | The embedding model, as the provider names it. Another one makes the index again |
+| `send_to` | `String` | `""` | The machine that may receive **all the text** of the documents: the host of the provider's `base_url`, written again. Not needed for `localhost`. Nothing leaves while it is another one |
+| `query_prefix`, `document_prefix` | `String` | `""` | What some models want before a question and before a passage (`"query: "` and `"passage: "` for e5) |
+| `max_tokens_per_day` | `u64` | `5000000` | The index stops at this total, all calls counted, and goes on the next day (UTC). `0`: no limit |
+| `usd_per_million` | `f64` | `0` | Price of the model in dollars per million tokens, for the spending and the budgets |
+| `timeout_ms` | `u64` | `3000` | How long a search waits for the model (200..20000); past it, the words answer |
+
 ### `skills` — Skills
 
 | Key | Type | Default | Description |

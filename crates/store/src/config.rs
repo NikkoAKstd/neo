@@ -3928,6 +3928,12 @@ pub struct Config {
     /// Mode Code : sessions liées à un dépôt GitHub. Au plancher de l'outil `config`.
     pub code: crate::code_config::CodeSettings,
     pub cron: CronSettings,
+    /// API compatible OpenAI (`/v1`), fermée par défaut. Au plancher de l'outil `config`.
+    pub api: crate::api_config::ApiSettings,
+    /// Slack et Microsoft Teams, fermés par défaut. Au plancher de l'outil `config`.
+    pub chat: crate::chat_config::ChatSettings,
+    /// Recherche par le sens dans les documents, éteinte par défaut. Au plancher de l'outil `config`.
+    pub semantic: crate::semantic_config::SemanticSettings,
     pub kanban: KanbanDispatchSettings,
     pub skills: SkillsSettings,
     /// Plugins : activation et installation, au plancher de l'outil `config`.
@@ -4099,6 +4105,9 @@ impl Config {
         self.budget.validate()?;
         self.rooms.validate()?;
         self.cron.validate()?;
+        self.api.validate()?;
+        self.chat.validate()?;
+        self.semantic.validate()?;
         self.kanban.validate()?;
         self.skills.validate()?;
         self.plugins.validate()?;

@@ -40,9 +40,17 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 
-  # Le site et les captures d'écran : rien de tout cela n'est installé chez les utilisateurs.
+  # Le site, les captures d'écran et les clients d'essai : rien de tout cela n'est installé chez les utilisateurs.
   - package-ecosystem: npm
-    directories: [/site, /scripts/screenshots]
+    directories: [/site, /scripts/screenshots, /scripts/openai-clients]
+    schedule: { interval: weekly, day: monday, time: "05:30", timezone: Europe/Paris }
+    cooldown: { default-days: 7 }
+    commit-message: { prefix: chore, include: scope }
+    groups:
+      tooling: { update-types: [minor, patch] }
+
+  - package-ecosystem: pip
+    directory: /scripts/openai-clients
     schedule: { interval: weekly, day: monday, time: "05:30", timezone: Europe/Paris }
     cooldown: { default-days: 7 }
     commit-message: { prefix: chore, include: scope }

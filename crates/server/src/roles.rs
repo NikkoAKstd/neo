@@ -25,6 +25,7 @@ const ADMIN_ALL: &[&str] = &[
     "/api/provider",
     "/api/backup",
     "/api/doctor",
+    "/api/semantic",
     "/api/update",
     "/api/automations",
     "/api/engine",

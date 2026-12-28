@@ -14,7 +14,7 @@ Cette page complète les deux modes d'installation sur Kubernetes : [accès par 
 
 Le déploiement est un chart [Helm](https://helm.sh), `deploy/helm/neo`, publié avec chaque version stable sous `oci://ghcr.io/nikkoakstd/charts/neo`. Ses réglages sont listés dans [`values.yaml`](../../../deploy/helm/neo/values.yaml) ; une installation par espace de noms.
 
-> Ces options ont été essayées sur un cluster [K3s](https://k3s.io) à un nœud (Kubernetes 1.37), à une chose près : ce nœud n'avait pas de cgroup v2 utilisable, donc pas le confinement des commandes. Chaque section dit ce qui a été vérifié.
+> Ces options ont été essayées sur un cluster [K3s](https://k3s.io) à un nœud (Kubernetes 1.37), à une chose près : ce nœud n'avait pas de cgroup v2 utilisable, donc pas le confinement des commandes. Les commandes du conteneur `tools` sont essayées ailleurs, [à chaque version](../contributing/real-conditions.md). Chaque section dit ce qui a été vérifié.
 
 ## Comment ça s'assemble
 
@@ -135,14 +135,13 @@ Le conteneur `tools` demande donc :
 **Contrôler.** `kubectl -n neo logs deploy/neo -c tools` doit se limiter à des avertissements sur ce que
 le nœud n'offre pas : « cgroup v2 is not mounted » ou « shell_exec and execute_code are disabled » signifie que le
 confinement n'a pas pu être monté et que **les commandes sont refusées** (les outils de fichiers restent servis). Puis
-demandez à l'agent d'exécuter `id` : `uid=10002`, réseau absent.
+demandez à l'agent d'exécuter `id` : `uid=65534(nobody)`, réseau absent : la commande tourne dans son propre espace de noms utilisateur, où son vrai uid (10002) n'a pas de nom.
 
 **Limites actuelles.** Les espaces de travail sont dans un `emptyDir` : ils disparaissent avec le pod (le dépôt de l'agent
 sur `/data` reste). Le démon ne sert qu'un seul profil d'agent, sans les démons dédiés par profil du VPS. Les serveurs MCP
 **stdio** sont l'objet de la section suivante. **Essayé sur K3s** : le démarrage du conteneur et l'abandon
 de ses droits, les outils de fichiers depuis une conversation, `/data` hors d'atteinte, l'admission Pod Security et le refus
-des commandes sur un nœud sans cgroup v2. **Pas essayé** : l'exécution d'une commande (remontage du cgroup, création des
-espaces de noms) ; vérifiez-la sur votre cluster avec l'essai `id` ci-dessus avant de lui confier quoi que ce soit.
+des commandes sur un nœud sans cgroup v2. **Essayé [à chaque version](../contributing/real-conditions.md)** dans un cluster jetable (kind, sur Ubuntu) : une commande approuvée, dans son cgroup et sans réseau. Un cluster peut quand même la refuser : vérifiez le vôtre avec le test `id` ci-dessus. Jusqu'à la version 1.19.0, les commandes pouvaient rester refusées après un démarrage du pod (« Device or resource busy » dans les journaux de `tools`) : supprimez le pod, le suivant repart.
 
 ## Serveurs MCP stdio
 

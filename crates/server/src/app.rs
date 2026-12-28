@@ -181,6 +181,10 @@ pub struct AppState {
     /// Oracle (see `crate::oracle`); its loop ([`crate::oracle::Oracle::run`]) delivers the reports and runs the
     /// morning brief and the night pass (`main` drives it; test servers spawn it when they need it).
     pub oracle: Arc<crate::oracle::Oracle>,
+    /// The programs that call the API (see `crate::openai_api`).
+    pub api: Arc<crate::openai_api::ApiState>,
+    /// Slack and Teams (see `crate::chat`).
+    pub chat: Arc<crate::chat::ChatState>,
     /// The supervisor's loop, until whoever runs the server takes it with
     /// [`AppState::take_supervisor_loop`] and drives it.
     supervisor_loop: Arc<Mutex<Option<SupervisorLoop>>>,
@@ -200,6 +204,8 @@ pub struct AppState {
     pub curator: Option<Arc<crate::curator::Curator>>,
     /// Periodic memory review (proposals and their approval); its loop is [`crate::memory_curator::MemoryCurator::run`].
     pub memory_curator: Option<Arc<crate::memory_curator::MemoryCurator>>,
+    /// Search by meaning in the documents (`semantic`): `None` while it is off.
+    pub semantic: Option<Arc<crate::semantic::Semantic>>,
     /// The secret vault, the resolution of secrets by name and the masking of the values the server
     /// knows. Never gives a value to a response, an event or a log.
     pub secrets: Arc<crate::secrets::Secrets>,
@@ -451,6 +457,7 @@ impl AppState {
                 config.memory.review_interval,
             )));
         let db_path = config.data_dir.join(DB_FILE);
+        let chat = Arc::new(crate::chat::ChatState::new(&config));
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
         if let Some(m) = extensions.as_ref().and_then(|e| e.mcp()) {
@@ -494,6 +501,8 @@ impl AppState {
             updater: Arc::default(),
             kanban,
             oracle,
+            api: Arc::default(),
+            chat,
             supervisor_loop: Arc::new(Mutex::new(Some(supervisor_loop))),
             ws: WsConfig::default(),
             watchdog,
@@ -502,6 +511,7 @@ impl AppState {
             db_path,
             curator,
             memory_curator,
+            semantic: None,
             secrets,
             governance,
         }
@@ -695,6 +705,10 @@ impl AppState {
         let roots_view: Arc<dyn RootsView> = roots.clone();
         let live = crate::config_tool::LiveReload::new(&config);
         let link = Arc::new(crate::agent_tools::AgentLink::default());
+        let semantic = tools.clone().and_then(|client| {
+            let (home, redact) = (home.to_path_buf(), secrets.redact_fn());
+            crate::semantic::Semantic::new(config.clone(), home, store.clone(), client, redact)
+        });
         let mut registry = ToolRegistry::new();
         let mut subagents = None;
         let computers = Arc::new(crate::computer::Computers::new(
@@ -741,6 +755,9 @@ impl AppState {
                     );
                     Arc::new(e) as _
                 });
+            let meaning = semantic
+                .clone()
+                .map(|s| s as Arc<dyn neo_tools::proxy::ByMeaning>);
             for p in
                 proxy_tools_with_roots(client.clone(), t.shell.timeout_s, Some(roots_view.clone()))
             {
@@ -749,6 +766,7 @@ impl AppState {
                     .with_proc(proc_policy.clone())
                     .with_files(file_policy.clone())
                     .with_site(site_policy.clone())
+                    .with_meaning(meaning.clone())
                     .with_compact_output(t.shell.compact_output)
                     .with_cli_hint(
                         !t.credentials.is_empty() || any_profile_declares_credentials(&config),
@@ -1186,7 +1204,7 @@ impl AppState {
         }
         let (journal, agent) = Journal::attach(&store, &config, agent);
         let agent = Arc::new(agent);
-        AppState::assemble(
+        let mut state = AppState::assemble(
             store,
             config,
             agent,
@@ -1203,7 +1221,9 @@ impl AppState {
             secrets,
             models,
             journal,
-        )
+        );
+        state.semantic = semantic;
+        state
     }
 }
 
@@ -1799,6 +1819,10 @@ pub(crate) fn unlogged_router(state: AppState) -> Router {
         .merge(crate::rest::scim::routes())
         // Webhooks entrants : l'appelant prouve qu'il connaît le secret de l'adresse (voir `hook_auth`).
         .merge(crate::rest::hooks::public_routes())
+        // API compatible OpenAI : la clé de l'appelant, qui n'ouvre que ces adresses (voir `openai_api`).
+        .merge(crate::openai_api::routes())
+        // Microsoft appelle cette adresse : son jeton signé, vérifié à chaque appel (voir `chat::teams`).
+        .merge(crate::chat::teams::routes())
         // Liens de lecture d'une conversation : le secret du lien, pas une identité (voir `rest::shares`).
         .merge(crate::rest::shares::public_routes())
         // Les questions de l'agent à quelqu'un sans compte : de même (voir `interview`).

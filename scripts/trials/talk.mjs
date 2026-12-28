@@ -1,0 +1,60 @@
+// Parle à un neo installé, comme la page web : jeton, WebSocket, réponse, carte d'approbation (Node 22).
+//
+// Usage : node talk.mjs say TITRE        une conversation, avec sa réponse
+//         node talk.mjs tool TITRE       une commande approuvée, lancée par le démon isolé : son utilisateur est contrôlé
+//         node talk.mjs kept TITRE...    ces conversations sont là, avec leurs messages
+//         node talk.mjs page             la page web est servie
+// NEO_ORIGIN (http://127.0.0.1:9119), NEO_LOGIN, NEO_IDENTITY_HEADER (l'en-tête que pose Tailscale ou le SSO) ;
+// NEO_TOOLS_UID : l'utilisateur attendu des outils (neo-tools).
+import { connect } from "../screenshots/client.mjs";
+import { REPLY } from "./fake-model.mjs";
+
+const origin = process.env.NEO_ORIGIN ?? "http://127.0.0.1:9119";
+const [action, ...titles] = process.argv.slice(2);
+const check = (ok, why) => {
+  if (!ok) throw new Error(why);
+};
+
+async function main() {
+  if (action === "page") {
+    const res = await fetch(`${origin}/`);
+    const html = await res.text();
+    check(res.ok && /<html/i.test(html), `page web : HTTP ${res.status}`);
+    return `page web servie (${html.length} octets)`;
+  }
+  const neo = await connect(origin, process.env.NEO_LOGIN ?? "trial@example.com", { approve: action === "tool", header: process.env.NEO_IDENTITY_HEADER });
+  try {
+    const spoken = async (id) => JSON.stringify((await neo.rest(`/api/sessions/${id}/messages`)).messages);
+    if (action === "say") {
+      const { stored } = await neo.conversation(["hello"], { title: titles[0] });
+      check((await spoken(stored)).includes(REPLY), "la réponse du modèle n'est pas dans la conversation");
+      return `conversation « ${titles[0]} » : réponse reçue et gardée`;
+    }
+    if (action === "tool") {
+      // 6 fois 7 : la réponse n'est nulle part dans la question.
+      const { stored } = await neo.conversation(["run: echo neo-$((6*7))-$(id -u)"], { title: titles[0] });
+      const said = await spoken(stored);
+      const uid = /neo-42-(\d+)/.exec(said)?.[1];
+      check(uid, `la commande n'a pas rendu ce qui était attendu : ${said.slice(-600)}`);
+      check(!process.env.NEO_TOOLS_UID || uid === process.env.NEO_TOOLS_UID, `la commande tourne sous l'uid ${uid}, pas ${process.env.NEO_TOOLS_UID}`);
+      return `commande approuvée, lancée sous l'uid ${uid}`;
+    }
+    if (action === "kept") {
+      const { sessions } = await neo.rest("/api/sessions?limit=100");
+      for (const title of titles) {
+        const s = sessions.find((s) => s.title === title);
+        check(s, `conversation « ${title} » absente (${sessions.map((s) => s.title).join(", ") || "aucune"})`);
+        check((await spoken(s.id)).length > 20, `conversation « ${title} » vide`);
+      }
+      return `${titles.length} conversation(s) retrouvée(s)`;
+    }
+    throw new Error(`action inconnue : ${action}`);
+  } finally {
+    neo.close();
+  }
+}
+
+main().then(
+  (m) => (console.log(m), process.exit(0)),
+  (e) => (console.error(`talk.mjs ${action} : ${e.message}`), process.exit(1)),
+);

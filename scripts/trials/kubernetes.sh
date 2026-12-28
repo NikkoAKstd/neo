@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Essai du chart Helm et de l'image d'une version publiée sur le cluster jetable de `kubectl` (kind) : installation de la
+# version stable précédente, outils isolés compris, mise à jour, désinstallation. Variante `ingress`, jusqu'au serveur : la
+# page de connexion d'un vrai fournisseur (SSO) et la variante Tailscale demandent un compte, elles ne sont pas essayées ici.
+#
+# Usage : NEO_THROWAWAY=1 WHERE=Kubernetes scripts/trials/kubernetes.sh vX.Y.Z[-rc.N] vPRÉCÉDENTE
+set -euo pipefail
+# shellcheck source=scripts/trials/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+[ -n "$PREVIOUS" ] || die "la version stable précédente est requise"
+case $(kubectl config current-context) in kind-*) ;; *) die "contexte kubectl inattendu : un cluster kind seulement" ;; esac
+CHARTS=oci://ghcr.io/nikkoakstd/charts/neo
+export NEO_ORIGIN=http://127.0.0.1:19119 NEO_IDENTITY_HEADER=X-Forwarded-Email NEO_TOOLS_UID=65534 # une commande sans réseau tourne dans un espace de noms où son uid (10002) n'a pas de nom
+k() { kubectl -n neo "$@"; }
+
+prepare() {
+    kubectl create namespace neo
+    kubectl label namespace neo pod-security.kubernetes.io/enforce=privileged # les outils en ont besoin
+    k create secret generic neo-llm --from-literal=OPEN_ROUTER_KEY=trial
+    k create secret generic neo-sso --from-literal=OAUTH2_PROXY_CLIENT_SECRET=trial \
+        --from-literal=OAUTH2_PROXY_COOKIE_SECRET="$(head -c 32 /dev/urandom | base64 | tr '+/' '-_')"
+    k create configmap model --from-file="$HERE/fake-model.mjs"
+    k apply -f - <<YAML
+apiVersion: v1
+kind: Pod
+metadata: { name: model, labels: { app: model } }
+spec:
+  containers:
+    - name: model
+      image: node:22-alpine
+      command: [node, /model/fake-model.mjs, "$MODEL_PORT", 0.0.0.0]
+      volumeMounts: [{ name: model, mountPath: /model }]
+  volumes: [{ name: model, configMap: { name: model } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: model }
+spec: { selector: { app: model }, ports: [{ port: $MODEL_PORT }] }
+YAML
+    cat >"$WORK/values.yaml" <<YAML
+variant: ingress
+allowedLogins: ["*@example.com"]
+llm: { baseUrl: "http://model:$MODEL_PORT/v1", model: trial, apiKeyEnv: OPEN_ROUTER_KEY }
+secrets: { llm: { existingSecret: neo-llm }, sso: { existingSecret: neo-sso } }
+ingress: { host: neo.example.com }
+sso:
+  env:
+    OAUTH2_PROXY_PROVIDER: github # n'interroge aucun fournisseur au démarrage
+    OAUTH2_PROXY_OIDC_ISSUER_URL: ""
+    OAUTH2_PROXY_CLIENT_ID: trial
+    OAUTH2_PROXY_EMAIL_DOMAINS: example.com
+tools: { enabled: true }
+YAML
+    k wait --for=condition=Ready pod/model --timeout=180s
+}
+ready() { k rollout status deploy/neo --timeout=300s || { k get pods; k describe pods -l app.kubernetes.io/name=neo | tail -40; k logs deploy/neo --all-containers --tail=30; return 1; }; }
+# Jusqu'à la 1.19.0, la sonde de Kubernetes peut tomber dans le cgroup du démon pendant qu'il le prépare : les commandes
+# restent alors refusées jusqu'au redémarrage du conteneur. Contourné et DIT pour ces versions, un échec ensuite.
+commands_on() { # VERSION
+    local why n
+    for n in 1 2 3 4 5 6; do
+        why=$(k logs deploy/neo -c tools | grep 'are disabled' || true)
+        [ -n "$why" ] || return 0
+        echo "$why"
+        [ "$(printf '%s\n1.19.0\n' "${1%%-*}" | sort -V | tail -1)" = 1.19.0 ] || return 1
+        row skipped "Commands refused after the start of $1 (try $n)" "known, fixed in the next version: pod restarted. $why"
+        k delete pod -l app.kubernetes.io/name=neo --wait
+        ready
+    done
+    return 1
+}
+in_pod() { is_version "$1" kubectl -n neo exec deploy/neo -c neo -- neo-server; }
+install_previous() { helm install neo "$CHARTS" --version "${PREVIOUS#v}" -n neo -f "$WORK/values.yaml"; ready; commands_on "${PREVIOUS#v}"; in_pod "${PREVIOUS#v}"; }
+# Une préversion n'a pas de chart publié : celui de ses sources, avec l'image publiée.
+upgrade() {
+    case $TAG in
+        *-rc.*) helm upgrade neo "$ROOT/deploy/helm/neo" -n neo -f "$WORK/values.yaml" --set "image.tag=$VERSION" ;;
+        *) helm upgrade neo "$CHARTS" --version "$VERSION" -n neo -f "$WORK/values.yaml" ;;
+    esac
+    ready
+    commands_on "$VERSION"
+    in_pod "$VERSION"
+}
+through_forward() { # commande… : le serveur n'écoute qu'en loopback du pod
+    local pid rc=0
+    kubectl -n neo port-forward deploy/neo 19119:9119 >"$WORK/forward.log" 2>&1 &
+    pid=$!
+    wait_server "$NEO_ORIGIN" && wait_tools "$NEO_ORIGIN" && "$@" || rc=$?
+    kill "$pid" 2>/dev/null || true
+    return "$rc"
+}
+first_talk() { talk page && talk say before-update && talk tool tool-before-update; }
+then_talk() { talk kept before-update tool-before-update && talk tool after-update; }
+proxy_asks() { # sans connexion, oauth2-proxy montre sa page et ne laisse pas passer
+    local code
+    code=$(k run ask --rm -i --quiet --restart=Never --image=curlimages/curl:8.11.1 -- -s -o /dev/null -w '%{http_code}' -H 'Host: neo.example.com' http://neo/api/sessions | tail -1)
+    case $code in 302 | 401 | 403) echo "refusé sans connexion : HTTP $code" ;; *) echo "HTTP $code"; return 1 ;; esac
+}
+uninstall() {
+    helm uninstall neo -n neo --wait
+    k get pvc neo-data
+    echo "désinstallé, les données restent"
+}
+
+try "Cluster, secrets and model" prepare
+try "Install the chart $PREVIOUS, isolated tools on" install_previous
+try "Conversation, and approved command in the tools container" through_forward first_talk
+try "Upgrade to $TAG" upgrade
+try "Conversations kept, tools work" through_forward then_talk
+try "Nothing without signing in" proxy_asks
+try "Uninstall: the data stays" uninstall
+row skipped "Tailscale variant, and a real identity provider" "needs an account"
+printf '\nTout est passé : %s\n' "$TRIAL_REPORT"

@@ -267,6 +267,10 @@ pub async fn start_in_with(
     let addr = listener.local_addr().unwrap();
     let app = router(state.clone());
     tokio::spawn(state.take_supervisor_loop().expect("loop").run());
+    // Until it runs every turn is refused, and a busy machine lets the first request of a test come before it.
+    while !state.supervisor.is_running() {
+        tokio::task::yield_now().await;
+    }
     tokio::spawn(state.sessions.clone().watch_access(state.shutdown.clone()));
     // Recovery, retention and (with `cron.enabled`) the scheduler.
     tokio::spawn(state.cron.clone().run());

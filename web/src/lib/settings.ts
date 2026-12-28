@@ -438,6 +438,32 @@ export type ApprovalRule = { id: string; profile: string; place: string; command
 export const getApprovalRules = () => apiJson<{ rules: ApprovalRule[] }>("/api/approvals/rules");
 export const removeApprovalRule = (id: string) => apiJson(`/api/approvals/rules/${encodeURIComponent(id)}`, { method: "DELETE" });
 
+/** Une clé de l'API compatible OpenAI (`/v1`). Les dates sont en secondes. */
+export type ApiKey = { id: string; name: string; agents: string[]; wait_cards: boolean; memory: boolean; created_at: number; expires_at: number | null; last_used_at: number | null };
+export type NewApiKey = { name: string; agents: string[]; expires_in_days?: number; wait_cards: boolean; memory: boolean };
+export const apiKeys = () => apiJson<{ enabled: boolean; keys: ApiKey[] }>("/api/api-keys");
+/** `key` n'est que dans cette réponse. */
+export const createApiKey = (body: NewApiKey) => apiJson<{ key: string; row: ApiKey }>("/api/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const deleteApiKey = (id: string) => apiJson(`/api/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+/** L'index de la recherche par le sens. `host` : la machine qui reçoit le texte des documents. */
+export type SemanticStatus = {
+  enabled: boolean; model: string; host: string | null; local: boolean | null; paused: boolean; working: boolean;
+  documents: number; passages: number; bytes: number; waiting: number; budget_reached: boolean;
+  tokens_today: number; max_tokens_per_day: number; problem: string | null;
+};
+export const semanticStatus = () => apiJson<SemanticStatus>("/api/semantic");
+export const pauseSemantic = (paused: boolean) => apiJson<SemanticStatus>("/api/semantic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paused }) });
+
+/** Un compte Slack ou Teams. `created_at` : lié ; `expires_at` : attend d'être confirmé. En secondes. */
+export type ChatAccount = { id: string; platform: string; name: string; account: string; created_at?: number; expires_at?: number };
+export type ChatAccounts = { platforms: { name: string; open: boolean; connected: boolean }[]; accounts: ChatAccount[]; waiting: ChatAccount[] };
+export const chatAccounts = () => apiJson<ChatAccounts>("/api/chat/accounts");
+/** Un code à envoyer depuis le compte à lier. */
+export const chatCode = () => apiJson<{ code: string; expires_in: number }>("/api/chat/accounts", { method: "POST" });
+export const confirmChatAccount = (id: string) => apiJson(`/api/chat/accounts/${encodeURIComponent(id)}`, { method: "POST" });
+export const removeChatAccount = (id: string) => apiJson(`/api/chat/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+
 export const getRole = () => apiJson<{ role: "admin" | "operator" | "reader" }>("/api/role");
 
 export type EngineLimits = { memory_mb: number; nice: number; timeout_secs: number };

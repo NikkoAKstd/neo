@@ -767,6 +767,28 @@ pub fn declared_secrets(config: &Config) -> BTreeMap<String, DeclaredSecret> {
             false,
         );
     }
+    let chat = &config.chat;
+    for (on, var, what) in [
+        (
+            chat.slack.enabled,
+            &chat.slack.app_token_env,
+            "app-level token of Slack (xapp-…)",
+        ),
+        (
+            chat.slack.enabled,
+            &chat.slack.bot_token_env,
+            "bot token of Slack (xoxb-…)",
+        ),
+        (
+            chat.teams.enabled,
+            &chat.teams.secret_env,
+            "client secret of the Teams bot",
+        ),
+    ] {
+        if on {
+            add(var, "tool", what.into(), None, true);
+        }
+    }
     for t in &config.webhooks.targets {
         let var = t.secret_env.trim();
         if valid_secret_name(var) {

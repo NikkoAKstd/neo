@@ -429,6 +429,11 @@ impl Store {
                  JOIN sessions s ON s.id = t.parent WHERE s.owner = ?1 COLLATE NOCASE)",
                 params![login],
             )?;
+            // The next pass of the index drops the vectors no other folder leads to.
+            tx.execute(
+                "DELETE FROM semantic_folders WHERE session IN (SELECT id FROM sessions WHERE owner = ?1 COLLATE NOCASE)",
+                params![login],
+            )?;
             let n = tx.execute("DELETE FROM sessions WHERE owner = ?1 COLLATE NOCASE", params![login])?;
             tx.execute(
                 "DELETE FROM artifact_versions WHERE artifact_id IN (SELECT id FROM artifacts WHERE LOWER(owner) = LOWER(?1))",
@@ -438,6 +443,9 @@ impl Store {
             tx.execute("DELETE FROM artifact_folders WHERE LOWER(owner) = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM user_ledger WHERE login = ?1", params![login])?;
             tx.execute("DELETE FROM approval_rules WHERE owner = LOWER(?1)", params![login])?;
+            tx.execute("DELETE FROM api_keys WHERE owner = LOWER(?1)", params![login])?;
+            tx.execute("DELETE FROM chat_links WHERE login = LOWER(?1)", params![login])?;
+            tx.execute("DELETE FROM chat_codes WHERE login = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM scim_group_members WHERE login = ?1", params![login])?;
             tx.execute("DELETE FROM users WHERE login = ?1", params![login])?;
             tx.commit()?;

@@ -10,12 +10,14 @@ pub mod access_log;
 mod agent_import;
 mod ai_edit;
 mod analytics;
+mod api_keys;
 mod approval_rules;
 mod artifact_live;
 mod artifacts;
 pub(crate) mod audio;
 mod automations;
 mod backup;
+mod chat;
 mod commands;
 mod cron;
 mod doctor;
@@ -37,6 +39,7 @@ mod provider_balance;
 mod providers;
 mod push;
 pub(crate) mod scim;
+mod semantic;
 mod server_config;
 mod session_import;
 mod studio;
@@ -336,6 +339,17 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/sessions/{id}/approval", post(push::answer_approval))
         .route("/api/approvals/rules", get(approval_rules::list))
+        .route("/api/chat/accounts", get(chat::list).post(chat::code))
+        .route(
+            "/api/chat/accounts/{id}",
+            axum::routing::post(chat::confirm).delete(chat::remove),
+        )
+        .route("/api/semantic", get(semantic::status).post(semantic::pause))
+        .route("/api/api-keys", get(api_keys::list).post(api_keys::create))
+        .route(
+            "/api/api-keys/{id}",
+            axum::routing::delete(api_keys::remove),
+        )
         .route(
             "/api/approvals/rules/{id}",
             axum::routing::delete(approval_rules::remove),

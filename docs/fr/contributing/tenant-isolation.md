@@ -23,6 +23,9 @@ En [mode entreprise](../enterprise.md), ce qu'une personne possède est hors de 
 | Images envoyées dans le chat | qui connaît leur nom (128 bits aléatoires) ; listées nulle part | `uploads.rs` |
 | Artefacts | le propriétaire de la conversation qui les a produits | `rest/artifacts.rs` ; l'outil de l'agent reste dans les siens |
 | `USER.md`, règles d'approbation, voix | le login qui demande | `rest/memory.rs`, `rest/approval_rules.rs`, `voices.rs` |
+| Clés de l'[API](../api.md) | le login qui les a créées ; une clé n'ouvre que `/v1`, pour les agents qu'elle nomme | `rest/api_keys.rs`, `openai_api.rs` |
+| Comptes [Slack et Teams](../chat.md), et les codes qui les lient | le login qui les a liés ; un fil appartient au login qui l'a ouvert | `rest/chat.rs`, `chat/mod.rs` |
+| Vecteurs de la [recherche par le sens](../documents.md#recherche-par-le-sens) | qui peut lire le document maintenant : une recherche liste d'abord son dossier, puis ne compare que ce qui est listé | `semantic.rs` (`closest`) |
 | Téléphones et navigateurs prévenus | le login qui les a abonnés | `push_audience` |
 | Journal de notifications | une entrée sur une conversation la suit ; les autres sont à l'équipe | `rest/feed.rs` |
 | Recherche par l'agent (`session_search`) | le propriétaire de sa conversation | `owner_scope` |

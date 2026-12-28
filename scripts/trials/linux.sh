@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Essai d'une version publiée sur un serveur Linux neuf (systemd), comme le ferait une personne. Deux parcours, chacun sur sa
+# machine :
+#   fresh   installation, isolation, sauvegarde, effacement complet, réinstallation, restauration ;
+#   update  installation de la version stable précédente, mise à jour, retour arrière.
+#
+# Usage : NEO_THROWAWAY=1 WHERE="Linux x86_64" SCENARIO=fresh|update scripts/trials/linux.sh vX.Y.Z[-rc.N] vPRÉCÉDENTE
+# Sans Tailscale : l'en-tête qu'il pose est simulé depuis la machine elle-même. Voir docs/contributing/real-conditions.md.
+set -euo pipefail
+# shellcheck source=scripts/trials/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+[ -n "$PREVIOUS" ] || die "la version stable précédente est requise"
+case ${SCENARIO:-} in fresh | update) ;; *) die "SCENARIO=fresh ou update" ;; esac
+[ ! -e /var/lib/neo ] || die "neo est déjà installé ici"
+ORIGIN=http://127.0.0.1:9119
+KEEP=/var/tmp/neo-trial # les sauvegardes, hors du dossier de données
+RELEASES=https://github.com/${GITHUB_REPOSITORY:-NikkoAKstd/neo}/releases/download
+
+# Une version publiée ne se corrige plus : ses défauts connus sont contournés ici, et DITS dans le tableau.
+known_defects() { # TAG
+    if [ "$(printf '%s\nv1.19.0\n' "${1%%-*}" | sort -V | tail -1)" = v1.19.0 ] && [ ! -d /etc/sysusers.d ]; then
+        sudo install -d -m 0755 /etc/sysusers.d
+        row skipped "Installer of $1 on a system without /etc/sysusers.d" "known to fail, fixed in the next version: folder created by hand"
+    fi
+}
+install_version() { # TAG : la commande de la documentation, avec le get.sh de cette version
+    # Le jeton passe par sudo, qui l'efface sinon : sans lui, l'adresse partagée des machines de GitHub est vite limitée.
+    echo "demandes anonymes encore permises à cette adresse : $(curl -sS https://api.github.com/rate_limit | node -pe 'JSON.parse(fs.readFileSync(0)).resources.core.remaining' || true)"
+    curl -fsSL "$RELEASES/$1/get.sh" | sudo --preserve-env=GH_TOKEN env NEO_LLM_KEY=trial bash -s -- --tag "$1" -- --yes --tailscale-login trial@example.com
+}
+use_fake_model() {
+    # Le premier démarrage a fait de `llm:` le provider « openrouter ».
+    sudo neo config set providers.openrouter.base_url "http://127.0.0.1:$MODEL_PORT/v1"
+    sudo systemctl restart neo
+    wait_server "$ORIGIN"
+}
+talk_tool() { NEO_TOOLS_UID=$(id -u neo-tools) talk tool "$1"; }
+versions() { is_version "$1" neo; is_version "$1" neo-server; }
+update_to() { neo update --tag "$1" -- --yes; wait_server "$ORIGIN"; versions "${1#v}"; }
+first_talk() { use_fake_model; talk page; talk say first; }
+all_back() { talk kept first with-tools; talk_tool "again-$RANDOM"; }
+backup() { sudo neo backup --with-secrets -o "$KEEP/$1.tar.gz"; sudo neo restore "$KEEP/$1.tar.gz" --check; }
+restore() { # ARCHIVE, comme docs/recovery.md
+    sudo systemctl stop neo
+    sudo env NEO_HOME=/var/lib/neo /usr/local/bin/neo-cli restore "$KEEP/$1.tar.gz" --force
+    sudo chown -R neo: /var/lib/neo
+    sudo chmod 0700 /var/lib/neo
+    sudo systemctl start neo
+    wait_server "$ORIGIN"
+}
+installer_check() {
+    curl -fsSL "$RELEASES/$TAG/get.sh" | bash -s -- --tag "$TAG" --download-only --dir "$WORK/kit"
+    (cd "$WORK/kit" && sudo ./install.sh check)
+}
+roll_back() { # docs/migration.md : la copie faite avant la conversion, puis l'ancienne version
+    local copy
+    sudo systemctl stop neo
+    copy=$(sudo sh -c 'ls -t /var/lib/neo/backups/upgrades/*.db 2>/dev/null | head -1')
+    if [ -n "$copy" ]; then
+        sudo mkdir -p /var/lib/neo/set-aside
+        sudo sh -c 'mv /var/lib/neo/neo.db* /var/lib/neo/set-aside/'
+        sudo install -o neo -g neo -m 600 "$copy" /var/lib/neo/neo.db
+    fi
+    neo update --tag "$PREVIOUS" -- --yes
+    wait_server "$ORIGIN"
+    versions "${PREVIOUS#v}"
+    [ -n "$copy" ] && echo "base d'avant la mise à jour remise" || echo "même format de base : rien à remettre"
+}
+purge() {
+    (cd "$WORK/kit" && sudo env NEO_CONFIRM_PURGE=oui ./install.sh uninstall --purge --yes)
+    case ${SCENARIO:-} in fresh | update) ;; *) die "SCENARIO=fresh ou update" ;; esac
+[ ! -e /var/lib/neo ] || { echo "/var/lib/neo est encore là"; return 1; }
+    ! command -v neo || { echo "la commande neo est encore là"; return 1; }
+    echo "plus rien de neo sur la machine"
+}
+
+# Les critères passés et sautés sont comptés : un critère sauté n'est jamais donné pour réussi.
+isolation() {
+    local log=$WORK/isolation.log rc=0 n skipped
+    printf '\n::group::Isolation\n'
+    # shellcheck disable=SC2024 # le journal est à nous, pas à root
+    sudo "$ROOT/scripts/verify-isolation.sh" >"$log" 2>&1 </dev/null || rc=$?
+    cat "$log"
+    printf '::endgroup::\n'
+    n=$(sed -n 's/^OK  *critère \([0-9]*\) .*/\1/p' "$log" | sort -un | wc -l)
+    skipped=$(sed -n 's/^SAUT  *critère \([0-9]*\) .*/\1/p' "$log" | sort -un | paste -sd, -)
+    if [ "$rc" != 0 ]; then
+        row failed "Isolation of the tools (33 criteria)" "$(grep -E '^ÉCHEC' "$log" | tail -1)"
+        printf '\n::group::Isolation, un critère à la fois\n'
+        # reset-failed : chaque passage relance neo, systemd finirait par refuser.
+        for c in $(seq 33); do
+            sudo systemctl reset-failed neo neo-tools neo-mcp 2>/dev/null || true
+            sudo systemctl start neo && wait_server "$ORIGIN" || true
+            # shellcheck disable=SC2024
+            sudo timeout 240 "$ROOT/scripts/verify-isolation.sh" "$c" >"$WORK/one.log" 2>&1 </dev/null || true
+            grep -E '^(OK|SAUT|ÉCHEC) .*critère [0-9]' "$WORK/one.log" || { echo "?      critère $c :"; tail -4 "$WORK/one.log"; }
+        done
+        printf '::endgroup::\n'
+        echo "::error::$WHERE : isolation"
+        exit 1
+    fi
+    row ok "Isolation of the tools (33 criteria)" "$n criteria with a check that passed"
+    [ -z "$skipped" ] || row skipped "Isolation: criteria skipped, in whole or in part" "$skipped"
+    wait_server "$ORIGIN"
+}
+
+model_start
+sudo rm -rf "$KEEP"
+sudo install -d -m 0777 "$KEEP"
+if [ "$SCENARIO" = fresh ]; then
+    known_defects "$TAG"
+    try "Install $TAG with the documented command" install_version "$TAG"
+    try "Programs of the right version" versions "$VERSION"
+    try "Web page and conversation" first_talk
+    try "Approved command, run as another user" talk_tool with-tools
+    try "install.sh check" installer_check
+    try "neo doctor" sudo neo doctor
+    isolation
+    try "Backup, then restore --check" backup new
+    try "Uninstall and erase everything" purge
+    try "Install again" install_version "$TAG"
+    try "Restore the backup on the clean machine" restore new
+    try "Conversations and tools are back" all_back
+else
+    known_defects "$PREVIOUS"
+    try "Install $PREVIOUS" install_version "$PREVIOUS"
+    try "Web page and conversation" first_talk
+    try "Approved command, run as another user" talk_tool with-tools
+    try "Update to $TAG with neo update" update_to "$TAG"
+    try "Conversations kept, tools work" all_back
+    try "Roll back to $PREVIOUS" roll_back
+    try "Conversations of before the update are there, tools work" all_back
+fi
+printf '\nTout est passé : %s\n' "$TRIAL_REPORT"

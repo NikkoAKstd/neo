@@ -38,7 +38,7 @@ Vos conversations restent chez vous. Seuls les messages envoyés au modèle part
 |---|---|
 | **Fichiers, commandes et web** | L'agent lit, écrit, lance des commandes et du Python, cherche sur le web et se sert d'un [navigateur isolé](docs/fr/config.md#webbrowser--un-navigateur-pour-lagent). Tout tourne à l'écart de vos clés. [Outils isolés](docs/fr/administration/isolated-tools.md) |
 | **Un écran** | Pour les programmes qui n'ont que des fenêtres : l'agent regarde, clique et écrit sur un **bureau isolé** que vous suivez en direct, ou sur **votre ordinateur**, le temps que vous le prêtez. [Un écran pour l'agent](docs/fr/computer-use.md) |
-| **Vos documents** | Déposez des PDF, des documents Office ou des notes dans un projet : l'agent répond en citant la page, et un clic l'ouvre. [Documents](docs/fr/documents.md) |
+| **Vos documents** | Déposez des PDF, des documents Office ou des notes dans un projet : l'agent répond en citant la page, et un clic l'ouvre. Recherche par les mots, et par le sens si vous voulez. [Documents](docs/fr/documents.md) |
 | **Mode plan** | `/plan` : l'agent explore sans rien modifier, puis vous soumet un plan à approuver. [CLI](docs/fr/cli.md) |
 | **Mode Code** | Une session sur un dépôt GitHub ou GitLab : dépôt, branche, environnement, et c'est parti. Le serveur clone, pousse et ouvre la PR (ou la MR) sans donner le jeton à l'agent. Il peut ensuite **suivre la PR** : l'agent corrige les contrôles en échec et répond aux relectures. Une **étiquette sur une issue** suffit pour lancer une session, qui propose la PR. Il peut aussi **relire la PR d'un collègue**, ligne par ligne : vous validez avant l'envoi. [Mode Code](docs/fr/web.md#mode-code--travailler-sur-un-dépôt-github-ou-gitlab) |
 | **Sous-agents** | Il confie des tâches à d'autres agents, en parallèle. Le **mode Matrix** en lance des dizaines sur un gros travail et n'en rapporte que la synthèse. [Agents personnalisés](docs/fr/cli.md#agents-personnalisés) |
@@ -64,6 +64,8 @@ Vos conversations restent chez vous. Seuls les messages envoyés au modèle part
 | **Terminal** | Interactif, ou dans un script : `neo -q "…"` avec sortie JSON. `@fichier` joint un fichier, vos consignes répétées deviennent des commandes (`/deploy`), `neo commit` écrit le message, et `neo --server <adresse>` pilote le neo de votre serveur depuis votre poste. [CLI](docs/fr/cli.md) |
 | **Éditeur** | VS Code, Zed et JetBrains. [Éditeurs](docs/fr/editors.md) |
 | **Un autre agent** | Claude Code, Cursor ou Codex lisent vos conversations, votre mémoire et vos documents. Si vous le permettez, ils y ajoutent une tâche ou un souvenir, avec votre accord à chaque fois. [`neo mcp serve`](docs/fr/mcp-serve.md) |
+| **Vos autres programmes** | Une messagerie, un éditeur ou un script qui parle le format OpenAI appelle vos agents, avec sa propre clé. [API](docs/fr/api.md) |
+| **Slack et Teams** | Un message direct, ou une mention dans un canal que vous avez ouvert. Un fil est une conversation de neo, et vous y donnez votre accord. [Slack et Teams](docs/fr/chat.md) |
 
 ### Garder la main
 

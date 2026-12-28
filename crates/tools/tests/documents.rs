@@ -241,6 +241,33 @@ fn find(root: &WorkspaceRoot, session: &str, args: Value) -> (bool, String) {
     (o.ok, o.content)
 }
 
+/// The number the documentation gives is the one that is searched.
+#[test]
+fn a_thousand_documents_are_searched() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = WorkspaceRoot::open(&dir.path().join("ws"), 64 << 20).unwrap();
+    for i in 0..1000 {
+        put(&root, &format!("n{i:04}.md"), b"Le bail");
+    }
+    put(&root, "n0999.md", b"Un tracteur");
+    let ask = json!({"pattern": "tracteur"});
+    let (ok, mut out) = find(&root, "s1", ask.clone());
+    assert!(ok, "{out}");
+    // A slow machine still reads some of them after the first answer.
+    for _ in 0..20 {
+        if out.contains("1 passage found in 1000 documents") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        out = find(&root, "s1", ask.clone()).1;
+    }
+    assert!(out.contains("1 passage found in 1000 documents"), "{out}");
+    assert!(!out.contains("only the first"), "{out}");
+    put(&root, "n1000.md", b"Un tracteur");
+    let (_, out) = find(&root, "s1", ask);
+    assert!(out.contains("only the first 1000 documents"), "{out}");
+}
+
 #[test]
 fn documents_are_searched_together_and_the_page_is_cited() {
     let dir = tempfile::tempdir().unwrap();

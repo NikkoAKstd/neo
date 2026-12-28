@@ -38,7 +38,7 @@ pub mod proxy;
 pub mod sandbox;
 
 /// En-têtes fixes d'un provider en `HeaderMap` ; les noms ou valeurs invalides sont ignorés.
-pub(crate) fn extra_headers(list: &[(String, String)]) -> reqwest::header::HeaderMap {
+pub fn extra_headers(list: &[(String, String)]) -> reqwest::header::HeaderMap {
     let mut map = reqwest::header::HeaderMap::new();
     for (k, v) in list {
         if let (Ok(k), Ok(v)) = (

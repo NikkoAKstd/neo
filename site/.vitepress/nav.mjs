@@ -30,6 +30,8 @@ const GROUPS = [
     ["skills", "Skills, MCP and memory", "Skills, MCP et mémoire"],
     ["mcp-serve", "Access for another agent", "Accès pour un autre agent"],
     ["webhooks", "Inbound webhooks", "Webhooks entrants"],
+    ["api", "API for other programs", "API pour d'autres programmes"],
+    ["chat", "Slack and Teams", "Slack et Teams"],
   ]],
   ["Configure and run", "Configurer et administrer", [
     ["config", "Configuration", "Configuration"],
@@ -53,6 +55,7 @@ const GROUPS = [
     ["contributing/", "Where to start", "Par où commencer"],
     ["contributing/architecture", "Architecture", "Architecture"],
     ["contributing/ci-cd", "Checks and releases", "Vérifications et releases"],
+    ["contributing/real-conditions", "Trials in real conditions", "Essais en conditions réelles"],
     ["contributing/supply-chain", "Verifying a release", "Vérifier une version"],
     ["contributing/tenant-isolation", "Isolation between accounts", "Isolation entre comptes"],
     ["contributing/security-tests", "Security tests", "Tests de sécurité"],

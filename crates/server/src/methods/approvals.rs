@@ -349,6 +349,42 @@ pub(crate) fn withdraw_all(session: &SessionRef, inflight: &Inflight, reason: &s
     }
 }
 
+/// How a card ended, for who watches it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardEnd {
+    Approved,
+    Denied,
+    /// A question got its answers.
+    Told,
+    TimedOut,
+    /// The turn stopped, or nobody could be shown the card.
+    Withdrawn,
+}
+
+/// Who shows the cards of a session somewhere else than on its connections (a thread of Slack or Teams). Called in
+/// order for a given card, and must not wait: `params` are those of the card.
+pub trait CardWatch: Send + Sync {
+    fn opened(&self, card: &str, method: &str, params: &Value);
+    fn closed(&self, card: &str, end: CardEnd);
+}
+
+type Watchers = Arc<Mutex<HashMap<String, Arc<dyn CardWatch>>>>;
+
+/// The session is watched while this lives.
+pub struct WatchGuard {
+    watchers: Watchers,
+    session: String,
+}
+
+impl Drop for WatchGuard {
+    fn drop(&mut self) {
+        self.watchers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.session);
+    }
+}
+
 /// Withdraws its card when the waiting future ends without an answer
 /// (dropped by the agent, timed out).
 struct CardGuard {
@@ -357,6 +393,8 @@ struct CardGuard {
     srq_id: String,
     method: &'static str,
     armed: bool,
+    watch: Option<Arc<dyn CardWatch>>,
+    end: CardEnd,
 }
 
 impl CardGuard {
@@ -375,6 +413,9 @@ impl Drop for CardGuard {
     fn drop(&mut self) {
         if self.armed {
             self.withdraw("interrupted");
+        }
+        if let Some(w) = &self.watch {
+            w.closed(&self.srq_id, self.end);
         }
     }
 }
@@ -418,6 +459,8 @@ pub struct ServerInteraction {
     /// Sessions (id stocké) d'un run sans humain (cron, worker Kanban) : le yolo et le mode `off`
     /// n'y changent rien, `approvals.cron_mode` décide. Compteur : un guard par run.
     unattended: Arc<Mutex<HashMap<String, usize>>>,
+    /// Who else shows the cards of a session (stored id).
+    watchers: Watchers,
     /// Interface sans connexion (le terminal de `neo`) : quand elle est posée, les cartes
     /// ne passent plus par le registre des sessions, elle répond à leur place (après la
     /// politique et la liste « toujours », qui gardent la main).
@@ -455,6 +498,7 @@ impl ServerInteraction {
             always: Mutex::new(VecDeque::new()),
             policies: Arc::default(),
             unattended: Arc::default(),
+            watchers: Arc::default(),
             front: Mutex::new(None),
             webhooks: std::sync::OnceLock::new(),
             store: std::sync::OnceLock::new(),
@@ -549,6 +593,26 @@ impl ServerInteraction {
         }
     }
 
+    /// Shows the cards of the session (stored id) to `watch` too, as long as the guard lives.
+    pub fn watch(&self, stored: &str, watch: Arc<dyn CardWatch>) -> WatchGuard {
+        self.watchers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(stored.to_owned(), watch);
+        WatchGuard {
+            watchers: self.watchers.clone(),
+            session: stored.to_owned(),
+        }
+    }
+
+    fn watcher(&self, stored: &str) -> Option<Arc<dyn CardWatch>> {
+        self.watchers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(stored)
+            .cloned()
+    }
+
     pub fn is_unattended(&self, stored: &str) -> bool {
         self.unattended
             .lock()
@@ -614,6 +678,14 @@ impl ServerInteraction {
         self.always_shape(session, spec)
     }
 
+    /// Whether an approval given for good stands in for this card in this session: never for a call that read
+    /// text from outside.
+    pub fn standing(&self, session: &str, spec: &ApprovalSpec) -> bool {
+        spec.tainted_by.is_empty()
+            && self.is_always(&spec.pattern_key)
+            && self.always_applies_in(session, spec)
+    }
+
     /// Whether this exact `pattern_key` is approved for good.
     pub fn is_always(&self, key: &str) -> bool {
         self.always().iter().any(|k| k == key)
@@ -677,7 +749,7 @@ impl ServerInteraction {
             request_id,
             method,
             bytes: params.to_string().len(),
-            params,
+            params: params.clone(),
             reply: tx,
             answers: qids.into_iter().map(|q| (q, None)).collect(),
             opened: tokio::time::Instant::now(),
@@ -688,7 +760,12 @@ impl ServerInteraction {
             srq_id: srq_id.clone(),
             method,
             armed: true,
+            watch: self.watcher(stored),
+            end: CardEnd::Withdrawn,
         };
+        if let Some(w) = &guard.watch {
+            w.opened(&srq_id, method, &params);
+        }
         if background {
             // No collector outside a turn: published here, in call order.
             publish(&session, &inflight, Publish(card));
@@ -712,10 +789,17 @@ impl ServerInteraction {
             r = rx => {
                 guard.armed = false;
                 let reply = r.unwrap_or(Reply::Withdrawn);
+                guard.end = match &reply {
+                    Reply::Approval(ApprovalDecision::Deny, _) => CardEnd::Denied,
+                    Reply::Approval(..) => CardEnd::Approved,
+                    Reply::Clarify(_) => CardEnd::Told,
+                    Reply::Withdrawn | Reply::Undeliverable => CardEnd::Withdrawn,
+                };
                 Asked::Answered(reply, session, srq_id)
             }
             _ = tokio::time::sleep(timeout) => {
                 guard.withdraw("timeout");
+                guard.end = CardEnd::TimedOut;
                 Asked::TimedOut
             }
         }
@@ -765,10 +849,7 @@ impl ServerInteraction {
         if let Some(d) = self.gate(session, spec) {
             return d;
         }
-        if spec.tainted_by.is_empty()
-            && self.is_always(&spec.pattern_key)
-            && self.always_applies_in(session, spec)
-        {
+        if self.standing(session, spec) {
             return ApprovalDecision::Once;
         }
         if let Some(front) = self.front() {
@@ -1073,7 +1154,7 @@ impl TurnInteraction for ParkingInteraction {
         if let Some(d) = self.inner.gate(session, spec) {
             return d;
         }
-        if self.inner.is_always(&spec.pattern_key) && self.inner.always_applies(spec) {
+        if self.inner.standing(session, spec) {
             return ApprovalDecision::Once;
         }
         drop(self.permit.lock().unwrap_or_else(|p| p.into_inner()).take());
@@ -1284,6 +1365,25 @@ pub(super) async fn clarify_lock(
         Lock::Done(card, answers) => {
             card.answer(Reply::Clarify(answers));
             Ok(json!({"status": "ok", "remaining": []}))
+        }
+    }
+}
+
+/// Answers the first question still open of the card `srq_id`, in the running turn of the session `stored`. The caller
+/// checked that the person may open it. The number of questions left; `None`: the card does not wait any more.
+pub(crate) fn answer_question(
+    layer: &SessionLayer,
+    stored: &str,
+    srq_id: &str,
+    answer: String,
+) -> Option<usize> {
+    let (_, turn) = layer.registry.running_by_stored(stored)?;
+    match turn.inflight.cards.clarify_answer(srq_id, None, answer) {
+        Lock::Unknown => None,
+        Lock::Remaining(r) => Some(r.len()),
+        Lock::Done(card, answers) => {
+            card.answer(Reply::Clarify(answers));
+            Some(0)
         }
     }
 }

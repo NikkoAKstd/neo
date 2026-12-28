@@ -90,10 +90,20 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xterm curl tesseract-ocr tesseract-ocr-fra poppler-utils
+          # Lu depuis le disque pour la première fois, le navigateur met 8 à 14 s à démarrer ici, et neo en attend 20.
+          browser=$(command -v chromium chromium-browser google-chrome-stable google-chrome | head -1) # l'ordre de launch.rs
+          time timeout 120 "$browser" --headless=new --disable-gpu --dump-dom about:blank
           cargo test --workspace --no-fail-fast --test x11 --test browser --test computer --test desktop --test documents \
             --test sandbox --test netns_isolation --test neo_tools_module --test execute_code --test execute_code_state \
             --test process_tool
           cargo test -p neo-cli --test e2e a_benchmark
+      # `/v1` avec les clients officiels d'OpenAI, installés aux versions et empreintes figées (scripts/openai-clients).
+      - name: Clients OpenAI officiels contre l'API de neo
+        run: |
+          npm ci --ignore-scripts --prefix scripts/openai-clients
+          python3 -m venv "$RUNNER_TEMP/openai"
+          "$RUNNER_TEMP/openai/bin/pip" install -q --require-hashes -r scripts/openai-clients/requirements.txt
+          PATH="$RUNNER_TEMP/openai/bin:$PATH" cargo test -p neo-server --test openai_clients -- --ignored
 
   # Les frontières de sécurité, une menace par test (docs/contributing/security-tests.md) : à part, pour qu'un échec se
   # voie pour ce qu'il est. Ceux qui demandent des espaces de noms : job `test` et security.yml.
@@ -237,7 +247,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-      - run: node --test scripts/supply-chain.test.mjs
+      - run: node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs
       - run: node scripts/check-npm.mjs
 
   audit:

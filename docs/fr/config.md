@@ -637,6 +637,52 @@ Un sous-agent **interrompu** (redémarrage du serveur compris), **en échec** ou
 | `hooks.max_per_minute` | `u32` | `30` | Appels acceptés par adresse et par minute (1..600) |
 | `hooks.public_url` | `String` | `""` | Adresse par laquelle les émetteurs joignent neo, pour l'affichage. Vide : celle de la page |
 
+### `api` — API pour d'autres programmes
+
+Fermée par défaut. [Ce qu'elle fait et comment s'en servir](api.md). Au plancher de la configuration ; redémarrage nécessaire.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Ouvre `/v1`. `false` : toute adresse répond 404, et aucune clé ne se crée |
+| `max_per_minute` | `u32` | `60` | Appels acceptés par clé et par minute (1..6000) |
+| `max_concurrent` | `u32` | `4` | Appels d'une clé en même temps (1..64) |
+| `approval_timeout_s` | `u64` | `300` | Attente d'une carte avant son refus, pour les clés qui attendent (10..3600) |
+
+### `chat` — Slack et Teams
+
+Fermé par défaut. [Ce que cela fait et comment le relier](chat.md). Au plancher de la configuration ; redémarrage nécessaire.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `public_url` | `String` | `""` | Adresse à laquelle on ouvre neo, mise dans les messages ; vide : aucun lien |
+| `language` | `en` \| `fr` | `en` | Langue de ce que neo écrit lui-même (l'agent suit la question) |
+| `max_per_minute` | `u32` | `20` | Messages acceptés par login et par minute (1..600) |
+| `approval_timeout_s` | `u64` | `900` | Attente d'une carte ou d'une question dans un fil (30..86400) |
+| `slack.enabled` | `bool` | `false` | Se connecte à Slack |
+| `slack.app_token_env`, `slack.bot_token_env` | `String` | `SLACK_APP_TOKEN`, `SLACK_BOT_TOKEN` | Noms des variables (coffre ou `.env`) des jetons `xapp-…` et `xoxb-…` |
+| `slack.agent` | `String` | `default` | Agent des messages directs |
+| `slack.channels` | liste | `[]` | Canaux ouverts : `{id, agent}`. Tout autre reste fermé |
+| `teams.enabled` | `bool` | `false` | Ouvre `POST /api/chat/teams` ; `false` : 404 |
+| `teams.app_id`, `teams.tenant_id` | `String` | `""` | Identifiant d'application (client) du bot, et de son annuaire |
+| `teams.secret_env` | `String` | `TEAMS_APP_SECRET` | Nom de la variable (coffre ou `.env`) du secret client |
+| `teams.agent` | `String` | `default` | Agent des discussions personnelles |
+| `teams.channels` | liste | `[]` | Canaux ouverts : `{id, agent}`. Tout autre reste fermé |
+
+### `semantic` — Recherche par le sens
+
+Éteinte par défaut. [Ce qu'elle fait, avec un exemple entièrement local](documents.md#recherche-par-le-sens). Plancher de configuration ; redémarrage requis.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Recherche par le sens dans les documents. `false` : ni index, ni appel |
+| `provider` | `String` | `""` | Un nom de `providers`, du genre `openai-compatible` ; `<base_url>/embeddings` est appelé |
+| `model` | `String` | `""` | Le modèle d'embeddings, tel que le nomme le fournisseur. Un autre refait l'index |
+| `send_to` | `String` | `""` | La machine qui peut recevoir **tout le texte** des documents : l'hôte du `base_url` du fournisseur, recopié. Inutile pour `localhost`. Rien ne part tant que c'en est une autre |
+| `query_prefix`, `document_prefix` | `String` | `""` | Ce que certains modèles veulent devant une question et devant un passage (`"query: "` et `"passage: "` pour e5) |
+| `max_tokens_per_day` | `u64` | `5000000` | L'index s'arrête à ce total, tous appels comptés, et reprend le lendemain (UTC). `0` : sans limite |
+| `usd_per_million` | `f64` | `0` | Prix du modèle en dollars par million de jetons, pour les dépenses et les budgets |
+| `timeout_ms` | `u64` | `3000` | Ce qu'une recherche attend le modèle (200..20000) ; au-delà, les mots répondent |
+
 ### `skills` — Skills
 
 | Clé | Type | Défaut | Description |

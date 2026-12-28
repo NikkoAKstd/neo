@@ -466,7 +466,11 @@ async fn a_cut_line_is_taken_up_and_the_answer_is_whole() {
     let srv = support::start_in_with(tempfile::tempdir().unwrap(), fake, |_| {}).await;
     let relay = Relay::start(srv.addr, Some(LOGIN)).await;
     let cut = async {
-        tokio::time::sleep(Duration::from_millis(900)).await;
+        // In the middle of the answer, which takes 2 s: not while signing in, however slow the machine.
+        while srv.fake.requests().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
         relay.cut.send_modify(|n| *n += 1);
     };
     let (got, ()) = tokio::join!(neo(&relay, &["-q", "talk"], None), cut);

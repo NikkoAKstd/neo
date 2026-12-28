@@ -290,20 +290,6 @@ async fn with_options(
     out
 }
 
-/// The permissions of a run a webhook started: those of the job's profile (`policy`, or the global
-/// ones), except that no setting approves in the place of a person what a caller from outside asked.
-fn hook_policy(
-    policy: Option<neo_core::profile_policy::EffectivePolicy>,
-    global: &neo_core::profile_policy::EffectivePolicy,
-) -> neo_core::profile_policy::EffectivePolicy {
-    let mut p = policy.unwrap_or_else(|| global.clone());
-    p.approvals.cron_mode = p
-        .approvals
-        .cron_mode
-        .stricter(neo_core::approval::CronMode::Card);
-    p
-}
-
 /// Runs `job` once (the caller holds the cron lane) with the webhook deliveries it was started by,
 /// if any.
 pub(super) async fn run_job(
@@ -342,7 +328,7 @@ pub(super) async fn run_job(
     let policy = if batch.is_empty() {
         policy
     } else {
-        Some(hook_policy(policy, &layer.interaction.policies().global()))
+        Some(layer.background_policy(policy))
     };
     // The job's own model, else `routing.cron`, else the profile's default (see `aux_model`).
     let model = layer
@@ -528,6 +514,7 @@ pub(super) async fn run_job(
         clock,
         done,
         max_duration: None,
+        tap: None,
     };
     let (state, error) = if let Some((ok, output)) = no_agent_output {
         // `no_agent`: the script alone. Its output is the reply; an empty one sends nothing.

@@ -7,6 +7,7 @@ import { UpdatePanel } from "./UpdatePanel";
 import { StudioPanel } from "./StudioPanel";
 import { DoctorPanel } from "./DoctorPanel";
 import { BackupPanel } from "./BackupPanel";
+import { SemanticPanel } from "./SemanticPanel";
 import { ImportPanel } from "./ImportPanel";
 import { EngineAuthPanel } from "./EngineAuthPanel";
 import { AutomationsPanel } from "./AutomationsPanel";
@@ -64,6 +65,7 @@ export function SystemTab() {
       <UpdatePanel />
       <StudioPanel />
       <DoctorPanel />
+      <SemanticPanel />
       <BackupPanel />
       <Advanced>
       <AutomationsPanel />

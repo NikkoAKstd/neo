@@ -203,3 +203,36 @@ fn feed_post_adds_a_line_and_refuses_a_non_http_link() {
     assert!(!ok);
     assert!(err.contains("http"), "{err}");
 }
+
+/// The vectors are made from the documents and are made again: the archive goes without them, and says so.
+#[tokio::test]
+async fn the_index_by_meaning_stays_out_of_a_backup() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().join("data");
+    std::fs::create_dir_all(&home).unwrap();
+    let count = |home: &std::path::Path| {
+        let store = neo_store::Store::open_sqlite(&home.join("neo.db")).unwrap();
+        async move { store.semantic_totals("m").await.unwrap().documents }
+    };
+    let store = neo_store::Store::open_sqlite(&home.join("neo.db")).unwrap();
+    let doc = neo_store::SemanticDoc {
+        identity: "a".into(),
+        dims: 2,
+        ids: vec![0; 8],
+        vectors: vec![1, 2],
+    };
+    store.semantic_put("m", "here", doc, 1).await.unwrap();
+    drop(store);
+    let archive = root.path().join("b.tar.gz");
+    let (ok, out, err) = neo(&home, &["backup", "-o", archive.to_str().unwrap()]);
+    assert!(ok, "{out}{err}");
+    assert!(
+        out.contains("index of the search by meaning, 1 documents"),
+        "{out}"
+    );
+    assert_eq!(count(&home).await, 1);
+    let fresh = root.path().join("fresh");
+    let (ok, out, err) = neo(&fresh, &["restore", archive.to_str().unwrap()]);
+    assert!(ok, "{out}{err}");
+    assert_eq!(count(&fresh).await, 0);
+}
