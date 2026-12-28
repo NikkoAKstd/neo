@@ -11,6 +11,11 @@
 //! prompt is a hidden `user` message holding the children's results
 //! (each capped), so the parent model reads them and answers.
 //!
+//! Not upstream: a finished child waits at most [`REPORT_AFTER`] for the
+//! others, then its result goes first, in a turn of its own; and a result
+//! the server could not deliver before it stopped is delivered by the next
+//! one ([`SubagentRegistry::resume_reports`]).
+//!
 //! Choices of this server (not upstream): `session.interrupt` of the parent
 //! also stops its children and then nothing is delivered.
 //! `subagent.*` methods and events: see `methods/subagent.rs`.
@@ -34,15 +39,15 @@ pub use registry::{
     SpawnError, SteerError, SubagentEvent, SubagentEventKind, SubagentId, SubagentInfo,
     SubagentRegistry, SubagentStatus, TailBuffer, TaskSpec, ToolTail, WorktreeInfo, Worktrees,
     CHILD_LLM_PERMITS, CHILD_SYSTEM_PROMPT, CHILD_TIMEOUT, MAX_CONTEXT_BYTES, MAX_GOAL_BYTES,
-    MAX_SUMMARY_BYTES, OUTPUT_TAIL, RECENT_FINISHED, TAIL_LINES,
+    MAX_SUMMARY_BYTES, OUTPUT_TAIL, RECENT_FINISHED, REPORT_AFTER, TAIL_LINES,
 };
 
 use crate::methods::SessionLayer;
 
 /// Recorded `note` of a dispatch, adapted (no transcript files here).
-const DISPATCH_NOTE: &str = "The subagents are running in parallel in the background as one \
-completion unit; their results re-enter the conversation as a new message when they have all \
-finished. Results are delivered only after you END YOUR TURN: do anything that does not depend \
+const DISPATCH_NOTE: &str = "The subagents are running in parallel in the background; \
+their results re-enter the conversation as a new message when they have all finished, or earlier for \
+those a slower one would hold back. Results are delivered only after you END YOUR TURN: do anything that does not depend \
 on them, then stop with a one-line status.";
 
 /// `delegate_task {tasks:[{goal, context?}]}` (1 to `delegation.max_children`
@@ -468,6 +473,19 @@ pub fn render_report(report: &DelegationReport) -> String {
         report.delegation_id,
         report.results.len()
     );
+    if report.before > 0 {
+        s.push_str(&format!(
+            "The results of {} other task(s) of this delegation came in an earlier message.\n",
+            report.before
+        ));
+    }
+    if report.running > 0 {
+        s.push_str(&format!(
+            "{} other task(s) of this delegation still run; their results come in a later message. Say \
+             briefly what these ones bring, do not redo nor wait for the others, and end your turn.\n",
+            report.running
+        ));
+    }
     for (i, r) in report.results.iter().enumerate() {
         s.push_str(&format!(
             "\n--- Task {} ({}), status: {} ---\nGoal: {}\nResult:\n{}\n",
@@ -542,7 +560,7 @@ impl DelegationSink for ParentDelivery {
 
     fn workflow_finished(&self, parent: String, text: String, delivery: DeliveryTicket) {
         if let Some(layer) = self.layer.upgrade() {
-            deliver(layer, parent, None, text, delivery);
+            deliver(layer, parent, Owed::Nothing, text, delivery);
         }
     }
 
@@ -554,7 +572,7 @@ impl DelegationSink for ParentDelivery {
         delivery: DeliveryTicket,
     ) {
         if let Some(layer) = self.layer.upgrade() {
-            deliver(layer, parent, Some(run), text, delivery);
+            deliver(layer, parent, Owed::Run(run), text, delivery);
         }
     }
 
@@ -566,7 +584,14 @@ impl DelegationSink for ParentDelivery {
         // (recorded order: `subagent_delegate.jsonl:46-51`).
         crate::methods::publish_delegation_status(&layer, &report);
         let text = render_report(&report);
-        deliver(layer, report.parent, None, text, report.delivery);
+        let tasks = report.results.into_iter().map(|r| r.id.0).collect();
+        deliver(
+            layer,
+            report.parent,
+            Owed::Tasks(tasks),
+            text,
+            report.delivery,
+        );
     }
 }
 
@@ -582,12 +607,20 @@ pub enum LocalEvent {
     Report { parent: String, text: String },
 }
 
-/// Starts the parent turn that reads `text`, once the session is idle. `run`: the fan-out run it reports,
-/// which a restarted server would report again until then.
+/// What a restarted server would report again until the conversation has it.
+enum Owed {
+    Nothing,
+    /// A fan-out run.
+    Run(String),
+    /// The tasks of a delegation.
+    Tasks(Vec<String>),
+}
+
+/// Starts the parent turn that reads `text`, once the session is idle.
 fn deliver(
     layer: Arc<SessionLayer>,
     parent: String,
-    run: Option<String>,
+    owed: Owed,
     text: String,
     ticket: DeliveryTicket,
 ) {
@@ -612,8 +645,18 @@ fn deliver(
             cancel,
         )
         .await;
-        if let (true, Some(run), Some(runs)) = (settled, run, layer.fan_out()) {
-            runs.forget(&run).await;
+        match owed {
+            Owed::Run(run) if settled => {
+                if let Some(runs) = layer.fan_out() {
+                    runs.forget(&run).await;
+                }
+            }
+            Owed::Tasks(tasks) if settled => {
+                if let Some(sub) = &layer.subagents {
+                    sub.reported(tasks).await;
+                }
+            }
+            _ => {}
         }
         if let Some(sub) = &layer.subagents {
             sub.delivery_done(&parent, &ticket);
