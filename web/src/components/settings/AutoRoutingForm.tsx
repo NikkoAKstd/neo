@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { tr } from "@/lib/i18n";
 import { modelOptions, type ProviderOpt } from "@/lib/settings";
+import { routingChoices } from "@/lib/modelChoices";
 import { OutputModelPicker } from "./OutputModelPicker";
 import { Advanced } from "./Advanced";
 import { Info } from "../Info";
@@ -96,17 +97,15 @@ export function AutoRoutingForm({ value, pending, onSave, onReset }: { value: Pa
     for (const k of GRID_KEYS) if (!v[k].trim()) v[k] = BUILTIN_GRID[k];
     return v;
   });
-  const [models, setModels] = useState<string[]>([]);
   const [bad, setBad] = useState("");
   const [missing, setMissing] = useState<string[]>([]);
   const [providers, setProviders] = useState<ProviderOpt[]>([]);
-  useEffect(() => {
+  const load = () =>
     modelOptions()
-      .then((o) => {
-        setModels([...new Set(o.providers.flatMap((p) => p.models))].sort());
-        setProviders(o.providers);
-      })
+      .then((o) => setProviders(o.providers))
       .catch(() => undefined);
+  useEffect(() => {
+    void load();
   }, []);
   const set = <K extends keyof AutoRouting>(k: K, v: AutoRouting[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = () => {
@@ -120,7 +119,8 @@ export function AutoRoutingForm({ value, pending, onSave, onReset }: { value: Pa
     onSave(out);
   };
   const model = (k: "router" | "simple" | "intermediate" | "complex", label: string, hint?: string, extra?: ReactNode) => {
-    const known = models.includes(f[k]);
+    const choices = routingChoices(providers, k === "router" ? "router" : "tier");
+    const known = choices.some((c) => c.value === f[k]);
     const invalid = missing.includes(k) && !f[k].trim();
     return (
       <div className="cfg-auto-f">
@@ -128,7 +128,7 @@ export function AutoRoutingForm({ value, pending, onSave, onReset }: { value: Pa
           <select id={`auto-${k}`} className="input" value={f[k]} aria-invalid={invalid || undefined} onChange={(e) => { set(k, e.target.value); setMissing((m) => m.filter((x) => x !== k)); }}>
             <option value="">{tr("Choisir un modèle…")}</option>
             {f[k] && !known && <option value={f[k]}>{f[k]}</option>}
-            {models.map((m) => <option key={m} value={m}>{m}</option>)}
+            {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         {invalid && <span className="field-error" role="alert">{tr("À renseigner")}</span>}
         {extra}
@@ -145,7 +145,7 @@ export function AutoRoutingForm({ value, pending, onSave, onReset }: { value: Pa
       onChosen={(alias) => {
         set("router", alias);
         setMissing((m) => m.filter((x) => x !== "router"));
-        setModels((m) => [...new Set([...m, alias])].sort());
+        void load();
       }}
     />
   );
