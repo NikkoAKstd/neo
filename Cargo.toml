@@ -16,10 +16,10 @@ members = [
 # `true` seulement dans le commit que porte le tag d'une release (scripts/bump-version.sh). Ailleurs, le numéro ci-dessous est
 # ancien et les binaires affichent une version de développement (crates/server/build.rs).
 [workspace.metadata.neo]
-release = false
+release = true
 
 [workspace.package]
-version = "1.13.0"
+version = "1.21.0-rc.1"
 edition = "2021"
 license = "MIT"
 
