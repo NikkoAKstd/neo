@@ -6,7 +6,7 @@ Code : `crates/server/src/semantic.rs` (index, classement), `store/src/semantic.
 
 | Menace | Parade | Test |
 |---|---|---|
-| Texte envoyé à une machine que personne n'a choisie | tout hôte autre que `localhost` ou une adresse de boucle locale doit être recopié dans `semantic.send_to` ; aucune redirection suivie | `nothing_leaves_for_a_machine_that_was_not_named` |
+| Texte envoyé à une machine que personne n'a choisie | tout hôte autre que `localhost` ou une adresse de boucle locale doit être recopié dans `semantic.send_to` ; aucune redirection suivie ; un modèle local est appelé sans le proxy de l'environnement | `nothing_leaves_for_a_machine_that_was_not_named`, `a_local_model_is_not_called_through_the_proxy` |
 | L'agent allume l'option, ou change de fournisseur | `semantic` et les adresses des fournisseurs sont au plancher de l'outil `config` | `config_edit` |
 | Secret envoyé avec un document ou une question | valeurs connues et formes de secrets masquées avant l'envoi | `known_secrets_do_not_leave` |
 | Document d'un autre trouvé par le sens | le démon liste ce que la session peut lire à cet instant ; seuls ces vecteurs sont lus et classés | `a_search_sees_only_what_its_session_may_read` |

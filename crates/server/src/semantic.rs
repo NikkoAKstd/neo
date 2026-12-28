@@ -199,6 +199,14 @@ impl Semantic {
     ) -> Option<Arc<Self>> {
         let settings = config.semantic.clone();
         settings.enabled.then(|| {
+            // The key never follows a redirection.
+            let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+            // What is said to stay on this machine does not go through the proxy of the environment.
+            let http = match target(&config, &settings) {
+                Ok(t) if t.local => http.no_proxy(),
+                _ => http,
+            };
+            let http = http.build().unwrap_or_default();
             Arc::new(Self {
                 signature: settings.signature(),
                 settings,
@@ -207,11 +215,7 @@ impl Semantic {
                 store,
                 documents,
                 redact,
-                // The key never follows a redirection.
-                http: reqwest::Client::builder()
-                    .redirect(reqwest::redirect::Policy::none())
-                    .build()
-                    .unwrap_or_default(),
+                http,
                 state: Mutex::default(),
                 wake: Notify::new(),
             })

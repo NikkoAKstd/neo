@@ -651,3 +651,17 @@ async fn off_by_default_and_for_administrators() {
         ));
     }
 }
+
+/// A model of this machine is called directly: the proxy of the environment would take the text out.
+#[test]
+fn a_local_model_is_not_called_through_the_proxy() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_question_finds_what_it_means_once_indexed"])
+        .env("http_proxy", "http://127.0.0.1:1")
+        .env_remove("no_proxy")
+        .env_remove("NO_PROXY")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && said.contains("1 passed"), "{said}");
+}
