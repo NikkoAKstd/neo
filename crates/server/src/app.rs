@@ -764,6 +764,7 @@ impl AppState {
                 let p = p
                     .with_net(t.network.clone())
                     .with_proc(proc_policy.clone())
+                    .with_caps(t.limits)
                     .with_files(file_policy.clone())
                     .with_site(site_policy.clone())
                     .with_meaning(meaning.clone())
@@ -802,6 +803,7 @@ impl AppState {
             let code_tool = ExecuteCodeTool::new(client.clone())
                 .with_roots(roots_view.clone())
                 .with_net(t.network.clone())
+                .with_caps(t.limits)
                 .with_state(t.code_state)
                 .with_mcp_code(t.mcp_code_mode);
             registry.register(Box::new(match &env_scope {
@@ -840,9 +842,15 @@ impl AppState {
                         policies: interaction.policies(),
                     }),
                 );
-                registry.register(Box::new(cli.with_audit(cli_audit(Logger::stderr()))));
+                registry.register(Box::new(
+                    cli.with_caps(t.limits)
+                        .with_audit(cli_audit(Logger::stderr())),
+                ));
             } else if let Some(cli) = CliTool::new(client.clone(), specs, secrets) {
-                registry.register(Box::new(cli.with_audit(cli_audit(Logger::stderr()))));
+                registry.register(Box::new(
+                    cli.with_caps(t.limits)
+                        .with_audit(cli_audit(Logger::stderr())),
+                ));
             }
             // Run by the server itself; offered only when some provider of `web.search` can serve
             // (a key, or the URL of a SearXNG instance): the first, then its fallbacks in order.

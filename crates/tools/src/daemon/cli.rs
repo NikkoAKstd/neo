@@ -131,6 +131,8 @@ pub struct CliArgs {
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     pub timeout_s: Option<u64>,
+    /// What the server allows (`tools.limits`); absent: the daemon's own choice.
+    pub caps: Option<neo_core::call_limits::CallLimits>,
 }
 
 /// The checks the daemon repeats whatever the server did (the server is trusted, a bug is not).
@@ -215,6 +217,7 @@ pub async fn exec(shell: &ShellRunner, call: ExecCall, ctx: CallCtx) -> Result<O
                 args: &args.args,
                 env: &env,
             },
+            args.caps.as_ref(),
             limits,
             ctx.cancel,
             quiet,

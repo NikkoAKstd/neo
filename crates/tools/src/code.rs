@@ -88,6 +88,7 @@ pub struct ExecuteCodeTool {
     client: Arc<ToolClient>,
     roots: Option<Arc<dyn crate::proxy::RootsView>>,
     net: neo_core::netpolicy::NetSettings,
+    caps: neo_core::call_limits::CallLimits,
     /// Keep state between calls of a session (`tools.code_state`).
     state: bool,
     /// Code Mode for MCP (`tools.mcp_code_mode`): the script may call MCP tools.
@@ -102,6 +103,7 @@ impl ExecuteCodeTool {
             client,
             roots: None,
             net: Default::default(),
+            caps: Default::default(),
             state: false,
             mcp: false,
             env_scope: None,
@@ -126,6 +128,12 @@ impl ExecuteCodeTool {
     /// `neo_tools.mcp_call(name, **args)`; the server still applies its policy to each call.
     pub fn with_mcp_code(mut self, on: bool) -> ExecuteCodeTool {
         self.mcp = on;
+        self
+    }
+
+    /// With what one script may use (`tools.limits`).
+    pub fn with_caps(mut self, caps: neo_core::call_limits::CallLimits) -> ExecuteCodeTool {
+        self.caps = caps;
         self
     }
 
@@ -388,6 +396,7 @@ impl Tool for ExecuteCodeTool {
                 NAME,
                 {
                     let mut a = daemon_args(&code, cwd.as_deref(), &net);
+                    crate::proxy::caps_arg(&mut a, &self.caps);
                     crate::proxy::grants_arg(&mut a, grants);
                     // The server's decisions (set in `prepare_args`): state kept between calls and
                     // whether to forget it first, and the environment of the profile's project.

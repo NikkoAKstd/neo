@@ -17,6 +17,7 @@ import { downloadFile } from "@/lib/files";
 import { FileLinks, Markdown } from "./Markdown";
 import { Sidebar } from "./Sidebar";
 import { ToolGroup, ToolView } from "./ToolView";
+import { SubagentBar, SubagentsPanel } from "./Subagents";
 import { useReasoning, withoutReasoning, type Reasoning } from "@/lib/reasoning";
 import { groupItems } from "@/lib/toolgroups";
 import { fmtDuration } from "@/lib/duration";
@@ -444,6 +445,8 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
   const [files, setFiles] = useState(false);
   const [review, setReview] = useState(false);
   const [screen, setScreen] = useState(false);
+  // Le volet des sous-agents : fermé (`undefined`), leur liste (`null`), ou celui que l'on suit.
+  const [follow, setFollow] = useState<string | null | undefined>(undefined);
   // Les programmes du bureau isolé (aucun : il est éteint), et l'envie d'y montrer une tâche.
   const [apps, setApps] = useState<ScreenApp[]>([]);
   const [showTask, setShowTask] = useState(false);
@@ -551,6 +554,17 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
     setArtifact(lastArtifact.split(":")[0]!);
     setArtifactRev((r) => r + 1);
   }, [lastArtifact, st.running]);
+  // Un autre volet de droite demandé ensuite prend la place de celui des sous-agents ; changer de conversation le ferme.
+  const followed = files || review ? undefined : follow;
+  const openFollow = (id: string | null) => {
+    setFiles(false);
+    setReview(false);
+    setFollow(id);
+  };
+  useEffect(() => {
+    if (files || review) setFollow(undefined);
+  }, [files, review]);
+  useEffect(() => setFollow(undefined), [artifact, artifactRev, screen, st.storedId]);
   // L'agent se sert d'un écran : le volet s'ouvre de lui-même, une fois par conversation, là où il ne cache pas le fil
   // (ses cartes d'accord sont dedans).
   const usesScreen = useMemo(() => st.items.some((it) => it.kind === "tool" && it.name === "computer" && !onTheirComputer(it.args)), [st.items]);
@@ -1180,6 +1194,18 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                 <span className="yolo-label">{tr("Sans confirmation")}</span>
               </button>
             )}
+            {!!st.subagents?.length && (
+              <button
+                type="button"
+                className={`icon-btn${followed !== undefined ? " on" : ""}`}
+                aria-label={tr("Sous-agents")}
+                aria-pressed={followed !== undefined}
+                title={tr("Sous-agents")}
+                onClick={() => (followed !== undefined ? setFollow(undefined) : openFollow(null))}
+              >
+                <Icon name="layers" />
+              </button>
+            )}
             {usesScreen && (
               <button
                 type="button"
@@ -1439,6 +1465,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                 onClose={() => conv.closeFan()}
               />
             )}
+            <SubagentBar tasks={st.subagents ?? []} onOpen={openFollow} />
             <QueueBar
               items={queue}
               paused={paused}
@@ -1743,8 +1770,9 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
       {dialogs}
         {sharing && st.storedId && <ShareDialog session={st.storedId} onClose={() => setSharing(false)} />}
       {files && st.storedId && <WorkspacePanel storedId={st.storedId} name={wsLabel} onClose={() => setFiles(false)} />}
-      {screen && !files && !review && st.liveId && <ScreenPanel liveId={st.liveId} running={st.running} apps={apps} show={showTask} send={(text) => ((stick.current = true), conv.send(text))} onClose={() => setScreen(false)} />}
-      {artifact && !files && !review && !screen && <ArtifactPanel id={artifact} refreshKey={artifactRev} onClose={() => setArtifact(null)} />}
+      {followed !== undefined && st.liveId && <SubagentsPanel tasks={st.subagents ?? []} open={followed} onOpen={setFollow} onClose={() => setFollow(undefined)} />}
+      {screen && !files && !review && followed === undefined && st.liveId && <ScreenPanel liveId={st.liveId} running={st.running} apps={apps} show={showTask} send={(text) => ((stick.current = true), conv.send(text))} onClose={() => setScreen(false)} />}
+      {artifact && !files && !review && !screen && followed === undefined && <ArtifactPanel id={artifact} refreshKey={artifactRev} onClose={() => setArtifact(null)} />}
     </div>
     </FileLinks.Provider>
   );

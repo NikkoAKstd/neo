@@ -19,6 +19,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use neo_core::call_limits::CallLimits;
+
 /// Where the cgroup v2 hierarchy is mounted.
 pub const CGROUP_MOUNT: &str = "/sys/fs/cgroup";
 /// The child the daemon moves itself into.
@@ -45,8 +47,126 @@ pub struct CgroupLimits {
     pub cpu_percent: u64,
 }
 
+const MIB: u64 = 1024 * 1024;
+/// Most memory a call gets when nobody chose.
+const AUTO_MEMORY_MAX: u64 = 8 * 1024 * MIB;
+
+/// What the daemon and its calls have together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    /// Bytes: the smallest of the machine's memory and the limits of the daemon's cgroups.
+    pub memory: u64,
+    /// The smallest `pids.max` above the calls.
+    pub pids: Option<u64>,
+    pub cpus: u64,
+}
+
+impl Room {
+    /// Read from `base` (the cgroup holding the calls) up to `mount`.
+    fn read(base: &Path, mount: &Path) -> Option<Room> {
+        let info = read(Path::new("/proc/meminfo")).ok()?;
+        let kib = info.lines().find_map(|l| {
+            let v = l.strip_prefix("MemTotal:")?;
+            v.trim().trim_end_matches("kB").trim().parse::<u64>().ok()
+        })?;
+        let (mut memory, mut pids) = (kib * 1024, None);
+        for dir in base.ancestors().take_while(|d| d.starts_with(mount)) {
+            // "max" and an absent file (the root cgroup) are no limit.
+            let limit = |f: &str| read(&dir.join(f)).ok()?.trim().parse::<u64>().ok();
+            for l in [limit("memory.max"), limit("memory.high")]
+                .into_iter()
+                .flatten()
+            {
+                memory = memory.min(l);
+            }
+            pids = [pids, limit("pids.max")].into_iter().flatten().min();
+        }
+        Some(Room {
+            memory,
+            pids,
+            cpus: std::thread::available_parallelism().map_or(1, |n| n.get() as u64),
+        })
+    }
+}
+
+impl CgroupLimits {
+    /// The limits of a call nobody chose limits for: half of the memory and of the processors, and
+    /// never less than the default. A small server keeps the default; a workstation can build.
+    pub fn auto(room: &Room) -> CgroupLimits {
+        let least = CgroupLimits::default();
+        let memory_max = (room.memory / 2).clamp(least.memory_max, AUTO_MEMORY_MAX);
+        // One per 8 MiB, and a quarter of what the service has (4 calls at once).
+        let pids = (memory_max / (8 * MIB)).min(room.pids.map_or(u64::MAX, |p| p / 4));
+        CgroupLimits {
+            memory_max,
+            pids_max: pids.max(least.pids_max),
+            cpu_percent: (room.cpus * 50).max(least.cpu_percent),
+        }
+    }
+
+    /// With what the server asks for (`tools.limits`, 0: unchanged), within `room`.
+    pub fn with(self, asked: &CallLimits, room: Option<&Room>) -> CgroupLimits {
+        let or = |v: u64, own: u64| if v == 0 { own } else { v };
+        CgroupLimits {
+            memory_max: or(asked.memory_mb.saturating_mul(MIB), self.memory_max)
+                .min(room.map_or(u64::MAX, |r| r.memory)),
+            pids_max: or(asked.processes, self.pids_max),
+            cpu_percent: or(asked.cpu_percent, self.cpu_percent),
+        }
+    }
+}
+
+/// The limits of the calls of one daemon: its own, and what bounds them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct CallCaps {
+    own: CgroupLimits,
+    room: Option<Room>,
+}
+
+impl CallCaps {
+    /// Chosen from what the daemon has; the default where that cannot be read.
+    pub fn of(cgroups: Option<&Delegation>) -> CallCaps {
+        let room = cgroups.and_then(|d| Room::read(&d.base, Path::new(CGROUP_MOUNT)));
+        CallCaps {
+            own: room.as_ref().map(CgroupLimits::auto).unwrap_or_default(),
+            room,
+        }
+    }
+
+    pub fn limits(&self, asked: Option<&CallLimits>) -> CgroupLimits {
+        self.own
+            .with(&asked.copied().unwrap_or_default(), self.room.as_ref())
+    }
+
+    /// What a call killed for its memory is told. The model repeats it to the person, who must learn
+    /// that the limit is a setting of neo.
+    pub fn over_memory(&self, limits: &CgroupLimits, what: &str) -> String {
+        let mut s = format!(
+            "[the memory limit ({} MiB) was exceeded: the {what} was killed. neo sets this limit; an \
+             administrator can raise it with `tools.limits.memory_mb` in config.yaml",
+            limits.memory_max / MIB
+        );
+        if let Some(r) = &self.room {
+            s.push_str(&format!(
+                ", up to the {} MiB of the tool service",
+                r.memory / MIB
+            ));
+        }
+        s + "]"
+    }
+
+    /// The same for processes that could not start.
+    pub fn over_processes(limits: &CgroupLimits) -> String {
+        format!(
+            "[the process limit ({}) was reached: some processes could not start. neo sets this \
+             limit; an administrator can raise it with `tools.limits.processes` in config.yaml]",
+            limits.pids_max
+        )
+    }
+}
+
 impl Default for CgroupLimits {
-    /// `MemoryMax` 256 MiB, `TasksMax` 64, `CPUQuota` 100 %.
+    /// `MemoryMax` 256 MiB, `TasksMax` 64, `CPUQuota` 100 %: the least a call gets.
     fn default() -> Self {
         CgroupLimits {
             memory_max: 256 * 1024 * 1024,
@@ -350,6 +470,67 @@ mod tests {
             Err(io::Error::from_raw_os_error(libc::EACCES))
         });
         assert!(r.is_err() && calls == 1);
+    }
+
+    #[test]
+    fn a_call_gets_a_share_of_what_the_daemon_has() {
+        let room = |mib: u64, pids, cpus| Room {
+            memory: mib * MIB,
+            pids,
+            cpus,
+        };
+        // The service of a small server (deploy/neo-tools.service): nothing changes.
+        let small = CgroupLimits::auto(&room(360, Some(320), 2));
+        assert_eq!((small.memory_max, small.cpu_percent), (256 * MIB, 100));
+        assert_eq!(small.pids_max, 64);
+        // A workstation, or a service that was given more: enough for a build.
+        let large = CgroupLimits::auto(&room(6144, None, 8));
+        assert_eq!((large.memory_max, large.pids_max), (3072 * MIB, 384));
+        assert_eq!(large.cpu_percent, 400);
+        let huge = CgroupLimits::auto(&room(512 * 1024, Some(1000), 64));
+        assert_eq!((huge.memory_max, huge.pids_max), (8192 * MIB, 250));
+
+        // What the server asks for replaces it, within what the daemon has.
+        let asked = CallLimits {
+            memory_mb: 2048,
+            ..CallLimits::default()
+        };
+        let got = large.with(&asked, Some(&room(6144, None, 8)));
+        assert_eq!(got.memory_max, 2048 * MIB);
+        assert_eq!((got.pids_max, got.cpu_percent), (384, 400));
+        let got = small.with(&asked, Some(&room(360, None, 2)));
+        assert_eq!(got.memory_max, 360 * MIB);
+    }
+
+    #[test]
+    fn the_room_is_the_tightest_limit_up_to_the_mount() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mount, service) = (tmp.path().join("cg"), tmp.path().join("cg/a/tools"));
+        fs::create_dir_all(&service).unwrap();
+        let set = |dir: &Path, f: &str, v: &str| fs::write(dir.join(f), v).unwrap();
+        set(tmp.path(), "memory.max", "1\n"); // above the mount: not read
+        set(&mount.join("a"), "memory.max", "50000000\n");
+        set(&mount.join("a"), "pids.max", "900\n");
+        set(&service, "memory.max", "max\n");
+        set(&service, "memory.high", "40000000\n");
+        let r = Room::read(&service, &mount).unwrap();
+        assert_eq!((r.memory, r.pids), (40_000_000, Some(900)));
+    }
+
+    #[test]
+    fn a_killed_call_says_whose_limit_it_is_and_how_to_raise_it() {
+        let caps = CallCaps {
+            own: CgroupLimits::default(),
+            room: Some(Room {
+                memory: 360 * MIB,
+                pids: None,
+                cpus: 1,
+            }),
+        };
+        let said = caps.over_memory(&caps.limits(None), "command");
+        for part in ["(256 MiB)", "neo sets", "tools.limits.memory_mb", "360 MiB"] {
+            assert!(said.contains(part), "{said}");
+        }
     }
 
     #[test]

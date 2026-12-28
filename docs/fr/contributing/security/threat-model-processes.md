@@ -26,8 +26,8 @@ cgroup d'APPEL qui le tuait en fin d'appel ; il peut s'accumuler, consommer, ou 
 fin de la session.
 
 Mitigations :
-- **même confinement que `shell_exec`** : un cgroup v2 par processus (mémoire 256 Mio sans swap,
-  64 tâches, 100 % d'un CPU), nouvelle session, `RLIMIT_NOFILE`/`CORE`, environnement
+- **même confinement que `shell_exec`** : un cgroup v2 par processus (sans swap ; mémoire, tâches et CPU de
+  `tools.limits`, sinon la moitié de ce que le démon a, 256 Mio, 64 tâches et un CPU au moins), nouvelle session, `RLIMIT_NOFILE`/`CORE`, environnement
   `PATH`/`HOME`/`LANG` (+ `TERM` en PTY), répertoire de départ résolu par `cwd_dir` (racines de l'hôte,
   liens refusés), réseau selon la politique réseau (`net`, plus strict de la demande du serveur et du
   plafond du démon : espace de noms réseau vide ou proxy filtrant). Sans cgroup délégué : refus,
@@ -152,7 +152,7 @@ notifications ne passent que dans le résultat d'outil de la session propriétai
 
 ## 4. Résiduel (acceptés et documentés)
 
-- Un processus d'arrière-plan peut consommer son budget (256 Mio, 100 % CPU, 64 tâches) pendant sa
+- Un processus d'arrière-plan peut consommer son budget (`tools.limits`, dans la limite du démon) pendant sa
   durée de vie, par session et au total bornés : deux sessions peuvent en faire tourner 16.
 - La notification n'est pas un réveil : elle est livrée au PROCHAIN appel `shell_exec` ou `process` de
   la session.

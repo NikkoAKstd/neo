@@ -25,9 +25,10 @@ use serde::Deserialize;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use neo_core::call_limits::CallLimits;
 use neo_core::netpolicy::NetSettings;
 
-use super::cgroup::{CgroupLimits, Delegation};
+use super::cgroup::{CallCaps, CgroupLimits, Delegation};
 use super::compact::Compactor;
 use super::net::{self, NetPlan};
 use super::server::{CallCtx, ExecCall};
@@ -76,6 +77,8 @@ struct ShellCall {
     /// Set by the server for a command of the model alone: its output may be shortened.
     #[serde(default)]
     compact: bool,
+    /// What the server allows this command (`tools.limits`); absent: the daemon's own choice.
+    caps: Option<CallLimits>,
 }
 
 /// What a confined call runs: a shell command line, or one program with its arguments and
@@ -121,7 +124,7 @@ pub struct ShellRunner {
     workspaces: PathBuf,
     cgroups: Option<Delegation>,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    limits: CgroupLimits,
+    caps: CallCaps,
     /// Test seam: the write to `cgroup.kill` fails, as if the cgroup file
     /// system refused it.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -145,11 +148,17 @@ impl ShellRunner {
             root,
             workspaces,
             cgroups,
-            limits: CgroupLimits::default(),
+            caps: CallCaps::default(),
             kill_fault: false,
             net_ceiling: NetSettings::default(),
             compactor: None,
         }
+    }
+
+    /// With the limits of the calls (default: the least a call gets).
+    pub fn with_caps(mut self, caps: CallCaps) -> ShellRunner {
+        self.caps = caps;
+        self
     }
 
     /// With the rtk that shortens the output of the calls marked `compact`.
@@ -226,6 +235,7 @@ impl ShellRunner {
             args,
             cwd,
             net,
+            None,
             limits,
             cancel,
             progress,
@@ -242,6 +252,7 @@ impl ShellRunner {
         args: ShellArgs,
         cwd: Option<&str>,
         net: Option<&NetSettings>,
+        caps: Option<&CallLimits>,
         limits: Limits,
         cancel: CancellationToken,
         progress: mpsc::Sender<String>,
@@ -289,6 +300,7 @@ impl ShellRunner {
             spawn,
             cwd,
             net::plan(&net::effective(&self.net_ceiling, net)),
+            self.caps.limits(caps),
             timeout_s,
             cap,
             cancel,
@@ -304,6 +316,7 @@ impl ShellRunner {
         &self,
         session: &str,
         spawn: Spawn<'_>,
+        caps: Option<&CallLimits>,
         limits: Limits,
         cancel: CancellationToken,
         progress: mpsc::Sender<String>,
@@ -321,6 +334,7 @@ impl ShellRunner {
             spawn,
             None,
             NetPlan::Open,
+            self.caps.limits(caps),
             timeout_s,
             cap,
             cancel,
@@ -339,6 +353,7 @@ impl ShellRunner {
         spawn: Spawn<'_>,
         cwd: Option<&str>,
         net: NetPlan,
+        limits: CgroupLimits,
         timeout_s: u64,
         cap: usize,
         cancel: CancellationToken,
@@ -354,6 +369,7 @@ impl ShellRunner {
                 spawn,
                 cwd,
                 net,
+                limits,
                 timeout_s,
                 cap,
                 cancel,
@@ -365,7 +381,7 @@ impl ShellRunner {
         #[cfg(not(target_os = "linux"))]
         {
             let _ = (
-                cgroups, session, spawn, cwd, net, timeout_s, cap, cancel, progress,
+                cgroups, session, spawn, cwd, net, limits, timeout_s, cap, cancel, progress,
             );
             Err("shell_exec only runs on Linux".to_string())
         }
@@ -404,6 +420,7 @@ impl ShellRunner {
                     args,
                     parsed.cwd.as_deref(),
                     parsed.net.as_ref(),
+                    parsed.caps.as_ref(),
                     call.limits,
                     ctx.cancel,
                     ctx.progress,
@@ -623,7 +640,7 @@ pub(super) mod linux {
     use tokio::sync::mpsc;
     use tokio_util::sync::CancellationToken;
 
-    use super::super::cgroup::{Cgroup, Delegation};
+    use super::super::cgroup::{CallCaps, Cgroup, CgroupLimits, Delegation};
     use super::super::net::NetPlan;
     use super::super::netns::{self, ChildNet};
     use super::{
@@ -843,6 +860,7 @@ pub(super) mod linux {
         spawn: super::Spawn<'_>,
         cwd: Option<&str>,
         net: NetPlan,
+        limits: CgroupLimits,
         timeout_s: u64,
         cap: usize,
         cancel: CancellationToken,
@@ -866,7 +884,7 @@ pub(super) mod linux {
         );
         let cg = Arc::new(
             cgroups
-                .create(&name, &runner.limits)
+                .create(&name, &limits)
                 .map_err(|e| format!("cannot create the cgroup of the call: {e}"))?,
         );
         let mut guard = Guard {
@@ -1028,16 +1046,10 @@ pub(super) mod linux {
         let (mut content, truncated) = out.finish();
         let mut notes = Vec::new();
         if oom > 0 {
-            notes.push(format!(
-                "[the memory limit ({} MiB) was exceeded: the command was killed]",
-                runner.limits.memory_max / (1024 * 1024)
-            ));
+            notes.push(runner.caps.over_memory(&limits, "command"));
         }
         if pids > 0 {
-            notes.push(format!(
-                "[the process limit ({}) was reached: some processes could not start]",
-                runner.limits.pids_max
-            ));
+            notes.push(CallCaps::over_processes(&limits));
         }
         notes.push(match exit {
             ShellExit::Code(c) => format!("[exit code {c}]"),

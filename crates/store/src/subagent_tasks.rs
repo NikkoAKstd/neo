@@ -184,6 +184,28 @@ impl Store {
         .await
     }
 
+    /// The history to resume a task from: empty once it completed (its summary is its result; the lines
+    /// stay for whoever wants to see what it did).
+    pub async fn subagent_history_unfinished(&self, task_id: &str) -> Result<Vec<String>> {
+        let id = task_id.to_owned();
+        let done = self
+            .read(move |conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT 1 FROM subagent_tasks WHERE id = ?1 AND status = 'completed'",
+                        params![id],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some())
+            })
+            .await?;
+        if done {
+            return Ok(Vec::new());
+        }
+        self.subagent_history(task_id).await
+    }
+
     /// Retire les lignes d'une tâche à partir de `from` (0 : tout).
     pub async fn subagent_history_truncate(&self, task_id: &str, from: i64) -> Result<()> {
         let task_id = task_id.to_owned();
@@ -193,6 +215,56 @@ impl Store {
                 params![task_id, from],
             )?;
             Ok(())
+        })
+        .await
+    }
+
+    /// The results of these tasks are owed to `parent`, until [`Store::subagent_owed_clear`].
+    pub async fn subagent_owe(&self, parent: &str, tasks: Vec<String>) -> Result<()> {
+        let parent = parent.to_owned();
+        self.write(move |conn| {
+            let tx = conn.transaction()?;
+            for id in &tasks {
+                tx.execute(
+                    "INSERT INTO subagent_owed (task_id, parent) VALUES (?1, ?2) \
+                     ON CONFLICT(task_id) DO NOTHING",
+                    params![id, parent],
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The conversation has the results of these tasks, or nobody waits for them any more.
+    pub async fn subagent_owed_clear(&self, tasks: Vec<String>) -> Result<()> {
+        self.write(move |conn| {
+            let tx = conn.transaction()?;
+            for id in &tasks {
+                tx.execute("DELETE FROM subagent_owed WHERE task_id = ?1", params![id])?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// The tasks whose results are still owed, by delegation and in order. Those of a deleted conversation are
+    /// forgotten.
+    pub async fn subagent_owed(&self) -> Result<Vec<SubagentTaskRow>> {
+        self.write(move |conn| {
+            conn.execute(
+                "DELETE FROM subagent_owed WHERE parent NOT IN (SELECT id FROM sessions) \
+                 OR task_id NOT IN (SELECT id FROM subagent_tasks)",
+                [],
+            )?;
+            let mut st = conn.prepare(&format!(
+                "SELECT {COLS} FROM subagent_tasks WHERE id IN (SELECT task_id FROM subagent_owed) \
+                 ORDER BY delegation_id, task_index"
+            ))?;
+            let rows = st.query_map([], row)?;
+            Ok(rows.collect::<crate::sql::Result<Vec<_>>>()?)
         })
         .await
     }

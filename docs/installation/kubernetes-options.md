@@ -90,6 +90,8 @@ tools:
 
 then allow privileged pods in the namespace (`kubectl label namespace neo pod-security.kubernetes.io/enforce=privileged --overwrite`) and apply: `helm upgrade neo oci://ghcr.io/nikkoakstd/charts/neo --version X.Y.Z -n neo -f values.yaml`. On a volume that is **already initialized**, `config.yaml` is no longer seeded: add `tools: {enabled: true, socket: /run/neo/tools.sock}` to it, from the web interface or with `kubectl exec`, then restart.
 
+The commands share 1 GiB of memory by default. To install or build projects, add `resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 4Gi}}` under `tools`: [more memory for the commands](../administration/isolated-tools.md#more-memory-for-the-commands).
+
 The pod then gets a second container, `tools`. The agent's commands run **there**, never in the server's container:
 
 ```

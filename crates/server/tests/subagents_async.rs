@@ -438,9 +438,9 @@ async fn an_interrupted_subagent_is_resumed_from_its_own_history() {
     );
 }
 
-/// L'historique d'un sous-agent reste après un échec (pour le reprendre), pas après un succès.
+/// L'historique d'un sous-agent reste après sa fin, pour voir ce qu'il a fait ; seul un échec se reprend.
 #[tokio::test]
-async fn a_subagent_history_is_kept_only_when_the_task_did_not_complete() {
+async fn a_subagent_is_resumed_from_its_history_only_when_it_did_not_complete() {
     let srv = start(vec![
         ("child ok", vec![text("fine")]),
         (
@@ -463,14 +463,10 @@ async fn a_subagent_history_is_kept_only_when_the_task_did_not_complete() {
     let ids = tool_result(&frames)["subagent_ids"].clone();
     read_until(&mut c, |f| is_event(f, "message.complete")).await;
     let store = &srv.state.store;
-    let ok = store
-        .subagent_history(ids[0].as_str().unwrap())
-        .await
-        .unwrap();
+    let (ok, ko) = (ids[0].as_str().unwrap(), ids[1].as_str().unwrap());
+    assert!(!store.subagent_history(ok).await.unwrap().is_empty());
+    let ok = store.subagent_history_unfinished(ok).await.unwrap();
     assert!(ok.is_empty(), "{ok:?}");
-    let ko = store
-        .subagent_history(ids[1].as_str().unwrap())
-        .await
-        .unwrap();
+    let ko = store.subagent_history_unfinished(ko).await.unwrap();
     assert!(ko.len() >= 4, "spec, goal, call, result: {ko:?}");
 }

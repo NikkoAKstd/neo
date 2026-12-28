@@ -279,9 +279,8 @@ spec:
             capabilities:
               drop: [ALL]
               add: [SYS_ADMIN, CHOWN, SETUID, SETGID, SETPCAP]
-          resources:
-            requests: { cpu: 100m, memory: 128Mi }
-            limits: { memory: 1Gi }
+          {{- $resources := default (dict "requests" (dict "cpu" "100m" "memory" "128Mi") "limits" (dict "memory" "1Gi")) .Values.tools.resources }}
+          resources: {{- toYaml $resources | nindent 12 }}
           readinessProbe:
             exec:
               command: [test, -S, /run/neo/tools.sock]

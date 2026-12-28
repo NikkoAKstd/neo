@@ -84,6 +84,9 @@ cgroups() {
         while read -r p; do echo "$p" 2>/dev/null >$cg/init/cgroup.procs || true; done < <(cat $cg/cgroup.procs)
         if echo "+memory +pids +cpu" 2>/dev/null >$cg/cgroup.subtree_control; then
             TOOLS_CGROUP=$cg/neo-tools
+            # Les commandes de l'agent se partagent les trois quarts de la mémoire : une compilation trop lourde est arrêtée,
+            # pas le serveur. Le démon donne à chacune la moitié de cette part (tools.limits.memory_mb pour en décider).
+            awk '/^MemTotal:/ { printf "%d", $2 * 768 }' /proc/meminfo >$TOOLS_CGROUP/memory.max || true
             return 0
         fi
         sleep 0.1

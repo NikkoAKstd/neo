@@ -681,12 +681,19 @@ crit4() {
     if leftover 'sleep 730[12]'; then fail 4 "durée : des processus de l'appel survivent"; fi
     ok 4 "durée murale : tué à 2 s, processus d'arrière-plan compris"
 
-    probe_sh 4 60 'bash -c '\''x=$(head -c 400000000 /dev/zero | tr "\000" a); echo "taille ${#x}"'\'''
-    body_has "memory limit (" || fail 4 "mémoire : pas tué à sa limite ($PROBE_HEAD)"
-    if body_has "taille "; then fail 4 "mémoire : 400 Mo alloués sans être tué"; fi
-    ok 4 "mémoire : tué à la limite du cgroup d'appel"
+    # Les limites de cet appel (tools.limits, sinon une part de ce que le service a) : on les dépasse, quelles qu'elles soient.
+    local cap_mem cap_pids
+    probe_sh 4 5 'c=/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup); echo "CAP $(cat $c/memory.max) $(cat $c/pids.max)"'
+    read -r _ cap_mem cap_pids < <(printf '%s\n' "$PROBE_BODY" | grep '^CAP ') || true
+    [[ ${cap_mem:-} =~ ^[0-9]+$ ]] || cap_mem=268435456
+    [[ ${cap_pids:-} =~ ^[0-9]+$ ]] || cap_pids=64
 
-    probe_sh 4 5 'i=0; while [ $i -lt 200 ]; do sleep 7303 & i=$((i+1)); done; wait'
+    probe_sh 4 60 "head -c $((cap_mem + 100000000)) /dev/zero | tail -n 1 | wc -c | sed 's/^/taille /'"
+    body_has "memory limit (" || fail 4 "mémoire : pas tué à sa limite ($PROBE_HEAD)"
+    if body_has "taille "; then fail 4 "mémoire : $((cap_mem / 1048576 + 95)) Mio alloués sans être tué"; fi
+    ok 4 "mémoire : tué à la limite du cgroup d'appel ($((cap_mem / 1048576)) Mio)"
+
+    probe_sh 4 5 "i=0; while [ \$i -lt $((cap_pids + 50)) ]; do sleep 7303 & i=\$((i+1)); done; wait"
     body_has "process limit (" || fail 4 "processus : TasksMax non atteint ($PROBE_HEAD)"
     sleep 1
     if leftover 'sleep 7303'; then fail 4 "processus : des processus de l'appel survivent"; fi
@@ -706,6 +713,11 @@ crit4() {
         tmp_max=524288 shm_max=65536 memory=4613734400 tasks=1600
     elif printf '%s\n' "$dropins" | grep -q '/browser\.conf$'; then
         tmp_max=262144 memory=1887436800 tasks=1200
+    fi
+    # Des bornes relevées exprès (limits.conf.example, ou `systemctl edit`) : elles valent si elles bornent encore.
+    if printf '%s\n' "$dropins" | grep -qE '/(limits|override)\.conf$'; then
+        memory=$(systemctl show -p MemoryMax --value "$TOOLS_UNIT") tasks=$(systemctl show -p TasksMax --value "$TOOLS_UNIT")
+        case "$memory $tasks" in *infinity*) fail 4 "$TOOLS_UNIT : MemoryMax ou TasksMax sans borne ($memory, $tasks)" ;; esac
     fi
     while read -r _ size mnt; do
         case $mnt in

@@ -3,6 +3,7 @@
 mod agent;
 pub mod approval;
 pub mod budget;
+pub mod call_limits;
 pub mod cli;
 pub mod context;
 mod effort_table;

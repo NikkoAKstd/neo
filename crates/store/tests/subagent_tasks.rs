@@ -100,3 +100,32 @@ async fn old_finished_rows_are_pruned_but_running_ones_stay() {
         .unwrap();
     assert!(total as usize <= MAX_SUBAGENT_TASKS + 1, "{total}");
 }
+
+#[tokio::test]
+async fn a_result_is_owed_until_told_and_forgotten_with_its_conversation() {
+    let d = tempfile::tempdir().unwrap();
+    let s = Store::open(&d.path().join("h.db")).unwrap();
+    let new = neo_store::NewSession {
+        model: "m".into(),
+        system_prompt: String::new(),
+        tools_json: "[]".into(),
+        mcp_tools_json: "[]".into(),
+        cwd: None,
+    };
+    let p = s.create_session(new).await.unwrap().id;
+    for id in ["a", "b", "c"] {
+        s.subagent_task_start(row(id, &p.0)).await.unwrap();
+    }
+    // `c` is a task nobody waits for in the background.
+    s.subagent_owe(&p.0, vec!["a".into(), "b".into()])
+        .await
+        .unwrap();
+    let ids = |rows: Vec<SubagentTaskRow>| rows.into_iter().map(|r| r.id).collect::<Vec<_>>();
+    let mut owed = ids(s.subagent_owed().await.unwrap());
+    owed.sort();
+    assert_eq!(owed, ["a", "b"]);
+    s.subagent_owed_clear(vec!["a".into()]).await.unwrap();
+    assert_eq!(ids(s.subagent_owed().await.unwrap()), ["b"]);
+    s.delete_session(&p).await.unwrap();
+    assert!(s.subagent_owed().await.unwrap().is_empty());
+}

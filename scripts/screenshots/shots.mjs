@@ -280,6 +280,41 @@ const fakeWorkflow = () => async ({ context }) => {
   });
 };
 
+/** Deux sous-agents au travail et ce qu'a fait le premier, tels que `subagent.tasks` et `subagent.steps` les rendent (données fictives). */
+const fakeSubagents = () => async ({ context }) => {
+  const task = (subagent_id, goal, status, ago, tool_count, summary = null) => ({ subagent_id, delegation_id: "deleg_demo", task_index: 0, goal, status, tool_count, started_at: Date.now() - ago * 1000, ended_at: status === "running" ? null : Date.now() - 20_000, summary, structured: null, structured_error: null });
+  const tasks = [
+    task("sa-1", "Trouver pourquoi le test du verrou échoue une fois sur vingt", "running", 74, 4),
+    task("sa-2", "Chercher les autres tests qui dépendent de l'heure", "completed", 95, 6, "Deux tests lisent l'horloge."),
+  ];
+  const tool = (id, name, context, args, result, seconds) => ({ kind: "tool", id, name, context, args, ...(result ? { status: "done", result, seconds } : { status: "running" }) });
+  const steps = [
+    { kind: "text", text: "Je lis le test, puis je le relance en boucle pour voir l'échec." },
+    tool("t1", "read_file", "src/lock.rs", { path: "src/lock.rs" }, { output: "pub fn acquire(&self) -> Guard {\n    while self.held.load(Relaxed) {}\n    self.held.store(true, Relaxed);\n    Guard(self)\n}" }, 0.1),
+    tool("t2", "shell_exec", "cargo test lock -- --test-threads=8", { command: "cargo test lock -- --test-threads=8", timeout_s: 120 }, { output: "running 3 tests\ntest lock::fairness ... ok\ntest lock::reentry ... ok\ntest lock::two_holders ... FAILED", exit_code: 101 }, 12.4),
+    { kind: "text", text: "Deux fils passent ensemble : la lecture et l'écriture du drapeau sont séparées." },
+    tool("t3", "search_files", "Relaxed", { pattern: "Relaxed", path: "src" }, { output: "src/lock.rs\n  2: while self.held.load(Relaxed) {}\n  3: self.held.store(true, Relaxed);" }, 0.2),
+    tool("t4", "shell_exec", "cargo test lock -- --test-threads=1", { command: "cargo test lock -- --test-threads=1" }),
+  ];
+  const answers = { "subagent.tasks": () => ({ tasks }), "subagent.steps": () => ({ found: true, task: tasks[0], epoch: "1", from: 0, total: steps.length, steps }) };
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    const asked = new Map();
+    ws.onMessage((m) => {
+      try { const q = JSON.parse(String(m)); if (answers[q.method]) asked.set(q.id, q.method); } catch { /* pas du JSON */ }
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      let r;
+      try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      const method = asked.get(r.id);
+      if (!method) return ws.send(m);
+      asked.delete(r.id);
+      ws.send(JSON.stringify({ jsonrpc: r.jsonrpc, id: r.id, result: answers[method]() }));
+    });
+  });
+};
+
 /** Un bureau au travail : la démo n'a ni outils ni tours longs, la liste des tours en cours est donc écrite ici. */
 const fakeOffice = () => async ({ context }) => {
   const at = Date.now() / 1000;
@@ -845,6 +880,11 @@ export const WEB_SHOTS = [
     }, settleMs: 600 },
   { id: "web/chat-interrupted", title: "Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire", path: "/", waitFor: ".run-recovery", before: fakeInterrupted(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-workflow", title: "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre", path: "/", waitFor: ".card.workflow", before: fakeWorkflow(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/chat-subagents", title: "Chat : suivre un sous-agent dans le volet, ses outils avec leurs arguments et leur sortie", path: "/", waitFor: ".sub-bar", before: fakeSubagents(), prepare: async ({ page }) => {
+      await openSession("Test instable (verrou)", "course")({ page });
+      await page.locator(".sub-bar .btn").click();
+      await page.locator(".sub-panel details.tool", { hasText: "threads=8" }).locator("summary").click();
+    }, settleMs: 700 },
   { id: "web/chat-approval-rule", title: "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander", path: "/", waitFor: ".approval-rule", before: fakeApproval(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-interview", title: "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer", path: "/", waitFor: ".interview-card", before: fakeInterview(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/interview-mobile", title: "La page d'une interview, sur téléphone : répondre à l'agent sans compte", path: INTERVIEW_LINK, waitFor: ".interview", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeInterviewPage(),
@@ -1342,6 +1382,7 @@ const english = (id, title, over = {}) => ({ ...WEB_SHOTS.find((s) => s.id === i
 WEB_SHOTS.push(
   english("web/chat-home", "Chat, in English: the first screen"),
   english("web/chat-conversation", "Chat, in English: a conversation with a Markdown answer (table, code)"),
+  english("web/chat-subagents", "Chat, in English: following a sub-agent, its tools with their arguments and output"),
   english("web/code-session", "Code, in English: a session, its repository, the changes to review and the pull request"),
   english("web/workspaces", "A project linked to a shared workspace, in English: who has access, and rooms", { waitFor: undefined, prepare: async ({ page }) => {
     await page.getByRole("heading", { name: /equipe/ }).last().evaluate((el) => el.scrollIntoView({ block: "start" }));

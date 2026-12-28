@@ -345,6 +345,10 @@ tools:
   shell:
     timeout_s: 60                       # délai par défaut de shell_exec, 1..=300
     compact_output: true                # sorties raccourcies pour le modèle (rtk) ; docs/administration/compact-output.md
+  limits:                               # ce qu'une commande peut utiliser ; 0 : automatique (la moitié de ce que le démon d'outils a, 256 Mio, 64 processus et un cœur au moins)
+    memory_mb: 0                        # Mio, 64..=1048576, sans dépasser le démon lui-même ; docs/administration/isolated-tools.md
+    processes: 0                        # processus et fils d'exécution, 16..=32768
+    cpu_percent: 0                      # en pourcentage d'un cœur (200 : deux cœurs), 10..=25600
   allow:
     always: []                          # pattern_key approuvés pour de bon (64 au plus)
 

@@ -98,6 +98,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (105, include_str!("../migrations/0105_api_keys.sql")),
     (106, include_str!("../migrations/0106_chat.sql")),
     (107, include_str!("../migrations/0107_semantic.sql")),
+    (108, include_str!("../migrations/0108_subagent_owed.sql")),
 ];
 
 /// The PostgreSQL schema: a baseline equal to SQLite migrations 1..=76, then one twin per later
@@ -218,6 +219,10 @@ const PG_MIGRATIONS: &[(u32, &str)] = &[
     (
         107,
         include_str!("../migrations/postgres/0107_semantic.sql"),
+    ),
+    (
+        108,
+        include_str!("../migrations/postgres/0108_subagent_owed.sql"),
     ),
 ];
 

@@ -13,7 +13,7 @@
 //!
 //! Children are spawned by DELEGATION (one `delegate_task` call): when the
 //! last child of a delegation is done, the [`DelegationSink`] receives the
-//! results (upstream: a new parent turn delivers them,
+//! results, those that waited for it more than [`REPORT_AFTER`] having gone first (upstream: a new parent turn delivers them,
 //! `subagent_delegate.jsonl:50-51`), unless the parent session was
 //! interrupted meanwhile.
 
@@ -23,7 +23,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use futures::FutureExt;
+use futures::stream::FuturesUnordered;
+use futures::{FutureExt, StreamExt};
 use neo_core::budget::{Limit, TurnBudget};
 use neo_core::trace::{SpanKind, SpanStatus};
 use neo_core::{
@@ -35,6 +36,7 @@ use serde_json::Value;
 use tokio::sync::{broadcast, mpsc, Semaphore};
 use tokio_util::sync::CancellationToken;
 
+use crate::log::Logger;
 use crate::methods::{HoldGuard, ServerInteraction};
 
 /// Longest a child runs.
@@ -51,6 +53,12 @@ pub const MAX_GOAL_BYTES: usize = 16 * 1024;
 pub const MAX_CONTEXT_BYTES: usize = 64 * 1024;
 /// Longest child summary kept (what the parent receives), in bytes.
 pub const MAX_SUMMARY_BYTES: usize = 16 * 1024;
+/// Longest a finished child's result waits for the other children of its delegation.
+pub const REPORT_AFTER: Duration = Duration::from_secs(60);
+/// The result of a child the server took down with it.
+const SERVER_STOPPED: &str =
+    "the server stopped while this subagent was running; it was not restarted (resume it with \
+delegate_task action=continue)";
 /// Before the report of a child whose model reached its output limit.
 const CUT_REPORT: &str =
     "[incomplete report: the subagent's model reached its output limit before the end; \
@@ -282,6 +290,9 @@ pub struct DelegationReport {
     pub delegation_id: String,
     /// In task order.
     pub results: Vec<ChildResult>,
+    /// Children of the delegation reported before these, and those still at work.
+    pub before: usize,
+    pub running: usize,
     /// Cancelled by `session.interrupt` of the parent (see
     /// [`SubagentRegistry::interrupt_parent`]): the delivery must check it
     /// right before starting the parent turn. Hand it back with
@@ -536,6 +547,9 @@ pub struct SubagentRegistry {
     gate: Arc<Semaphore>,
     events: broadcast::Sender<SubagentEvent>,
     child_timeout_ms: AtomicU64,
+    report_after_ms: AtomicU64,
+    /// The results owed outlive the process (see [`SubagentRegistry::resume_reports`]).
+    durable: AtomicBool,
     /// Tool rounds per child turn (`delegation.max_rounds`).
     max_rounds: AtomicUsize,
     /// Tool rounds of one `explore` (`delegation.explore_rounds`).
@@ -579,6 +593,8 @@ impl SubagentRegistry {
             gate: Arc::new(Semaphore::new(CHILD_LLM_PERMITS)),
             events: broadcast::channel(EVENT_BUFFER).0,
             child_timeout_ms: AtomicU64::new(CHILD_TIMEOUT.as_millis() as u64),
+            report_after_ms: AtomicU64::new(REPORT_AFTER.as_millis() as u64),
+            durable: AtomicBool::new(false),
             max_rounds: AtomicUsize::new(neo_core::MAX_TOOL_ROUNDS),
             explore_rounds: AtomicUsize::new(neo_store::config::DEFAULT_EXPLORE_ROUNDS),
             fallback: AtomicBool::new(false),
@@ -655,19 +671,35 @@ impl SubagentRegistry {
         Some(row)
     }
 
+    /// What task `id` of `parent` did so far: see [`super::journal::steps`].
+    pub async fn steps(&self, parent: &str, id: &str) -> Option<super::journal::Steps> {
+        let store = self.tasks_store().await?;
+        let row = store.subagent_task_get(parent, id).await.ok().flatten()?;
+        let lines = store.subagent_history(id).await.ok()?;
+        Some(super::journal::steps(&lines, row.status == "running"))
+    }
+
     /// The recent tasks of `parent` (or of one delegation), newest first.
     pub async fn tasks(
         &self,
         parent: &str,
         delegation: Option<&str>,
     ) -> Vec<neo_store::SubagentTaskRow> {
-        match self.tasks_store().await {
+        let mut rows = match self.tasks_store().await {
             Some(s) => s
                 .subagent_tasks_of(parent, delegation, 50)
                 .await
                 .unwrap_or_default(),
             None => Vec::new(),
+        };
+        let g = lock(&self.inner);
+        for row in rows.iter_mut().filter(|r| r.status == "running") {
+            if let Some(c) = g.live.get(&SubagentId(row.id.clone())) {
+                row.tool_count = c.info.tool_count as i64;
+            }
         }
+        drop(g);
+        rows
     }
 
     /// Waits at most `timeout` for a task to leave `running` (polling the durable row).
@@ -734,6 +766,12 @@ impl SubagentRegistry {
         self.child_timeout_ms.store(ms, Ordering::SeqCst);
     }
 
+    /// Longest a finished child waits for its siblings ([`REPORT_AFTER`]).
+    pub fn set_report_after(&self, d: Duration) {
+        self.report_after_ms
+            .store(d.as_millis() as u64, Ordering::SeqCst);
+    }
+
     fn child_timeout(&self) -> Duration {
         Duration::from_millis(self.child_timeout_ms.load(Ordering::SeqCst))
     }
@@ -797,7 +835,8 @@ impl SubagentRegistry {
 
     /// The stored history of an unfinished task, ready to resume: its settings and its messages.
     pub async fn resumable(&self, id: &str) -> Option<(TaskSpec, Vec<NewHistoryMessage>)> {
-        let lines = self.tasks_store().await?.subagent_history(id).await.ok()?;
+        let store = self.tasks_store().await?;
+        let lines = store.subagent_history_unfinished(id).await.ok()?;
         let (head, rest) = lines.split_first()?;
         let head: Value = serde_json::from_str(head).ok()?;
         let messages = super::journal::replayable(rest);
@@ -816,7 +855,8 @@ impl SubagentRegistry {
 
     /// What the stored history of agent `id` did with an effect. `None`: it cannot be read.
     pub(crate) async fn effects(&self, id: &str) -> Option<super::journal::Effects> {
-        let lines = self.tasks_store().await?.subagent_history(id).await.ok()?;
+        let store = self.tasks_store().await?;
+        let lines = store.subagent_history_unfinished(id).await.ok()?;
         Some(super::journal::effects(&lines))
     }
 
@@ -869,26 +909,131 @@ impl SubagentRegistry {
         let (reg, parent) = (self.clone(), parent.to_owned());
         let sink = self.sink().ok_or(SpawnError::Unavailable)?;
         let (handles, hold) = (launched.handles, launched.hold);
+        let ids: Vec<String> = out.subagent_ids.iter().map(|i| i.0.clone()).collect();
+        if let Some(store) = self.durable_store() {
+            let _ = store.subagent_owe(&parent, ids.clone()).await;
+        }
         tokio::spawn(async move {
             let _hold: HoldGuard = hold;
-            let mut results = Vec::with_capacity(handles.len());
-            for h in handles {
-                if let Ok(r) = h.await {
-                    results.push(r);
+            let mut running: FuturesUnordered<_> = handles
+                .into_iter()
+                .enumerate()
+                .map(|(i, h)| async move { (i, h.await) })
+                .collect();
+            let mut ready: Vec<(usize, ChildResult)> = Vec::new();
+            let mut before = 0;
+            let mut due = tokio::time::Instant::now();
+            loop {
+                tokio::select! {
+                    done = running.next() => match done {
+                        Some((i, Ok(r))) => {
+                            if ready.is_empty() {
+                                let wait = reg.report_after_ms.load(Ordering::SeqCst);
+                                due = tokio::time::Instant::now() + Duration::from_millis(wait);
+                            }
+                            ready.push((i, r));
+                        }
+                        Some((_, Err(_))) => {}
+                        None => break,
+                    },
+                    // A slow child does not hold back what the others found.
+                    () = tokio::time::sleep_until(due), if !ready.is_empty() && !running.is_empty() => {
+                        let results = in_order(&mut ready);
+                        let count = results.len();
+                        if reg.another_delivery(&parent, &ticket) {
+                            sink.delegation_finished(DelegationReport {
+                                parent: parent.clone(),
+                                delegation_id: delegation_id.clone(),
+                                results,
+                                before,
+                                running: running.len(),
+                                delivery: ticket.clone(),
+                            });
+                        }
+                        before += count;
+                    }
                 }
             }
             if ticket.cancel.is_cancelled() {
+                reg.reported(ids).await;
                 reg.delivery_done(&parent, &ticket);
             } else {
                 sink.delegation_finished(DelegationReport {
                     parent,
                     delegation_id,
-                    results,
+                    results: in_order(&mut ready),
+                    before,
+                    running: 0,
                     delivery: ticket,
                 });
             }
         });
         Ok(out)
+    }
+
+    /// The store, where what is owed to the conversations is written down.
+    fn durable_store(&self) -> Option<&neo_store::Store> {
+        self.store
+            .get()
+            .filter(|_| self.durable.load(Ordering::SeqCst))
+    }
+
+    /// The conversation has these results, or nobody waits for them any more.
+    pub(crate) async fn reported(&self, tasks: Vec<String>) {
+        if let Some(store) = self.durable_store() {
+            let _ = store.subagent_owed_clear(tasks).await;
+        }
+    }
+
+    /// From now on a result owed to a conversation outlives the process, and those a previous one left are
+    /// delivered. Nothing is run again: the conversation is told what was cut, and may resume it. Once, when the
+    /// server starts, and by the server only: the terminal may share its database.
+    pub async fn resume_reports(&self, governance: &crate::governance::Governance, log: &Logger) {
+        if self.durable.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (Some(store), Some(sink)) = (self.tasks_store().await, self.sink()) else {
+            return;
+        };
+        let Ok(rows) = store.subagent_owed().await else {
+            log.warn("sub-agents: the results still to deliver could not be read");
+            return;
+        };
+        let mut owed: Vec<(String, String, Vec<ChildResult>)> = Vec::new();
+        for r in rows {
+            let (parent, delegation) = (r.parent.clone(), r.delegation_id.clone());
+            match owed.last_mut() {
+                Some((p, d, l)) if *p == parent && *d == delegation => l.push(restored(r)),
+                _ => owed.push((parent, delegation, vec![restored(r)])),
+            }
+        }
+        for (parent, delegation_id, results) in owed {
+            // A report is a model call: kept until the account is open again.
+            let closed = match store
+                .session_owner(&neo_store::SessionId(parent.clone()))
+                .await
+            {
+                Ok(Some(owner)) => !governance.may_enter(&owner).await,
+                Ok(None) => false,
+                Err(_) => true,
+            };
+            if closed {
+                continue;
+            }
+            log.info(&format!(
+                "sub-agents: {} result(s) left by the previous server are delivered now",
+                results.len()
+            ));
+            let delivery = self.open_delivery(&parent);
+            sink.delegation_finished(DelegationReport {
+                parent,
+                delegation_id,
+                results,
+                before: 0,
+                running: 0,
+                delivery,
+            });
+        }
     }
 
     /// Where finished work goes (`None` until [`SubagentRegistry::bind`]).
@@ -970,6 +1115,18 @@ impl SubagentRegistry {
         DeliveryTicket {
             id: d.id,
             cancel: d.cancel.clone(),
+        }
+    }
+
+    /// One more delivery under the token of `ticket`; `false`: it was cancelled meanwhile.
+    fn another_delivery(&self, parent: &str, ticket: &DeliveryTicket) -> bool {
+        let mut g = lock(&self.inner);
+        match g.deliveries.get_mut(parent).filter(|d| d.id == ticket.id) {
+            Some(d) => {
+                d.pending += 1;
+                true
+            }
+            None => false,
         }
     }
 
@@ -1650,7 +1807,10 @@ impl SubagentRegistry {
                 "the subagent ran out of time ({} s) before finishing",
                 c.timeout.as_secs()
             ),
-            SubagentStatus::Interrupted => "the subagent was interrupted".to_owned(),
+            SubagentStatus::Interrupted if self.stopping() => SERVER_STOPPED.to_owned(),
+            SubagentStatus::Interrupted => {
+                "the subagent was stopped on request, by itself or with its conversation".to_owned()
+            }
             SubagentStatus::Failed => match &acc.error {
                 Some(e) => prefix(
                     &format!("the subagent failed before finishing: {e}"),
@@ -1772,10 +1932,6 @@ impl SubagentRegistry {
                     tools,
                 )
                 .await;
-            // A completed task has its summary; only an unfinished one is resumed from its history.
-            if status == SubagentStatus::Completed {
-                let _ = store.subagent_history_truncate(&id.0, 0).await;
-            }
         }
         let info = self
             .update(&id, |i| i.status = status)
@@ -1849,6 +2005,36 @@ impl SubagentRegistry {
                 _ => {}
             }
         }
+    }
+}
+
+/// What is ready to be told, in task order.
+fn in_order(ready: &mut Vec<(usize, ChildResult)>) -> Vec<ChildResult> {
+    ready.sort_by_key(|(i, _)| *i);
+    ready.drain(..).map(|(_, r)| r).collect()
+}
+
+/// The result of a task as the database kept it.
+fn restored(r: neo_store::SubagentTaskRow) -> ChildResult {
+    ChildResult {
+        id: SubagentId(r.id),
+        goal: r.goal,
+        status: SubagentStatus::parse(&r.status).unwrap_or(SubagentStatus::Error),
+        summary: r.summary,
+        duration_seconds: r
+            .ended_at
+            .map_or(0.0, |end| (end - r.started_at).max(0) as f64 / 1000.0),
+        input_tokens: 0,
+        output_tokens: 0,
+        api_calls: 0,
+        cost_nusd: 0,
+        output_tail: Vec::new(),
+        structured: r
+            .structured
+            .as_deref()
+            .and_then(|t| serde_json::from_str(t).ok()),
+        structured_error: r.structured_error,
+        cut: None,
     }
 }
 
