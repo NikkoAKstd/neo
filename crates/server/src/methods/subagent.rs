@@ -416,6 +416,86 @@ pub(super) async fn tasks(
     Ok(json!({"tasks": rows.iter().map(crate::subagents::task_json).collect::<Vec<_>>()}))
 }
 
+/// Text of the steps of one answer, in bytes: what is left comes with the next call.
+const MAX_STEPS_BYTES: usize = 512 * 1024;
+/// Longest text of a step, and longest string of its arguments, in characters.
+const MAX_STEP_CHARS: usize = 20_000;
+
+/// `subagent.steps {session_id, subagent_id, from?, epoch?}` -> `{found, task, epoch, from, total, steps}`: what a
+/// task of THIS session wrote and called, with the arguments and the output of each call, while it works and
+/// once it is over. `from` (with the `epoch` of an earlier answer) asks only for what follows; an epoch that
+/// changed starts again at 0. `found:false` for another session's task.
+pub(super) async fn steps(
+    layer: Arc<SessionLayer>,
+    _ctx: Ctx,
+    params: Value,
+) -> Result<Value, RpcError> {
+    let p = params_object(&params)?;
+    let s = live_session(&layer, &p)?;
+    let id = subagent_id(&p)?;
+    let Some(sub) = &layer.subagents else {
+        return Ok(json!({"found": false}));
+    };
+    // The task first: when it is over, its steps are all there.
+    let Some(task) = sub.task(&s.stored_id, &id).await else {
+        return Ok(json!({"found": false}));
+    };
+    let all = sub.steps(&s.stored_id, &id).await.unwrap_or_default();
+    let same = p.get("epoch").and_then(Value::as_str) == Some(all.epoch.as_str());
+    let from = p
+        .get("from")
+        .and_then(Value::as_u64)
+        .filter(|_| same)
+        .map_or(0, |n| (n as usize).min(all.steps.len()));
+    let total = all.steps.len();
+    let (mut steps, mut size) = (Vec::new(), 0);
+    for step in all.steps.into_iter().skip(from) {
+        let step = shown_step(step);
+        size += step.to_string().len();
+        steps.push(step);
+        if size > MAX_STEPS_BYTES {
+            break;
+        }
+    }
+    Ok(json!({
+        "found": true,
+        "task": crate::subagents::task_json(&task),
+        "epoch": all.epoch,
+        "from": from,
+        "total": total,
+        "steps": steps,
+    }))
+}
+
+/// A step as the app shows it: bounded, its output in the form of the conversation's own tool calls.
+fn shown_step(mut step: Value) -> Value {
+    fn bound(v: &mut Value) {
+        match v {
+            Value::String(s) => {
+                if let Some((i, _)) = s.char_indices().nth(MAX_STEP_CHARS) {
+                    s.truncate(i);
+                    s.push('…');
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(bound),
+            Value::Object(o) => o.values_mut().for_each(bound),
+            _ => {}
+        }
+    }
+    if let Some(content) = step.as_object_mut().and_then(|o| o.remove("content")) {
+        step["result"] = super::events::stored_tool_result(
+            step["name"].as_str().unwrap_or_default(),
+            content.as_str().unwrap_or_default(),
+            MAX_STEP_CHARS,
+        );
+    }
+    if step["kind"] == "tool" {
+        step["context"] = json!(super::events::tool_context(&step["args"]));
+    }
+    bound(&mut step);
+    step
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

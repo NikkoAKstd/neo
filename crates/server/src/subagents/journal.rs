@@ -9,6 +9,8 @@ use neo_core::{
 };
 use serde_json::{json, Value};
 
+use crate::clock::now_secs_f64;
+
 /// Le résultat donné à un appel que la coupure a laissé sans réponse.
 const LOST_CALL: &str =
     "error: interrupted before this call returned; its effect is unknown, check before redoing it";
@@ -53,6 +55,7 @@ impl SessionRepo for JournalRepo {
             "tool_calls_json": msg.tool_calls_json,
             "tool_call_id": msg.tool_call_id,
             "interrupted": msg.interrupted,
+            "at": now_secs_f64(),
         })
         .to_string();
         let row = self.inner.append(id, msg).await?;
@@ -153,4 +156,115 @@ pub(super) fn effects(lines: &[String]) -> Effects {
     }
     found.lost |= !open.is_empty();
     found
+}
+
+/// What a sub-agent did, for the person who follows it.
+#[derive(Debug, Default)]
+pub struct Steps {
+    /// Changes when the work starts again from nothing (`delegation.fallback`).
+    pub epoch: String,
+    /// `{kind: "text"|"told", text}` or `{kind: "tool", id, name, args, status, content?, seconds?}`, where
+    /// `status` is `running`, `done` or `lost` (cut before its result).
+    pub steps: Vec<Value>,
+}
+
+/// The stored messages as steps: what it wrote, what it was told on the way, and each tool call with its
+/// result. The objective itself is not a step.
+pub(super) fn steps(lines: &[String], running: bool) -> Steps {
+    let mut out = Steps::default();
+    let mut waiting: std::collections::HashMap<String, (usize, f64)> = Default::default();
+    let mut told_the_goal = false;
+    for v in lines
+        .iter()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+    {
+        let Some(role) = v["role"].as_str() else {
+            continue;
+        };
+        let (text, at) = (v["content"].as_str().unwrap_or(""), v["at"].as_f64());
+        if out.epoch.is_empty() {
+            out.epoch = at.map_or_else(|| "0".into(), |t| format!("{t:.3}"));
+        }
+        match role {
+            "tool" => {
+                let id = v["tool_call_id"].as_str().unwrap_or("");
+                if let Some((i, since)) = waiting.remove(id) {
+                    let lost = v["interrupted"] == true;
+                    out.steps[i]["status"] = json!(if lost { "lost" } else { "done" });
+                    out.steps[i]["content"] = json!(text);
+                    if let Some(s) = at.map(|t| t - since).filter(|s| since > 0.0 && *s >= 0.0) {
+                        out.steps[i]["seconds"] = json!((s * 10.0).round() / 10.0);
+                    }
+                }
+            }
+            "user" if !told_the_goal => told_the_goal = true,
+            _ => {
+                if !text.trim().is_empty() {
+                    let kind = if role == "user" { "told" } else { "text" };
+                    out.steps.push(json!({"kind": kind, "text": text}));
+                }
+                let calls = v["tool_calls_json"]
+                    .as_str()
+                    .and_then(|c| serde_json::from_str::<Value>(c).ok());
+                for call in calls.iter().filter_map(Value::as_array).flatten() {
+                    let id = call["id"].as_str().unwrap_or("");
+                    let args = call["function"]["arguments"].as_str().unwrap_or("");
+                    waiting.insert(id.to_owned(), (out.steps.len(), at.unwrap_or(0.0)));
+                    out.steps.push(json!({
+                        "kind": "tool",
+                        "id": id,
+                        "name": call["function"]["name"],
+                        "args": serde_json::from_str::<Value>(args).unwrap_or_else(|_| json!(args)),
+                        "status": if running { "running" } else { "lost" },
+                    }));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steps_pair_each_call_with_its_result() {
+        let call = |id: &str, name: &str, args: &str| json!({"id": id, "function": {"name": name, "arguments": args}});
+        let said = |text: &str, calls: Value, at: f64| json!({"role": "assistant", "content": text, "tool_calls_json": calls.to_string(), "at": at});
+        let lines: Vec<String> = [
+            json!({"toolsets": null}),
+            json!({"role": "user", "content": "the goal", "at": 100.0}),
+            said(
+                "I look.",
+                json!([
+                    call("a", "read_file", r#"{"path":"x"}"#),
+                    call("b", "shell_exec", "{oops")
+                ]),
+                101.0,
+            ),
+            json!({"role": "tool", "content": "the file", "tool_call_id": "a", "at": 103.5}),
+            json!({"role": "user", "content": "hurry", "at": 104.0}),
+        ]
+        .iter()
+        .map(Value::to_string)
+        .collect();
+        let s = steps(&lines, true);
+        assert_eq!(s.epoch, "100.000");
+        let kinds: Vec<&str> = s.steps.iter().filter_map(|x| x["kind"].as_str()).collect();
+        assert_eq!(kinds, ["text", "tool", "tool", "told"]);
+        assert_eq!(s.steps[1]["args"]["path"], "x");
+        assert_eq!(s.steps[1]["content"], "the file");
+        assert_eq!(
+            (&s.steps[1]["status"], &s.steps[1]["seconds"]),
+            (&json!("done"), &json!(2.5))
+        );
+        // Arguments that are no JSON are shown as they are; a call without a result still runs.
+        assert_eq!(
+            (&s.steps[2]["args"], &s.steps[2]["status"]),
+            (&json!("{oops"), &json!("running"))
+        );
+        // Nothing runs any more in a task that is over.
+        assert_eq!(steps(&lines, false).steps[2]["status"], "lost");
+    }
 }

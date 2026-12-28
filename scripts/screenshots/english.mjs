@@ -3,6 +3,11 @@
 // c'est cette table qui les traduit dans la page, juste avant la photo. Un texte français oublié est signalé.
 
 const DEMO = {
+  // sous-agents
+  "Un test échoue de façon intermittente, une idée ?": "A test fails now and then, any idea?",
+  "Trouver pourquoi le test du verrou échoue une fois sur vingt": "Find why the lock test fails one time in twenty",
+  "Je lis le test, puis je le relance en boucle pour voir l'échec.": "I read the test, then run it in a loop to see the failure.",
+  "Deux fils passent ensemble : la lecture et l'écriture du drapeau sont séparées.": "Two threads get through together: the flag is read and written in two steps.",
   // conversations
   "Peux-tu résumer l'architecture du dépôt ?": "Can you sum up the architecture of the repository?",
   "Voici la ": "Here is the ",

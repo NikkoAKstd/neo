@@ -102,6 +102,7 @@ La même question à deux ou trois modèles. Rien n'est écrit dans la conversat
 | `subagent.result` | C→S | Récupérer résultat final | `session_id`, `subagent_id` |
 | `subagent.wait` | C→S | Attendre fin sous-agent | `session_id`, `subagent_id` |
 | `subagent.tasks` | C→S | Lister tâches déléguées | `session_id` |
+| `subagent.steps` | C→S | Ce qu'une tâche a écrit et appelé, avec les arguments et la sortie de chaque appel | `session_id`, `subagent_id`, `from`, `epoch` |
 
 ### Salons
 

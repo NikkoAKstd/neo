@@ -100,6 +100,16 @@ During the work, a panel shows one line per phase and **one sign per agent**: it
 
 ![Chat: a dispatch in progress](assets/screenshots/web/chat-matrix-run.png)
 
+### Following a sub-agent
+
+Outside Matrix mode too, the agent can hand a part of the work to sub-agents, which go on in the background. While they work, a line above the message says how many there are, and **Follow** opens a panel on the right. The *Sub-agents* button, at the top of the conversation, opens the same panel later, and lists the sub-agents of the conversation, at work or done.
+
+Open one to see what it does: each tool it called, with its **arguments** and its **output**, what it wrote on the way, then its report. The panel fills in while it works. *Stop* ends that sub-agent only; the agent is told so.
+
+![Chat: following a sub-agent, its tools, their arguments and their output](assets/screenshots/web/chat-subagents-en.png)
+
+The details are kept for the 50 most recent sub-agents of the server, and leave with the conversation. Past that, the panel still shows the report. A very long output is cut in the panel. The sub-agents of Matrix mode have their own panel, and those of a [workflow](workflows.md) their card.
+
 ### Commands and mentions
 
 Typing `/` at the beginning of a message opens the list of the interface's commands, yours and those of the agent's skills: `/compact` (summarizes the context), `/new`, `/title <title>`, `/model [name]`, `/plan [on|off]`, `/matrix [on|off]`, `/yolo [on|off]`, `/undo`, `/skill` (rereads the conversation, remembers what matters and creates a skill if a procedure can be reused), `/help`. A command is never sent to the model, nor is an unknown `/word`.

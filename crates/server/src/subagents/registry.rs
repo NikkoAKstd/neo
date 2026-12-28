@@ -671,19 +671,35 @@ impl SubagentRegistry {
         Some(row)
     }
 
+    /// What task `id` of `parent` did so far: see [`super::journal::steps`].
+    pub async fn steps(&self, parent: &str, id: &str) -> Option<super::journal::Steps> {
+        let store = self.tasks_store().await?;
+        let row = store.subagent_task_get(parent, id).await.ok().flatten()?;
+        let lines = store.subagent_history(id).await.ok()?;
+        Some(super::journal::steps(&lines, row.status == "running"))
+    }
+
     /// The recent tasks of `parent` (or of one delegation), newest first.
     pub async fn tasks(
         &self,
         parent: &str,
         delegation: Option<&str>,
     ) -> Vec<neo_store::SubagentTaskRow> {
-        match self.tasks_store().await {
+        let mut rows = match self.tasks_store().await {
             Some(s) => s
                 .subagent_tasks_of(parent, delegation, 50)
                 .await
                 .unwrap_or_default(),
             None => Vec::new(),
+        };
+        let g = lock(&self.inner);
+        for row in rows.iter_mut().filter(|r| r.status == "running") {
+            if let Some(c) = g.live.get(&SubagentId(row.id.clone())) {
+                row.tool_count = c.info.tool_count as i64;
+            }
         }
+        drop(g);
+        rows
     }
 
     /// Waits at most `timeout` for a task to leave `running` (polling the durable row).
@@ -819,7 +835,8 @@ impl SubagentRegistry {
 
     /// The stored history of an unfinished task, ready to resume: its settings and its messages.
     pub async fn resumable(&self, id: &str) -> Option<(TaskSpec, Vec<NewHistoryMessage>)> {
-        let lines = self.tasks_store().await?.subagent_history(id).await.ok()?;
+        let store = self.tasks_store().await?;
+        let lines = store.subagent_history_unfinished(id).await.ok()?;
         let (head, rest) = lines.split_first()?;
         let head: Value = serde_json::from_str(head).ok()?;
         let messages = super::journal::replayable(rest);
@@ -838,7 +855,8 @@ impl SubagentRegistry {
 
     /// What the stored history of agent `id` did with an effect. `None`: it cannot be read.
     pub(crate) async fn effects(&self, id: &str) -> Option<super::journal::Effects> {
-        let lines = self.tasks_store().await?.subagent_history(id).await.ok()?;
+        let store = self.tasks_store().await?;
+        let lines = store.subagent_history_unfinished(id).await.ok()?;
         Some(super::journal::effects(&lines))
     }
 
@@ -1914,10 +1932,6 @@ impl SubagentRegistry {
                     tools,
                 )
                 .await;
-            // A completed task has its summary; only an unfinished one is resumed from its history.
-            if status == SubagentStatus::Completed {
-                let _ = store.subagent_history_truncate(&id.0, 0).await;
-            }
         }
         let info = self
             .update(&id, |i| i.status = status)

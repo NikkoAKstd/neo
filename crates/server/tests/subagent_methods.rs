@@ -542,3 +542,71 @@ async fn roster_counts_running_children_per_conversation_of_the_profile() {
     let r = call(&mut c, 4, "subagent.roster", json!({"profile": "nobody"})).await;
     assert_eq!(r["error"]["code"], -32602, "{r}");
 }
+
+// ------------------------------------------------------------ steps
+
+/// What a child does can be read while it works and once it is over: each call with its arguments and its
+/// output. Another session does not see it.
+#[tokio::test]
+async fn the_steps_of_a_child_show_its_calls_with_their_arguments_and_output() {
+    let (needle, script) = blocked("child S");
+    let srv = start(vec![
+        (needle.as_str(), script),
+        parent_route("go", "child S"),
+    ])
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, _) = create(&mut c).await;
+    submit(&mut c, &rt).await;
+    let row = wait_blocked(&mut c, &rt).await;
+    let id = row["result"]["subagents"][0]["subagent_id"].clone();
+    let ask = json!({"session_id": rt, "subagent_id": id});
+    let r = call(&mut c, 900, "subagent.steps", ask.clone()).await["result"].clone();
+    assert_eq!(
+        (&r["found"], &r["task"]["status"]),
+        (&json!(true), &json!("running"))
+    );
+    assert_eq!((&r["from"], &r["total"]), (&json!(0), &json!(1)), "{r}");
+    let step = &r["steps"][0];
+    assert_eq!(
+        (&step["name"], &step["status"]),
+        (&json!("write_file"), &json!("running"))
+    );
+    assert_eq!(step["args"]["path"], "s.txt", "{r}");
+
+    let (other, _) = create(&mut c).await;
+    let r2 = call(
+        &mut c,
+        901,
+        "subagent.steps",
+        json!({"session_id": other, "subagent_id": id}),
+    )
+    .await;
+    assert_eq!(r2["result"], json!({"found": false}));
+
+    // It is stopped: its call has no result, and only what follows `from` is sent.
+    call(&mut c, 902, "subagent.interrupt", ask.clone()).await;
+    let mut last = Value::Null;
+    for n in 0..200 {
+        let next = json!({"session_id": rt, "subagent_id": id, "from": 0, "epoch": r["epoch"]});
+        last = call(&mut c, 1000 + n, "subagent.steps", next).await["result"].clone();
+        if last["task"]["status"] != "running" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(last["task"]["status"], "interrupted", "{last}");
+    assert_ne!(last["steps"][0]["status"], "running", "{last}");
+    let next =
+        json!({"session_id": rt, "subagent_id": id, "from": last["total"], "epoch": r["epoch"]});
+    let r = call(&mut c, 1300, "subagent.steps", next).await["result"].clone();
+    assert_eq!(
+        (&r["from"], &r["steps"]),
+        (&last["total"], &json!([])),
+        "{r}"
+    );
+    // Another epoch: from the start again.
+    let next = json!({"session_id": rt, "subagent_id": id, "from": 1, "epoch": "x"});
+    let r = call(&mut c, 1301, "subagent.steps", next).await["result"].clone();
+    assert_eq!(r["from"], 0, "{r}");
+}
