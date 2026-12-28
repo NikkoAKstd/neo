@@ -17,7 +17,7 @@ use neo_core::roots::{RootMode, RootSpec};
 use neo_server::semantic::{Documents, Semantic};
 use neo_store::config::{Config, ProviderEntry};
 use neo_store::semantic_config::SemanticSettings;
-use neo_store::{NewSession, SessionId, Store};
+use neo_store::{NewSession, SemanticDoc, SessionId, Store};
 use neo_tools::daemon::files::{run_file_tool_in, take_grants};
 use neo_tools::daemon::workspace::{HostRoots, Stop, WorkspaceRoot};
 use neo_tools::proxy::ByMeaning;
@@ -428,6 +428,29 @@ async fn what_changes_is_followed_and_what_goes_leaves_nothing() {
     assert!(b.store.semantic_folders().await.unwrap().is_empty());
     b.semantic.pass().await;
     assert_eq!(b.status().await["documents"], 0);
+}
+
+/// Two passes in the same millisecond, or a clock set back between them: what is gone leaves all the same.
+#[tokio::test]
+async fn what_goes_leaves_whatever_the_clock_says() {
+    let b = Bench::start().await;
+    let hour = 3_600_000;
+    for ahead in [0, 0, 0, 0, hour, 0] {
+        let doc = SemanticDoc {
+            identity: "gone".into(),
+            dims: 2,
+            ids: vec![0; 8],
+            vectors: vec![1, 2],
+        };
+        let mark = b.store.semantic_pass().await.unwrap() + ahead;
+        let signature = settings().signature();
+        let put = b.store.semantic_put(&signature, "gone", doc, mark);
+        put.await.unwrap();
+        assert!(b.store.semantic_pass().await.unwrap() > mark);
+        assert_eq!(b.status().await["documents"], 1);
+        b.semantic.pass().await;
+        assert_eq!(b.status().await["documents"], 0);
+    }
 }
 
 #[tokio::test]

@@ -55,15 +55,29 @@ pub struct SemanticFolder {
 }
 
 impl Store {
-    /// Which of these documents have vectors of `model`; they are noted as still there.
+    /// The mark of a new pass over the folders: above that of every former one, even within the same millisecond or
+    /// after the clock went back.
+    pub async fn semantic_pass(&self) -> Result<i64> {
+        self.read(|conn| {
+            let last: i64 = conn.query_row(
+                "SELECT COALESCE(MAX(seen_at), 0) FROM semantic_docs",
+                [],
+                |r| r.get(0),
+            )?;
+            Ok(now_ms().max(last + 1))
+        })
+        .await
+    }
+
+    /// Which of these documents have vectors of `model`; they are noted as still there in this `pass`.
     pub async fn semantic_known(
         &self,
         model: &str,
         identities: Vec<String>,
+        pass: i64,
     ) -> Result<HashSet<String>> {
         let model = model.to_owned();
         self.write(move |conn| {
-            let now = now_ms();
             let mut known = HashSet::new();
             for some in identities.chunks(BATCH) {
                 let marks = marks(some.len());
@@ -77,7 +91,7 @@ impl Store {
                     known.insert(id?);
                 }
                 drop(st);
-                values[0] = &now;
+                values[0] = &pass;
                 conn.execute(
                     &format!("UPDATE semantic_docs SET seen_at = ?1 WHERE identity IN ({marks})"),
                     values.as_slice(),
@@ -124,8 +138,14 @@ impl Store {
         .await
     }
 
-    /// Keeps the vectors of a document, in the place of its former version.
-    pub async fn semantic_put(&self, model: &str, place: &str, d: SemanticDoc) -> Result<()> {
+    /// Keeps the vectors of a document met in this `pass`, in the place of its former version.
+    pub async fn semantic_put(
+        &self,
+        model: &str,
+        place: &str,
+        d: SemanticDoc,
+        pass: i64,
+    ) -> Result<()> {
         let (model, place) = (model.to_owned(), place.to_owned());
         self.write(move |conn| {
             let tx = conn.transaction()?;
@@ -143,7 +163,7 @@ impl Store {
                     d.dims as i64,
                     d.ids,
                     d.vectors,
-                    now_ms()
+                    pass
                 ],
             )?;
             tx.commit()?;
@@ -199,12 +219,12 @@ impl Store {
         .await
     }
 
-    /// Drops the documents that no listing had since `before_ms`, and gives how many.
-    pub async fn semantic_sweep(&self, before_ms: i64) -> Result<u64> {
+    /// Drops the documents that this `pass` did not meet, and gives how many.
+    pub async fn semantic_sweep(&self, pass: i64) -> Result<u64> {
         self.write(move |conn| {
             let n = conn.execute(
                 "DELETE FROM semantic_docs WHERE seen_at < ?1",
-                params![before_ms],
+                params![pass],
             )?;
             Ok(n as u64)
         })
