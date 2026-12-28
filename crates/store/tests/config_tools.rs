@@ -41,6 +41,9 @@ fn tools_out_of_range_values_are_refused() {
         "tools:\n  approval_timeout_s: 601\n",
         "tools:\n  shell:\n    timeout_s: 0\n",
         "tools:\n  shell:\n    timeout_s: 301\n",
+        "tools:\n  limits:\n    memory_mb: 63\n",
+        "tools:\n  limits:\n    processes: 15\n",
+        "tools:\n  limits:\n    cpu_percent: 9\n",
     ] {
         assert!(
             matches!(load_yaml(yaml), Err(ConfigError::Invalid(_))),
@@ -52,6 +55,8 @@ fn tools_out_of_range_values_are_refused() {
         "tools:\n  approval_timeout_s: 600\n",
         "tools:\n  shell:\n    timeout_s: 1\n",
         "tools:\n  shell:\n    timeout_s: 300\n",
+        "tools:\n  limits:\n    memory_mb: 0\n",
+        "tools:\n  limits: { memory_mb: 4096, processes: 512, cpu_percent: 400 }\n",
     ] {
         load_yaml(yaml).unwrap();
     }

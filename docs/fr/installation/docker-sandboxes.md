@@ -216,6 +216,9 @@ sbx policy log neo                           # ce que le pare-feu de Docker a re
 ```
 
 - **L'agent n'a pas de shell** : `neo-sandbox logs` parle de cgroup. Le droit `privileged` a été refusé ; recréez le sandbox.
+- **Une commande est tuée faute de mémoire** : les commandes de l'agent se partagent les trois quarts de la mémoire du
+  sandbox, et une commande reçoit la moitié de cette part. [Choisissez les limites vous-même](../administration/isolated-tools.md#plus-de-mémoire-pour-les-commandes),
+  ou donnez plus de mémoire au sandbox.
 - **Zed ne trouve pas `sbx`** : donnez son chemin complet (`which sbx`).
 
 ## Construire le kit soi-même

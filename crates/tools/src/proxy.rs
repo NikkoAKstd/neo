@@ -16,6 +16,7 @@
 
 use std::sync::Arc;
 
+use neo_core::call_limits::CallLimits;
 use neo_core::netpolicy::NetSettings;
 use neo_core::profile_policy::RootGrant;
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
@@ -172,6 +173,8 @@ pub struct ProxyTool {
     /// `tools.process`: sent with `shell_exec` and `process` calls, whatever the model
     /// wrote. `None` or disabled: background processes are refused (here and in the daemon).
     proc: Option<ProcPolicy>,
+    /// `tools.limits`: sent with every `shell_exec`, whatever the model wrote.
+    caps: CallLimits,
     /// `tools.files` et `tools.checkpoints`: sent with every file tool call,
     /// whatever the model wrote.
     files: Option<FilePolicy>,
@@ -225,6 +228,20 @@ pub(crate) fn with_default_cwd(mut args: Value, base: &str) -> Value {
     args
 }
 
+/// Sets `caps` of a daemon call (what one command may use): removed when all is automatic, so that
+/// a daemon that does not know it is only asked when someone chose. A value of the model is never
+/// kept.
+pub fn caps_arg(args: &mut Value, caps: &CallLimits) {
+    if let Value::Object(m) = args {
+        m.remove("caps");
+        if *caps != CallLimits::default() {
+            if let Ok(v) = serde_json::to_value(caps) {
+                m.insert("caps".to_string(), v);
+            }
+        }
+    }
+}
+
 /// Sets `net` of a daemon call to the server's policy: removed when it is the default (`open`, the
 /// daemon then applies its own ceiling alone), the policy otherwise. A value of the model is never
 /// kept.
@@ -264,6 +281,7 @@ pub fn proxy_tools_with_roots(
             roots: roots.clone(),
             net: NetSettings::default(),
             proc: None,
+            caps: CallLimits::default(),
             files: None,
             site: None,
             env_scope: None,
@@ -297,6 +315,12 @@ impl ProxyTool {
     /// this and its own ceiling.
     pub fn with_net(mut self, net: NetSettings) -> ProxyTool {
         self.net = net;
+        self
+    }
+
+    /// With what one command may use (`tools.limits`).
+    pub fn with_caps(mut self, caps: CallLimits) -> ProxyTool {
+        self.caps = caps;
         self
     }
 
@@ -426,6 +450,7 @@ impl ProxyTool {
                 roots: None,
                 net: NetSettings::default(),
                 proc: None,
+                caps: CallLimits::default(),
                 files: None,
                 site: None,
                 env_scope: None,
@@ -1078,6 +1103,7 @@ impl Tool for ProxyTool {
                 None => self.net.clone(),
             };
             net_arg(&mut args, &net);
+            caps_arg(&mut args, &self.caps);
         }
         // Likewise `hroots`: what the model wrote is dropped, the server's grants are set.
         // `proc` is the server's too: the model's value is dropped, the policy is set.
@@ -1423,5 +1449,27 @@ impl Tool for ProxyTool {
                 o
             })
             .map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod caps_tests {
+    use super::*;
+
+    #[test]
+    fn the_daemon_gets_the_limits_of_the_server_only() {
+        let mut a = json!({"command": "ls", "caps": {"memory_mb": 99_999}});
+        caps_arg(&mut a, &CallLimits::default());
+        assert_eq!(a, json!({"command": "ls"}));
+        let caps = CallLimits {
+            memory_mb: 4096,
+            ..CallLimits::default()
+        };
+        a["caps"] = json!("anything");
+        caps_arg(&mut a, &caps);
+        assert_eq!(a["caps"]["memory_mb"], 4096);
+        // What the daemon reads back is what was sent.
+        let read: CallLimits = serde_json::from_value(a["caps"].clone()).unwrap();
+        assert_eq!(read, caps);
     }
 }

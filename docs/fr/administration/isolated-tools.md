@@ -19,7 +19,7 @@ Une *carte d'approbation* est la demande d'accord affichée avant l'action. Les 
 
 **Espace de travail** : un dossier par profil, partagé par toutes ses conversations. Supprimer une conversation ne supprime aucun fichier. Supprimer un profil supprime son dossier ; si cela échoue, le journal le dit (`tool workspace of deleted profile … not removed`).
 
-**Limites** : chaque commande a au plus 256 Mio de mémoire, 64 processus et un cœur. L'ensemble du démon a 400 Mio, 320 tâches et un cœur et demi. Les outils de fichiers ont un quota de 200 Mio par espace de travail.
+**Limites** : neo limite la mémoire, les processus et le temps processeur de chaque commande. Par défaut, une commande reçoit la moitié de la mémoire du démon d'outils, et jamais moins de 256 Mio, 64 processus et un cœur. Le service installé sur un VPS a 400 Mio, 320 tâches et un cœur et demi, donc une commande y a 256 Mio : [donnez-lui davantage](#plus-de-mémoire-pour-les-commandes) pour installer ou compiler un projet. Les outils de fichiers ont un quota de 200 Mio par espace de travail.
 
 Pour changer ce quota, modifiez la valeur `--quota-bytes` du service (elle n'est **pas** dans `config.yaml`) :
 
@@ -30,6 +30,42 @@ sudo systemctl restart neo-tools
 ```
 
 Gardez les options `--roots-file` et `--network-file` de la ligne d'origine : sans elles, les dossiers ouverts et la limite réseau ne sont plus lus.
+
+### Plus de mémoire pour les commandes
+
+`npm install` avec des modules natifs, `next build` ou `cargo build` demandent plus de 256 Mio. La commande est alors tuée, et sa sortie dit `the memory limit (256 MiB) was exceeded`. Une limite de processus trop basse se voit à `the process limit (64) was reached`.
+
+**D'abord, donnez de la mémoire au démon d'outils.** Chaque commande en reçoit alors la moitié, sans autre réglage :
+
+| Installation | Ce qu'il faut changer |
+|---|---|
+| Serveur Linux | `sudo systemctl edit neo-tools` (exemple ci-dessous), puis `sudo systemctl restart neo-tools`. Avec un démon par profil : `neo-tools@.service`, puis redémarrez les démons |
+| Kubernetes | `tools.resources.limits.memory: 4Gi` dans `values.yaml`, puis `helm upgrade` |
+| Sandbox Docker | rien : les commandes se partagent les trois quarts de la mémoire du sandbox |
+
+```ini
+[Service]
+MemoryHigh=4G
+MemoryMax=4400M
+TasksMax=2048
+CPUQuota=300%
+```
+
+Laissez au moins 1 Go au serveur et au système. Cet exemple est aussi dans l'archive, `deploy/neo-tools.service.d/limits.conf.example`.
+
+**Ensuite, seulement si la moitié ne vous convient pas**, choisissez les limites d'une commande dans `config.yaml` ou dans Réglages › Configuration, et redémarrez le serveur :
+
+```yaml
+tools:
+  limits:
+    memory_mb: 3072     # Mio ; 0 : automatique
+    processes: 512
+    cpu_percent: 200    # deux cœurs
+```
+
+Une commande n'a jamais plus de mémoire que le démon : relever `memory_mb` seul ne change rien sur un VPS dont le service a toujours 400 Mio. Ces limites valent pour `shell_exec`, `execute_code`, `cli_run` et les processus d'arrière-plan. L'agent ne peut pas les changer.
+
+Regardez aussi le disque : le `node_modules` d'un projet pèse souvent plusieurs centaines de Mio ([le disque des outils](#2-le-disque-des-outils)). Une commande s'arrête après `tools.shell.timeout_s` (300 s au plus) : une longue installation passe mieux en [processus d'arrière-plan](../config.md#tools--outils-isolés).
 
 ## 2. Le disque des outils
 

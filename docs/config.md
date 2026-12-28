@@ -300,6 +300,9 @@ There is no `kind` per vendor, only a generic mechanism.
 | `max_concurrent_turns` | `usize` | `2` | Turns running at once on the whole server (1..8): the chat, the Kanban, scheduled jobs and rooms share these slots, a person's message first. Applied when the server restarts |
 | `shell.timeout_s` | `u32` | `60` | Time limit of a shell command (1..300) |
 | `shell.compact_output` | `bool` | `true` | Shortens the output of common commands (tests, builds, git…) before the model reads it, with rtk when it is installed. See [compact-output.md](administration/compact-output.md) |
+| `limits.memory_mb` | `u64` | `0` | Memory of one command, in MiB (64..1048576); beyond it the command is stopped. `0`: half of the memory of the tools daemon, 256 at least. Never more than the daemon has: [more memory for the commands](administration/isolated-tools.md#more-memory-for-the-commands) |
+| `limits.processes` | `u64` | `0` | Processes and threads of one command (16..32768). `0`: depending on the memory, 64 at least |
+| `limits.cpu_percent` | `u64` | `0` | Processor time of one command, in percent of one core (10..25600; 200: two cores). `0`: half of the cores, one at least |
 | `code_intel.enabled` | `bool` | `false` | Offers `code_intel`: where a name is defined or used, and syntax errors, from an index of the code. Read-only. See [code-intelligence.md](code-intelligence.md) |
 | `code_intel.language_server` | `bool` | `false` | Editor only (`neo acp` with its tools on your machine): ask rust-analyzer first. It may run code of the repository: trusted repositories only |
 | `lazy` | `Vec<String>` | seven tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |

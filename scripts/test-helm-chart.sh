@@ -26,6 +26,10 @@ check "tailscale : ni Service ni Ingress" not grep -qE '^kind: (Service|Ingress)
 check "ingress : le Service ne vise qu'oauth2-proxy" grep -q 'targetPort: http' "$T/in.yaml"
 check "les volumes survivent à helm uninstall" test "$(grep -c 'helm.sh/resource-policy: keep' "$T/ts.yaml")" = 2
 check "sans composant, aucun conteneur privilégié" not grep -q SYS_ADMIN "$T/in.yaml"
+render "${IN[@]}" --set tools.enabled=true --set tools.resources.limits.memory=4Gi >"$T/tools.yaml"
+check "outils : la mémoire du conteneur se règle" grep -q 'memory: 4Gi' "$T/tools.yaml"
+render "${IN[@]}" --set tools.enabled=true --set tools.resources=null >"$T/tools.yaml"
+check "outils : jamais sans limite de mémoire" grep -q 'memory: 1Gi' "$T/tools.yaml"
 render "${IN[@]}" --set postgresHa.enabled=true >"$T/ha.yaml"
 check "HA : la mise à jour n'attend pas un second pod prêt" grep -q 'maxUnavailable: 1' "$T/ha.yaml"
 check "HA : rien n'empêche de vider le nœud du pod actif" not grep -q 'kind: PodDisruptionBudget' "$T/ha.yaml"

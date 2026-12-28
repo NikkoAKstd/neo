@@ -35,7 +35,7 @@ use tokio_util::sync::CancellationToken;
 
 use neo_core::netpolicy::NetSettings;
 
-use super::cgroup::{CgroupLimits, Delegation};
+use super::cgroup::{CallCaps, CgroupLimits, Delegation};
 use super::net::{self, NetPlan};
 use super::server::{CallCtx, ExecCall};
 use super::shell::incomplete_tail;
@@ -342,7 +342,8 @@ struct State {
     cursor: u64,
     watch: Watch,
     finished_at: Option<Instant>,
-    oom: bool,
+    /// Said when the memory limit killed it.
+    oom: Option<String>,
 }
 
 #[cfg(target_os = "linux")]
@@ -507,7 +508,7 @@ struct Inner {
     notes: Mutex<HashMap<String, VecDeque<String>>>,
     workspaces: PathBuf,
     cgroups: Option<Delegation>,
-    limits: CgroupLimits,
+    caps: CallCaps,
     watch_interval: Duration,
     /// Banc d'essai seulement : pas de cgroup, groupe de processus tué à la place.
     unconfined: bool,
@@ -534,6 +535,7 @@ pub struct Launch {
     /// Dossier de départ, déjà résolu et autorisé (`cwd`, racines de l'hôte).
     pub start: std::os::fd::OwnedFd,
     pub net: NetPlan,
+    pub limits: CgroupLimits,
     pub pty: bool,
     pub watch_patterns: Vec<String>,
     pub notify_on_complete: bool,
@@ -579,7 +581,7 @@ impl ProcessRegistry {
                 notes: Mutex::new(HashMap::new()),
                 workspaces,
                 cgroups,
-                limits: CgroupLimits::default(),
+                caps: CallCaps::default(),
                 watch_interval: WATCH_MIN_INTERVAL,
                 unconfined: false,
                 seq: AtomicU64::new(0),
@@ -589,6 +591,12 @@ impl ProcessRegistry {
 
     fn inner_mut(&mut self) -> &mut Inner {
         Arc::get_mut(&mut self.inner).expect("the registry is configured before it is shared")
+    }
+
+    /// With the limits of the processes (default: the least a call gets).
+    pub fn with_caps(mut self, caps: CallCaps) -> ProcessRegistry {
+        self.inner_mut().caps = caps;
+        self
     }
 
     /// Banc d'essai SEULEMENT (jamais appelé par le démon) : démarre sans cgroup, le groupe de
@@ -781,7 +789,7 @@ impl ProcessRegistry {
                     cursor: 0,
                     watch: Watch::new(launch.watch_patterns.clone(), self.inner.watch_interval),
                     finished_at: None,
-                    oom: false,
+                    oom: None,
                 }),
                 changed,
                 kill: CancellationToken::new(),
@@ -1200,8 +1208,9 @@ fn render(p: &Proc, s: &State, from: u64, max: usize) -> Rendered {
             Ended::Failed(m) => format!("[failed: {}]", one_line(m, 200)),
         });
     }
-    if s.oom {
-        out.push_str("\n[the memory limit was exceeded: the process was killed]");
+    if let Some(why) = &s.oom {
+        out.push('\n');
+        out.push_str(why);
     }
     Rendered { text: out, next }
 }
@@ -1221,7 +1230,7 @@ mod linux {
 
     use tokio::io::AsyncReadExt;
 
-    use super::super::cgroup::Cgroup;
+    use super::super::cgroup::{Cgroup, CgroupLimits};
     use super::super::netns;
     use super::super::shell::linux::{child_setup, Guard, CALLS};
     use super::super::shell::{SHELL_LANG, SHELL_PATH};
@@ -1305,7 +1314,7 @@ mod linux {
                 );
                 let cg = Arc::new(
                     cgroups
-                        .create(&name, &inner.limits)
+                        .create(&name, &launch.limits)
                         .map_err(|e| format!("cannot create the cgroup of the process: {e}"))?,
                 );
                 let guard = Guard {
@@ -1436,8 +1445,9 @@ mod linux {
         };
         let inner = inner.clone();
         let p = p.clone();
+        let limits = launch.limits;
         tokio::spawn(async move {
-            supervise(inner, p, child, reader, reaper, proxy, lifetime).await;
+            supervise(inner, p, child, reader, reaper, proxy, lifetime, limits).await;
         });
         Ok(())
     }
@@ -1492,6 +1502,7 @@ mod linux {
         ProcessRegistry::note(inner, &p.session, text);
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn supervise(
         inner: Arc<Inner>,
         p: Arc<Proc>,
@@ -1500,6 +1511,7 @@ mod linux {
         mut reaper: Reaper,
         _proxy: Option<super::super::netproxy::ProxyHandle>,
         lifetime: Duration,
+        limits: CgroupLimits,
     ) {
         let deadline = tokio::time::sleep(lifetime);
         tokio::pin!(deadline);
@@ -1589,7 +1601,7 @@ mod linux {
             let events = s.watch.flush(Instant::now());
             s.status = Status::Finished(ended.clone());
             s.finished_at = Some(Instant::now());
-            s.oom = oom;
+            s.oom = oom.then(|| inner.caps.over_memory(&limits, "process"));
             let (bytes, _) = s
                 .ring
                 .slice(s.ring.end().saturating_sub(NOTE_MAX as u64), NOTE_MAX);
@@ -1654,6 +1666,8 @@ pub struct BackgroundCall {
     #[serde(default)]
     pub heartbeat_s: u64,
     pub proc: Option<ProcPolicy>,
+    /// What the server allows (`tools.limits`); absent: the daemon's own choice.
+    pub caps: Option<neo_core::call_limits::CallLimits>,
 }
 
 /// Le coureur des outils de processus : un registre et la politique réseau du démon.
@@ -1726,6 +1740,7 @@ impl ProcessRunner {
             command: parsed.command,
             start,
             net: plan,
+            limits: self.registry.inner.caps.limits(parsed.caps.as_ref()),
             pty: parsed.pty,
             watch_patterns: parsed.watch_patterns,
             notify_on_complete: parsed.notify_on_complete || parsed.heartbeat_s > 0,

@@ -81,6 +81,11 @@ tools:
     # deny : aucun réseau pour les commandes ; allowlist : les hôtes ci-dessous (hôte:port).
     mode: deny
     allow: []
+  # Le conteneur des commandes. Chacune a droit à la moitié de sa mémoire, 256 Mio au moins (`tools.limits` de config.yaml
+  # pour en décider) : 4Gi pour installer ou compiler un projet Node.
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 1Gi }
 # Serveurs MCP stdio (les serveurs MCP HTTP n'en ont pas besoin).
 mcp:
   enabled: false

@@ -92,6 +92,7 @@ pub struct CliTool {
     secrets: Arc<dyn CliSecrets>,
     audit: Option<CliAudit>,
     profiles: Option<Arc<dyn CliProfiles>>,
+    caps: neo_core::call_limits::CallLimits,
 }
 
 impl CliTool {
@@ -107,6 +108,7 @@ impl CliTool {
             secrets,
             audit: None,
             profiles: None,
+            caps: Default::default(),
         })
     }
 
@@ -124,7 +126,14 @@ impl CliTool {
             secrets,
             audit: None,
             profiles: Some(profiles),
+            caps: Default::default(),
         }
+    }
+
+    /// With what one command may use (`tools.limits`).
+    pub fn with_caps(mut self, caps: neo_core::call_limits::CallLimits) -> CliTool {
+        self.caps = caps;
+        self
     }
 
     /// Receives an event for every call that is refused, run or failed.
@@ -387,12 +396,13 @@ impl Tool for CliTool {
             .get("timeout_s")
             .and_then(Value::as_u64)
             .map_or(spec.timeout_s, |t| t.clamp(1, spec.timeout_s));
-        let payload = json!({
+        let mut payload = json!({
             "program": spec.program,
             "args": words,
             "env": env,
             "timeout_s": timeout_s,
         });
+        crate::proxy::caps_arg(&mut payload, &self.caps);
         let limits = Limits {
             timeout_s,
             max_output: OUTPUT_MAX,

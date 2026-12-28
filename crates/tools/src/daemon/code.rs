@@ -1,5 +1,5 @@
 //! `execute_code`: one `python3 -I` process per call, confined like
-//! `shell_exec` (its own sub-cgroup, 256 MiB, 64 tasks, 100 % of a CPU; the
+//! `shell_exec` (its own sub-cgroup, with the limits of `tools.limits`; the
 //! whole cgroup is killed and removed when the call ends), with the module
 //! [`neo_tools`](MODULE_SOURCE) to call tools back through the server.
 //!
@@ -51,7 +51,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
-use super::cgroup::{CgroupLimits, Delegation};
+use super::cgroup::{CallCaps, Delegation};
 use super::server::{CallCtx, CallbackPort, ExecCall};
 #[cfg(target_os = "linux")]
 use super::shell::ShellExit;
@@ -156,6 +156,8 @@ pub struct CodeArgs {
     pub state: Option<bool>,
     /// Forget the saved state first (`reset` of upstream).
     pub reset: Option<bool>,
+    /// What the server allows this script (`tools.limits`); absent: the daemon's own choice.
+    pub caps: Option<neo_core::call_limits::CallLimits>,
 }
 
 /// `python3` in [`PYTHON_DIRS`], the directories of the script's `PATH`.
@@ -175,7 +177,7 @@ pub struct CodeRunner {
     root: Arc<WorkspaceRoot>,
     workspaces: PathBuf,
     cgroups: Option<Delegation>,
-    limits: CgroupLimits,
+    caps: CallCaps,
     python: Option<PathBuf>,
     net_ceiling: neo_core::netpolicy::NetSettings,
     /// The seal key of each session's saved state (memory only: a daemon restart forgets them, and
@@ -224,11 +226,17 @@ impl CodeRunner {
             root,
             workspaces,
             cgroups,
-            limits: CgroupLimits::default(),
+            caps: CallCaps::default(),
             python: python.filter(|p| is_executable(p)),
             net_ceiling: Default::default(),
             state_keys: Default::default(),
         }
+    }
+
+    /// With the limits of the calls (default: the least a call gets).
+    pub fn with_caps(mut self, caps: CallCaps) -> CodeRunner {
+        self.caps = caps;
+        self
     }
 
     /// Sets the daemon's own network policy (default: `open`).
@@ -317,6 +325,7 @@ impl CodeRunner {
                 &env_vars,
                 cgroups,
                 &call.session_id,
+                self.caps.limits(args.caps.as_ref()),
                 init,
                 args.cwd.as_deref(),
                 super::net::plan(&super::net::effective(&self.net_ceiling, args.net.as_ref())),
@@ -434,7 +443,7 @@ mod linux {
 
     use tokio::io::AsyncReadExt;
 
-    use super::super::cgroup::Delegation;
+    use super::super::cgroup::{CallCaps, CgroupLimits, Delegation};
     use super::super::net::NetPlan;
     use super::super::netns;
     use super::super::server::CallCtx;
@@ -459,6 +468,7 @@ mod linux {
         env_vars: &[(String, String)],
         cgroups: &Delegation,
         session: &str,
+        limits: CgroupLimits,
         init: Vec<u8>,
         cwd: Option<&str>,
         net: NetPlan,
@@ -481,7 +491,7 @@ mod linux {
         );
         let cg = Arc::new(
             cgroups
-                .create(&name, &runner.limits)
+                .create(&name, &limits)
                 .map_err(|e| format!("cannot create the cgroup of the call: {e}"))?,
         );
         let mut guard = Guard {
@@ -657,16 +667,10 @@ mod linux {
         let (mut content, truncated) = out.finish();
         let mut notes = Vec::new();
         if oom > 0 {
-            notes.push(format!(
-                "[the memory limit ({} MiB) was exceeded: the script was killed]",
-                runner.limits.memory_max / (1024 * 1024)
-            ));
+            notes.push(runner.caps.over_memory(&limits, "script"));
         }
         if pids > 0 {
-            notes.push(format!(
-                "[the process limit ({}) was reached: some processes could not start]",
-                runner.limits.pids_max
-            ));
+            notes.push(CallCaps::over_processes(&limits));
         }
         notes.push(match exit {
             ShellExit::Code(c) => format!("[exit code {c}]"),

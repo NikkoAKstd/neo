@@ -1,0 +1,16 @@
+# EXEMPLE de drop-in : plus de mémoire et de processus pour les commandes de l'agent (docs/administration/isolated-tools.md).
+# NON installé par défaut : l'unité est réglée pour une machine de 1 Go, où une commande a droit à 256 Mio et 64 processus.
+# `npm install` avec des modules natifs, `next build`, `cargo build` demandent davantage.
+#
+# Chaque commande reçoit la moitié de la mémoire du service (4 Gio ici, donc 2 Gio), sans autre réglage. Pour en décider
+# vous-même : `tools.limits` dans config.yaml, dans la limite de ce que le service a.
+#
+# Laissez au moins 1 Go au serveur et au système : ce que ce service prend, ils ne l'ont plus.
+#
+# À copier vers /etc/systemd/system/neo-tools.service.d/limits.conf puis :
+#   sudo systemctl daemon-reload && sudo systemctl restart neo-tools
+[Service]
+MemoryHigh=4G
+MemoryMax=4400M
+TasksMax=2048
+CPUQuota=300%
