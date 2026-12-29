@@ -4,6 +4,32 @@ By default, the agent only sees its workspace. This page explains how to open a 
 
 It has to be declared **twice**: once for the tools daemon (root account), once for the server (`config.yaml`). The agent can change neither. A folder declared this way is called a *root*.
 
+## Share folder: lending a folder without `sudo`
+
+For your own files there is a simpler way, on a Linux server with [one account per agent](isolated-tools.md#6-one-account-per-agent). Run once:
+
+```bash
+sudo ./install.sh update --share-folder YOUR_ACCOUNT
+sudo systemctl restart neo
+```
+
+It creates `~/neo-share` in your home. Afterwards, without `sudo`:
+
+1. Put a folder in `~/neo-share` (move it, copy it, or clone into it).
+2. In the web interface, **Settings › Sharing**, choose for each agent: no access, read, or read and write. From a terminal: `neo-share grant my-site coder`, `neo-share grant my-site coder --ro`, `neo-share revoke my-site coder`, `neo-share list`.
+3. The agent finds it as `@share/my-site`.
+
+![Settings › Sharing: the folders of ~/neo-share and the agents each is open to](../assets/screenshots/web/settings-sharing-en.png)
+
+- **Only what is in `~/neo-share` can be lent.** A symbolic link to a folder elsewhere does not work.
+- The files stay yours: what an agent creates there, you can read and change.
+- A folder that arrives is closed to the agents until you open it.
+- After **moving** files into a folder that is already open, open it again (same choice, or `neo-share grant`) so the agent can read them. Copied or newly created files need nothing.
+- Agents see the names of the folders in `~/neo-share`, not their content.
+- Git may refuse a repository owned by someone else: the agent then runs `git config --global --add safe.directory <path>`.
+- The rights are written by a service that runs under **your** account and sees nothing else of your home. If neo's server were compromised, it could at most open to an agent what is in `~/neo-share`.
+- Back: `sudo ./install.sh update --no-share-folder`. No file is deleted.
+
 ## 1. Choosing the folder
 
 - A short **name**: `projects`. The agent then writes `@projects/…`.

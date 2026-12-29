@@ -107,6 +107,8 @@ else
   useradd --system --user-group --no-create-home --home-dir "$PROFILES/$name" \
     --shell /usr/sbin/nologin --comment "neo tool daemon of profile $name" "$user"
 fi
+# The share folder (neo-share-setup), when there is one, is read through the group of the agents' accounts.
+if getent group neo-share >/dev/null; then usermod -a -G neo-share "$user"; fi
 # The parent is root's and traversable (0711): a user can reach its own directory, list nothing.
 open_base
 install -d -m 0711 -o root -g root "$PROFILES"

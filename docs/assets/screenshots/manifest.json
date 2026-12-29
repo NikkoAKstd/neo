@@ -652,6 +652,13 @@
       "theme": "dark",
       "viewport": "1280x900"
     },
+    "web/settings-sharing": {
+      "file": "web/settings-sharing.png",
+      "title": "Réglages › Partage : les dossiers de ~/neo-share, et les agents à qui chacun est ouvert",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x760"
+    },
     "web/settings-appearance": {
       "file": "web/settings-appearance.png",
       "title": "Réglages › Apparence : langue, thème, densité, largeur du texte et raisonnement du modèle",
@@ -1652,6 +1659,13 @@
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x900"
+    },
+    "web/settings-sharing-en": {
+      "file": "web/settings-sharing-en.png",
+      "title": "En anglais. Réglages › Partage : les dossiers de ~/neo-share, et les agents à qui chacun est ouvert",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x760"
     },
     "web/settings-appearance-en": {
       "file": "web/settings-appearance-en.png",

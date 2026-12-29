@@ -86,7 +86,7 @@ if [ -e /etc/systemd/system/hermes-rust.service ] && [ ! -e /etc/systemd/system/
     SERVICE=hermes-rust
     SVC_USER=hermes
 fi
-BINARIES="neo-server neo-toolrunner neo-toolprobe neo neo-provisioner"
+BINARIES="neo-server neo-toolrunner neo-toolprobe neo neo-provisioner neo-share"
 REPO_DEFAULT=https://github.com/NikkoAKstd/neo.git
 MIN_DISK_KB=8388608 # 8 GiB
 MARKER_SRC=.git/.neo-build-managed
@@ -1008,13 +1008,14 @@ install_kit() { # DOSSIER
     # Absent d'un commit antérieur (--ref) : install.sh s'en passe.
     if [ -f "$SRC_DIR/deploy/neo-agent-homes.sh" ]; then install -m 0755 "$SRC_DIR/deploy/neo-agent-homes.sh" "$d/deploy/"; fi
     if [ -f "$SRC_DIR/deploy/neo-agent-accounts.sh" ]; then install -m 0755 "$SRC_DIR/deploy/neo-agent-accounts.sh" "$d/deploy/"; fi
+    if [ -f "$SRC_DIR/deploy/neo-share-setup.sh" ]; then install -m 0755 "$SRC_DIR/deploy/neo-share-setup.sh" "$d/deploy/"; fi
     if [ -f "$SRC_DIR/deploy/neo-update.sh" ]; then install -m 0755 "$SRC_DIR/deploy/neo-update.sh" "$d/deploy/"; fi
     install -m 0644 "$SRC_DIR/deploy/cli-credentials.yaml" "$d/deploy/"
     install -m 0644 "$SRC_DIR/deploy/migrate-from-hermes.sh" "$d/deploy/"
     install -m 0644 "$SRC_DIR/deploy/sysusers.d/neo.conf" "$d/deploy/sysusers.d/"
     install -m 0644 "$SRC_DIR"/deploy/neo-tools.service.d/*.example "$d/deploy/neo-tools.service.d/"
     KIT_FILES=$(cd "$d" && for f in install.sh deploy/*.service deploy/*.socket deploy/neo-cli-wrapper.sh \
-        deploy/neo-agent-homes.sh deploy/neo-agent-accounts.sh deploy/neo-provision-profile.sh deploy/migrate-from-hermes.sh deploy/cli-credentials.yaml deploy/sysusers.d/neo.conf \
+        deploy/neo-agent-homes.sh deploy/neo-agent-accounts.sh deploy/neo-share-setup.sh deploy/neo-provision-profile.sh deploy/migrate-from-hermes.sh deploy/cli-credentials.yaml deploy/sysusers.d/neo.conf \
         deploy/neo-update.sh deploy/neo-tools.service.d/*.example; do
         [ -f "$f" ] || continue
         printf '%s ' "$f"

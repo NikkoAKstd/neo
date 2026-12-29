@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::log::{Logger, RateLimitedWarn};
+use crate::methods::{SHARE_PATH, SHARE_ROOT};
 use crate::profile_tool::{ProfileCreateTool, ProfileUpdateTool};
 use crate::project_tool::ProjectShareTool;
 use axum::routing::get;
@@ -701,7 +702,7 @@ impl AppState {
                 .cloned(),
         );
         let kanban_hub = Arc::new(crate::kanban::KanbanHub::default());
-        let roots = Arc::new(crate::roots::Roots::new(config.tools.roots.clone()));
+        let roots = Arc::new(crate::roots::Roots::new(declared_roots(&config)));
         let roots_view: Arc<dyn RootsView> = roots.clone();
         let live = crate::config_tool::LiveReload::new(&config);
         let link = Arc::new(crate::agent_tools::AgentLink::default());
@@ -1941,6 +1942,20 @@ pub async fn run_token_purge(auth: Arc<AuthState>, shutdown: CancellationToken, 
             }
         }
     }
+}
+
+/// `tools.roots`, and the person's share folder when one is set up (`tools.share_socket`).
+fn declared_roots(config: &Config) -> Vec<neo_core::roots::RootSpec> {
+    use neo_core::roots::{RootMode, RootSpec};
+    let mut roots = config.tools.roots.clone();
+    if config.tools.share_socket.is_some() && !roots.iter().any(|r| r.name == SHARE_ROOT) {
+        roots.push(RootSpec {
+            name: SHARE_ROOT.to_owned(),
+            path: SHARE_PATH.to_owned(),
+            mode: RootMode::Rw,
+        });
+    }
+    roots
 }
 
 /// The registry that creates agents. With one tool daemon per agent (`tools.profile_socket`), a new name must

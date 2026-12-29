@@ -625,6 +625,42 @@ check_not "comptes : un compte refusé arrête la reprise" acc_run "$LIST"
 check "comptes : sans rien déplacer" test -d "$AC/var/lib/neo-tools/workspaces/p_coder"
 check "comptes : package-release embarque la reprise" grep -q 'neo-agent-accounts.sh' "$ROOT/scripts/package-release.sh"
 
+# ------------------------------------------- dossier de partage
+SH=$ROOT/deploy/neo-share-setup.sh
+SR=$WORK/share
+rm -rf "$SR"
+mkdir -p "$SR/etc/systemd/system" "$SR/var/lib/neo" "$SR/home/alice"
+printf 'tools:\n  enabled: true\n' >"$SR/var/lib/neo/config.yaml"
+printf '#!/bin/sh\ncase "$1 $2" in "passwd alice") echo "alice:x:1000:1000::%s/home/alice:/bin/sh";; "passwd ") echo "neo-p-coder:x:998:998::/x:/bin/false";; "group neo-share") exit 0;; *) exit 2;; esac\n' "$SR" >"$SR/getent"
+chmod +x "$SR/getent"
+share_run() {
+    NEO_SHARE_ROOT=$SR NEO_AS='' AS_USER='' GETENT=$SR/getent GROUPADD=true USERMOD=true SYSTEMCTL=true \
+        bash "$SH" "$@" >"$SR/out" 2>&1
+}
+GRP=$(id -gn)
+sed "s/^GROUP=neo-share\$/GROUP=$GRP/" "$SH" >"$SR/setup.sh"
+SH=$SR/setup.sh
+check "partage : mise en place" share_run enable alice
+check "partage : le dossier est à la personne, fermé aux autres" test "$(stat -c %a "$SR/home/alice/neo-share" 2>/dev/null)" = 750
+check "partage : les démons le voient sous /srv/neo-share" grep -q "^BindPaths=-$SR/home/alice/neo-share:/srv/neo-share" "$SR/etc/systemd/system/neo-tools@.service.d/share-folder.conf"
+check "partage : la racine share est déclarée au démon" grep -qxF 'share:rw:/srv/neo-share' "$SR/etc/neo/tools-roots"
+check "partage : le service tourne sous la personne" grep -qx 'User=alice' "$SR/etc/systemd/system/neo-share@.service"
+check "partage : et ne voit que ce dossier" grep -qx 'ProtectHome=tmpfs' "$SR/etc/systemd/system/neo-share@.service"
+check "partage : la socket n'est ouverte qu'à neo" grep -qx 'SocketUser=neo' "$SR/etc/systemd/system/neo-share.socket"
+check "partage : config.yaml nomme la socket" grep -qx '  share_socket: /run/neo-share/share.sock' "$SR/var/lib/neo/config.yaml"
+check "partage : une seconde fois ne change rien" share_run enable alice
+check "partage : une seule ligne dans config.yaml" test "$(grep -c share_socket "$SR/var/lib/neo/config.yaml")" = 1
+check_not "partage : jamais le compte root" share_run enable root
+check "partage : retrait" share_run disable
+check_not "partage : la racine est retirée" grep -q '^share:' "$SR/etc/neo/tools-roots"
+check_not "partage : config.yaml aussi" grep -q share_socket "$SR/var/lib/neo/config.yaml"
+check "partage : le dossier reste" test -d "$SR/home/alice/neo-share"
+SF=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --share-folder alice 2>&1)
+contains "partage : --share-folder est annoncé au plan" "$SF" 'neo-share-setup enable alice'
+lacks "partage : sans option, rien n'est partagé" "$OUT" 'neo-share-setup enable'
+check_not "partage : --share-folder exclut --single-tools-daemon" bash "$INSTALL" install --dry-run --share-folder alice --single-tools-daemon
+check "partage : package-release embarque le service" bash -c "grep -q 'BINARIES=.* neo-share[ \"]' '$ROOT/scripts/package-release.sh' && grep -q 'neo-share-setup.sh' '$ROOT/scripts/package-release.sh'"
+
 # ------------------------------------------- provisionnement automatique (service root)
 AP=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --auto-provision 2>&1)
 contains "auto : le service est activé au plan" "$AP" 'systemctl enable --now neo-provisioner.socket'

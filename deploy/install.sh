@@ -77,6 +77,9 @@
 #   --agent-homes UTILISATEUR  donne à chaque agent un dossier sous /home (/home/neo, /home/neo-p-NOM),
 #                             lisible (lecture seule) par UTILISATEUR ; demande bindfs
 #   --no-agent-homes          revient à /var/lib/neo-tools seul (aucun fichier supprimé)
+#   --share-folder UTILISATEUR  ~/neo-share : ce qu'UTILISATEUR y met, il le prête à un agent depuis
+#                             l'interface web ou avec `neo-share grant`, sans sudo
+#   --no-share-folder         le retire (aucun fichier supprimé)
 #   --single-tools-daemon     garde un seul démon d'outils pour tous les agents (sinon : un compte et un
 #                             démon par agent, d'office) ; sans effet sur une installation déjà séparée
 #   --auto-provision          (implique --per-profile-tools ; D'OFFICE) active le service de PROVISIONNEMENT
@@ -173,6 +176,12 @@ HOMES_SRC=neo-agent-homes.sh
 HOMES_DST=neo-agent-homes
 HOMES_MARK='# neo-agent-homes'
 HOMES_MARKER=/etc/neo/agent-homes
+# Le dossier de partage d'une personne (--share-folder).
+SHARE_SRC=neo-share-setup.sh
+SHARE_DST=neo-share-setup
+SHARE_BIN=neo-share
+SHARE_MARK='# neo-share-setup'
+SHARE_MARKER=/etc/neo/share-folder
 # Un compte par agent (d'office) : la reprise d'une installation à démon unique.
 ACCOUNTS_SRC=neo-agent-accounts.sh
 SINGLE_MARKER=/etc/neo/single-tools-daemon
@@ -212,6 +221,8 @@ TOOLS_ROOTS=()
 AGENT_HOMES=""
 AGENT_HOMES_OFF=0
 SINGLE_DAEMON=0
+SHARE_USER=""
+SHARE_OFF=0
 CLEAR_ROOTS=0
 ROOTS_DIR=/etc/neo
 ROOTS_FILE=$ROOTS_DIR/tools-roots
@@ -369,6 +380,12 @@ parse_args() {
             --per-profile-tools) PER_PROFILE=1 ;;
             --no-agent-homes) AGENT_HOMES_OFF=1 ;;
             --single-tools-daemon) SINGLE_DAEMON=1 ;;
+            --share-folder)
+                [ "$#" -ge 2 ] || die "--share-folder demande un compte"
+                SHARE_USER=$2
+                shift
+                ;;
+            --no-share-folder) SHARE_OFF=1 ;;
             --ui-update) UI_UPDATE=1 ;;
             --no-ui-update) UI_UPDATE=0 ;;
             --auto-provision)
@@ -466,6 +483,13 @@ parse_args() {
     check_network_options
     if [ -n "$AGENT_HOMES" ] && [ "$AGENT_HOMES_OFF" = 1 ]; then
         die "--agent-homes et --no-agent-homes s'excluent"
+    fi
+    case $SHARE_USER in
+        root | neo | neo-*) die "--share-folder : donnez le compte d'une personne" ;;
+    esac
+    if [ -n "$SHARE_USER" ]; then
+        [ "$SHARE_OFF" = 0 ] || die "--share-folder et --no-share-folder s'excluent"
+        [ "$SINGLE_DAEMON" = 0 ] || die "--share-folder demande un compte par agent : sans --single-tools-daemon"
     fi
     # Un compte et un démon d'outils par agent, sauf refus (ici ou lors d'une installation précédente).
     if [ "$SINGLE_DAEMON" = 1 ]; then
@@ -1568,6 +1592,49 @@ step_template_units() {
         run install -m 0755 -o root -g root "$src" "$dst"
         okr "$dst installé"
     fi
+}
+
+# Le dossier de partage : binaire et script toujours installés, inertes sans --share-folder ; le réglage est
+# gardé et rafraîchi aux mises à jour.
+step_share_folder() {
+    local user=$SHARE_USER src=${DEPLOY_DIR:-}/$SHARE_SRC bsrc=$BIN_DIR/$SHARE_BIN dst=$INST_BIN/$SHARE_DST
+    if [ "$DRY" = 1 ]; then
+        plan "installer $INST_BIN/$SHARE_BIN et $dst (inertes sans --share-folder)"
+    else
+        if [ -f "$bsrc" ] && ! cmp -s "$bsrc" "$INST_BIN/$SHARE_BIN"; then
+            elf_native "$bsrc" || die "$bsrc n'est pas un ELF $(uname -m) 64 bits"
+            install_binary "$bsrc" "$INST_BIN/$SHARE_BIN"
+            okr "$INST_BIN/$SHARE_BIN installé (root:root 0755)"
+        fi
+        if [ -f "$src" ]; then
+            [ ! -e "$dst" ] || grep -qxF "$SHARE_MARK" "$dst" 2>/dev/null || die "$dst existe et n'est pas le nôtre"
+            install -m 0755 -o root -g root "$src" "$dst"
+        fi
+    fi
+    if [ "$SHARE_OFF" = 1 ]; then
+        [ -f "$SHARE_MARKER" ] || return 0
+        step "Dossier de partage"
+        run "$dst" disable || die "retrait du dossier de partage impossible"
+        UNITS_CHANGED=1
+        return 0
+    fi
+    if [ -z "$user" ] && [ -f "$SHARE_MARKER" ]; then
+        user=$(head -n 1 "$SHARE_MARKER")
+    fi
+    [ -n "$user" ] || return 0
+    step "Dossier de partage"
+    if [ "$DRY" = 1 ]; then
+        plan "$dst enable $user (~/neo-share, prêté aux agents depuis l'interface)"
+        return 0
+    fi
+    [ -x "$INST_BIN/$SHARE_BIN" ] || die "--share-folder demande $INST_BIN/$SHARE_BIN (archive sans ce binaire)"
+    id neo-tools >/dev/null 2>&1 || die "neo-tools absent"
+    grep -qE '^[[:space:]]+profile_socket:' "$STATE_DIR/config.yaml" \
+        || die "--share-folder demande un compte par agent (le démon d'outils est encore unique)"
+    "$dst" enable "$user" || die "dossier de partage refusé"
+    # Les démons prennent le groupe et le montage à leur démarrage.
+    systemctl try-restart neo-tools.service 'neo-tools@*.service' || warn "redémarrage des démons d'outils impossible"
+    CHANGED_CONFIG=1
 }
 
 # Un compte par agent : les dossiers que le démon unique tenait passent à chacun, et config.yaml dit au
@@ -3312,6 +3379,11 @@ step_uninstall() {
     run systemctl disable --now "$PROVISIONER_SOCKET_UNIT" 2>/dev/null || true
     run systemctl stop 'neo-provisioner@*.service' 2>/dev/null || true
     run systemctl disable --now "$UPDATE_SOCKET_UNIT" 2>/dev/null || true
+    if [ -e "$INST_BIN/$SHARE_DST" ] && grep -qxF "$SHARE_MARK" "$INST_BIN/$SHARE_DST" 2>/dev/null; then
+        run "$INST_BIN/$SHARE_DST" disable || warn "dossier de partage non retiré"
+        run rm -f -- "$INST_BIN/$SHARE_DST" "$INST_BIN/$SHARE_BIN"
+        okr "$INST_BIN/$SHARE_DST retiré"
+    fi
     if [ -e "$INST_BIN/$HOMES_DST" ] && grep -qxF "$HOMES_MARK" "$INST_BIN/$HOMES_DST" 2>/dev/null; then
         # Avant les unités : les vues sous /home sont démontées, aucun fichier n'est supprimé.
         run "$INST_BIN/$HOMES_DST" disable || warn "dossiers des agents sous /home non retirés"
@@ -3509,6 +3581,7 @@ main() {
             step_secrets
             step_config
             step_agent_accounts
+            step_share_folder
             step_cli_credentials
             if [ "$DRY" = 1 ]; then
                 plan "systemctl restart neo si config.yaml ou .env ont changé (retour arrière de config.yaml si le serveur ne tient pas)"
@@ -3537,6 +3610,7 @@ main() {
             step_units
             step_migrate_enable
             step_agent_accounts
+            step_share_folder
             step_cli_credentials
             if [ "$DRY" = 1 ]; then
                 plan "redémarrage ordonné si binaires, unités ou config.yaml changés ; retour arrière automatique sur les .prev (et config.yaml) si le redémarrage ou les vérifications échouent"

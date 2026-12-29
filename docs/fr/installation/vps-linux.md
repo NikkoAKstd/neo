@@ -160,6 +160,7 @@ La compilation tourne dans un service limité en mémoire, sans accès aux donn�
 | `--tools-network open\|allowlist\|deny`, `--tools-network-allow HÔTE`, `--clear-tools-network` | limite le [réseau des commandes](../administration/network-and-packages.md) |
 | `--tools-namespaces allow\|deny` | `allow` (défaut) laisse neo isoler son git du réseau, ce que demandent le mode Code et le panneau Git ; `deny` le refuse, et reste en place aux mises à jour ([ce que cela coûte](../troubleshooting.md#le-mode-code-ne-peut-pas-isoler-ses-commandes)) |
 | `--mcp-allow-launchers` | autorise `npx`, `uvx`… pour les [serveurs MCP](../administration/mcp-servers.md) |
+| `--share-folder UTILISATEUR`, `--no-share-folder` | `~/neo-share` : les dossiers que vous [prêtez aux agents](../administration/host-folders.md#dossier-de-partage--prêter-un-dossier-sans-sudo) sans `sudo` |
 | `--single-tools-daemon` | un seul démon d'outils pour tous les agents, au lieu d'[un compte par agent](../administration/isolated-tools.md#6-un-compte-par-agent) |
 | `--agent-homes UTILISATEUR`, `--no-agent-homes` | [un dossier sous `/home` pour chaque agent](../administration/isolated-tools.md#les-dossiers-des-agents-sous-home), lisible par `UTILISATEUR` |
 | `--engine` | un compte dédié pour les [harnais externes](../config/tools.md#harnais-sous-un-uid-dédié-engines) |

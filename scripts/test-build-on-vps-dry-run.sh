@@ -212,7 +212,7 @@ check "plan : ne touche pas à BUILD_HOME en 0755" hasnt '0755 /var/lib/neo-buil
 PAR=$SCRATCH/par
 mkdir -p "$PAR" "$SCRATCH/rel/release"
 chmod 700 "$PAR"
-for b in neo-server neo-toolrunner neo-toolprobe neo neo-provisioner; do
+for b in neo-server neo-toolrunner neo-toolprobe neo neo-provisioner neo-share; do
     cp "$SCRATCH/elf64" "$SCRATCH/rel/release/$b"
     chmod 755 "$SCRATCH/rel/release/$b"
 done

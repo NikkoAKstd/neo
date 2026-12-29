@@ -50,7 +50,9 @@ mod rollback;
 pub mod rooms;
 mod runs;
 mod session;
+mod share;
 mod shared;
+pub(crate) use share::{SHARE_PATH, SHARE_ROOT};
 mod side;
 pub mod sinks;
 pub mod slash;
@@ -1949,6 +1951,8 @@ pub fn register(d: &mut Dispatcher, layer: Arc<SessionLayer>) {
     d.register("model.options", handler(&layer, config::model_options));
     d.register("profiles.list", handler(&layer, profiles::list));
     d.register("profiles.create", handler(&layer, profiles::create));
+    d.register("share.list", handler(&layer, share::list));
+    d.register("share.set", handler(&layer, share::set));
     d.register("profiles.describe", handler(&layer, profiles::describe));
     d.register("profiles.configure", handler(&layer, profiles::configure));
     d.register("profiles.get_asset", handler(&layer, profiles::get_asset));

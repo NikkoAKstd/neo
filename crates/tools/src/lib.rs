@@ -41,6 +41,8 @@ mod own_folder;
 pub mod provision;
 pub mod proxy;
 pub mod sandbox;
+#[cfg(target_os = "linux")]
+pub mod share;
 
 /// En-têtes fixes d'un provider en `HeaderMap` ; les noms ou valeurs invalides sont ignorés.
 pub fn extra_headers(list: &[(String, String)]) -> reqwest::header::HeaderMap {

@@ -1875,6 +1875,10 @@ pub struct ToolsSettings {
     /// is stopped when the profile is deleted. Absolute path (`/run/neo-provisioner/provision.sock`). Unset:
     /// profiles are provisioned by hand (`neo-provision-profile`).
     pub provisioner_socket: Option<PathBuf>,
+    /// The share service (`neo-share`, under the person's own account): the web interface lends folders of
+    /// their `~/neo-share` to the agents through it, and the root `share` is declared. Absolute path
+    /// (`/run/neo-share/share.sock`). Unset: no share folder.
+    pub share_socket: Option<PathBuf>,
     /// PHASE DE DÉVELOPPEMENT : socket du démon d'outils ROOT (`neo-tools-root.service`, docs/fr/contributing/security/root-tools.md),
     /// absolu. Inutile seul : les profils de `root_profiles` y sont envoyés, aucun autre.
     pub root_socket: Option<PathBuf>,
@@ -1959,6 +1963,7 @@ impl Default for ToolsSettings {
             socket: PathBuf::from("/run/neo/tools.sock"),
             profile_socket: None,
             provisioner_socket: None,
+            share_socket: None,
             root_socket: None,
             root_profiles: Vec::new(),
             approval_timeout_s: 300,
@@ -2190,6 +2195,9 @@ impl ToolsSettings {
             if self.profile_socket.is_none() {
                 return bad("tools.provisioner_socket needs tools.profile_socket".into());
             }
+        }
+        if self.share_socket.as_ref().is_some_and(|p| !p.is_absolute()) {
+            return bad("tools.share_socket must be an absolute path".into());
         }
         if let Some(p) = &self.root_socket {
             if !p.is_absolute() || p == &self.socket {

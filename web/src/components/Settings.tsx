@@ -11,6 +11,7 @@ import { OrganizationTab } from "./settings/OrganizationTab";
 import { ModelsTab } from "./settings/ModelsTab";
 import { PluginsTab } from "./settings/PluginsTab";
 import { ProfilesTab } from "./settings/ProfilesTab";
+import { ShareFolderTab } from "./settings/ShareFolderTab";
 import { SkillsTab } from "./settings/SkillsTab";
 import { SystemTab } from "./settings/SystemTab";
 import { useNavParams } from "@/lib/urlSelection";
@@ -23,6 +24,7 @@ const VIEWS = {
   profiles: ProfilesTab,
   skills: SkillsTab,
   mcp: McpTab,
+  shares: ShareFolderTab,
   plugins: PluginsTab,
   config: ConfigTab,
   analytics: AnalyticsTab,
@@ -34,7 +36,7 @@ const TABS = SETTINGS_TABS.map((t) => ({ ...t, view: VIEWS[t.id] }));
 
 const KEY = "neo.settings.tab";
 /** Onglets dont tout le contenu est réservé à l'administrateur (le serveur refuse le reste de toute façon). */
-const ADMIN_ONLY = new Set(["config", "system", "organization"]);
+const ADMIN_ONLY = new Set(["shares", "config", "system", "organization"]);
 
 export function Settings() {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("models");
