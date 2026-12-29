@@ -15,7 +15,7 @@ neo is an AI agent you host yourself. First visit? Start by [choosing an install
 | [Docker Sandboxes](installation/docker-sandboxes.md) | everything on your own machine, isolated tools included |
 | [Local machine](installation/local.md) | the terminal and the editor, without a server |
 
-Going further on Kubernetes: [tools, MCP, backups, high availability](installation/kubernetes-options.md).
+Going further on Kubernetes: [tools, MCP, backups, high availability](installation/kubernetes-options.md), and [the commands in other pods](installation/kubernetes-tools-pods.md).
 
 ### Use it every day
 

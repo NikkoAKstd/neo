@@ -43,6 +43,14 @@ test("the fake model runs the command it is asked to, once", () => {
   assert.deepEqual(decide({ messages: [{ role: "user", content: "hello" }] }), { text: REPLY });
 });
 
+test("the fake model hands a command to a subagent, which runs it, once", () => {
+  const parent = [{ function: { name: "shell_exec" } }, { function: { name: "delegate_task" } }];
+  const user = (content) => [{ role: "user", content }];
+  assert.deepEqual(decide({ messages: user("delegate: id -u"), tools: parent }), { task: "child-run: id -u" });
+  assert.deepEqual(decide({ messages: user("child-run: id -u"), tools: parent.slice(0, 1) }), { command: "id -u" });
+  assert.deepEqual(decide({ messages: user("Task « child-run: id -u »: 991"), tools: parent }), { text: "child said: Task « child-run: id -u »: 991" });
+});
+
 test("nothing is installed on a machine that was not declared throwaway", () => {
   for (const s of ["linux.sh", "kubernetes.sh", "macos.sh"]) {
     const r = spawnSync(`${here}${s}`, ["v1.0.0", "v0.9.0"], { env: { PATH: process.env.PATH, WHERE: "x" }, encoding: "utf8" });

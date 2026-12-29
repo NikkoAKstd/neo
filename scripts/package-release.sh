@@ -21,7 +21,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
 TARGET=x86_64-unknown-linux-gnu
-BINARIES="neo-server neo-toolrunner neo-toolprobe neo neo-provisioner"
+BINARIES="neo-server neo-toolrunner neo-toolprobe neo neo-provisioner neo-link"
 SKIP_BUILD=0
 
 die() {

@@ -61,7 +61,7 @@ jobs:
         run: |
           mkdir -p archive/x prebuilt/build/out prebuilt/web/src/web
           tar xzf archive/neo-*-linux.tar.gz -C archive/x
-          mv archive/x/bin/neo-server archive/x/bin/neo archive/x/bin/neo-toolrunner prebuilt/build/out/
+          mv archive/x/bin/neo-server archive/x/bin/neo archive/x/bin/neo-toolrunner archive/x/bin/neo-link prebuilt/build/out/
           mv archive/x/rtk prebuilt/build/out-rtk
           mv archive/x/web prebuilt/web/src/web/out
           printf 'contexts<<EOF\nbuild=./prebuilt/build\nweb=./prebuilt/web\nEOF\n' >> "$GITHUB_OUTPUT"

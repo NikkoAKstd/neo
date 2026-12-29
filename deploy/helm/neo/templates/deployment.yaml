@@ -29,8 +29,15 @@ spec:
       annotations:
         # Un secret ou un réglage du proxy changé relance le pod.
         checksum/settings: {{ printf "%s%s" (include (print $.Template.BasePath "/secrets.yaml") .) (include (print $.Template.BasePath "/configmaps.yaml") .) | sha256sum }}
+        {{- if and .Values.tools.enabled (eq .Values.tools.mode "agents") }}
+        # Un modèle de pod changé aussi : sinon l'ancien servirait encore une minute, et le cluster le refuserait.
+        checksum/agent-pods: {{ include "neo.toolsPodSpec" (dict "root" . "profile" "default" "resources" (.Values.tools.agents.resources | default .Values.tools.resources) "agent" true) | sha256sum }}
+        {{- end }}
     spec:
       automountServiceAccountToken: false
+      # Toujours écrit : sans cela, quitter le mode agents garderait l'ancien compte, qui n'existe plus, et aucun pod ne partirait.
+      # Le jeton n'est monté que dans le conteneur `agents`.
+      serviceAccountName: {{ and .Values.tools.enabled (eq .Values.tools.mode "agents") | ternary "neo-agents" "default" }}
       terminationGracePeriodSeconds: 60
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
@@ -143,9 +150,16 @@ spec:
             capabilities:
               drop: [ALL]
           {{- $kept := include "neo.workspaceKept" . }}
-          {{- if or .Values.postgresHa.enabled $kept }}
+          {{- $pods := and .Values.tools.enabled (ne .Values.tools.mode "sidecar") }}
+          {{- if or .Values.postgresHa.enabled $kept (and $pods .Values.tools.profiles) (and $pods (eq .Values.tools.mode "agents")) }}
           env:
           {{- end }}
+            {{- if and $pods .Values.tools.profiles }}
+            - { name: NEO_TOOLS_PROFILE_SOCKET, value: "/run/neo/profile-{profile}.sock" }
+            {{- end }}
+            {{- if and $pods (eq .Values.tools.mode "agents") }}
+            - { name: NEO_TOOLS_AGENT_SERVICE, value: /run/neo/agents.sock }
+            {{- end }}
             {{- if $kept }}
             # L'agent sait ainsi que ses fichiers restent (sinon il est prévenu qu'ils disparaissent avec le pod).
             - { name: NEO_WORKSPACE_KEPT, value: "1" }
@@ -257,47 +271,50 @@ spec:
             periodSeconds: 20
         {{- end }}
         {{- if .Values.tools.enabled }}
-        # Le démon d'outils : ses commandes tournent ICI, dans un conteneur à part (son système de fichiers, sans /data, sans
-        # les secrets du serveur), sous un autre uid (10002) et sans aucune capacité une fois lancé. Pour la raison de chaque
-        # droit : deploy/docker/tools-entrypoint.sh.
-        - name: tools
+        {{- if eq .Values.tools.mode "sidecar" }}
+        {{- include "neo.toolsContainer" (dict "root" . "resources" .Values.tools.resources) | nindent 8 }}
+        {{- else }}
+        # La liaison vers les pods d'outils : ce conteneur ouvre les mêmes sockets que le démon ouvrirait ici.
+        - name: link
           image: {{ include "neo.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: [/usr/local/bin/neo-tools-entrypoint]
-          # deny (défaut) : aucun réseau pour les commandes. allowlist : les hôtes de `tools.network.allow`.
-          env:
-            - { name: TOOLS_NETWORK_MODE, value: {{ .Values.tools.network.mode | quote }} }
+          command: [/usr/local/bin/neo-link, dial]
           args:
-            - --quota-bytes
-            - {{ include "neo.workspaceBytes" . | quote }}
-            {{- if eq .Values.tools.network.mode "allowlist" }}
-            {{- range .Values.tools.network.allow }}
-            - --network-allow
-            - {{ . | quote }}
+            - --tls
+            - /etc/neo-link
+            - --route
+            - /run/neo/tools.sock=neo-tools:7443
+            {{- range .Values.tools.profiles }}
+            - --route
+            - /run/neo/profile-{{ . }}.sock=neo-tools-{{ . }}:7443
             {{- end }}
-            {{- end }}
-          securityContext:
-            runAsUser: 0
-            runAsNonRoot: false
-            allowPrivilegeEscalation: true # exigé par Kubernetes avec CAP_SYS_ADMIN ; no_new_privs est posé par l'entrypoint
-            readOnlyRootFilesystem: true
-            seccompProfile:
-              type: Unconfined
-            appArmorProfile:
-              type: Unconfined
-            capabilities:
-              drop: [ALL]
-              add: [SYS_ADMIN, CHOWN, SETUID, SETGID, SETPCAP]
-          {{- $resources := default (dict "requests" (dict "cpu" "100m" "memory" "128Mi") "limits" (dict "memory" "1Gi")) .Values.tools.resources }}
-          resources: {{- toYaml $resources | nindent 12 }}
-          readinessProbe:
-            exec:
-              command: [test, -S, /run/neo/tools.sock]
-            periodSeconds: 10
+          securityContext: {{- include "neo.linkSecurity" . | nindent 12 }}
+          resources: {{- include "neo.linkResources" . | nindent 12 }}
           volumeMounts:
             - { name: tools-run, mountPath: /run/neo }
-            - { name: tools-work, mountPath: /var/lib/neo-tools }
-            - { name: tools-tmp, mountPath: /tmp }
+            - { name: link-tls, mountPath: /etc/neo-link, readOnly: true }
+        {{- if eq .Values.tools.mode "agents" }}
+        # Le seul conteneur qui a un droit sur le cluster : créer et supprimer les pods des sous-agents, tels que les
+        # modèles de la ConfigMap les décrivent. Le serveur ne peut lui dire que le profil.
+        - name: agents
+          image: {{ include "neo.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/neo-link, agents]
+          args: [--socket, /run/neo/agents.sock, --templates, /etc/neo-agents, --tls, /etc/neo-link, --max, {{ .Values.tools.agents.max | int | quote }}]
+          env:
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_UID
+              valueFrom: { fieldRef: { fieldPath: metadata.uid } }
+          securityContext: {{- include "neo.linkSecurity" . | nindent 12 }}
+          resources: {{- include "neo.linkResources" . | nindent 12 }}
+          volumeMounts:
+            - { name: tools-run, mountPath: /run/neo }
+            - { name: link-tls, mountPath: /etc/neo-link, readOnly: true }
+            - { name: agent-pods, mountPath: /etc/neo-agents, readOnly: true }
+            - { name: agents-account, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true }
+        {{- end }}
+        {{- end }}
         {{- end }}
         {{- if .Values.mcp.enabled }}
         # Le démon MCP : son propre conteneur et son propre uid (10003), distincts du serveur ET du démon d'outils, car sa
@@ -390,6 +407,23 @@ spec:
         {{- if .Values.tools.enabled }}
         - name: tools-run
           emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        {{- if ne .Values.tools.mode "sidecar" }}
+        - name: link-tls
+          secret:
+            secretName: {{ .Values.tools.link.serverSecret | default "neo-link-server" }}
+        {{- if eq .Values.tools.mode "agents" }}
+        - name: agent-pods
+          configMap:
+            name: neo-agent-pods
+        # Le jeton du compte, pour le conteneur `agents` seulement.
+        - name: agents-account
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, expirationSeconds: 3600 }
+              - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
+              - downwardAPI: { items: [{ path: namespace, fieldRef: { fieldPath: metadata.namespace } }] }
+        {{- end }}
+        {{- else }}
         # Les espaces de travail des outils (`tools.workspace`).
         - name: tools-work
           {{- if include "neo.workspaceKept" . }}
@@ -400,6 +434,7 @@ spec:
           {{- end }}
         - name: tools-tmp
           emptyDir: { sizeLimit: 512Mi }
+        {{- end }}
         {{- end }}
         {{- if .Values.mcp.enabled }}
         - name: mcp-run

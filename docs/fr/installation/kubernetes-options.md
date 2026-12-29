@@ -8,6 +8,7 @@ Cette page complète les deux modes d'installation sur Kubernetes : [accès par 
 | changer un réglage, sauvegarder, redémarrer, utiliser la CLI | [Au quotidien](#au-quotidien) |
 | passer par un proxy LiteLLM | [Proxy LiteLLM](#modèles-derrière-un-proxy-litellm) |
 | donner à l'agent des fichiers et des commandes | [Activer les outils](#activer-les-outils) |
+| lancer les commandes dans d'autres pods, un par profil ou par sous-agent | [Autres pods](kubernetes-tools-pods.md) |
 | lancer des serveurs MCP locaux | [Serveurs MCP stdio](#serveurs-mcp-stdio) |
 | utiliser Claude Code ou Codex comme moteur | [Harnais externes](#harnais-externes-claude-code-codex) |
 | ne pas dépendre d'un seul pod | [Haute disponibilité](#haute-disponibilité-postgresql) |
@@ -139,7 +140,7 @@ le nœud n'offre pas : « cgroup v2 is not mounted » ou « shell_exec and execu
 confinement n'a pas pu être monté et que **les commandes sont refusées** (les outils de fichiers restent servis). Puis
 demandez à l'agent d'exécuter `id` : `uid=65534(nobody)`, réseau absent : la commande tourne dans son propre espace de noms utilisateur, où son vrai uid (10002) n'a pas de nom.
 
-**Limites actuelles.** Le démon ne sert qu'un seul profil d'agent, sans les démons dédiés par profil du VPS. Les serveurs MCP
+**Limites actuelles.** Dans ce pod, un démon sert tous les profils ; [`tools.mode`](kubernetes-tools-pods.md) donne à chacun son pod, ou sort les commandes du pod de neo. Les serveurs MCP
 **stdio** sont l'objet de la section suivante. **Essayé sur K3s** : les fichiers de l'agent gardés dans un pod neuf, après une mise à jour et après `helm uninstall`, le démarrage du conteneur et l'abandon
 de ses droits, les outils de fichiers depuis une conversation, `/data` hors d'atteinte, l'admission Pod Security et le refus
 des commandes sur un nœud sans cgroup v2. **Essayé [à chaque version](../contributing/real-conditions.md)** dans un cluster jetable (kind, sur Ubuntu) : une commande approuvée, dans son cgroup et sans réseau. Un cluster peut quand même la refuser : vérifiez le vôtre avec le test `id` ci-dessus. Jusqu'à la version 1.19.0, les commandes pouvaient rester refusées après un démarrage du pod (« Device or resource busy » dans les journaux de `tools`) : supprimez le pod, le suivant repart.
