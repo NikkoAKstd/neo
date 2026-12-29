@@ -29,7 +29,7 @@ Before anything else starts, the server looks at the turns that were still runni
 
 In the web interface, a conversation whose last turn was cut off shows a card with its calls: say what happened to the unknown ones, then **Resume** or **Give up**.
 
-![A turn cut off by a restart: what is known of its calls, and what you can do](assets/screenshots/web/chat-interrupted.png)
+![A turn cut off by a restart: what is known of its calls, and what you can do](assets/screenshots/web/chat-interrupted-en.png)
 
 In a terminal (`neo --resume` and `neo --continue` say when a turn waits):
 

@@ -4,6 +4,7 @@
 // `id` : `web/<nom>` ou `cli/<nom>` ; le fichier est `<nom>.png` dans le sous-dossier. Les variantes claires finissent
 // par `-light`. `title` sert de texte alternatif et de légende.
 
+import { words } from "./english.mjs";
 import { fakeArtifacts } from "./artifacts-demo.mjs";
 import { realDiagram, realMarkdown, realMermaid, realExcalidraw, realImage, realVideo, IMAGE_ID, VIDEO_ID, DIAGRAM_ID, MARKDOWN_ID, MERMAID_ID, EXCALIDRAW_ID, DRAWIO_ENV, NPM_ENV } from "./studio-demo.mjs";
 
@@ -891,7 +892,6 @@ export const WEB_SHOTS = [
     prepare: async ({ page }) => { await page.getByText("Commander", { exact: true }).click(); await page.getByText("Chaleureux", { exact: true }).click(); }, settleMs: 500 },
   { id: "web/office", title: "Le bureau : les agents dans leur siège à bord du vaisseau, branchés au travail, débranchés quand ils sont libres", path: "/office/", waitFor: ".desk.waiting", viewport: { width: 1280, height: 1000 }, before: fakeOffice(), settleMs: 900 },
   { id: "web/office-mobile", title: "Le bureau sur téléphone", path: "/office/", waitFor: ".desk.waiting", mobile: true, viewport: { width: 390, height: 844 }, scale: 2, before: fakeOffice(), settleMs: 900 },
-  { id: "web/today-en", title: "Today in English: the page is prerendered in the visitor's language (browser in English, or Settings › Appearance › Language)", path: "/today/", locale: "en-US", english: true, settleMs: 1500 },
   { id: "web/today", title: "Dashboard : tableau de bord en widgets", path: "/today/", settleMs: 1500 },
   { id: "web/today-light", theme: "light", title: "Dashboard, thème clair", path: "/today/", settleMs: 1500 },
   { id: "web/today-spending", title: "Dashboard : widget Dépenses (dollars du jour face au plafond, et par jour sur la semaine)", path: "/today/",
@@ -1127,13 +1127,13 @@ export const WEB_SHOTS = [
   }, settleMs: 800 },
   { id: "web/settings-mcp-tools", title: "Réglages : serveurs MCP, un interrupteur par outil (un outil éteint n'est offert à aucun agent)", path: "/settings/", before: fakeMcp(), prepare: async ({ page }) => {
     await page.getByRole("tab", { name: "MCP" }).click();
-    await page.locator("details.tool-pick summary", { hasText: "Outils (3 sur 4" }).click();
+    await page.locator("details.tool-pick summary", { hasText: "Outils (3 sur 4 activés)" }).click();
     await page.locator(".rows li", { hasText: "drawio" }).first().evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
   }, settleMs: 800 },
   { id: "web/settings-mcp-grants", title: "Réglages : les droits d'un serveur MCP, chacun avec la clé qui en décide, et la règle d'approbation de chaque outil", path: "/settings/", before: fakeMcp(), prepare: async ({ page }) => {
     await page.getByRole("tab", { name: "MCP" }).click();
     const row = page.locator(".rows li", { hasText: "carnet" }).first();
-    await row.locator("details.tool-pick summary", { hasText: "Outils (2 sur 2" }).click();
+    await row.locator("details.tool-pick summary", { hasText: "Outils (2 sur 2 activés)" }).click();
     await row.locator("details.tool-pick summary", { hasText: "Droits effectifs" }).click();
     await row.evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
   }, settleMs: 800 },
@@ -1320,7 +1320,7 @@ export const WEB_SHOTS = [
     }, settleMs: 800 },
   { id: "web/settings-agent-avatar", title: "Réglages : le personnage en pixel art d'un agent (tenue, peau, coiffure, visage, accessoire)", path: "/settings/", prepare: async ({ page }) => {
       await tab("Agents")({ page });
-      await page.getByRole("button", { name: /Changer le personnage de coder/ }).click();
+      await page.getByRole("button", { name: "Changer le personnage de coder" }).click();
       await page.getByRole("button", { name: "Enregistrer" }).waitFor();
     }, settleMs: 800 },
   { id: "web/settings-import", title: "Réglages : automatisations, reprise d'un autre agent et projets de départ", path: "/settings/", prepare: async ({ page }) => {
@@ -1377,28 +1377,16 @@ export const WEB_SHOTS = [
 
 const PROMPT = "❯";
 
-/** Les captures en anglais : la même scène, l'interface et les données traduites (english.mjs). */
-const english = (id, title, over = {}) => ({ ...WEB_SHOTS.find((s) => s.id === id), id: `${id}-en`, title, locale: "en-US", english: true, ...over });
-WEB_SHOTS.push(
-  english("web/chat-home", "Chat, in English: the first screen"),
-  english("web/chat-conversation", "Chat, in English: a conversation with a Markdown answer (table, code)"),
-  english("web/chat-subagents", "Chat, in English: following a sub-agent, its tools with their arguments and output"),
-  english("web/code-session", "Code, in English: a session, its repository, the changes to review and the pull request"),
-  english("web/workspaces", "A project linked to a shared workspace, in English: who has access, and rooms", { waitFor: undefined, prepare: async ({ page }) => {
-    await page.getByRole("heading", { name: /equipe/ }).last().evaluate((el) => el.scrollIntoView({ block: "start" }));
-  } }),
-  english("web/api-keys", "Settings › Agents, in English: the API keys, the one just made and the form for another", {
-    prepare: ({ page }) => newApiKey(page, { panel: "API keys", add: "New key", name: "Name of the key", named: "Team chat", make: "Create the key", copy: "Copy the key" }),
-  }),
-  english("web/chat-accounts", "Settings › Agents, in English: a Slack account waits to be confirmed, a Teams account is linked", { prepare: ({ page }) => chatPanel(page, "Slack and Teams") }),
-  english("web/semantic", "Settings › System, in English: the search by meaning, with a local model, and its index", { prepare: ({ page }) => semanticPanel(page, "System", "Search by meaning") }),
-  english("web/rooms", "Rooms, in English: several agents answering each other with @handle"),
-  english("web/oracle", "Oracle, in English: the conversation, and the work handed to sessions"),
-  english("web/kanban", "Tasks, in English: the Kanban board"),
-  english("web/cron", "Recurring, in English: scheduled tasks", { prepare: async ({ page }) => {
-    await page.getByRole("tab", { name: "Tasks" }).click();
-  } }),
-);
+/** Les captures que la documentation en anglais ne montre pas : elles restent en français seulement. */
+const FRENCH_ONLY = new Set([
+  "chat-mobile-settings", "artifacts-mobile", "artifacts-light", "studio-diagram-mobile", "studio-markdown-mobile", "studio-excalidraw-mobile",
+  "help", "office-mobile", "today-light", "oracle-mobile", "kanban-tools-mobile", "kanban-task-tools-mobile", "files-git-mobile",
+  "settings-skills-mobile", "settings-provider-budgets-mobile", "settings-routing-mobile", "settings-mcp-oauth-address-mobile",
+  "settings-mcp-catalog-mobile", "settings-month-mobile", "settings-plugins-mobile", "settings-plugins-installed-mobile",
+].map((name) => `web/${name}`));
+
+/** Les captures en anglais, `<nom>-en` : la même scène, l'interface et les données traduites (english.mjs). */
+WEB_SHOTS.push(...WEB_SHOTS.filter((s) => !FRENCH_ONLY.has(s.id)).map((s) => ({ ...s, id: `${s.id}-en`, title: `En anglais. ${s.title}`, locale: "en-US", english: true })));
 
 export const CLI_SHOTS = [
   {
@@ -1409,16 +1397,6 @@ export const CLI_SHOTS = [
     steps: [
       { expect: PROMPT, send: "Peux-tu résumer l'architecture du dépôt ?\r" },
       { expect: PROMPT, fresh: true, pause: 0.5, send: "/sessions 4\r" },
-      { expect: PROMPT, fresh: true, pause: 0.5 },
-    ],
-  },
-  {
-    id: "cli/repl-en",
-    title: "CLI, in English: a conversation in the terminal",
-    cols: 100, rows: 40,
-    cmd: ["{bin}"],
-    steps: [
-      { expect: PROMPT, send: "Can you sum up how this repository is organized?\r" },
       { expect: PROMPT, fresh: true, pause: 0.5 },
     ],
   },
@@ -1577,3 +1555,6 @@ export const CLI_SHOTS = [
     steps: [],
   },
 ];
+
+/** Celles de la CLI, dont l'interface est déjà en anglais : les mêmes étapes, sur des données en anglais (`words`). */
+CLI_SHOTS.push(...CLI_SHOTS.filter((s) => !["cli/doctor", "cli/mcp-serve"].includes(s.id)).map((s) => ({ ...s, id: `${s.id}-en`, title: `En anglais. ${s.title}`, cmd: words.to(s.cmd), steps: words.to(s.steps) })));

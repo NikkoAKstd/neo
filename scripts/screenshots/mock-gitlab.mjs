@@ -6,11 +6,11 @@ import path from "node:path";
 import { git, serveRepos } from "./git-http.mjs";
 
 const TOKEN = "glpat-demo";
-const PROJECT = "atelier/mobile/livreurs";
 
 /** Démarre le faux GitLab ; son dépôt vit dans `dir`. */
-export async function startMockGitlab(dir) {
-  const backend = await serveRepos(dir, [{ path: PROJECT, branches: ["main", "mode-hors-ligne"] }]);
+export async function startMockGitlab(dir, to = (x) => x) {
+  const PROJECT = to("atelier/mobile/livreurs");
+  const backend = await serveRepos(dir, [{ path: PROJECT, branches: ["main", "mode-hors-ligne"] }], to);
   const bare = path.join(dir, `${PROJECT}.git`);
   const project = { id: 5, path_with_namespace: PROJECT, visibility: "private", default_branch: "main", description: "L'application des livreurs", permissions: { project_access: { access_level: 40 } } };
   const merges = [];
@@ -32,7 +32,7 @@ export async function startMockGitlab(dir) {
     req.on("end", () => {
       const url = new URL(req.url, "http://localhost");
       const body = Buffer.concat(parts);
-      const json = (o, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(o));
+      const json = (o, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(to(o)));
       const auth = req.headers.authorization ?? "";
       const ok = auth === `Bearer ${TOKEN}` || Buffer.from(auth.replace(/^Basic /i, ""), "base64").toString().endsWith(`:${TOKEN}`);
       if (!ok) return res.writeHead(401, { "www-authenticate": 'Basic realm="GitLab"' }).end();

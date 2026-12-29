@@ -6,7 +6,7 @@ The **Code** entry opens sessions linked to a GitHub or GitLab repository. A ses
 
 On GitLab, a pull request is a *merge request*: the screen then writes **MR** instead of **PR**. Everything below applies to both.
 
-![Code: the sessions in progress, and the choice of environment, repository and branch](../assets/screenshots/web/code.png)
+![Code: the sessions in progress, and the choice of environment, repository and branch](../assets/screenshots/web/code-en.png)
 
 **Three fields** above the input: the environment, the repository, the branch. The last choice is kept. Look for the repository by name; a public repository that is not in the list is written in full: `owner/name` for GitHub, `gitlab:group/subgroup/name` for GitLab. If the branch chosen is the default one or a protected one, neo works on a **new branch** (`neo/…`); otherwise it works directly on the one you chose.
 
@@ -16,7 +16,7 @@ The server makes the clone before the first message, without going through the a
 
 ![Code: a session and its changes](../assets/screenshots/web/code-session-en.png)
 
-![Code on a phone](../assets/screenshots/web/code-mobile.png)
+![Code on a phone](../assets/screenshots/web/code-mobile-en.png)
 
 **Ending.** *End the session* (or archiving it) destroys the folder. If work has not been pushed, neo says so and offers to push first. A session without activity for `code.keep_days` days only loses its folder if everything is pushed; it is cloned again at the next message.
 
@@ -24,9 +24,9 @@ The server makes the clone before the first message, without going through the a
 
 Once the PR is open, *Follow* asks neo to watch it until it is merged, even with the page closed. It goes back to work when a check fails, a conflict appears or someone comments: it reads the log, fixes, pushes and answers in the thread.
 
-![Code: a PR being followed](../assets/screenshots/web/code-watch.png)
+![Code: a PR being followed](../assets/screenshots/web/code-watch-en.png)
 
-![Code: a GitLab MR being followed](../assets/screenshots/web/code-gitlab.png)
+![Code: a GitLab MR being followed](../assets/screenshots/web/code-gitlab-en.png)
 
 - **Who is listened to**: the people who can write to the repository, and the accounts added in `code.watch.authors` (a review bot, for example). Other people's comments are counted, never read by the agent. On GitLab, "can write" starts at the *Developer* role; internal notes are left aside.
 - **Your approval**: by default, a card waits before each push and each answer. *Push and answer without asking me* lifts both cards, for this session only. Answers are published with the token's account.
@@ -37,7 +37,7 @@ Once the PR is open, *Follow* asks neo to watch it until it is merged, even with
 
 *Review a PR*, on the Code mode home: paste the address of the PR (or MR), or choose it in a repository. neo reads it and prepares comments, each on its line. **Nothing is published at that point**: open the draft, correct, remove, then send.
 
-![Code: the draft of a review](../assets/screenshots/web/code-review.png)
+![Code: the draft of a review](../assets/screenshots/web/code-review-en.png)
 
 - **What is sent**: exactly what you see, under your account. neo comments; it does not approve or block the PR.
 - **During the review**: tell it what matters ("look at security above all"), it completes the draft.
@@ -48,7 +48,7 @@ Once the PR is open, *Follow* asks neo to watch it until it is merged, even with
 
 An administrator chooses a repository and a label (`neo` by default) on the Code mode home. From then on, putting this label on an open issue is enough: neo opens a session, reads the issue, does the work on a new branch (`neo/issue-12-…`), offers a PR that closes the issue, then follows that PR.
 
-![Code: the issues handed to neo, with the session and the PR of each](../assets/screenshots/web/code-issues.png)
+![Code: the issues handed to neo, with the session and the PR of each](../assets/screenshots/web/code-issues-en.png)
 
 - **Who can ask**: the label only counts if the person who put it can write to the repository. neo checks this with GitHub or GitLab; a label put by an issue form, or by someone with the *triage* role (*Reporter* or *Planner* on GitLab), is reported and opens nothing.
 - **Your approval**: by default, a card waits before each push and before the PR. *Push, open the PR and answer without asking me* lifts these cards for these sessions. Other commands follow your approval policy.
@@ -65,7 +65,7 @@ An administrator chooses a repository and a label (`neo` by default) on the Code
 
 The environment is kept from one session to the next: the commands' network, the variables, a setup script (run in each clone) and what is installed (packages, `~`).
 
-![Code: an environment, light theme](../assets/screenshots/web/code-environment-light.png)
+![Code: an environment, light theme](../assets/screenshots/web/code-environment-light-en.png)
 
 *Add a variable* adds a name / value line; pasting a `.env` file in the name fills in several lines. The **Secret** box puts the value in the encrypted vault (it needs a key: `NEO_VAULT_KEY`, for example the output of `openssl rand -base64 32`, in the service's environment):
 

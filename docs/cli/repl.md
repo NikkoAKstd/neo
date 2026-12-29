@@ -4,7 +4,7 @@ The conversation in the terminal: commands, files, keys, effort. [The CLI](../cl
 
 ## REPL commands
 
-![CLI: /help](../assets/screenshots/cli/help.png)
+![CLI: /help](../assets/screenshots/cli/help-en.png)
 
 | Conversation | |
 |---|---|
@@ -50,11 +50,11 @@ The conversation in the terminal: commands, files, keys, effort. [The CLI](../cl
 
 Other agents' names work too: `/branch`, `/rename`, `/side`, `/rewind`, `/continue`, `/reset`, `/compress`, `/reasoning`, `/cost`, `/stats`, `/checkpoint`, `/restore`, `/allowed-tools`, `/checkup`, `/exit`, `/q`. A custom command or a skill named `review` or `init` comes before the command of the same name; for the others, the command wins.
 
-![CLI: /status and /context](../assets/screenshots/cli/status.png)
+![CLI: /status and /context](../assets/screenshots/cli/status-en.png)
 
 ## Files, images and commands in a message
 
-![CLI: @file and !command](../assets/screenshots/cli/input.png)
+![CLI: @file and !command](../assets/screenshots/cli/input-en.png)
 
 | Type | Effect |
 |---|---|
@@ -82,7 +82,7 @@ The chat's options work before or after `chat` (`neo -p work chat -q "…"`); in
 
 ## Effort and Matrix mode
 
-![CLI: the effort selector](../assets/screenshots/cli/effort.png)
+![CLI: the effort selector](../assets/screenshots/cli/effort-en.png)
 
 `/effort` alone opens a selector: an LED panel lit up to the chosen level, brighter as the effort rises. ←/→ (or a digit) change the level, `a` returns to *auto* (the model's middle level), `m` toggles Matrix mode, Enter confirms, Esc cancels. Only the model's levels are offered. `/effort high` sets it without opening the selector; outside a terminal, `/effort` shows the level and the list.
 
@@ -90,6 +90,6 @@ The animation follows the terminal: half blocks in 24 bits or 256 colors, shaded
 
 `/matrix` turns on **Matrix mode** for the session (the prompt says so: `matrix ❯`): the agent can break work down between several sub-agents and only bring back the synthesis (see [web.md](../web.md) and [config.md](../config.md)). "Matrix mode" written in a message, `-q` included, applies to that message.
 
-![CLI: a dispatch in progress](../assets/screenshots/cli/matrix.png)
+![CLI: a dispatch in progress](../assets/screenshots/cli/matrix-en.png)
 
 The prompt comes back once the report is read. Meanwhile, one line per phase shows a sign per agent; Ctrl-C stops the agents and keeps in the conversation what is already done. A dispatch started from the terminal ends with it; one started on the server survives a restart. A delegation (`delegate_task`) still at work at the end of the turn is waited for in the same way.

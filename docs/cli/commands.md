@@ -29,7 +29,7 @@ A summary follows, and nothing is written before you confirm. On a terminal the 
 
 ## Conversations
 
-![CLI: neo sessions list](../assets/screenshots/cli/sessions.png)
+![CLI: neo sessions list](../assets/screenshots/cli/sessions-en.png)
 
 | Command | Role |
 |---|---|
@@ -129,7 +129,7 @@ Not carried over from hermes-agent: `gateway`, `auth`, `model`, `kanban`, `profi
 
 `neo doctor` reads the configuration; `--live` uses the accesses. Run it after the installation, a change of key, or when something no longer answers.
 
-![CLI: neo doctor --live](../assets/screenshots/cli/doctor-live.png)
+![CLI: neo doctor --live](../assets/screenshots/cli/doctor-live-en.png)
 
 | Tried | What is done |
 |---|---|

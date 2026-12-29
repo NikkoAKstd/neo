@@ -8,7 +8,7 @@ Just under the effort, the *Matrix mode* switch lets the agent **break the work 
 
 For a single message, write "Matrix mode" in it ("review all the tests in Matrix mode"); `/matrix [on|off]` does the same as the switch. It needs the tools (`tools.enabled`). Each agent is billed like a conversation: `routing.delegation` gives them a cheaper model, and a card asks for your approval beyond 25 agents. An agent that works longer than 10 minutes is stopped: raise **Longest a sub-agent may run** (Settings › Configuration › Tools and execution, `delegation.child_timeout_s`, 4 hours at most, then restart) ([settings](../config/agents.md#delegation--sub-agents)).
 
-![Chat: Matrix mode, under the effort](../assets/screenshots/web/chat-matrix.png)
+![Chat: Matrix mode, under the effort](../assets/screenshots/web/chat-matrix-en.png)
 
 During the work, a panel shows one line per phase and **one sign per agent**: it changes while the agent works, freezes once it is done, becomes a cross if it failed. You can continue the conversation meanwhile; the report arrives by itself.
 
@@ -22,7 +22,7 @@ During the work, a panel shows one line per phase and **one sign per agent**: it
 - it restarted several times without any agent finishing;
 - the account it belongs to was closed.
 
-![Chat: a dispatch in progress](../assets/screenshots/web/chat-matrix-run.png)
+![Chat: a dispatch in progress](../assets/screenshots/web/chat-matrix-run-en.png)
 
 ## Following a sub-agent
 

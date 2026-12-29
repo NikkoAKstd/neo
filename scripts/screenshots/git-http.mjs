@@ -16,13 +16,13 @@ const FILES = {
 export const git = (cwd, ...args) =>
   execFileSync("git", ["-c", "user.name=Camille", "-c", "user.email=camille@exemple.fr", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", ...args], { cwd, stdio: ["ignore", "pipe", "ignore"] }).toString();
 
-/** Crée les dépôts `{ path, branches }` dans `dir` ; rend ce qui répond à une requête `….git/…`. */
-export async function serveRepos(dir, repos) {
+/** Crée les dépôts `{ path, branches }` dans `dir`, leurs fichiers traduits par `to` ; rend ce qui répond à une requête `….git/…`. */
+export async function serveRepos(dir, repos, to = (x) => x) {
   await rm(dir, { recursive: true, force: true });
   for (const r of repos) {
     const work = path.join(dir, "travail", r.path);
     const bare = path.join(dir, `${r.path}.git`);
-    for (const [name, text] of Object.entries(FILES)) {
+    for (const [name, text] of Object.entries(FILES).map(to)) {
       await mkdir(path.dirname(path.join(work, name)), { recursive: true });
       await writeFile(path.join(work, name), text);
     }

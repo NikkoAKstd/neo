@@ -8,43 +8,43 @@ The first screen offers the agent and the project under the title, and the model
 
 ![Chat: a conversation with an answer in Markdown (table, code)](../assets/screenshots/web/chat-conversation-en.png)
 
-![Chat: a conversation, light theme](../assets/screenshots/web/chat-conversation-light.png)
+![Chat: a conversation, light theme](../assets/screenshots/web/chat-conversation-light-en.png)
 
 ## Adding something: the "+" button
 
 **+** attaches an image or a file (or drop it on the conversation, or paste a screenshot). On a phone: **Take a photo**, **Photo library** (an iPhone's HEIC is converted to JPEG) and **Attach a file**. The same menu holds *Plan mode*, *Compare models*, *Learn from this conversation* and the shared space.
 
-![Chat: the "+" menu attaches an image or a file and holds plan mode](../assets/screenshots/web/chat-plus.png)
+![Chat: the "+" menu attaches an image or a file and holds plan mode](../assets/screenshots/web/chat-plus-en.png)
 
-![Chat on a phone: the "+" menu offers the camera, the photo library and files](../assets/screenshots/web/chat-mobile-plus.png)
+![Chat on a phone: the "+" menu offers the camera, the photo library and files](../assets/screenshots/web/chat-mobile-plus-en.png)
 
 ## Setting the model: the model's button
 
 The model's button *sets*: model, effort, speed and **autonomy** (ask / balanced / free: how much the agent asks before acting). An orange dot says that autonomy is "free".
 
-![Chat: the model's button opens its settings](../assets/screenshots/web/chat-options.png)
+![Chat: the model's button opens its settings](../assets/screenshots/web/chat-options-en.png)
 
 **Reasoning effort.** The selector only offers the levels the model accepts and says what each one changes. A recent Claude or GPT has five or six, a DeepSeek three. *Automatic* lets neo take the middle level; an external harness (Claude Code, Codex…) then keeps its own. A model without reasoning has no selector. The full rule is in [config.md](../config/models.md#which-effort-is-sent).
 
-![Chat: the effort selector](../assets/screenshots/web/chat-effort.png)
+![Chat: the effort selector](../assets/screenshots/web/chat-effort-en.png)
 
 The bar's animation is chosen in Settings › Appearance › *Effort animation* (pixels by default, particles, chevrons, mountains, neurons or synthwave), with its colors. It freezes when the system asks for reduced motion.
 
-![Settings: effort animation](../assets/screenshots/web/settings-effort-animation.png)
+![Settings: effort animation](../assets/screenshots/web/settings-effort-animation-en.png)
 
 **The model's reasoning.** Some models publish their thinking before answering. By default it is **hidden**: while waiting, you only see "Thinking… 12 s". Settings › Appearance › *Model reasoning* keeps it *collapsed* (a line to open) or *shown*. The choice stays in the browser; everyone's default is set in the [configuration](../config/server.md#interface--what-the-web-interface-shows).
 
-![Settings › Appearance: the model's reasoning, hidden by default](../assets/screenshots/web/settings-appearance.png)
+![Settings › Appearance: the model's reasoning, hidden by default](../assets/screenshots/web/settings-appearance-en.png)
 
 ## Commands and mentions
 
 Typing `/` at the beginning of a message opens the list of the interface's commands, yours and those of the agent's skills: `/compact` (summarizes the context), `/new`, `/title <title>`, `/model [name]`, `/plan [on|off]`, `/matrix [on|off]`, `/yolo [on|off]`, `/undo`, `/skill` (rereads the conversation, remembers what matters and creates a skill if a procedure can be reused), `/help`. A command is never sent to the model, nor is an unknown `/word`.
 
-![Chat: "/" opens the list of commands and skills](../assets/screenshots/web/chat-slash.png)
+![Chat: "/" opens the list of commands and skills](../assets/screenshots/web/chat-slash-en.png)
 
 `@` at the beginning of a word offers the agents, then the recent conversations. An agent is inserted as `@name`; a conversation as a readable reference that the agent can find again with its session search. Nothing is sent or started until you confirm.
 
-![Chat: list of @ mentions](../assets/screenshots/web/chat-mentions.png)
+![Chat: list of @ mentions](../assets/screenshots/web/chat-mentions-en.png)
 
 **Keyboard.** In an empty field, the up arrow brings back your last message; during a turn, Esc from the field stops the agent. `?` shows all the shortcuts. On a touch screen, Enter goes to the next line and the button sends.
 
@@ -61,7 +61,7 @@ For a file, the card shows what will be written (the content, or the lines remov
 
 A refusal starts the count again. Your rules, with how often each one was used, are at the bottom of Settings › **Agents**, where you can remove them. `approvals.suggest_rules: false` turns all this off ([config.md](../config.md)).
 
-![Chat: after three times, the card suggests to stop asking](../assets/screenshots/web/chat-approval-rule.png)
+![Chat: after three times, the card suggests to stop asking](../assets/screenshots/web/chat-approval-rule-en.png)
 
 When a conversation you are not looking at is waiting for an approval or an answer, a **banner** says so on every page, along with a badge on the Chat entry, the title of the browser's tab and, if the page is hidden, a notification if you turned them on. For an agent of a **room**, the banner names the room.
 
@@ -71,7 +71,7 @@ When a conversation you are not looking at is waiting for an approval or an answ
 
 In the **+** menu, *Plan mode* makes the conversation read-only: the agent explores, then submits a plan. It is displayed in a card with *Approve and run* (the agent acts) or *Keep planning* (with an optional comment). It needs the tools (`tools.enabled`). Not to be confused with *Approve the plan*, which reviews the list of steps.
 
-![Chat: plan mode turned on in the options](../assets/screenshots/web/chat-plan-mode.png)
+![Chat: plan mode turned on in the options](../assets/screenshots/web/chat-plan-mode-en.png)
 
 ## Files modified by the agent
 
@@ -83,7 +83,7 @@ Menu "…" → *Files modified by the agent* (or "Review and restore" under an a
 
 This relies on the tools daemon's snapshots: `tools.checkpoints.enabled` (off by default).
 
-![Chat: files modified by the agent, diff and Restore / Keep](../assets/screenshots/web/chat-changed-files.png)
+![Chat: files modified by the agent, diff and Restore / Keep](../assets/screenshots/web/chat-changed-files-en.png)
 
 ## Tabs, retries and drafts
 
@@ -95,7 +95,7 @@ This relies on the tools daemon's snapshots: `tools.checkpoints.enabled` (off by
 - **Archived conversations** open from the bottom of the list.
 - **Unsaved changes**: every page with an editor asks before you leave a modified document. **Ctrl+S** saves in Files and Memory; if the agent has changed the file in the meantime, the save stops and asks you instead of overwriting.
 
-![Chat: tabs of the open conversations](../assets/screenshots/web/chat-tabs.png)
+![Chat: tabs of the open conversations](../assets/screenshots/web/chat-tabs-en.png)
 
 **First visit.** If the model offered has no API key, the empty screen says so and lets an administrator paste it on the spot (it goes to the server's vault, then is tried). A refused account sees its identifier and what to add to `auth.allowed_logins`.
 

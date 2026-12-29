@@ -7,7 +7,7 @@ neo eval benchmark.yaml -m fast,deep --allow-commands --repeat 3 --out results/
 neo eval benchmark.yaml -m fast --allow-commands --against results/results.json
 ```
 
-![CLI: a benchmark on three configurations](assets/screenshots/cli/eval-benchmark.png)
+![CLI: a benchmark on three configurations](assets/screenshots/cli/eval-benchmark-en.png)
 
 A ready-made one, with its fixtures: [`examples/benchmark/`](https://github.com/NikkoAKstd/neo/tree/main/docs/examples/benchmark).
 

@@ -97,7 +97,7 @@ The others wait for you. Approvals stay what they are: with nobody there, a card
 
 In the web interface, the last unfinished graph of a conversation shows above the message box: each task and what it waits for, with **Resume** or **Stop**.
 
-![A graph cut on the way, in the web chat](assets/screenshots/web/chat-workflow.png)
+![A graph cut on the way, in the web chat](assets/screenshots/web/chat-workflow-en.png)
 
 In a terminal:
 

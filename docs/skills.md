@@ -93,7 +93,7 @@ A skill the agent writes is untrusted text that reaches the prompt of later sess
 
 **Your part.** In *Settings › Skills*, a held skill has a badge. **Review and history** in its menu shows what the checks found, who wrote each version and every decision, and lets you activate, mark as reviewed, deprecate, revoke, evaluate, or go back to the previous approved version (the last three are kept in `skills/.approved/`). Switching on a held skill accepts it only when nothing blocking was found. Only an administrator decides.
 
-![Settings: the review of an agent's skill](assets/screenshots/web/settings-skill-review.png)
+![Settings: the review of an agent's skill](assets/screenshots/web/settings-skill-review-en.png)
 
 Skills that existed before this lifecycle stay active. Skills written by people, bundled skills and hub installs are not part of it.
 

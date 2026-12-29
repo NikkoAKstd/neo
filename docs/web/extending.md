@@ -43,9 +43,9 @@ mod:
 - **Trying before enabling**: *Try for 30 s*, then *Keep (enable)* or cancel.
 - With several mods, the last theme wins, token by token. The CLI ignores mods.
 
-![Interface mod: theme and status line](../assets/screenshots/web/mod-theme.png)
+![Interface mod: theme and status line](../assets/screenshots/web/mod-theme-en.png)
 
-![Preview of a mod before enabling it](../assets/screenshots/web/mod-preview.png)
+![Preview of a mod before enabling it](../assets/screenshots/web/mod-preview-en.png)
 
 ### Isolated panels
 
@@ -60,7 +60,7 @@ mod:
       data: [session, theme]     # read-only sources, among these
 ```
 
-![A mod's panel on the right of the chat](../assets/screenshots/web/mod-panel.png)
+![A mod's panel on the right of the chat](../assets/screenshots/web/mod-panel-en.png)
 
 - **Its own consent**: a panel is only served if the plugin is enabled and you clicked *Allow running*. A plugin changed afterwards loses it.
 - **A checked page**: no external address, `<script src>`, `<link>`, `<iframe>`, `<form>` or `@import`.
@@ -78,7 +78,7 @@ mod:
       command: echo done >> ~/.neo/turns.log
 ```
 
-![A mod's page: suggested panel and hook](../assets/screenshots/web/mod-hooks.png)
+![A mod's page: suggested panel and hook](../assets/screenshots/web/mod-hooks-en.png)
 
 The command is one shell line (≤ 1024 characters), run in the tools daemon: `tools.enabled` is required. The hook is tied to the plugin's hash and taken into account when the server **starts**; disabling or changing the plugin removes it.
 

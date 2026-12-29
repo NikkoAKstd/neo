@@ -2,7 +2,7 @@
 
 [The CLI](../cli.md).
 
-![CLI: neo --server](../assets/screenshots/cli/remote.png)
+![CLI: neo --server](../assets/screenshots/cli/remote-en.png)
 
 ```bash
 neo --server https://neo.<tailnet>.ts.net          # talk

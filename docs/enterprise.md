@@ -189,7 +189,7 @@ Do not confuse this with `backup` (private Git repository), which backs up the c
 
 Settings › Organization offers the same actions (exporting, erasing).
 
-![Settings: organization](assets/screenshots/web/settings-organization.png)
+![Settings: organization](assets/screenshots/web/settings-organization-en.png)
 
 ## High availability
 

@@ -5,7 +5,7 @@
 - The bar at the bottom shows Dashboard, Chat, Projects and Tasks, plus **More** for the rest, the search and the theme.
 - **On the home screen**: open neo in Safari or Chrome, then *Share › Add to Home Screen*. It opens full screen. After an update that changes the icon, delete the old shortcut and create it again.
 
-<img src="../assets/screenshots/web/chat-mobile.png" alt="Chat on a phone" width="320">
+<img src="../assets/screenshots/web/chat-mobile-en.png" alt="Chat on a phone" width="320">
 
 ## Offline reading
 
@@ -14,7 +14,7 @@ Settings › Appearance › *Offline reading* keeps the text of your last 20 con
 - **Before turning it on**: neo does not encrypt the copies. Whoever opens this browser can read them; recognized secrets are masked in them. Turning it off erases everything, and an access that is withdrawn erases them at the next connection. It needs a page in https.
 - A browser can erase the data of a site that is rarely visited (Safari: after 7 days). Added to the home screen, the application keeps it.
 
-![Without a network: the latest conversations, kept on the phone](../assets/screenshots/web/offline-mobile.png)
+![Without a network: the latest conversations, kept on the phone](../assets/screenshots/web/offline-mobile-en.png)
 
 ## Notifications
 

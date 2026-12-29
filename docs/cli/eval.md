@@ -29,7 +29,7 @@ Each case runs in a fresh session, deleted afterwards (`--keep` keeps it; `model
 
 To choose a model, give several: `neo eval cases.yaml -m fast,deep,local`, or `models: [fast, deep, local]` in the file. Each case is played on each one (eight models at most).
 
-![CLI: neo eval on three models](../assets/screenshots/cli/eval.png)
+![CLI: neo eval on three models](../assets/screenshots/cli/eval-en.png)
 
 The first table gives the result and the duration of each case, the second the total of each model: cases passed, average duration, tokens, share read from the cache, cost. The last line names the cheapest of those that pass everything; if a price is missing, the fastest.
 

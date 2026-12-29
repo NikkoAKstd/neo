@@ -4,7 +4,7 @@ What an MCP server and its tools may do is written in the configuration, never i
 
 **Settings › MCP › Effective grants**, under each server, shows the result and the key that decides each line. `GET /api/mcp/servers` returns the same thing in `grants`. The names of secrets are shown, never their values.
 
-![Settings: the grants of an MCP server](../assets/screenshots/web/settings-mcp-grants.png)
+![Settings: the grants of an MCP server](../assets/screenshots/web/settings-mcp-grants-en.png)
 
 ## What a server gets
 

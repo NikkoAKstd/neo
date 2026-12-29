@@ -4,7 +4,7 @@
 
 When the input is empty, the send button becomes **Voice conversation** (sound bars). Press it: you speak, your sentence is sent after a short silence, the answer is read aloud as it is written, then neo listens to you again.
 
-![Voice conversation, on a phone](../assets/screenshots/web/voice-mobile.png)
+![Voice conversation, on a phone](../assets/screenshots/web/voice-mobile-en.png)
 
 - **Interrupting**: touch the circle; the answer stops and neo listens to you. While you speak, touching it sends right away.
 - **An approval is given on the screen**, never by voice. neo says it is waiting, and the card is above the circle.
@@ -17,4 +17,4 @@ When the input is empty, the send button becomes **Voice conversation** (sound b
 
 **Cloned voices** (Settings → Models, Voice card): record your voice or drop a file (3 minutes at most), check the consent, then ask the agent for an audio file "with my voice". It needs an OpenRouter provider with its key; the excerpt stays in `<data_dir>/voices/` and goes to OpenRouter at each generation. A voice is only visible to the person who created it.
 
-![Settings: cloned voices](../assets/screenshots/web/settings-voices.png)
+![Settings: cloned voices](../assets/screenshots/web/settings-voices-en.png)

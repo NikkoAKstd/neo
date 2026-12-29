@@ -1,8 +1,9 @@
 // Petit client JSON-RPC (Node 22, WebSocket natif) pour peupler le serveur de démonstration : il parle comme la
 // page web (jeton → ticket → WebSocket `/api/ws`), avec l'identité Tailscale simulée par un en-tête.
 
-/** `approve` : accorde « pour la session » tout ce qui est demandé (l'outil écran des captures, les essais de scripts/trials). */
-export async function connect(origin, login, { approve = false, header = "Tailscale-User-Login" } = {}) {
+/** `say` : traduit ce qui est envoyé (les captures de la CLI en anglais).
+ *  `approve` : accorde « pour la session » tout ce qui est demandé (l'outil écran des captures, les essais de scripts/trials). */
+export async function connect(origin, login, { approve = false, header = "Tailscale-User-Login", say = (x) => x } = {}) {
   const hdr = { [header]: login, "X-Neo-Web": "1", "Sec-Fetch-Site": "same-origin" };
   const sess = await fetch(`${origin}/auth/web/session`, { method: "POST", headers: hdr });
   if (!sess.ok) throw new Error(`/auth/web/session : HTTP ${sess.status}`);
@@ -46,13 +47,14 @@ export async function connect(origin, login, { approve = false, header = "Tailsc
       const id = nextId++;
       const t = setTimeout(() => (pending.delete(id), reject(new Error(`${method} : délai dépassé`))), timeoutMs);
       pending.set(id, { resolve: (v) => (clearTimeout(t), resolve(v)), reject: (e) => (clearTimeout(t), reject(e)) });
-      ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id, method, params: say(params) }));
     });
   await call("client.capabilities", { server_requests: approve }).catch(() => undefined);
 
   /** REST authentifié (JSON). */
   const rest = async (path, init = {}) => {
-    const res = await fetch(`${origin}${path}`, { ...init, headers: { ...auth, "Content-Type": "application/json", ...init.headers } });
+    const body = typeof init.body === "string" ? { body: say(init.body) } : {};
+    const res = await fetch(`${origin}${path}`, { ...init, ...body, headers: { ...auth, "Content-Type": "application/json", ...init.headers } });
     if (!res.ok) throw new Error(`${init.method ?? "GET"} ${path} : HTTP ${res.status} ${await res.text()}`);
     return res.json();
   };

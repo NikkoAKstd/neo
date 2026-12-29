@@ -4,14 +4,14 @@ Grouping conversations, making agents work together, and planning. [All the page
 
 ## Projects, shared spaces and rooms
 
-![Projects: host folders and their conversations](../assets/screenshots/web/projects.png)
+![Projects: host folders and their conversations](../assets/screenshots/web/projects-en.png)
 
 A project groups conversations around a working folder. When you create one, choose:
 
 - **a folder of the host**, declared in `tools.roots` ([giving a folder](../administration/host-folders.md));
 - **a folder managed by neo**: a shared space, which its conversations work in. Deleting the space deletes the project.
 
-![New project: a host folder or a folder managed by neo](../assets/screenshots/web/project-new.png)
+![New project: a host folder or a folder managed by neo](../assets/screenshots/web/project-new-en.png)
 
 **Sharing.** Sharing a project only **shows** it. The right to a space's files is an invitation, given agent by agent in **Share**: no access, read-only, or read and write (which also means "can run commands"). The project's page shows who has access.
 
@@ -19,11 +19,11 @@ A project groups conversations around a working folder. When you create one, cho
 
 **Documents.** Drop PDFs or notes on the project's page: its conversations look for the answer there and cite the page. See [Asking your documents](../documents.md).
 
-![Project: the documents dropped](../assets/screenshots/web/project-documents.png)
+![Project: the documents dropped](../assets/screenshots/web/project-documents-en.png)
 
 Each conversation has a "…" menu to move or delete it.
 
-![Projects: a conversation's menu](../assets/screenshots/web/projects-delete-menu.png)
+![Projects: a conversation's menu](../assets/screenshots/web/projects-delete-menu-en.png)
 
 **Rooms.** Several agents answer each other through `@handle`. A room created from a space **follows its members**: an invited agent enters it, an excluded one leaves. A room whose members were chosen by hand does not follow; a banner points out the agent who joined the space.
 
@@ -38,15 +38,15 @@ Each conversation has a "…" menu to move or delete it.
 - **Chaining**: a task's page lists what it is waiting for and what follows. You can add a follow-up, or split it into sub-tasks, one per line (twenty at most).
 - **Tools of the board**: state, active workers, orchestrator, default agent, automatic splitting, export and import. **Tools of a task**: write the spec, split with AI, estimate, work log, reassign, stop a run, attachments.
 
-![Tasks: chaining and splitting](../assets/screenshots/web/kanban-task-chain.png)
+![Tasks: chaining and splitting](../assets/screenshots/web/kanban-task-chain-en.png)
 
-![Tasks: List view](../assets/screenshots/web/kanban-list.png)
+![Tasks: List view](../assets/screenshots/web/kanban-list-en.png)
 
-![Tasks: Week view](../assets/screenshots/web/kanban-week.png)
+![Tasks: Week view](../assets/screenshots/web/kanban-week-en.png)
 
-![Tasks: the board's tools](../assets/screenshots/web/kanban-tools.png)
+![Tasks: the board's tools](../assets/screenshots/web/kanban-tools-en.png)
 
-![Tasks: a task's tools](../assets/screenshots/web/kanban-task-tools.png)
+![Tasks: a task's tools](../assets/screenshots/web/kanban-task-tools-en.png)
 
 ## Recurring tasks
 
@@ -60,4 +60,4 @@ You choose the schedule (every day, some days, every month, every N hours, only 
 
 The **Results** tab is the inbox of finished runs: unread ones are counted on the menu, **Answer** resumes the run's conversation.
 
-![Recurring: results of the runs](../assets/screenshots/web/cron-inbox.png)
+![Recurring: results of the runs](../assets/screenshots/web/cron-inbox-en.png)

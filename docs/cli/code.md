@@ -6,7 +6,7 @@
 
 `/code` opens a session on a GitHub or GitLab repository, in three steps: the **repository**, the **branch**, the **environment** (*New environment* creates one on the spot: network, variables, secrets, setup script). Typing filters the list; a missing name can be searched online; Esc returns to the previous step.
 
-![CLI: /code, choosing the repository](../assets/screenshots/cli/code.png)
+![CLI: /code, choosing the repository](../assets/screenshots/cli/code-en.png)
 
 `/code owner/name [branch] [environment]` skips the steps you give; a GitLab project is written `gitlab:group/name`. The clone is made at once, and the prompt recalls where you are: `boutique neo/3f2a1c ❯`.
 
@@ -24,11 +24,11 @@
 
 Anywhere: `/code new` (another session), `/code list` (switch to another one), `/code env` and `/code env rm <name>` (the environments), `/code login [github\|gitlab]` and `/code logout [github\|gitlab]` (connection).
 
-![CLI: a code session](../assets/screenshots/cli/code-session.png)
+![CLI: a code session](../assets/screenshots/cli/code-session-en.png)
 
 `/code review <address>` reviews someone else's PR (`owner/name#12` works too; `owner/name` lists the open PRs): the agent prepares comments line by line, and nothing is sent before `/code send`.
 
-![CLI: reviewing a PR](../assets/screenshots/cli/code-review.png)
+![CLI: reviewing a PR](../assets/screenshots/cli/code-review-en.png)
 
 Following a PR (`/code watch`) is done by **neo-server**: it has to run on the same data folder, and its approval cards open in the web interface. What it does and its limits: [web.md](../web/code.md).
 
