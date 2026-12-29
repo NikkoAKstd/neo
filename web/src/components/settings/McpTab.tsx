@@ -1,6 +1,7 @@
 "use client";
 
 import { askConfirm } from "../Dialogs";
+import { agentName } from "@/lib/agentName";
 import { tr } from "@/lib/i18n";
 import { Menu } from "../Menu";
 import { useEffect, useRef, useState } from "react";
@@ -324,7 +325,7 @@ function Grants({ g }: { g: McpGrants }) {
     [tr("Secrets reçus"), g.credentials.join(", ") || (g.oauth ? tr("un jeton OAuth") : tr("aucun")), local ? "env" : g.oauth ? "auth" : "headers"],
     ...(extra.length ? [[tr("Peut aussi"), extra.join(", "), "elicitation, sampling"] as [string, string, string]] : []),
     [tr("Limites"), limits.join(" · "), "timeout_s, mcp.*"],
-    ...g.limited_agents.map((a): [string, string, string] => [tr("Agent {0}", a.agent), a.tools.length ? tr("seulement {0}", a.tools.join(", ")) : tr("aucun outil"), "mcp.agent_tools"]),
+    ...g.limited_agents.map((a): [string, string, string] => [tr("Agent {0}", agentName(a.agent)), a.tools.length ? tr("seulement {0}", a.tools.join(", ")) : tr("aucun outil"), "mcp.agent_tools"]),
   ];
   return (
     <details className="tool-pick">

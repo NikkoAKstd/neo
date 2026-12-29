@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { tr } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionRow } from "@/lib/conversation";
@@ -268,7 +269,7 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
                             {(r.source === "slack" || r.source === "teams") && <span className="session-where" title={tr("Ouverte depuis un fil de discussion")}>{r.source === "slack" ? "Slack" : "Teams"}</span>}
                             {r.code_repo && <span className="session-where code" title={r.code_repo}><Icon name="repo" size={12} />{shortRepo(r.code_repo)}</span>}
                             {folderOf(r.cwd) && <span className="session-where" title={r.cwd ?? undefined}>{folderOf(r.cwd)}</span>}
-                            {r.profile && r.profile !== "default" && <span className="session-where">{r.profile}</span>}
+                            {r.profile && r.profile !== "default" && <span className="session-where">{agentName(r.profile)}</span>}
                             {drafts.has(r.id) && r.id !== st.storedId && <span className="draft-tag">{tr("Brouillon")}</span>}
                           </span>
                         </button>

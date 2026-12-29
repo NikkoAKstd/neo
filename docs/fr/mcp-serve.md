@@ -84,7 +84,7 @@ claude mcp add --scope user neo -- neo mcp serve --write
 |---|---|
 | `--write` | ajoute les outils qui écrivent, pour les groupes offerts |
 | `--only documents,tasks` | n'offre que ces groupes ; les autres outils n'existent pas pour l'agent |
-| `-p travail` | les conversations, la mémoire et les projets de ce profil. Par défaut : le profil `default`, jamais les autres. Le tableau de tâches est commun à tous les profils |
+| `-p travail` | les conversations, la mémoire et les projets de ce profil. Par défaut : l'agent `neo` (profil `default`), jamais les autres. Le tableau de tâches est commun à tous les profils |
 
 **Ce que l'agent lit part chez le fournisseur de son modèle.** C'est la différence avec neo, où vous avez choisi le vôtre. Si votre mémoire ou vos conversations ne doivent pas y aller, limitez avec `--only`, ou rangez-les dans un profil à part. Les clés et mots de passe que neo reconnaît sont masqués ; ne comptez pas dessus pour le reste.
 

@@ -605,7 +605,7 @@ pub async fn status(chat: &Chat, fan_out: bool) -> Result<()> {
         ("version", format!("neo {}", neo_server::VERSION)),
         ("session", s.id.0.clone()),
         ("title", s.title.clone().unwrap_or_else(|| "(none)".into())),
-        ("agent", s.profile.clone()),
+        ("agent", shown(&s.profile)),
         (
             "model",
             format!(
@@ -785,6 +785,16 @@ pub async fn learn(chat: &Chat) {
     }
 }
 
+/// An agent's name as shown: the root profile is called `neo`.
+pub(crate) fn shown(profile: &str) -> String {
+    use neo_store::profile::{DEFAULT_PROFILE, DEFAULT_PROFILE_NAME};
+    if profile == DEFAULT_PROFILE {
+        DEFAULT_PROFILE_NAME.to_owned()
+    } else {
+        profile.to_owned()
+    }
+}
+
 /// The agents to talk to (`/new <name>`), then the sub-agents defined for the delegations.
 pub fn agents(chat: &Chat) -> Result<()> {
     let st = chat.style();
@@ -798,7 +808,7 @@ pub fn agents(chat: &Chat) -> Result<()> {
         let about = one_line(&clean(&p.meta.description));
         chat.emit(&format!(
             "{mark} {} {}",
-            st.hot(&format!("{:<20}", p.name)),
+            st.hot(&format!("{:<20}", shown(&p.name))),
             st.dim(&truncate(&about, 70))
         ));
     }

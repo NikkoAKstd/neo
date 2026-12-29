@@ -7,9 +7,13 @@ use serde_json::{json, Map, Value};
 
 /// Le profil racine intégré.
 pub const DEFAULT_PROFILE: &str = "default";
+/// Le nom sous lequel l'agent racine est montré. Accepté partout où l'on saisit un nom ; l'identifiant
+/// enregistré reste [`DEFAULT_PROFILE`] (base, dossiers, sockets : rien à migrer).
+pub const DEFAULT_PROFILE_NAME: &str = "neo";
 /// Longueur maximale d'un identifiant (upstream : `^[a-z0-9][a-z0-9_-]{0,63}$`).
 pub const PROFILE_ID_MAX: usize = 64;
-/// Noms réservés (hors `default`, qui reste valide comme profil racine).
+/// Noms réservés (hors `default`, qui reste valide comme profil racine ; `neo` le désigne, voir
+/// [`normalize_profile_name`]).
 pub const RESERVED_NAMES: [&str; 6] = ["neo", "hermes", "test", "tmp", "root", "sudo"];
 /// Seule clé de `ui_meta` exposée, comme upstream.
 pub const UI_META_BOTS_KEY: &str = "neo-bots";
@@ -36,7 +40,7 @@ pub enum ProfileError {
     InvalidName { name: String, suggestion: String },
     #[error("profile name {0:?} is reserved; pick a different name")]
     Reserved(String),
-    #[error("cannot import as 'default': it is the built-in root profile; specify another name")]
+    #[error("cannot import as 'neo' (or 'default'): it is the built-in root profile; specify another name")]
     ImportAsDefault,
     #[error("cannot determine the profile name from the archive; specify one explicitly")]
     NameUndetermined,
@@ -46,16 +50,18 @@ pub enum ProfileError {
     UnsafeArchivePath(String),
 }
 
-/// Forme canonique : espaces retirés, minuscules ; `default` insensible à la casse.
+/// Forme canonique : espaces retirés, minuscules ; `default` insensible à la casse, et `neo` est son
+/// autre nom.
 pub fn normalize_profile_name(name: &str) -> Result<String, ProfileError> {
     let stripped = name.trim();
     if stripped.is_empty() {
         return Err(ProfileError::Empty);
     }
-    if stripped.to_lowercase() == DEFAULT_PROFILE {
+    let lower = stripped.to_lowercase();
+    if lower == DEFAULT_PROFILE_NAME {
         return Ok(DEFAULT_PROFILE.to_string());
     }
-    Ok(stripped.to_lowercase())
+    Ok(lower)
 }
 
 fn id_is_well_formed(id: &str) -> bool {

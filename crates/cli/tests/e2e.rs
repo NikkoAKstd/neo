@@ -1981,7 +1981,7 @@ async fn the_commands_that_only_tell_say_where_the_session_stands() {
     );
     let text = shown(&e, &mut chat, "/agents").await;
     assert!(
-        text.contains("default") && text.contains("Sub-agents"),
+        text.contains("neo") && text.contains("Sub-agents"),
         "{text}"
     );
     assert!(shown(&e, &mut chat, "/mcp").await.contains("MCP"));

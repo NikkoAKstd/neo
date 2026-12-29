@@ -2,6 +2,7 @@
 
 import { askConfirm, askText } from "./Dialogs";
 import { useCallback, useEffect, useState } from "react";
+import { agentName } from "@/lib/agentName";
 import { tr } from "@/lib/i18n";
 import { decimal } from "@/lib/numbers";
 import { errorText } from "@/lib/rpc";
@@ -124,7 +125,7 @@ export function TaskTools({ task, runs, profiles, act }: { task: Task; runs: Tas
           <option value="">{tr("(choisir)")}</option>
           {profiles.filter((p) => p.name !== task.assignee).map((p) => (
             <option key={p.name} value={p.name}>
-              {p.display_name || p.name}
+              {agentName(p.name, p.display_name)}
             </option>
           ))}
         </select>
@@ -255,7 +256,7 @@ export function BoardTools({ board, name, profiles, onChanged, onOpen }: { board
               <li key={w.run_id}>
                 <button type="button" className="row-main" onClick={() => onOpen(w.task_id)}>
                   <span data-content>{w.task_title}</span>
-                  <span className="muted small">{w.profile}</span>
+                  <span className="muted small">{agentName(w.profile)}</span>
                 </button>
                 <button type="button" className="btn danger" onClick={() => void askConfirm({ title: tr("Arrêter cette exécution ?"), help: tr("Le travail en cours est interrompu ; la tâche redevient disponible."), ok: tr("Arrêter"), danger: true }).then((ok) => void (ok && runTerminate(w.run_id, "web").then(() => { load(); onChanged(); }).catch((e) => setErr(errorText(e)))))}>
                   {tr("Arrêter")}
@@ -271,10 +272,10 @@ export function BoardTools({ board, name, profiles, onChanged, onOpen }: { board
           <label className="small">
             {tr("Orchestrateur")}{" "}
             <select className="input narrow" value={orch.orchestrator_profile} onChange={(e) => void setO({ orchestrator_profile: e.target.value })}>
-              <option value="">{tr("(par défaut : {0})", orch.resolved_orchestrator_profile)}</option>
+              <option value="">{tr("(par défaut : {0})", agentName(orch.resolved_orchestrator_profile))}</option>
               {profiles.map((p) => (
                 <option key={p.name} value={p.name}>
-                  {p.display_name || p.name}
+                  {agentName(p.name, p.display_name)}
                 </option>
               ))}
             </select>
@@ -282,10 +283,10 @@ export function BoardTools({ board, name, profiles, onChanged, onOpen }: { board
           <label className="small">
             {tr("Agent par défaut")}{" "}
             <select className="input narrow" value={orch.default_assignee} onChange={(e) => void setO({ default_assignee: e.target.value })}>
-              <option value="">{tr("(par défaut : {0})", orch.resolved_default_assignee)}</option>
+              <option value="">{tr("(par défaut : {0})", agentName(orch.resolved_default_assignee))}</option>
               {profiles.map((p) => (
                 <option key={p.name} value={p.name}>
-                  {p.display_name || p.name}
+                  {agentName(p.name, p.display_name)}
                 </option>
               ))}
             </select>
@@ -360,7 +361,7 @@ function ProfileDescriptions({ profiles }: { profiles: ProfileInfo[] }) {
         {profiles.map((p) => (
           <li key={p.name} className="top">
             <div className="row-main static">
-              <b>{p.display_name || p.name}</b>
+              <b>{agentName(p.name, p.display_name)}</b>
               <input
                 className="input"
                 aria-label={tr("Description de {0}", p.name)}

@@ -16,7 +16,7 @@ describe("spend", () => {
   it("garde l'ordre du temps par jour, et les plus coûteux d'abord par modèle", () => {
     expect(spendLines(c, "days").map((l) => l.label)).toEqual(["12-09", "12-10"]);
     expect(spendLines(c, "models").map((l) => l.key)).toEqual(["z", "a", "b"]);
-    expect(spendLines(c, "profiles")).toEqual([{ key: "default", label: "default", usd: 3 }]);
+    expect(spendLines(c, "profiles")).toEqual([{ key: "default", label: "neo", usd: 3 }]);
   });
   it("mesure la part du plafond du jour, plafonnée à 1, et rien sans plafond", () => {
     expect(budgetShare(c.today)).toBe(0.5);

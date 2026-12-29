@@ -284,10 +284,16 @@ async fn follow(
             if taken("profile", prof) {
                 continue;
             }
-            let mut id = prof.clone();
+            // Le profil racine se cite `@neo`.
+            let base = if prof == neo_store::profile::DEFAULT_PROFILE {
+                neo_store::profile::DEFAULT_PROFILE_NAME
+            } else {
+                prof
+            };
+            let mut id = base.to_owned();
             let mut n = 2;
             while taken("member_id", &id) || taken("handle", &id) {
-                id = format!("{prof}-{n}");
+                id = format!("{base}-{n}");
                 n += 1;
             }
             next.push(json!({"member_id": id, "profile": prof, "handle": id}));

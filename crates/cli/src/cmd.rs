@@ -1022,7 +1022,7 @@ pub async fn sessions_store(action: SessionsAction, store: &Store, out: Sink) ->
                     st.dim("model"),
                     rec.model,
                     st.dim("profile"),
-                    rec.profile,
+                    crate::talk::shown(&rec.profile),
                     st.dim("created"),
                     fmt_ms(rec.created_at)
                 ),

@@ -13,7 +13,7 @@ describe("the office", () => {
   it("seats each agent with what it does, what waits first", () => {
     const desks = desksOf(agents, workFromRows(rows));
     expect(desks.map((d) => [d.label, d.mood, d.works.map((w) => w.id), d.helpers])).toEqual([
-      ["default", "working", ["c"], 0],
+      ["neo", "working", ["c"], 0],
       ["Développeur", "waiting", ["b", "a"], 2],
       ["note", "idle", [], 0],
     ]);

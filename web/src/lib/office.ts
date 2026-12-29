@@ -1,3 +1,4 @@
+import { agentName } from "./agentName";
 import { tr, trn } from "./i18n";
 import { liveFromRows, type LiveSession } from "./live";
 
@@ -32,7 +33,7 @@ export function desksOf(agents: { name: string; display_name?: string }[], works
     const mine = works.filter((w) => w.profile === a.name).sort((x, y) => Number(y.waiting) - Number(x.waiting) || x.since - y.since);
     return {
       name: a.name,
-      label: a.display_name || a.name,
+      label: agentName(a.name, a.display_name),
       mood: mine.some((w) => w.waiting) ? "waiting" : mine.length ? "working" : "idle",
       works: mine,
       helpers: mine.reduce((n, w) => n + w.helpers, 0),

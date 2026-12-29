@@ -12,6 +12,7 @@
 use crate::config::Config;
 use crate::profile::{
     canonical_profile_name, parse_profile_meta, ProfileError, ProfileMeta, DEFAULT_PROFILE,
+    DEFAULT_PROFILE_NAME,
 };
 use crate::profile_policy::{PolicyError, ProfilePolicyDoc};
 use neo_core::profile_policy::EffectivePolicy;
@@ -150,11 +151,15 @@ impl ProfileRegistry {
             _ => (None, Vec::new()),
         };
         warnings.extend(cfg_warnings);
+        let mut meta = report.meta;
+        if name == DEFAULT_PROFILE && meta.display_name.is_empty() {
+            meta.display_name = DEFAULT_PROFILE_NAME.to_string();
+        }
         ProfileInfo {
             name: name.to_string(),
             is_default: name == DEFAULT_PROFILE,
             path: dir.clone(),
-            meta: report.meta,
+            meta,
             default_model,
             has_env: is_real_file(&dir.join(".env")),
             has_soul: is_real_file(&dir.join(SOUL_FILE)),
