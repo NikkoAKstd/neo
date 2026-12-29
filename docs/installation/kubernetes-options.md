@@ -68,7 +68,7 @@ kubectl -n neo exec -it deploy/neo -c neo -- neo
 
 ### Backing up
 
-Take a snapshot of the `neo-data` volume with your storage provider, or copy `/data` with `kubectl cp`.
+Take a snapshot of the `neo-data` volume with your storage provider, or copy `/data` with `kubectl cp`. With the tools, the agent's files are on another volume, `neo-tools-work` ([the agent's files](#the-agents-files)).
 
 ### Resources and network
 
@@ -97,7 +97,7 @@ The pod then gets a second container, `tools`. The agent's commands run **there*
 ```
  neo container (uid 10001)                       tools container (uid 10002, no capability at all)
  /data, model keys, configuration         ───▶     neo-toolrunner + the agent's commands
- server 127.0.0.1:9119                   socket    workspaces in an emptyDir (2 Gi), /tmp (512 Mi)
+ server 127.0.0.1:9119                   socket    workspaces on their volume (10 Gi), /tmp (512 Mi)
                                   /run/neo/tools.sock
 ```
 
@@ -118,7 +118,27 @@ The `tools` container therefore needs:
 
 **Checking.** `kubectl -n neo logs deploy/neo -c tools` should only show warnings about what the node does not offer: "cgroup v2 is not mounted" or "shell_exec and execute_code are disabled" means that the confinement could not be set up and that **commands are refused** (file tools are still served). Then ask the agent to run `id`: `uid=65534(nobody)`, no network: the command runs in its own user namespace, where its real uid (10002) has no name.
 
-**Current limits.** The workspaces are in an `emptyDir`: they disappear with the pod (the agent's repository on `/data` stays). The daemon serves a single agent profile, without the VPS's dedicated daemons per profile. **stdio** MCP servers are covered in the next section. **Tried on K3s**: the container starting and dropping its rights, the file tools from a conversation, `/data` out of reach, admission by Pod Security, and commands being refused on a node without cgroup v2. **Tried [at each version](../contributing/real-conditions.md)** in a throwaway cluster (kind, on Ubuntu): an approved command, in its cgroup and without network. A cluster can still refuse it: check yours with the `id` test above. Up to version 1.19.0, commands could stay refused after a start of the pod ("Device or resource busy" in the logs of `tools`): delete the pod, the next one starts again.
+**Current limits.** The daemon serves a single agent profile, without the VPS's dedicated daemons per profile. **stdio** MCP servers are covered in the next section. **Tried on K3s**: the agent's files kept in a new pod, after an upgrade and after `helm uninstall`, the container starting and dropping its rights, the file tools from a conversation, `/data` out of reach, admission by Pod Security, and commands being refused on a node without cgroup v2. **Tried [at each version](../contributing/real-conditions.md)** in a throwaway cluster (kind, on Ubuntu): an approved command, in its cgroup and without network. A cluster can still refuse it: check yours with the `id` test above. Up to version 1.19.0, commands could stay refused after a start of the pod ("Device or resource busy" in the logs of `tools`): delete the pod, the next one starts again.
+
+### The agent's files
+
+The agent's files and projects are on their own volume, `neo-tools-work` (10 Gi): they stay when the pod is replaced, on an upgrade for example, and after `helm uninstall`. To choose its size, in `values.yaml`:
+
+```yaml
+tools:
+  enabled: true
+  workspace:
+    size: 30Gi            # Mi, Gi or Ti
+    # className: fast     # otherwise storage.className, then the cluster's default class
+    # existingClaim: ...  # a volume you already have
+    # persistent: false   # a temporary folder, emptied with the pod
+```
+
+- **The size is also the quota of the file tools**, for each profile. A command can write more: it is then the volume that stops it, if your storage enforces sizes. The default storage of K3s (`local-path`) does **not**: a project can fill the node's disk. Watch it with `kubectl -n neo exec deploy/neo -c tools -- df -h /var/lib/neo-tools`.
+- **Choose the size at installation.** Enlarging later needs a storage class that allows it (`allowVolumeExpansion`); otherwise `helm upgrade` is refused. `local-path` does not allow it; since it enforces no size either, add `existingClaim: neo-tools-work` next to the new `size`: the volume and its files stay, only the quota changes.
+- **Upgrading from 1.21.1 or earlier**: these files were in a temporary folder of 2 Gi. Push or copy what matters before the first upgrade, the volume starts empty.
+- **Backup**: this volume is not in the archives of `neo backup`. Take a snapshot of it, or push the projects to Git.
+- **With two pods** ([high availability](#high-availability-postgresql)), the folder stays temporary unless you name a **ReadWriteMany** storage class or volume here (`className` or `existingClaim`).
 
 ## stdio MCP servers
 

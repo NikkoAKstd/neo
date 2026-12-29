@@ -36,3 +36,22 @@ spec:
     requests:
       storage: 100Mi
 {{- end }}
+{{- if and (include "neo.workspaceKept" .) (not .Values.tools.workspace.existingClaim) }}
+---
+# L'espace de travail de l'agent (ses fichiers, ses projets) : un volume à part, que seul le conteneur tools monte.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: neo-tools-work
+  labels: {{- include "neo.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [{{ if .Values.postgresHa.enabled }}ReadWriteMany{{ else }}ReadWriteOnce{{ end }}]
+  {{- with .Values.tools.workspace.className | default .Values.storage.className }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.tools.workspace.size }}
+{{- end }}

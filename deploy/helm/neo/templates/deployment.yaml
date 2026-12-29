@@ -142,14 +142,21 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: [ALL]
-          {{- if .Values.postgresHa.enabled }}
+          {{- $kept := include "neo.workspaceKept" . }}
+          {{- if or .Values.postgresHa.enabled $kept }}
           env:
+          {{- end }}
+            {{- if $kept }}
+            # L'agent sait ainsi que ses fichiers restent (sinon il est prévenu qu'ils disparaissent avec le pod).
+            - { name: NEO_WORKSPACE_KEPT, value: "1" }
+            {{- end }}
+            {{- if .Values.postgresHa.enabled }}
             - name: NEO_DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.postgresHa.existingSecret }}
                   key: url
-          {{- end }}
+            {{- end }}
           envFrom:
             - secretRef:
                 name: {{ include "neo.llmSecret" . }}
@@ -257,16 +264,18 @@ spec:
           image: {{ include "neo.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [/usr/local/bin/neo-tools-entrypoint]
-          # deny (défaut) : aucun réseau pour les commandes. allowlist : ajoutez des `args: [--network-allow, host:443, ...]`.
+          # deny (défaut) : aucun réseau pour les commandes. allowlist : les hôtes de `tools.network.allow`.
           env:
             - { name: TOOLS_NETWORK_MODE, value: {{ .Values.tools.network.mode | quote }} }
-          {{- if eq .Values.tools.network.mode "allowlist" }}
           args:
+            - --quota-bytes
+            - {{ include "neo.workspaceBytes" . | quote }}
+            {{- if eq .Values.tools.network.mode "allowlist" }}
             {{- range .Values.tools.network.allow }}
             - --network-allow
             - {{ . | quote }}
             {{- end }}
-          {{- end }}
+            {{- end }}
           securityContext:
             runAsUser: 0
             runAsNonRoot: false
@@ -381,9 +390,14 @@ spec:
         {{- if .Values.tools.enabled }}
         - name: tools-run
           emptyDir: { medium: Memory, sizeLimit: 1Mi }
-        # Les espaces de travail des outils : perdus à la suppression du pod (le dépôt de l'agent, lui, est sur /data).
+        # Les espaces de travail des outils (`tools.workspace`).
         - name: tools-work
-          emptyDir: { sizeLimit: 2Gi }
+          {{- if include "neo.workspaceKept" . }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.tools.workspace.existingClaim | default "neo-tools-work" }}
+          {{- else }}
+          emptyDir: { sizeLimit: {{ .Values.tools.workspace.size }} }
+          {{- end }}
         - name: tools-tmp
           emptyDir: { sizeLimit: 512Mi }
         {{- end }}

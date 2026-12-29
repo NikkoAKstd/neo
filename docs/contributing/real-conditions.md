@@ -22,7 +22,7 @@ A failure does not remove the version: it is already published. **Look at the la
 |---|---|
 | Linux server, x86_64 and arm64, fresh machine | the documented installation; the web page and a conversation; an approved command, run as another user; `install.sh check`; `neo doctor`; the [isolation](../administration/verify-isolation.md) of the tools; a backup and its check; complete removal, new installation, restoration |
 | Linux server, x86_64 and arm64, update | installation of the previous stable version; update with `neo update`; the conversations are kept; [going back](../migration.md) to the previous version |
-| Kubernetes, in a throwaway cluster ([kind](https://kind.sigs.k8s.io)) | the published chart of the previous stable version, SSO variant; a conversation; the upgrade; access refused without signing in; removal, with the data kept |
+| Kubernetes, in a throwaway cluster ([kind](https://kind.sigs.k8s.io)) | the published chart of the previous stable version, SSO variant; a conversation; the upgrade; the agent's files kept in a new pod; access refused without signing in; removal, with the data kept |
 | Mac, Apple Silicon | `brew install`, `brew test`, `neo doctor`, a question in the terminal, the web page and a conversation, `brew uninstall`; then the installation with `get.sh` |
 
 The model is a small program that always gives the same answer (`scripts/trials/fake-model.mjs`): no key, no cost.

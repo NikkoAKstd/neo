@@ -81,6 +81,17 @@ tools:
     # deny : aucun réseau pour les commandes ; allowlist : les hôtes ci-dessous (hôte:port).
     mode: deny
     allow: []
+  # Les fichiers et projets de l'agent, sur le volume `neo-tools-work` : ils survivent au pod.
+  workspace:
+    # false : un dossier temporaire, vidé avec le pod. Avec postgresHa (deux pods), il l'est aussi tant que `className` ou
+    # `existingClaim` ne désigne pas ici un volume ReadWriteMany.
+    persistent: true
+    # La taille du volume, et le quota des outils de fichiers. En Mi, Gi ou Ti. Agrandir ensuite demande une classe de
+    # stockage qui le permet.
+    size: 10Gi
+    # Vide : `storage.className`, puis la classe par défaut du cluster.
+    className: ""
+    existingClaim: ""
   # Le conteneur des commandes. Chacune a droit à la moitié de sa mémoire, 256 Mio au moins (`tools.limits` de config.yaml
   # pour en décider) : 4Gi pour installer ou compiler un projet Node.
   resources:

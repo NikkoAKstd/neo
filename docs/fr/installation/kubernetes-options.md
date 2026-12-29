@@ -75,7 +75,7 @@ kubectl -n neo exec -it deploy/neo -c neo -- neo
 
 ### Sauvegarder
 
-Faites un instantané du volume `neo-data` avec votre fournisseur de stockage, ou copiez `/data` avec `kubectl cp`.
+Faites un instantané du volume `neo-data` avec votre fournisseur de stockage, ou copiez `/data` avec `kubectl cp`. Avec les outils, les fichiers de l'agent sont sur un autre volume, `neo-tools-work` ([les fichiers de l'agent](#les-fichiers-de-lagent)).
 
 ### Ressources et réseau
 
@@ -109,7 +109,7 @@ serveur :
 ```
  conteneur neo (uid 10001)                       conteneur tools (uid 10002, sans aucune capacité)
  /data, clés des modèles, config           ───▶     neo-toolrunner + les commandes de l'agent
- serveur 127.0.0.1:9119                  socket     espaces de travail dans un emptyDir (2 Gi), /tmp (512 Mi)
+ serveur 127.0.0.1:9119                  socket     espaces de travail sur leur volume (10 Gi), /tmp (512 Mi)
                                   /run/neo/tools.sock
 ```
 
@@ -139,11 +139,30 @@ le nœud n'offre pas : « cgroup v2 is not mounted » ou « shell_exec and execu
 confinement n'a pas pu être monté et que **les commandes sont refusées** (les outils de fichiers restent servis). Puis
 demandez à l'agent d'exécuter `id` : `uid=65534(nobody)`, réseau absent : la commande tourne dans son propre espace de noms utilisateur, où son vrai uid (10002) n'a pas de nom.
 
-**Limites actuelles.** Les espaces de travail sont dans un `emptyDir` : ils disparaissent avec le pod (le dépôt de l'agent
-sur `/data` reste). Le démon ne sert qu'un seul profil d'agent, sans les démons dédiés par profil du VPS. Les serveurs MCP
-**stdio** sont l'objet de la section suivante. **Essayé sur K3s** : le démarrage du conteneur et l'abandon
+**Limites actuelles.** Le démon ne sert qu'un seul profil d'agent, sans les démons dédiés par profil du VPS. Les serveurs MCP
+**stdio** sont l'objet de la section suivante. **Essayé sur K3s** : les fichiers de l'agent gardés dans un pod neuf, après une mise à jour et après `helm uninstall`, le démarrage du conteneur et l'abandon
 de ses droits, les outils de fichiers depuis une conversation, `/data` hors d'atteinte, l'admission Pod Security et le refus
 des commandes sur un nœud sans cgroup v2. **Essayé [à chaque version](../contributing/real-conditions.md)** dans un cluster jetable (kind, sur Ubuntu) : une commande approuvée, dans son cgroup et sans réseau. Un cluster peut quand même la refuser : vérifiez le vôtre avec le test `id` ci-dessus. Jusqu'à la version 1.19.0, les commandes pouvaient rester refusées après un démarrage du pod (« Device or resource busy » dans les journaux de `tools`) : supprimez le pod, le suivant repart.
+
+### Les fichiers de l'agent
+
+Les fichiers et projets de l'agent sont sur leur propre volume, `neo-tools-work` (10 Gi) : ils restent quand le pod est remplacé, lors d'une mise à jour par exemple, et après `helm uninstall`. Pour choisir sa taille, dans `values.yaml` :
+
+```yaml
+tools:
+  enabled: true
+  workspace:
+    size: 30Gi            # Mi, Gi ou Ti
+    # className: rapide   # sinon storage.className, puis la classe par défaut du cluster
+    # existingClaim: ...  # un volume que vous avez déjà
+    # persistent: false   # un dossier temporaire, vidé avec le pod
+```
+
+- **La taille est aussi le quota des outils de fichiers**, pour chaque profil. Une commande peut écrire davantage : c'est alors le volume qui l'arrête, si votre stockage fait respecter les tailles. Le stockage par défaut de K3s (`local-path`) ne le fait **pas** : un projet peut remplir le disque du nœud. Surveillez-le avec `kubectl -n neo exec deploy/neo -c tools -- df -h /var/lib/neo-tools`.
+- **Choisissez la taille à l'installation.** Agrandir ensuite demande une classe de stockage qui le permet (`allowVolumeExpansion`), sinon `helm upgrade` est refusé. `local-path` ne le permet pas ; comme il ne limite pas non plus la taille, ajoutez `existingClaim: neo-tools-work` à côté du nouveau `size` : le volume et ses fichiers restent, seul le quota change.
+- **Mise à jour depuis la 1.21.1 ou avant** : ces fichiers étaient dans un dossier temporaire de 2 Gi. Poussez ou copiez ce qui compte avant la première mise à jour, le volume démarre vide.
+- **Sauvegarde** : ce volume n'est pas dans les archives de `neo backup`. Faites-en un instantané, ou poussez les projets sur Git.
+- **Avec deux pods** ([haute disponibilité](#haute-disponibilité-postgresql)), le dossier reste temporaire tant que vous ne désignez pas ici une classe de stockage ou un volume **ReadWriteMany** (`className` ou `existingClaim`).
 
 ## Serveurs MCP stdio
 

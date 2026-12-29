@@ -90,7 +90,8 @@ through_forward() { # commande… : le serveur n'écoute qu'en loopback du pod
     return "$rc"
 }
 first_talk() { talk page && talk say before-update && talk tool tool-before-update; }
-then_talk() { talk kept before-update tool-before-update && talk tool after-update; }
+then_talk() { talk kept before-update tool-before-update && talk tool after-update && talk leave file-before-new-pod; }
+new_pod() { k delete pod -l app.kubernetes.io/name=neo --wait; ready; commands_on "$VERSION"; through_forward talk left file-after-new-pod; }
 proxy_asks() { # sans connexion, oauth2-proxy montre sa page et ne laisse pas passer
     local code
     code=$(k run ask --rm -i --quiet --restart=Never --image=curlimages/curl:8.11.1 -- -s -o /dev/null -w '%{http_code}' -H 'Host: neo.example.com' http://neo/api/sessions | tail -1)
@@ -98,7 +99,7 @@ proxy_asks() { # sans connexion, oauth2-proxy montre sa page et ne laisse pas pa
 }
 uninstall() {
     helm uninstall neo -n neo --wait
-    k get pvc neo-data
+    k get pvc neo-data neo-tools-work
     echo "désinstallé, les données restent"
 }
 
@@ -107,6 +108,7 @@ try "Install the chart $PREVIOUS, isolated tools on" install_previous
 try "Conversation, and approved command in the tools container" through_forward first_talk
 try "Upgrade to $TAG" upgrade
 try "Conversations kept, tools work" through_forward then_talk
+try "The agent's files are still there in a new pod" new_pod
 try "Nothing without signing in" proxy_asks
 try "Uninstall: the data stays" uninstall
 row skipped "Tailscale variant, and a real identity provider" "needs an account"

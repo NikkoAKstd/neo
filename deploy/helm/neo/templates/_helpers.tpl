@@ -28,6 +28,23 @@
 {{ .Values.secrets.llm.existingSecret | default "neo-llm" }}
 {{- end -}}
 
+{{/* "true" quand l'espace de travail des outils est sur un volume. À deux pods (postgresHa) il faut un volume
+ReadWriteMany, que le cluster n'a pas forcément : seulement s'il est désigné, sinon la mise à jour attendrait un volume impossible. */}}
+{{- define "neo.workspaceKept" -}}
+{{- $w := .Values.tools.workspace -}}
+{{- if and .Values.tools.enabled $w.persistent (or (not .Values.postgresHa.enabled) $w.className $w.existingClaim) -}}true{{- end -}}
+{{- end -}}
+
+{{/* tools.workspace.size en octets, pour le quota des outils de fichiers. */}}
+{{- define "neo.workspaceBytes" -}}
+{{- $size := toString .Values.tools.workspace.size -}}
+{{- if not (regexMatch "^[1-9][0-9]*(Mi|Gi|Ti)$" $size) -}}
+{{- fail (printf "tools.workspace.size: a whole number of Mi, Gi or Ti, such as 10Gi (got %q)" $size) -}}
+{{- end -}}
+{{- $unit := get (dict "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776) (regexFind "[MGT]i$" $size) -}}
+{{- mul (regexFind "^[0-9]+" $size | int64) (int64 $unit) -}}
+{{- end -}}
+
 {{- define "neo.labels" -}}
 app.kubernetes.io/name: neo
 app.kubernetes.io/instance: {{ .Release.Name }}
