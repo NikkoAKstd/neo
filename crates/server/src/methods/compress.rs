@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use neo_core::context::{estimate_row, CutParams, MAX_FOCUS_CHARS};
 use neo_core::tokens::{estimate_text, estimate_tools, UsageAnchor};
-use neo_core::{CompressOutcome, CompressParams};
+use neo_core::{CompressError, CompressOutcome, CompressParams};
 use neo_protocol::RpcError;
 use neo_store::{MessageRecord, SessionId, SessionRecord, SessionUsage};
 use serde_json::{json, Value};
@@ -80,11 +80,20 @@ pub(super) async fn compress_stored(
         Ok(CompressOutcome::EmptySummary) => {
             return Ok(aborted("The model returned an empty summary."))
         }
-        Err(_) => {
+        Err(e) => {
+            // Class and cause only, never content: without them the refusal cannot be diagnosed.
+            let (class, cause) = match &e {
+                CompressError::Llm(e) => ("summary_call", format!(" cause={}", e.log_cause())),
+                CompressError::Repo(_) => ("storage", String::new()),
+            };
+            layer.log.warn(&format!(
+                "compression failed session={stored} model={} class={class}{cause}",
+                aux.model
+            ));
             return Err(RpcError::new(
                 COMPRESS_FAILED,
                 "the summary could not be made",
-            ))
+            ));
         }
     };
     drop(guard);

@@ -20,6 +20,8 @@ import { draftCalls, mergeDraft, type DraftSettings } from "./draft";
 
 /** Copier les fichiers d'une conversation peut durer : le serveur s'arrête à deux minutes. */
 const BRANCH_TIMEOUT_MS = 150_000;
+/** Résumer une longue conversation prend souvent plus d'une minute (le serveur fait un appel au modèle). */
+const COMPRESS_TIMEOUT_MS = 300_000;
 
 export type NoteLevel = "info" | "error" | "ok" | "warn" | "accent";
 
@@ -1081,7 +1083,7 @@ export class Conversation {
   async compress(): Promise<string> {
     const { liveId, storedId } = this.state;
     if (!liveId) throw new Error(tr("Pas de session ouverte."));
-    const r = await this.gw.call<{ status?: string; message?: string }>("session.compress", { session_id: liveId });
+    const r = await this.gw.call<{ status?: string; message?: string }>("session.compress", { session_id: liveId }, COMPRESS_TIMEOUT_MS);
     if (this.state.storedId && this.state.storedId === storedId) await this.resume(this.state.storedId, this.state.title);
     return r.message ?? r.status ?? "ok";
   }
