@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 roxmltree = "0.21"
 async-trait = "0.1.92"
-base64 = "0.22"
+base64 = "0.23"
 libc = "0.2"
 ring = "0.17"
 neo-core = { version = "1.13.0", path = "../core", package = "neo-core" }

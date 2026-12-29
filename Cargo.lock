@@ -1809,7 +1809,7 @@ version = "1.13.0"
 dependencies = [
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "clap",
  "clap_complete",
@@ -1932,7 +1932,7 @@ dependencies = [
  "aes-gcm",
  "async-trait",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "chrono-tz",
  "croner",
@@ -1982,7 +1982,7 @@ name = "neo-store"
 version = "1.13.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "libc",
  "neo-core",
  "ring",
@@ -2019,7 +2019,7 @@ name = "neo-tools"
 version = "1.13.0"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ignore",
  "libc",
  "lopdf",
