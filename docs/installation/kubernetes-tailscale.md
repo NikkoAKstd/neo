@@ -12,7 +12,7 @@ If your users sign in with the company directory instead: [Kubernetes + SSO](kub
 - A **reusable** Tailscale auth key, preferably with a tag (`tag:…`) so that the device belongs to nobody. HTTPS must be enabled in the tailnet.
 - An API key for the model.
 
-This deployment installs the server **alone**: conversations, memory, Kanban, rooms, scheduled tasks, remote MCP servers, web interface. The agent's tools (files, commands, code) are added [as an option](kubernetes-options.md#enabling-the-tools), because they need elevated rights on the cluster.
+This deployment installs the server **alone**: conversations, memory, Kanban, rooms, scheduled tasks, remote MCP servers, web interface. The agent's tools (files, commands, code) are added [as an option](kubernetes-tools.md), because they need elevated rights on the cluster.
 
 ## Installing
 

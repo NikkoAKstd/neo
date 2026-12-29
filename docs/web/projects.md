@@ -1,0 +1,63 @@
+# Projects, rooms and tasks
+
+Grouping conversations, making agents work together, and planning. [All the pages about the interface](../web.md).
+
+## Projects, shared spaces and rooms
+
+![Projects: host folders and their conversations](../assets/screenshots/web/projects.png)
+
+A project groups conversations around a working folder. When you create one, choose:
+
+- **a folder of the host**, declared in `tools.roots` ([giving a folder](../administration/host-folders.md));
+- **a folder managed by neo**: a shared space, which its conversations work in. Deleting the space deletes the project.
+
+![New project: a host folder or a folder managed by neo](../assets/screenshots/web/project-new.png)
+
+**Sharing.** Sharing a project only **shows** it. The right to a space's files is an invitation, given agent by agent in **Share**: no access, read-only, or read and write (which also means "can run commands"). The project's page shows who has access.
+
+![A project linked to a shared space: who has access, and its rooms](../assets/screenshots/web/workspaces-en.png)
+
+**Documents.** Drop PDFs or notes on the project's page: its conversations look for the answer there and cite the page. See [Asking your documents](../documents.md).
+
+![Project: the documents dropped](../assets/screenshots/web/project-documents.png)
+
+Each conversation has a "…" menu to move or delete it.
+
+![Projects: a conversation's menu](../assets/screenshots/web/projects-delete-menu.png)
+
+**Rooms.** Several agents answer each other through `@handle`. A room created from a space **follows its members**: an invited agent enters it, an excluded one leaves. A room whose members were chosen by hand does not follow; a banner points out the agent who joined the space.
+
+![Rooms: several agents that answer each other through @handle](../assets/screenshots/web/rooms-en.png)
+
+## Tasks
+
+![Tasks: Kanban board](../assets/screenshots/web/kanban-en.png)
+
+- **Four views**: *Columns*, *List* (sorted by priority; check lines to change several at once), *Week* and *Calendar* (drag a task to another day to change its due date).
+- **Quick entry**: `Title !! @agent #label ^friday`. `!` to `!!!` is the priority, `@name` the agent, `#word` a label, `^day` the due date (a weekday, `2026-12-20`, `20/12`…). An unrecognized word stays in the title.
+- **Chaining**: a task's page lists what it is waiting for and what follows. You can add a follow-up, or split it into sub-tasks, one per line (twenty at most).
+- **Tools of the board**: state, active workers, orchestrator, default agent, automatic splitting, export and import. **Tools of a task**: write the spec, split with AI, estimate, work log, reassign, stop a run, attachments.
+
+![Tasks: chaining and splitting](../assets/screenshots/web/kanban-task-chain.png)
+
+![Tasks: List view](../assets/screenshots/web/kanban-list.png)
+
+![Tasks: Week view](../assets/screenshots/web/kanban-week.png)
+
+![Tasks: the board's tools](../assets/screenshots/web/kanban-tools.png)
+
+![Tasks: a task's tools](../assets/screenshots/web/kanban-task-tools.png)
+
+## Recurring tasks
+
+![Recurring: scheduled tasks](../assets/screenshots/web/cron-en.png)
+
+You choose the schedule (every day, some days, every month, every N hours, only once…) and read it back in plain words before saving; **Advanced** keeps the five-field cron. A task created here follows **your browser's time zone**; one created elsewhere keeps its own, displayed when it differs.
+
+- A task can work in a **shared space**: its agent must be a member of it. Without a choice: the agent's private space.
+- It can deliver its result to a room.
+- It can also start when an address is called (GitHub, an alert, a form): [incoming webhooks](../webhooks.md).
+
+The **Results** tab is the inbox of finished runs: unread ones are counted on the menu, **Answer** resumes the run's conversation.
+
+![Recurring: results of the runs](../assets/screenshots/web/cron-inbox.png)

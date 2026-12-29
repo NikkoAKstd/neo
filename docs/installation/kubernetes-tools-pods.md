@@ -2,7 +2,7 @@
 
 By default, the agent's commands run in a container of neo's own pod. The chart can also run them **in other pods**: one for everyone, one per profile, or one per subagent. It is a setting, `tools.mode`; without it nothing changes.
 
-Start with an installation where the [tools are enabled](kubernetes-options.md#enabling-the-tools): everything on that page (memory, network, cgroup v2, privileged namespace) stays true in the four modes.
+Start with an installation where the [tools are enabled](kubernetes-tools.md): everything on that page (memory, network, cgroup v2, privileged namespace) stays true in the four modes.
 
 ## Choosing a mode
 
@@ -32,7 +32,7 @@ tools:
  server ─▶ /run/neo/tools.sock ─▶ link ═══ TLS ═══▶ link ─▶ tools (the commands)
 ```
 
-neo's pod then has no special right: only `neo-tools` needs the privileged start described in [Enabling the tools](kubernetes-options.md#enabling-the-tools). Both `link` containers are tiny (16 MiB). If the tools' pod restarts, neo reconnects by itself.
+neo's pod then has no special right: only `neo-tools` needs the privileged start described in [Enabling the tools](kubernetes-tools.md). Both `link` containers are tiny (16 MiB). If the tools' pod restarts, neo reconnects by itself.
 
 ## One pod per profile
 
@@ -63,7 +63,7 @@ tools:
       limits: { memory: 2Gi }
 ```
 
-When the agent [delegates](../config.md#delegation--sub-agents) tasks, each subagent gets its own pod at its first tool call, and the pod is removed when it ends. The conversation itself keeps the pod `neo-tools`.
+When the agent [delegates](../config/agents.md#delegation--sub-agents) tasks, each subagent gets its own pod at its first tool call, and the pod is removed when it ends. The conversation itself keeps the pod `neo-tools`.
 
 - **The files are the same** as the conversation's: a subagent works on the same volume. What it leaves in `/tmp`, or running in the background, disappears with its pod.
 - **Count the memory**: `max` times the limit. When all the places are taken, the next subagent waits up to 5 minutes, then its tools are refused with the reason.

@@ -27,29 +27,29 @@ Vos conversations restent chez vous. Seuls les messages envoyés au modèle part
 | | |
 |---|---|
 | **Reprendre où vous en étiez** | Fermez l'onglet : la réponse continue sur le serveur. Une conversation commencée dans le terminal se poursuit dans le navigateur. [Interface web](docs/fr/web.md), [CLI](docs/fr/cli.md) |
-| **Retrouver, même sans réseau** | Une seule recherche dans vos conversations, documents, tâches et souvenirs. Vos dernières conversations se relisent hors connexion sur le téléphone. [Interface web](docs/fr/web.md) |
-| **Choisir vos modèles** | OpenRouter, OpenAI, Anthropic, Ollama, un proxy LiteLLM ou toute API compatible. Un modèle de secours prend le relais en cas de panne. [Modèles](docs/fr/config.md#providers--providers-de-modèles) |
-| **Créer plusieurs agents** | Chacun a sa personnalité, son modèle et ses droits. Réunissez-les dans un **salon** : ils se répondent par `@nom`. [Agents](docs/fr/web.md#éditeur-dagent-no-code--low-code) |
+| **Retrouver, même sans réseau** | Une seule recherche dans vos conversations, documents, tâches et souvenirs. Vos dernières conversations se relisent hors connexion sur le téléphone. [Rechercher](docs/fr/web.md#chercher-partout-ctrl-k) |
+| **Choisir vos modèles** | OpenRouter, OpenAI, Anthropic, Ollama, un proxy LiteLLM ou toute API compatible. Un modèle de secours prend le relais en cas de panne. [Modèles](docs/fr/config/providers.md#providers--providers-de-modèles) |
+| **Créer plusieurs agents** | Chacun a sa personnalité, son modèle et ses droits. Réunissez-les dans un **salon** : ils se répondent par `@nom`. [Agents](docs/fr/web/agent-editor.md) |
 | **Lui apprendre vos habitudes** | L'agent garde une mémoire que vous pouvez relire et corriger. Une procédure répétée devient un **skill**. [Skills et mémoire](docs/fr/skills.md) |
 
 ### Le faire travailler
 
 | | |
 |---|---|
-| **Fichiers, commandes et web** | L'agent lit, écrit, lance des commandes et du Python, cherche sur le web et se sert d'un [navigateur isolé](docs/fr/config.md#webbrowser--un-navigateur-pour-lagent). Tout tourne à l'écart de vos clés. [Outils isolés](docs/fr/administration/isolated-tools.md) |
+| **Fichiers, commandes et web** | L'agent lit, écrit, lance des commandes et du Python, cherche sur le web et se sert d'un [navigateur isolé](docs/fr/config/web-and-screen.md#webbrowser--un-navigateur-pour-lagent). Tout tourne à l'écart de vos clés. [Outils isolés](docs/fr/administration/isolated-tools.md) |
 | **Un écran** | Pour les programmes qui n'ont que des fenêtres : l'agent regarde, clique et écrit sur un **bureau isolé** que vous suivez en direct, ou sur **votre ordinateur**, le temps que vous le prêtez. [Un écran pour l'agent](docs/fr/computer-use.md) |
 | **Vos documents** | Déposez des PDF, des documents Office ou des notes dans un projet : l'agent répond en citant la page, et un clic l'ouvre. Recherche par les mots, et par le sens si vous voulez. [Documents](docs/fr/documents.md) |
-| **Mode plan** | `/plan` : l'agent explore sans rien modifier, puis vous soumet un plan à approuver. [CLI](docs/fr/cli.md) |
-| **Mode Code** | Une session sur un dépôt GitHub ou GitLab : dépôt, branche, environnement, et c'est parti. Le serveur clone, pousse et ouvre la PR (ou la MR) sans donner le jeton à l'agent. Il peut ensuite **suivre la PR** : l'agent corrige les contrôles en échec et répond aux relectures. Une **étiquette sur une issue** suffit pour lancer une session, qui propose la PR. Il peut aussi **relire la PR d'un collègue**, ligne par ligne : vous validez avant l'envoi. [Mode Code](docs/fr/web.md#mode-code--travailler-sur-un-dépôt-github-ou-gitlab) |
-| **Sous-agents** | Il confie des tâches à d'autres agents, en parallèle. Le **mode Matrix** en lance des dizaines sur un gros travail et n'en rapporte que la synthèse. [Agents personnalisés](docs/fr/cli.md#agents-personnalisés) |
+| **Mode plan** | `/plan` : l'agent explore sans rien modifier, puis vous soumet un plan à approuver. [Mode plan](docs/fr/web/chat.md#mode-plan) |
+| **Mode Code** | Une session sur un dépôt GitHub ou GitLab : dépôt, branche, environnement, et c'est parti. Le serveur clone, pousse et ouvre la PR (ou la MR) sans donner le jeton à l'agent. Il peut ensuite **suivre la PR** : l'agent corrige les contrôles en échec et répond aux relectures. Une **étiquette sur une issue** suffit pour lancer une session, qui propose la PR. Il peut aussi **relire la PR d'un collègue**, ligne par ligne : vous validez avant l'envoi. [Mode Code](docs/fr/web/code.md) |
+| **Sous-agents** | Il confie des tâches à d'autres agents, en parallèle. Le **mode Matrix** en lance des dizaines sur un gros travail et n'en rapporte que la synthèse. [Agents personnalisés](docs/fr/cli/customize.md#agents-personnalisés) |
 | **Vos services** | Branchez des serveurs MCP (GitHub, tickets, bases…) et des plugins. [MCP](docs/fr/skills.md#2-mcp--model-context-protocol) |
 
 ### Le laisser avancer sans vous
 
 | | |
 |---|---|
-| **Tâches planifiées** | « Chaque matin à 8 h 30, résume les nouveautés. » Le résultat arrive dans une boîte de réception ou un salon. [Récurrentes](docs/fr/web.md). Une tâche peut aussi partir à l'appel d'une [adresse signée](docs/fr/webhooks.md) (alerte, formulaire, déploiement) |
-| **Tableau de tâches** | Un Kanban dont les cartes sont confiées à vos agents. [Tâches](docs/fr/web.md) |
+| **Tâches planifiées** | « Chaque matin à 8 h 30, résume les nouveautés. » Le résultat arrive dans une boîte de réception ou un salon. [Récurrentes](docs/fr/web/projects.md#tâches-récurrentes). Une tâche peut aussi partir à l'appel d'une [adresse signée](docs/fr/webhooks.md) (alerte, formulaire, déploiement) |
+| **Tableau de tâches** | Un Kanban dont les cartes sont confiées à vos agents. [Tâches](docs/fr/web/projects.md#tâches) |
 | **Oracle** | Un seul interlocuteur qui répartit le travail entre des sessions, suit leur avancement et fait un brief chaque matin, avec vos rendez-vous et vos messages si vous les ajoutez. [Oracle](docs/fr/oracle.md) |
 
 ### L'utiliser où vous êtes
@@ -57,10 +57,10 @@ Vos conversations restent chez vous. Seuls les messages envoyés au modèle part
 | | |
 |---|---|
 | **Navigateur** | Sur ordinateur et sur téléphone, en français ou en anglais. [Interface web](docs/fr/web.md) |
-| **La voix** | Une conversation mains libres : vous parlez, Neo répond à voix haute. [Conversation vocale](docs/fr/web.md#conversation-vocale) |
-| **Comparer des modèles** | La même question à deux ou trois modèles, côte à côte, avec la durée et le coût ; vous continuez avec la meilleure réponse. [Comparer](docs/fr/web.md#comparer-des-modèles) |
-| **Savoir ce que cela coûte** | Chaque mois, ce qui a pesé, et où un modèle moins cher aurait pu suffire. `neo eval` compare vos modèles sur vos propres cas : qualité, durée, coût. [Bilan du mois](docs/fr/web.md), [cas de test](docs/fr/cli.md#cas-de-test--neo-eval). |
-| **Un lien à envoyer** | Une copie de la conversation à lire sans compte, secrets masqués, qui expire. [Partager](docs/fr/web.md#partager-une-conversation) |
+| **La voix** | Une conversation mains libres : vous parlez, Neo répond à voix haute. [Conversation vocale](docs/fr/web/voice.md) |
+| **Comparer des modèles** | La même question à deux ou trois modèles, côte à côte, avec la durée et le coût ; vous continuez avec la meilleure réponse. [Comparer](docs/fr/web/compare.md) |
+| **Savoir ce que cela coûte** | Chaque mois, ce qui a pesé, et où un modèle moins cher aurait pu suffire. `neo eval` compare vos modèles sur vos propres cas : qualité, durée, coût. [Bilan du mois](docs/fr/web/dashboard.md#bilan-du-mois), [cas de test](docs/fr/cli/eval.md#cas-de-test--neo-eval). |
+| **Un lien à envoyer** | Une copie de la conversation à lire sans compte, secrets masqués, qui expire. [Partager](docs/fr/web/sharing.md#partager-une-conversation) |
 | **Terminal** | Interactif, ou dans un script : `neo -q "…"` avec sortie JSON. `@fichier` joint un fichier, vos consignes répétées deviennent des commandes (`/deploy`), `neo commit` écrit le message, et `neo --server <adresse>` pilote le neo de votre serveur depuis votre poste. [CLI](docs/fr/cli.md) |
 | **Éditeur** | VS Code, Zed et JetBrains. [Éditeurs](docs/fr/editors.md) |
 | **Un autre agent** | Claude Code, Cursor ou Codex lisent vos conversations, votre mémoire et vos documents. Si vous le permettez, ils y ajoutent une tâche ou un souvenir, avec votre accord à chaque fois. [`neo mcp serve`](docs/fr/mcp-serve.md) |
@@ -71,8 +71,8 @@ Vos conversations restent chez vous. Seuls les messages envoyés au modèle part
 
 | | |
 |---|---|
-| **Approuver** | Une carte montre l'action exacte. Vous acceptez une fois, pour la session, pour toujours, ou vous refusez. [Approbations](docs/fr/config.md#approvals--quand-demander-un-accord) |
-| **Limiter les dépenses** | Des plafonds par tour, par jour et par agent, en jetons ou en dollars. [Budget](docs/fr/config.md#budget--plafonds-de-consommation) |
+| **Approuver** | Une carte montre l'action exacte. Vous acceptez une fois, pour la session, pour toujours, ou vous refusez. [Approbations](docs/fr/config/tools.md#approvals--quand-demander-un-accord) |
+| **Limiter les dépenses** | Des plafonds par tour, par jour et par agent, en jetons ou en dollars. [Budget](docs/fr/config/spending.md#budget--plafonds-de-consommation) |
 | **Choisir qui entre** | Tailscale, ou le SSO de votre entreprise. Rien n'est exposé sur Internet par défaut. [Installation](docs/fr/installation/README.md) |
 | **Ouvrir à une équipe** | Conversations séparées par personne, rôles, journal d'audit, métriques, export et effacement des données. [Mode entreprise](docs/fr/enterprise.md) |
 

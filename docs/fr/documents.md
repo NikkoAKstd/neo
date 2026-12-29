@@ -89,7 +89,7 @@ Les secrets que neo connaît sont masqués avant l'envoi.
 - **Les sauvegardes** laissent l'index de côté, et le disent : neo le refait. Éteindre l'option l'efface au démarrage suivant.
 - Les conversations et la mémoire se cherchent toujours par les mots, comme les documents dans un terminal ou un éditeur qui travaille sur votre propre machine.
 
-Tous les réglages : [`semantic`](config.md#semantic--recherche-par-le-sens).
+Tous les réglages : [`semantic`](config/agents.md#semantic--recherche-par-le-sens).
 
 ### À quoi s'attendre
 

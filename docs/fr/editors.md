@@ -6,7 +6,11 @@
 
 ![L'extension VS Code : le diff d'une modification avant l'accord](../assets/editors/vscode.png)
 
-L'extension est dans [`editors/vscode`](../../editors/vscode/README.md) : panneau de chat, diffs natifs, « Send Selection to Neo » (`Ctrl+Alt+N`, `Cmd+Alt+N` sur un Mac), commandes `/`, historique (ouvrir ou supprimer une conversation), mode Matrix avec son avancement, questions à plusieurs choix ou en texte libre, et une notification quand un long tour finit alors que le panneau est caché. Elle est sur le Visual Studio Marketplace : cherchez « Neo Agent » de `nikkoakstd` dans la vue Extensions, ou lancez `code --install-extension nikkoakstd.neo-vscode` ; VS Code la tient ensuite à jour. Pour une préversion, ou un éditeur sans le Marketplace, chaque release joint aussi `neo-vscode.vsix` :
+L'extension est dans [`editors/vscode`](../../editors/vscode/README.md) : panneau de chat, diffs natifs, « Send Selection to Neo » (`Ctrl+Alt+N`, `Cmd+Alt+N` sur un Mac), commandes `/`, historique (ouvrir ou supprimer une conversation), mode Matrix avec son avancement, questions à plusieurs choix ou en texte libre, et une notification quand un long tour finit alors que le panneau est caché.
+
+Elle est sur le Visual Studio Marketplace : cherchez « Neo Agent » de `nikkoakstd` dans la vue Extensions, ou lancez `code --install-extension nikkoakstd.neo-vscode` ; VS Code la tient ensuite à jour.
+
+Pour une préversion, ou un éditeur sans le Marketplace, chaque release joint aussi `neo-vscode.vsix` :
 
 ```bash
 gh release download -R NikkoAKstd/neo -p neo-vscode.vsix
@@ -64,7 +68,7 @@ Sans clé pour le modèle, l'éditeur propose de lancer la configuration (`neo a
 - **Sous-agents** (démon seulement) : le tour reste ouvert pendant qu'ils travaillent, puis neo répond avec leur synthèse. Un rapport qui arrive pour une conversation que vous avez fermée y est conservé.
 - **Mode Matrix** (démon seulement, sauf si `delegation.fan_out.enabled` est désactivé) : l'interrupteur du panneau VS Code, le réglage *Matrix mode* dans les autres éditeurs, `/matrix`, ou « mode Matrix » écrit dans un message. L'avancement de chaque dispersion est un appel d'outil, mis à jour à mesure que les agents finissent ; le panneau VS Code dessine un carré par agent. Arrêter le tour arrête l'attente, pas les agents déjà lancés.
 - **Questions** : l'extension VS Code accepte le texte libre et plusieurs choix. Les autres éditeurs n'offrent qu'un choix unique parmi ceux proposés ; neo pose les autres questions dans sa réponse.
-- **Approbations** : neo attend votre réponse aussi longtemps que `tools.approval_timeout_s` (voir [config.md](config.md)).
+- **Approbations** : neo attend votre réponse aussi longtemps que `tools.approval_timeout_s` (voir [`tools`](config/tools.md#tools--outils-isolés)).
 
 Limites : les serveurs MCP de l'éditeur ne sont pas repris (déclarez-les dans neo) ; pas d'audio.
 

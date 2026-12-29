@@ -87,7 +87,7 @@ Si neo tourne déjà sur votre serveur, la CLI peut lui parler depuis votre post
 neo --server https://neo.<tailnet>.ts.net
 ```
 
-La conversation et les outils restent sur le serveur. Il faut Tailscale sur les deux machines. Détail : [serveur distant](../cli.md#serveur-distant--neo---server).
+La conversation et les outils restent sur le serveur. Il faut Tailscale sur les deux machines. Détail : [serveur distant](../cli/remote.md).
 
 ## L'interface web sur votre poste
 

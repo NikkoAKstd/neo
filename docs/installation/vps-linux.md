@@ -163,7 +163,7 @@ Put them after `sudo ./install.sh`, or after `--` with `get.sh` and `neo update`
 | `--tools-namespaces allow\|deny` | `allow` (default) lets neo cut its own git off from the network, which Code mode and the Git panel need; `deny` refuses it, and stays in place across updates ([what it costs](../troubleshooting.md#code-mode-cannot-isolate-its-commands)) |
 | `--mcp-allow-launchers` | allows `npx`, `uvx`… for the [MCP servers](../administration/mcp-servers.md) |
 | `--per-profile-tools`, `--provision-profile NAME`, `--auto-provision` | one tools daemon [per profile](../administration/isolated-tools.md#6-one-tools-daemon-per-profile) |
-| `--engine` | a dedicated account for [external harnesses](../config.md#harnesses-under-a-dedicated-uid-engines) |
+| `--engine` | a dedicated account for [external harnesses](../config/tools.md#harnesses-under-a-dedicated-uid-engines) |
 | `--ui-update`, `--no-ui-update` | turns the [Install button](#from-the-web-interface) of the web interface on or off |
 | `--cli-repo OWNER/REPO`, `--no-cli-credentials` | sets or refuses the agent's access to [commands with credentials](../administration/credential-commands.md) |
 

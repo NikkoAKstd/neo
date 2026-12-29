@@ -51,7 +51,7 @@ journalctl -u neo -n 50 --no-pager  # journal du serveur
 
 | Symptôme | Cause | Que faire |
 |---|---|---|
-| `web_search` n'est pas proposé | aucun fournisseur utilisable | ajoutez la clé (`TAVILY_API_KEY` par défaut) à `.env`, ou choisissez un autre [fournisseur](config.md#web--outils-web) |
+| `web_search` n'est pas proposé | aucun fournisseur utilisable | ajoutez la clé (`TAVILY_API_KEY` par défaut) à `.env`, ou choisissez un autre [fournisseur](config/web-and-screen.md#web--outils-web) |
 | `web_fetch` n'est pas proposé | les outils sont coupés | `tools.enabled: true` |
 | Mode Code : « Un réglage manque sur le serveur », ou « cannot start /bin/sh with the network isolation the policy requires » | le service des outils n'a pas le droit de couper le git de neo du réseau | [Autoriser l'isolement](#le-mode-code-ne-peut-pas-isoler-ses-commandes) |
 | `tar: … Cannot open: Function not implemented` | le `tar` d'Ubuntu 26.04 a besoin de l'appel système `openat2`, que la protection du service des outils (`RestrictSUIDSGID=`) refuse | mode Code : mettez neo à jour, il n'utilise plus `tar`. Commandes de l'agent : `python3 -m tarfile -e archive.tar dossier` fait le même travail |
@@ -123,4 +123,10 @@ Un `NODE_OPTIONS` défini dans `env` du provider l'emporte sur `memory_mb`. Si l
 
 ## Installer un harnais depuis l'interface
 
-Dans le même panneau, le bouton **Installer (npm)** (ou **Mettre à jour**) installe la CLI dans `<dossier de données>/engines/<type>/` (`npm install --prefix`, sans droits root ni modification du système) ; Kimi, absent de npm, est installé dans un venv Python depuis son dépôt GitHub. Il faut `npm` (ou `python3` et `git`) dans le `PATH` du service. Quand `command` est vide ou porte le nom par défaut (`claude`…), le serveur utilise cette copie ; un chemin explicite l'emporte toujours. Le processus du harnais reçoit ce dossier en tête de son `PATH` : ses propres commandes (`which claude`) trouvent la CLI. Les outils de l'agent natif (`shell`…) tournent, eux, dans le démon d'outils, un autre processus qui ne voit pas le dossier de données : la CLI n'y est pas dans le `PATH`, voulu (le harnais, lui, est lancé par le serveur). Supprimer un harnais efface son jeton du coffre ; supprimer le **dernier** harnais d'un type retire aussi `engines/<type>/` (un programme installé hors de Neo, dans le `PATH` ou à un chemin explicite, n'est jamais touché).
+Dans le même panneau, le bouton **Installer (npm)** (ou **Mettre à jour**) installe la CLI dans `<dossier de données>/engines/<type>/` (`npm install --prefix`, sans droits root ni modification du système) ; Kimi, absent de npm, est installé dans un venv Python depuis son dépôt GitHub. Il faut `npm` (ou `python3` et `git`) dans le `PATH` du service.
+
+Quand `command` est vide ou porte le nom par défaut (`claude`…), le serveur utilise cette copie ; un chemin explicite l'emporte toujours. Le processus du harnais reçoit ce dossier en tête de son `PATH` : ses propres commandes (`which claude`) trouvent la CLI.
+
+Les outils de l'agent natif (`shell`…) tournent, eux, dans le démon d'outils, un autre processus qui ne voit pas le dossier de données : la CLI n'y est pas dans le `PATH`, voulu (le harnais, lui, est lancé par le serveur).
+
+Supprimer un harnais efface son jeton du coffre ; supprimer le **dernier** harnais d'un type retire aussi `engines/<type>/` (un programme installé hors de Neo, dans le `PATH` ou à un chemin explicite, n'est jamais touché).

@@ -92,7 +92,7 @@ cron:
 
 ## Settings
 
-Section [`cron.hooks`](config.md#cron--scheduled-tasks) of `config.yaml`. The agent cannot change it.
+Section [`cron.hooks`](config/automation.md#cron--scheduled-tasks) of `config.yaml`. The agent cannot change it.
 
 The key the secrets are derived from is `hooks.key`, in the data folder. `neo backup` only takes it with `--with-secrets`; without it, renew the secrets after a restore.
 

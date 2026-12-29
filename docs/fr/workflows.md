@@ -17,9 +17,9 @@ Demandez ensuite avec vos mots (« planifie ce changement, réalise-le, teste-le
 | Besoin | Outil |
 |---|---|
 | Un ou quelques travaux indépendants | `delegate_task` |
-| La même étape sur beaucoup d'éléments, puis une synthèse | `fan_out` ([mode Matrix](web.md)) |
+| La même étape sur beaucoup d'éléments, puis une synthèse | `fan_out` ([mode Matrix](web/sub-agents.md#mode-matrix)) |
 | Des étapes qui dépendent les unes des autres, ou des branches qui se rejoignent, chacune à vérifier | `workflow` |
-| Un travail suivi sur des jours, attribué à des personnes ou à des agents | le [tableau Kanban](web.md) |
+| Un travail suivi sur des jours, attribué à des personnes ou à des agents | le [tableau Kanban](web/projects.md#tâches) |
 
 ## Une tâche
 
@@ -27,7 +27,7 @@ Demandez ensuite avec vos mots (« planifie ce changement, réalise-le, teste-le
 |---|---|
 | `id`, `goal` | Son nom (`a-z`, `0-9`, `_`, `-`) et ce que son agent doit faire |
 | `needs` | Les tâches qu'elle attend et lit |
-| `agent`, `toolsets`, `context`, `worktree` | Comme pour un sous-agent : [agent personnalisé](cli.md#agents-personnalisés), outils réduits, contexte en plus, copie Git propre |
+| `agent`, `toolsets`, `context`, `worktree` | Comme pour un sous-agent : [agent personnalisé](cli/customize.md#agents-personnalisés), outils réduits, contexte en plus, copie Git propre |
 | `output_schema` | Un schéma JSON simple que sa réponse finale doit respecter |
 | `check` | Comment son livrable est vérifié (ci-dessous) |
 | `retries` | Essais supplémentaires après un échec, avec la raison de l'échec |
@@ -67,7 +67,13 @@ Elles passent dans cet ordre et s'arrêtent au premier échec. Une `command` sui
 
 ## Limites
 
-Un graphe est contrôlé avant de démarrer : aucun cycle, et au plus `max_tasks` tâches, `max_depth` dans une chaîne, `max_fan_out` en attente d'une même. Une exécution dépense au plus `max_tokens`, `max_cost_usd` et `max_seconds` (voir [`delegation`](config.md#delegation--sous-agents)) ; un appel peut demander des `limits` plus strictes, jamais plus larges. Un agent part avec ce qu'il reste à l'exécution (et à sa tâche, `max_tokens`) : une fois dépensé, ses appels d'outils sont refusés, il dit en texte où il en est, et l'essai échoue. Des agents au travail en même temps reçoivent chacun ce qui restait à leur départ : ensemble, ils peuvent dépasser une limite de ce que les autres dépensent entre-temps ; l'appel qui la franchit est payé. La limite de temps les coupe aussi. Les budgets du jour s'appliquent aussi.
+Un graphe est contrôlé avant de démarrer : aucun cycle, et au plus `max_tasks` tâches, `max_depth` dans une chaîne, `max_fan_out` en attente d'une même.
+
+Une exécution dépense au plus `max_tokens`, `max_cost_usd` et `max_seconds` (voir [`delegation`](config/agents.md#delegation--sous-agents)) ; un appel peut demander des `limits` plus strictes, jamais plus larges.
+
+Un agent part avec ce qu'il reste à l'exécution (et à sa tâche, `max_tokens`) : une fois dépensé, ses appels d'outils sont refusés, il dit en texte où il en est, et l'essai échoue. Des agents au travail en même temps reçoivent chacun ce qui restait à leur départ : ensemble, ils peuvent dépasser une limite de ce que les autres dépensent entre-temps ; l'appel qui la franchit est payé.
+
+La limite de temps les coupe aussi. Les budgets du jour s'appliquent aussi.
 
 ## Échec, annulation, résultats partiels
 

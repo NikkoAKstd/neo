@@ -85,7 +85,7 @@ To serve neo under a name, behind a proxy or an Ingress, use [a single sign-on](
 
 **Browser**: <http://localhost:4180>. The port is only open on your machine.
 
-**Terminal**: `sbx exec -it neo neo`, or `sbx exec -it neo neo -q "…"`. The options are those of [`docs/cli.md`](../cli.md).
+**Terminal**: `sbx exec -it neo neo`, or `sbx exec -it neo neo -q "…"`. The options are those of [the CLI](../cli.md#options-neo-and-neo-chat).
 
 **Zed**: in `settings.json` (`agent: open settings`, then External Agents, Add Custom Agent):
 
@@ -241,7 +241,9 @@ The web page's password has to be created again (`neo-sandbox password`), as do 
 
 The kit was built with Docker's builder (`docker/sandbox-kit:3`, which validates `neo.yaml`), then its file system was run in an x86-64 Linux virtual machine with the rights and cgroups of a privileged container: services, password sign-in in a real browser, CLI, `neo acp`, confined commands, writing in a shared project.
 
-**It has since run with `sbx` on a Mac, and works.** These points have not been checked one by one there: the key inserted by Docker's proxy, the `privileged` right and cgroups in the microVM, write permissions on the shared folder, and Zed. `neo-sandbox status` and `logs` say where to look. The mode without a password was tried outside `sbx` only. Of the published kit, what was checked is the image: public, for both architectures. Sign-in through an identity provider was only followed up to the redirection to it.
+**It has since run with `sbx` on a Mac, and works.** These points have not been checked one by one there: the key inserted by Docker's proxy, the `privileged` right and cgroups in the microVM, write permissions on the shared folder, and Zed. `neo-sandbox status` and `logs` say where to look.
+
+The mode without a password was tried outside `sbx` only. Of the published kit, what was checked is the image: public, for both architectures. Sign-in through an identity provider was only followed up to the redirection to it.
 
 ## Next steps
 

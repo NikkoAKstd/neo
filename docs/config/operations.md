@@ -1,0 +1,85 @@
+# Operating the server
+
+Deployment mode, database, backups, updates and traces: the `config.yaml` sections for the person who runs the server. [All the sections](../config.md).
+
+## `deployment`, `database`, `audit`, `metrics`, `db_backup`, `retention`, `enterprise` — Deployment modes
+
+`deployment.mode` is `personal` (default) or `enterprise` (alias `corp`). The mode only changes default values and makes a few safeguards mandatory; the details, roles by group, separate sessions and the GDPR are in [enterprise.md](../enterprise.md). All these sections are on the **configuration floor**.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `deployment.mode` | `personal` \| `enterprise` | `personal` | Deployment mode |
+| `database.url_env` | `String?` | `null` | Name of the variable (`.env`) that holds the URL `postgres://…`: the database moves to PostgreSQL, with high availability ([high-availability.md](../high-availability.md)); `null`: SQLite |
+| `metrics.enabled` | `bool?` | `null` | `GET /metrics` (Prometheus); `null`: on in `enterprise` only |
+| `metrics.token_env` | `String?` | `null` | Name of the variable (`.env`) of an `Authorization: Bearer` token for the scraper |
+| `audit.enabled` | `bool` | `true` | Chained audit log; `false` only has an effect in `personal` |
+| `audit.retention_days` | `u32` | `365` | 0: forever; in `enterprise`, 0 or ≥ 30 (max 36500) |
+| `audit.file` | `Path?` | `null` | JSON Lines copy (absolute path), for a SIEM |
+| `db_backup.enabled` | `bool` | `false` | Consistent copy of the SQLite database every `interval_h` hours (no effect under PostgreSQL: `pg_dump`) |
+| `db_backup.interval_h` | `u32` | `24` | 1..=720 |
+| `db_backup.keep` | `u32` | `7` | Copies kept (1..=365) |
+| `db_backup.dir` | `Path?` | `null` | Absolute path; default `<data>/backups/db` |
+| `retention.sessions_days` | `u32` | `0` | Deletes conversations inactive for N days (0: never; otherwise 7..=36500); never the pinned ones |
+| `enterprise.groups_header` | `String?` | `null` | Groups header set by the SSO proxy (`x-forwarded-groups`) |
+| `enterprise.group_roles` | `{admins, operators, readers}` | `[]` | The identity provider's groups by role; the strictest wins |
+| `enterprise.admins` | `[String]` | `[]` | Administrator logins (`*@domain` accepted) |
+| `enterprise.default_role` | `String` | `operator` | Role of a login without a recognized group |
+| `enterprise.session_isolation` | `bool` | `true` | Each login only sees its own sessions (administrators: all) |
+| `enterprise.rate_limit_per_min` | `u32` | `0` | Requests per minute and per login (0: no limit) |
+| `enterprise.user_daily_tokens` | `u64` | `0` | Tokens per UTC day and per login (0: no limit) |
+| `enterprise.user_daily_usd` | `f64` | `0` | Dollars per UTC day and per login (0: no limit) |
+| `enterprise.user_limits` | `Map` | `{}` | Limits specific to a login: `{"lead@example.com": {daily_usd: 50}}` |
+| `enterprise.scim.enabled` | `bool` | `false` | SCIM 2.0 provisioning on `/scim/v2` ([enterprise.md](../enterprise.md)) |
+| `enterprise.scim.token_env` | `String?` | `null` | Name of the variable (`.env`) of the identity provider's Bearer token (≥ 16 characters) |
+| `enterprise.scim.require_provisioned` | `bool` | `false` | Only provisioned, active logins get in (`enterprise.admins` always) |
+
+## `backup` — Backup to a private Git repository
+
+A copy of **the configuration, the profiles and the skills** in a private Git repository (GitHub, GitLab, Gitea…), on demand (Settings › System › Backup) or every `interval_h` hours. Neither `.env`, nor the vault, nor the MCP tokens, nor the conversation database (for that one: `neo backup`).
+
+A file whose text looks like a secret (API key, token, private key) is **not** sent: its path is reported, never its content. The token (`token_env`, the name of a variable in `.env`, with write access to the repository) goes through a Git HTTP header, never in the URL or in the repository; no `--force`.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Periodic backup (the manual one only requires `repo`) |
+| `repo` | `String?` | `null` | Repository in `https://`, without credentials |
+| `branch` | `String` | `main` | Branch |
+| `token_env` | `String?` | `null` | Name of the variable (`.env`) of the access token |
+| `interval_h` | `u32` | `24` | Period, in hours (1..=720) |
+
+**Restoring** replaces `config.yaml`, `profiles/`, `skills/` and `commands/` with the content of the repository (read and scanned again; refused if it contains something that looks like a secret). The old version is kept in `<data>/avant-restauration-<date>/`; a restart applies the restored configuration. To move to a new server: install neo, declare the same `backup` (with the token), then "Restore". The section is on the **configuration floor** and reserved for administrators.
+
+## `update` — Updates
+
+A periodic check of the latest GitHub release: a new version is noted in the **activity feed** (event `update.available`, once per version, usable by `automations` and `webhooks`).
+
+With `auto_install`, the version is installed when the server is **idle** (no turn, no client connected for `idle_min` minutes): it is the script of `neo update` (the one embedded in this binary; the release's checksums are verified), followed by a clean restart.
+
+On Linux, the service's user must be able to install (root, or `sudo` without a password), or the [update service](../installation/vps-linux.md#from-the-web-interface) must be on: the shipped service has neither right by itself.
+
+Where the server cannot install (that case, a Docker image, a Docker sandbox), nothing is attempted: with `auto_install` each new version is noted as `update.failed` with what to do instead, and Settings shows it in place of the install button. `neo update` also refuses in a Docker image or sandbox.
+
+Without `check`, no request goes out. Settings › System › Updates: check now, install.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `check` | `bool` | `false` | Queries `api.github.com` periodically |
+| `auto_install` | `bool` | `false` | Installs by itself when the server is idle (requires `check`) |
+| `repo` | `String` | `NikkoAKstd/neo` | `owner/repository` of the releases |
+| `check_interval_h` | `u32` | `168` | Hours between two checks (1..=720) |
+| `idle_min` | `u32` | `10` | Minutes of inactivity before installing (5..=1440) |
+
+## `telemetry` — Traces and OpenTelemetry export
+
+Each turn is traced: model calls, tools, approvals, retries, sub-agents. The traces stay in the local database; without `otlp_endpoint`, nothing goes out. What is recorded, how to read it and the limits: [tracing.md](../tracing.md). Configuration floor: the agent cannot change these settings.
+
+| Key | Type | Default | Description |
+|-----|------|--------|-------------|
+| `traces` | `bool` | `true` | Keep the traces in the local database |
+| `sample_percent` | `u32` | `100` | Share of the turns traced (0..=100); `0` turns tracing off |
+| `retention_days` | `u32` | `7` | Local spans older than this are removed (1..=365) |
+| `max_spans_per_trace` | `u32` | `1000` | Spans of one turn at most (10..=10000) |
+| `otlp_endpoint` | `String?` | `null` | Base of a collector (`https://collector:4318`), to export the spans; `http://` only to loopback |
+| `headers` | `Map` | `{}` | Headers sent to the collector (token, tenant); `${NAME}` is replaced with a secret |
+| `service_name` | `String` | `neo` | Attribute `service.name` |
+| `timeout_s` | `u32` | `5` | Time limit for a send (1..=60) |

@@ -51,7 +51,7 @@ journalctl -u neo -n 50 --no-pager  # the server's log
 
 | Symptom | Cause | What to do |
 |---|---|---|
-| `web_search` is not offered | no usable provider | add the key (`TAVILY_API_KEY` by default) to `.env`, or choose another [provider](config.md#web--web-tools) |
+| `web_search` is not offered | no usable provider | add the key (`TAVILY_API_KEY` by default) to `.env`, or choose another [provider](config/web-and-screen.md#web--web-tools) |
 | `web_fetch` is not offered | the tools are off | `tools.enabled: true` |
 | Code mode: "A setting is missing on the server", or "cannot start /bin/sh with the network isolation the policy requires" | the tools service is not allowed to cut neo's git off from the network | [Allow the isolation](#code-mode-cannot-isolate-its-commands) |
 | `tar: … Cannot open: Function not implemented` | the `tar` of Ubuntu 26.04 needs the `openat2` system call, which the protection of the tool service (`RestrictSUIDSGID=`) refuses | Code mode: update neo, which no longer uses `tar`. Commands of the agent: `python3 -m tarfile -e archive.tar folder` does the same work |

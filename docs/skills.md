@@ -171,7 +171,7 @@ mcp_servers:
     require_approval: true   # a card for each call
 ```
 
-Every key: [`config.md`](config.md#mcp_servers--defining-mcp-servers). stdio servers on a Linux server (installation, memory, security): [MCP servers](administration/mcp-servers.md).
+Every key: [`config.md`](config/mcp.md#mcp_servers--defining-mcp-servers). stdio servers on a Linux server (installation, memory, security): [MCP servers](administration/mcp-servers.md).
 
 ### Using its tools
 
@@ -210,7 +210,7 @@ memory:
   per_profile: true        # one memory per agent, instead of one for all
 ```
 
-`memory.memory_enabled: false` and `memory.user_profile_enabled: false` turn off one or the other. Every setting: [`config.md`](config.md#memory--persistent-memory).
+`memory.memory_enabled: false` and `memory.user_profile_enabled: false` turn off one or the other. Every setting: [`config.md`](config/agents.md#memory--persistent-memory).
 
 Do not put secrets there: these files are sent to the model in every conversation.
 

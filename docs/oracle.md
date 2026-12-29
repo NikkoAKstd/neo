@@ -36,7 +36,9 @@ Oracle never bypasses the safety floor or an agent's rights.
 
 ## How the work comes back
 
-Each session Oracle hands a turn to has a line on the board. The prompt it receives ends with an instruction: finish with a short report (anything long goes in a file whose path it gives). The turn runs in the background, like a Kanban worker; when it ends, its answer comes back by itself into Oracle's conversation, as a folded message **Report #N · title · answered** (or *failed*); several reports that arrived while Oracle was busy are sent together. Oracle tells you what matters and decides what comes next.
+Each session Oracle hands a turn to has a line on the board. The prompt it receives ends with an instruction: finish with a short report (anything long goes in a file whose path it gives).
+
+The turn runs in the background, like a Kanban worker; when it ends, its answer comes back by itself into Oracle's conversation, as a folded message **Report #N · title · answered** (or *failed*); several reports that arrived while Oracle was busy are sent together. Oracle tells you what matters and decides what comes next.
 
 - A session that asks for an **approval** moves to *Awaiting your decision*: open it, answer the card, the turn resumes. Without an answer in 6 hours, the card is refused and the work is marked as failed.
 - If you **interrupt** the turn from the session, the work is marked *taken over by you* and no longer reports.

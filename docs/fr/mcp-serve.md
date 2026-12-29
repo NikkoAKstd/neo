@@ -44,7 +44,7 @@ Ajoutez son adresse : la commande tourne sur votre poste et lit le neo de là-ba
 claude mcp add --scope user neo -- neo mcp serve --server https://neo.<tailnet>.ts.net
 ```
 
-- **Tailscale** : rien d'autre à faire, comme pour [`neo --server`](cli.md#serveur-distant--neo---server).
+- **Tailscale** : rien d'autre à faire, comme pour [`neo --server`](cli/remote.md).
 - **SSO de l'entreprise** : connectez-vous d'abord une fois dans un terminal (`neo --server <adresse>`), puis de nouveau toutes les 12 heures. L'administrateur doit avoir [ouvert ces routes](installation/kubernetes-sso.md#ouvrir-des-routes-au-delà-de-la-page-de-connexion).
 
 ## Ce que l'agent peut lire

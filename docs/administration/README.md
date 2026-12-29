@@ -21,7 +21,7 @@ These pages are for the person who has root access to the server. They assume ne
 | `neo` | `neo` | the server: conversations, models, web interface | 350 MB |
 | `neo-tools` | `neo-tools` | the agent's tools: files, commands, code, web reading | 400 MB |
 | `neo-mcp` | `neo-mcp` | the local MCP servers | 288 MB |
-| `neo-engine` | `neo-engine` | the [external harnesses](../config.md#harnesses-under-a-dedicated-uid-engines), inactive without `--engine` | 768 MB |
+| `neo-engine` | `neo-engine` | the [external harnesses](../config/tools.md#harnesses-under-a-dedicated-uid-engines), inactive without `--engine` | 768 MB |
 
 `neo-tools`, `neo-mcp` and `neo-engine` only start when first needed.
 

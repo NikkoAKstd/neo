@@ -125,4 +125,4 @@ In a channel, the agent does not write its memory and does not search your other
 - What you write goes through Slack or Microsoft, and stays there: their retention rules apply to it, not neo's.
 - If neo restarts during an answer, the thread is told: send the message again.
 
-All the settings: [`chat`](config.md#chat--slack-and-teams).
+All the settings: [`chat`](config/automation.md#chat--slack-and-teams).

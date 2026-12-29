@@ -86,7 +86,7 @@ Pour servir neo sous un nom, derrière un proxy ou un Ingress, utilisez [une con
 **Navigateur** : <http://localhost:4180>. Le port n'est ouvert que sur votre poste.
 
 **Terminal** : `sbx exec -it neo neo`, ou `sbx exec -it neo neo -q "…"`. Les options sont celles de
-[`docs/fr/cli.md`](../cli.md).
+[la CLI](../cli.md#options-neo-et-neo-chat).
 
 **Zed** : dans `settings.json` (`agent: open settings`, puis External Agents, Add Custom Agent) :
 
@@ -266,7 +266,9 @@ connexion par mot de passe dans un vrai navigateur, CLI, `neo acp`, commandes co
 
 **Il a depuis tourné avec `sbx` sur un Mac, et fonctionne.** Ces points n'y ont pas été vérifiés un par un : l'injection de la
 clé par le proxy de Docker, le droit `privileged` et les cgroups dans la microVM, les droits d'écriture sur le dossier partagé, et
-Zed. `neo-sandbox status` et `logs` disent où regarder. Le mode sans mot de passe n'a été essayé que hors de `sbx`. Du kit publié, c'est l'image qui a été vérifiée : publique, pour les deux architectures. La connexion par un fournisseur d'identité n'a été suivie que jusqu'à la
+Zed. `neo-sandbox status` et `logs` disent où regarder.
+
+Le mode sans mot de passe n'a été essayé que hors de `sbx`. Du kit publié, c'est l'image qui a été vérifiée : publique, pour les deux architectures. La connexion par un fournisseur d'identité n'a été suivie que jusqu'à la
 redirection vers lui.
 
 ## Et ensuite

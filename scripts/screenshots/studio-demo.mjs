@@ -1,6 +1,6 @@
 // Le Studio pour les captures : un diagramme réel dans la base du serveur jetable, et le vrai draw.io.
 //
-// draw.io n'est PAS dans le dépôt (il se télécharge à l'installation, voir docs/web.md). Pour ces captures, pointez
+// draw.io n'est PAS dans le dépôt (il se télécharge à l'installation, voir docs/web/studio.md). Pour ces captures, pointez
 // `NEO_DRAWIO_DIR` sur un dossier `webapp` de draw.io (par exemple le paquet npm `cryptpad-diagram`, déballé :
 // `package/src/main/webapp`) : il est relié sous `<données>/studio/drawio/`. Sans cette variable, les captures du
 // Studio sont sautées et leurs entrées du manifeste restent telles quelles.

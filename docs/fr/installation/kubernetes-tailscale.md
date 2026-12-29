@@ -12,7 +12,7 @@ Si vos utilisateurs se connectent plutôt avec l'annuaire de l'entreprise : [Kub
 - Une clé d'authentification Tailscale **réutilisable**, de préférence avec une étiquette (`tag:…`) pour que l'appareil n'appartienne à personne. HTTPS doit être activé dans le tailnet.
 - Une clé d'API pour le modèle.
 
-Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, salons, tâches planifiées, serveurs MCP distants, interface web. Les outils de l'agent (fichiers, commandes, code) s'ajoutent [en option](kubernetes-options.md#activer-les-outils), car ils demandent des droits élevés sur le cluster.
+Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, salons, tâches planifiées, serveurs MCP distants, interface web. Les outils de l'agent (fichiers, commandes, code) s'ajoutent [en option](kubernetes-tools.md), car ils demandent des droits élevés sur le cluster.
 
 ## Installer
 

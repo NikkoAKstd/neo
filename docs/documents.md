@@ -89,7 +89,7 @@ The secrets neo knows are masked before sending.
 - **Backups** leave the index out, and say so: neo makes it again. Turning the option off erases it at the next start.
 - Conversations and memory are still searched by words, and so are documents in a terminal or an editor that works on your own machine.
 
-All the settings: [`semantic`](config.md#semantic--search-by-meaning).
+All the settings: [`semantic`](config/agents.md#semantic--search-by-meaning).
 
 ### What to expect
 

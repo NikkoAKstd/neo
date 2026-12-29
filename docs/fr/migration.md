@@ -22,7 +22,7 @@ Sur un serveur Linux :
 
 `config.yaml`, `.env`, les conversations, les skills, la mémoire et les plugins sont conservés. La base est convertie au premier démarrage si la nouvelle version le demande.
 
-La mise à jour peut aussi se faire depuis l'interface (*Réglages › Système › Mises à jour*), si le serveur a le droit de s'installer lui-même : voir [`update`](config.md#update--mises-à-jour).
+La mise à jour peut aussi se faire depuis l'interface (*Réglages › Système › Mises à jour*), si le serveur a le droit de s'installer lui-même : voir [`update`](config/operations.md#update--mises-à-jour).
 
 ## Sauvegarder et restaurer
 
@@ -46,7 +46,7 @@ neo backup -o /tmp/neo-$(date +%F).tar.gz --with-secrets
 
 Sur un serveur Linux, la commande tourne sous le compte `neo` : écrivez dans un dossier ouvert comme `/tmp`, puis rangez l'archive hors du serveur (`sudo mv`, `scp`) et effacez-la de `/tmp`. Une archive existante n'est jamais écrasée. Une nouvelle est relue avant d'être annoncée.
 
-Deux sauvegardes automatiques existent aussi : [configuration, profils et skills vers un dépôt Git privé](config.md#backup--sauvegarde-vers-un-dépôt-git-privé), et [copies régulières de la base](enterprise.md#copies-de-la-base-et-conservation). Avec PostgreSQL, utilisez `pg_dump` : les conversations ne sont pas dans l'archive. Les copies de la base (`backups/`) ne vont pas dans l'archive : elle contient déjà la base.
+Deux sauvegardes automatiques existent aussi : [configuration, profils et skills vers un dépôt Git privé](config/operations.md#backup--sauvegarde-vers-un-dépôt-git-privé), et [copies régulières de la base](enterprise.md#copies-de-la-base-et-conservation). Avec PostgreSQL, utilisez `pg_dump` : les conversations ne sont pas dans l'archive. Les copies de la base (`backups/`) ne vont pas dans l'archive : elle contient déjà la base.
 
 ### Restaurer
 
@@ -189,4 +189,4 @@ neo import-home ~/.hermes --dry-run     # montre ce qui serait repris
 neo import-home ~/.hermes
 ```
 
-Les skills sont analysés avant d'être copiés et n'écrasent rien. La mémoire n'est reprise que si celle de neo est vide. Ajoutez `--sessions` pour reprendre aussi les conversations. Les tâches planifiées et les secrets ne sont pas repris. Options : [`neo import-home`](cli.md#sous-commandes).
+Les skills sont analysés avant d'être copiés et n'écrasent rien. La mémoire n'est reprise que si celle de neo est vide. Ajoutez `--sessions` pour reprendre aussi les conversations. Les tâches planifiées et les secrets ne sont pas repris. Options : [`neo import-home`](cli/commands.md).

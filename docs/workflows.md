@@ -17,9 +17,9 @@ Then ask in your own words ("plan this change, implement it, test it, then revie
 | Need | Tool |
 |---|---|
 | One or a few independent jobs | `delegate_task` |
-| The same step on many items, then a synthesis | `fan_out` ([Matrix mode](web.md#matrix-mode)) |
+| The same step on many items, then a synthesis | `fan_out` ([Matrix mode](web/sub-agents.md#matrix-mode)) |
 | Steps that depend on each other, or branches that join, each to be verified | `workflow` |
-| Work followed over days, assigned to people or agents | the [Kanban board](web.md) |
+| Work followed over days, assigned to people or agents | the [Kanban board](web/projects.md#tasks) |
 
 ## A task
 
@@ -27,7 +27,7 @@ Then ask in your own words ("plan this change, implement it, test it, then revie
 |---|---|
 | `id`, `goal` | Its name (`a-z`, `0-9`, `_`, `-`) and what its agent must do |
 | `needs` | The tasks it waits for and reads |
-| `agent`, `toolsets`, `context`, `worktree` | As for a sub-agent: [custom agent](cli.md#custom-agents), narrower tools, extra context, own Git copy |
+| `agent`, `toolsets`, `context`, `worktree` | As for a sub-agent: [custom agent](cli/customize.md#custom-agents), narrower tools, extra context, own Git copy |
 | `output_schema` | A simple JSON schema its final reply must fit |
 | `check` | How its deliverable is verified (below) |
 | `retries` | Further attempts after a failed one, told why it failed |
@@ -67,7 +67,13 @@ They run in this order and stop at the first failure. A `command` goes through t
 
 ## Limits
 
-A graph is checked before it starts: no cycle, and at most `max_tasks` tasks, `max_depth` in a chain, `max_fan_out` waiting for the same one. A run spends at most `max_tokens`, `max_cost_usd` and `max_seconds` (see [`delegation`](config.md#delegation--sub-agents)); a call may ask for narrower `limits`, never wider ones. An agent starts with what the run (and its task, `max_tokens`) have left: once it has spent that, its tool calls are refused, it says in plain text where it stands, and the attempt fails. Agents at work at the same time each get what was left when they started, so together they may pass a limit by what the others spend meanwhile; the call that crosses it is paid. The time limit cuts them too. The daily budgets apply too.
+A graph is checked before it starts: no cycle, and at most `max_tasks` tasks, `max_depth` in a chain, `max_fan_out` waiting for the same one.
+
+A run spends at most `max_tokens`, `max_cost_usd` and `max_seconds` (see [`delegation`](config/agents.md#delegation--sub-agents)); a call may ask for narrower `limits`, never wider ones.
+
+An agent starts with what the run (and its task, `max_tokens`) have left: once it has spent that, its tool calls are refused, it says in plain text where it stands, and the attempt fails. Agents at work at the same time each get what was left when they started, so together they may pass a limit by what the others spend meanwhile; the call that crosses it is paid.
+
+The time limit cuts them too. The daily budgets apply too.
 
 ## Failure, cancellation, partial results
 
