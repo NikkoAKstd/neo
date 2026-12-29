@@ -9,9 +9,9 @@ import { errorText } from "@/lib/rpc";
 
 const COLOR_OF: Partial<Record<AvatarPart, Record<string, string>>> = { outfit: OUTFIT, skin: SKIN, hair_color: HAIR };
 const FR: Record<string, string> = {
-  short: "courts", spiky: tr("en pics"), long: "longs", curly: tr("bouclés"), bun: "chignon", afro: "afro", mohawk: tr("crête"), bob: tr("carré"), buzz: tr("rasés"), none: "aucun",
-  smile: "sourire", happy: "ravi", focused: tr("concentré"), calm: "calme", surprised: "surpris", cool: tr("lunettes noires"),
-  glasses: "lunettes", headphones: "casque", cap: "casquette", crown: "couronne", antenna: "antenne", mustache: "moustache",
+  short: tr("courts"), spiky: tr("en pics"), long: tr("longs"), curly: tr("bouclés"), bun: tr("chignon"), afro: "afro", mohawk: tr("crête"), bob: tr("carré"), buzz: tr("rasés"), none: tr("aucun"),
+  smile: tr("sourire"), happy: tr("ravi"), focused: tr("concentré"), calm: tr("calme"), surprised: tr("surpris"), cool: tr("lunettes noires"),
+  glasses: tr("lunettes"), headphones: tr("casque"), cap: tr("casquette"), crown: tr("couronne"), antenna: tr("antenne"), mustache: "moustache",
 };
 
 /** Éditeur du personnage en pixel art d'un agent : un choix par partie, un aperçu, un tirage au hasard. */

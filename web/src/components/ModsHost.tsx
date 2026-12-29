@@ -56,7 +56,7 @@ export function ModsHost() {
       {pv && (
         <div className="mod-preview" role="status">
           <span>
-            {tr("Aperçu de «")}{" "}{pv.name} » : {pv.left} s
+            {tr("Aperçu de « {0} » : {1} s", pv.name, pv.left)}
           </span>
           <button
             type="button"

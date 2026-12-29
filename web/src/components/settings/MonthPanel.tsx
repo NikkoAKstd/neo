@@ -35,7 +35,7 @@ function Lead({ s }: { s: MonthSaving }) {
         <b>{s.from}</b> <Icon name="chevronRight" size={14} /> <b>{s.to}</b>
       </div>
       <div className="small">
-        {s.conversations === 1 ? tr("1 conversation courte") : tr("{0} conversations courtes", s.conversations)}{" : "}
+        {s.conversations === 1 ? tr("1 conversation courte") : tr("{0} conversations courtes", s.conversations)}{tr(" : ")}
         {tr("{0} au lieu de {1}", formatUsd(s.would_usd), formatUsd(s.usd))}
       </div>
       <details>

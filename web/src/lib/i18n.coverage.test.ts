@@ -58,7 +58,6 @@ const SAME = new Set<string>([
   " · vision",
   "Login",
   "Plugins",
-  "mod :",
   "Agents",
   "skill(s)",
   "OpenAI Responses",

@@ -204,7 +204,7 @@ function Catalog({ entries, onInstall, onRegistry, onNote, onFail }: { entries: 
                 <li key={e.name} className="mcp-card">
                   <McpIcon icon={e.icon} name={e.title} />
                   <div className="mcp-card-main">
-                    <b>{e.title}</b>
+                    <b>{tr(e.title)}</b>
                     <span className="muted small clamp">{tr(e.description)}</span>
                     {e.local && <span className="muted small">{modes[e.name] === "local" ? tr("Tourne sur votre serveur") : tr("Vos données partent chez l'éditeur")} <Info about={e.title}>{modes[e.name] === "local" ? tr("Local : le démon MCP de votre serveur télécharge et lance le paquet npm (Node.js 18.14 ou plus), sans rien régler ; vos données restent chez vous. Mise à jour en un clic.") : tr("Distant : serveur hébergé par l'éditeur, sans installation ; vos données lui sont envoyées.")}</Info></span>}
                     {e.local && !e.installed && (
@@ -688,7 +688,7 @@ function OAuthSettings() {
           void save(text.trim() || null);
         }}
       >
-        <input className="input" type="url" inputMode="url" aria-label={tr("Adresse publique de Neo")} placeholder="https://neo.exemple.fr" value={text} onChange={(e) => setVal(e.target.value)} />
+        <input className="input" type="url" inputMode="url" aria-label={tr("Adresse publique de Neo")} placeholder={tr("https://neo.exemple.fr")} value={text} onChange={(e) => setVal(e.target.value)} />
         <div className="card-actions">
           <button className="btn primary" disabled={!text.trim() || text.trim() === base}>
             {tr("Enregistrer")}

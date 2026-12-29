@@ -1,4 +1,5 @@
 import { tr } from "@/lib/i18n";
+import { decimal } from "@/lib/numbers";
 // Pièces jointes du composer : images (envoyées au serveur, lues par l'outil vision_analyze) et fichiers (déposés dans
 // l'espace de travail de la session, référencés par @file:). Le message garde la trace sous forme de lignes finales
 // lisibles, que la bulle sait remettre en pastilles. Pures, testées dans attach.test.ts.
@@ -12,9 +13,9 @@ export type Kind = "image" | "file";
 export type Verdict = { ok: true; kind: Kind } | { ok: false; reason: string };
 
 export function fmtBytes(n: number): string {
-  if (n >= 1_048_576) return `${(n / 1_048_576).toFixed(n >= 10_485_760 ? 0 : 1).replace(".", ",")} Mio`;
-  if (n >= 1024) return `${Math.round(n / 1024)} Kio`;
-  return `${n} o`;
+  if (n >= 1_048_576) return `${decimal(n / 1_048_576, n >= 10_485_760 ? 0 : 1)} ${tr("Mio")}`;
+  if (n >= 1024) return `${Math.round(n / 1024)} ${tr("Kio")}`;
+  return tr("{0} o", n);
 }
 
 /** Image (PNG, JPEG, GIF, WebP) ou fichier : jugé sur le type et la taille, avant tout envoi. */
