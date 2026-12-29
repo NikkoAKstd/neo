@@ -544,11 +544,15 @@ check "exemple de plafond valide (directives connues)" bash -c "grep -Ev '^(#|$)
 PP=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --provision-profile coder --provision-profile ops 2>&1)
 contains "unités modèles installées toujours" "$OUT" 'neo-tools@.service'
 contains "commande de provisionnement installée toujours" "$OUT" 'neo-provision-profile'
-contains "sans option, un seul démon" "$OUT" 'un seul démon d'"'"'outils (défaut)'
+SD=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --single-tools-daemon 2>&1)
+contains "sans option, un compte par agent" "$OUT" 'donner à chaque agent son compte et ses dossiers'
+contains "sans option, le dossier des profils est prévu" "$OUT" '/var/lib/neo-tools/profiles'
+contains "--single-tools-daemon : un seul démon" "$SD" 'un seul démon d'"'"'outils pour tous les agents'
+lacks "--single-tools-daemon : aucune reprise de dossiers" "$SD" 'donner à chaque agent son compte'
+check_not "--single-tools-daemon exclut --auto-provision" bash "$INSTALL" install --dry-run --single-tools-daemon --auto-provision
 contains "--provision-profile planifie le dossier des profils" "$PP" '/var/lib/neo-tools/profiles'
 contains "--provision-profile planifie coder" "$PP" 'neo-provision-profile coder'
 contains "--provision-profile planifie ops" "$PP" 'neo-provision-profile ops'
-contains "la ligne de config à ajouter est affichée" "$PP" 'profile_socket: /run/neo-tools/{profile}.sock'
 check_not "le profil default est refusé" bash "$INSTALL" install --dry-run --provision-profile default
 check_not "un nom trop long est refusé" bash "$INSTALL" install --dry-run --provision-profile aaaaaaaaaaaaaaaaaaaaa
 check_not "un nom avec chemin est refusé" bash "$INSTALL" install --dry-run --provision-profile ../x
@@ -588,12 +592,45 @@ if command -v systemd-escape >/dev/null 2>&1; then
     check_not "dossiers : un /home/neo occupé est refusé" homes enable nobody
 fi
 
+# ------------------------------------------- reprise d'une installation à démon unique
+ACC=$ROOT/deploy/neo-agent-accounts.sh
+AC=$WORK/accounts
+acc_reset() {
+    rm -rf "$AC"
+    mkdir -p "$AC/var/lib/neo" "$AC/var/lib/neo-tools/profiles" "$AC/var/lib/neo-tools/workspaces/"{p_default,p_coder,s_equipe,s_maison}
+    echo secret >"$AC/var/lib/neo-tools/workspaces/p_default/cle"
+    ln "$AC/var/lib/neo-tools/workspaces/p_default/cle" "$AC/var/lib/neo-tools/workspaces/p_coder/lien"
+    printf 'tools:\n  enabled: true\nautre: 1\n' >"$AC/var/lib/neo/config.yaml"
+    printf '#!/bin/sh\nmkdir -p "%s/var/lib/neo-tools/profiles/$1"\n' "$AC" >"$AC/provision"
+    chmod +x "$AC/provision"
+}
+acc_run() { printf '%b' "$1" | NEO_ACCOUNTS_ROOT=$AC NEO_AS='' PROVISION=$AC/provision CHOWN=true bash "$ACC" apply >"$AC/out" 2>&1; }
+LIST='agent coder\nfolder coder p_coder\nfolder coder s_equipe\n'
+check "comptes : reprise réussie" bash -c "$(declare -f acc_run); AC='$AC' ACC='$ACC'; $(declare -f acc_reset); acc_reset; acc_run '$LIST'"
+check "comptes : le dossier d'un agent passe à son démon" test -d "$AC/var/lib/neo-tools/profiles/coder/p_coder"
+check "comptes : son espace partagé le suit" test -d "$AC/var/lib/neo-tools/profiles/coder/s_equipe"
+check "comptes : neo et ses espaces ne bougent pas" test -d "$AC/var/lib/neo-tools/workspaces/s_maison" -a -f "$AC/var/lib/neo-tools/workspaces/p_default/cle"
+check "comptes : un lien dur devient une copie" test ! "$AC/var/lib/neo-tools/profiles/coder/p_coder/lien" -ef "$AC/var/lib/neo-tools/workspaces/p_default/cle"
+check "comptes : config.yaml nomme les sockets" grep -q '^  profile_socket: /run/neo-tools/{profile}.sock' "$AC/var/lib/neo/config.yaml"
+check "comptes : et le service qui crée les comptes" grep -q '^  provisioner_socket: ' "$AC/var/lib/neo/config.yaml"
+check "comptes : une seconde fois ne change rien" acc_run "$LIST"
+contains "comptes : et le dit" "$(cat "$AC/out")" 'already has its own'
+acc_reset
+rc=0; acc_run 'agent un-nom-beaucoup-trop-long-ici\n' || rc=$?
+check "comptes : un nom impossible garde le démon unique (code 3)" test "$rc" = 3
+check_not "comptes : sans toucher config.yaml" grep -q profile_socket "$AC/var/lib/neo/config.yaml"
+acc_reset
+printf '#!/bin/sh\nexit 1\n' >"$AC/provision"
+check_not "comptes : un compte refusé arrête la reprise" acc_run "$LIST"
+check "comptes : sans rien déplacer" test -d "$AC/var/lib/neo-tools/workspaces/p_coder"
+check "comptes : package-release embarque la reprise" grep -q 'neo-agent-accounts.sh' "$ROOT/scripts/package-release.sh"
+
 # ------------------------------------------- provisionnement automatique (service root)
 AP=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --auto-provision 2>&1)
 contains "auto : le service est activé au plan" "$AP" 'systemctl enable --now neo-provisioner.socket'
 contains "auto : implique le dossier des profils" "$AP" '/var/lib/neo-tools/profiles'
-contains "auto : affiche la ligne provisioner_socket" "$AP" 'provisioner_socket: /run/neo-provisioner/provision.sock'
-lacks "sans option : le service n'est pas activé" "$OUT" 'enable --now neo-provisioner.socket'
+contains "sans option : le service est activé" "$OUT" 'enable --now neo-provisioner.socket'
+lacks "démon unique : le service n'est pas activé" "$SD" 'enable --now neo-provisioner.socket'
 contains "toujours : unités du service installées" "$OUT" 'neo-provisioner'
 check "auto : l'unité du service nomme le seul pair accepté" grep -q -- '--allow-user neo' "$ROOT/deploy/neo-provisioner@.service"
 check "auto : le service ne garde que les capacités de useradd" bash -c "grep -E '^CapabilityBoundingSet=' '$ROOT/deploy/neo-provisioner@.service' | grep -vq -E 'SYS_ADMIN|NET_ADMIN|SYS_PTRACE|SYS_MODULE|DAC_READ_SEARCH'"
@@ -634,8 +671,9 @@ rm -rf "$UD"
 # ------------------- point de montage des outils : 0700, ou 0711 avec des démons par profil
 # Un utilisateur de profil doit TRAVERSER le point de montage pour atteindre son dossier : avec 0700 son
 # unité échoue au démarrage (WorkingDirectory : Permission denied) et redémarre en boucle.
-contains "montage : sans option, le plan reste à 0700" "$OUT" 'chmod 0700 sur le point de montage'
-lacks "montage : sans option, jamais 0711" "$OUT" 'chmod 0711 sur le point de montage'
+contains "montage : démon unique, le plan reste à 0700" "$SD" 'chmod 0700 sur le point de montage'
+lacks "montage : démon unique, jamais 0711" "$SD" 'chmod 0711 sur le point de montage'
+contains "montage : sans option, le plan passe à 0711" "$OUT" 'chmod 0711 sur le point de montage'
 contains "montage : avec --provision-profile, le plan passe à 0711" "$PP" 'chmod 0711 sur le point de montage'
 contains "montage : avec --auto-provision, le plan passe à 0711" "$AP" 'chmod 0711 sur le point de montage'
 PPT=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --per-profile-tools 2>&1)
@@ -660,7 +698,7 @@ fix_with 0 "$MNT/profiles-none" 700 && [ ! -e "$WORK/chmod.out" ] && pass "corre
 fix_with 0 "$MNT/profiles-none" 711 && [ "$(cat "$WORK/chmod.out" 2>/dev/null)" = 0700 ] && pass "correction : 0711 sans plus aucun profil revient à 0700" || fail "correction : 0711 sans profil non refermé"
 
 contains "montage : le plan pose StateDirectoryMode=0711 avec des profils" "$PP" 'state-mode.conf'
-lacks "montage : sans option, pas de drop-in StateDirectoryMode" "$OUT" 'state-mode.conf'
+lacks "montage : démon unique, pas de drop-in StateDirectoryMode" "$SD" 'state-mode.conf'
 check "montage : l'unité d'origine reste en StateDirectoryMode=0700" grep -qx 'StateDirectoryMode=0700' "$ROOT/deploy/neo-tools.service"
 check "montage : la désinstallation retire le drop-in StateDirectoryMode" bash -c "grep -q 'rm -f -- \"\$STATE_MODE_DROPIN\"' '$INSTALL'"
 PROV=$ROOT/deploy/neo-provision-profile.sh

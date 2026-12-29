@@ -51,11 +51,12 @@ jamais en désactivant le service entier, si `useradd` ou `systemctl enable` éc
    de ce script serait une faille root. Il est court, relu, et teste lui-même le nom et le compte existant.
 4. **Compromission du service lui-même** : il a la capacité de changer des propriétaires de fichiers et d'écrire
    `/etc/passwd`. D'où sa petite taille (un binaire et un module d'environ 400 lignes), l'absence de réseau et de dépendance au
-   serveur, et le fait qu'il n'est activé que par `install.sh --auto-provision`.
+   serveur, et le fait qu'il n'est activé que par `install.sh`. Il est actif **d'office**
+   (un compte par agent) ; `--single-tools-daemon` s'en passe.
 
 ## Désactivation
 
-Sans `--auto-provision`, le service est installé mais **inactif** (aucune socket n'écoute). Le retirer :
+Avec `--single-tools-daemon`, le service est installé mais **inactif** (aucune socket n'écoute). Le retirer :
 `sudo systemctl disable --now neo-provisioner.socket` ; le provisionnement manuel reste possible.
 Côté serveur, sans `tools.provisioner_socket`, rien n'appelle le service.
 

@@ -162,7 +162,7 @@ Put them after `sudo ./install.sh`, or after `--` with `get.sh` and `neo update`
 | `--tools-network open\|allowlist\|deny`, `--tools-network-allow HOST`, `--clear-tools-network` | limits the [commands' network](../administration/network-and-packages.md) |
 | `--tools-namespaces allow\|deny` | `allow` (default) lets neo cut its own git off from the network, which Code mode and the Git panel need; `deny` refuses it, and stays in place across updates ([what it costs](../troubleshooting.md#code-mode-cannot-isolate-its-commands)) |
 | `--mcp-allow-launchers` | allows `npx`, `uvx`… for the [MCP servers](../administration/mcp-servers.md) |
-| `--per-profile-tools`, `--provision-profile NAME`, `--auto-provision` | one tools daemon [per profile](../administration/isolated-tools.md#6-one-tools-daemon-per-profile) |
+| `--single-tools-daemon` | one tools daemon for all agents, instead of [one account per agent](../administration/isolated-tools.md#6-one-account-per-agent) |
 | `--agent-homes USER`, `--no-agent-homes` | [a folder under `/home` for each agent](../administration/isolated-tools.md#the-agents-folders-under-home), readable by `USER` |
 | `--engine` | a dedicated account for [external harnesses](../config/tools.md#harnesses-under-a-dedicated-uid-engines) |
 | `--ui-update`, `--no-ui-update` | turns the [Install button](#from-the-web-interface) of the web interface on or off |

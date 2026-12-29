@@ -539,7 +539,7 @@ impl SessionLayer {
                 .resolve_model(None)
                 .map_or_else(|_| config.llm.model.clone(), |m| m.name),
             base_url: config.llm.base_url.clone(),
-            profiles: neo_store::profiles::ProfileRegistry::new(config.data_dir.clone()),
+            profiles: crate::app::agents_registry(config),
             root_config: config.clone(),
             place: crate::system_prompt::Place::detect(
                 &config.data_dir,

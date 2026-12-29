@@ -28,7 +28,7 @@ L'agent n'a pas à lire un long fichier en entier : `read_file` peut lister ce q
 
 Ce que rendent les outils est court, sans réglage : une recherche écrit le chemin de chaque fichier une seule fois, au-dessus de ses lignes, et un fichier relu peu après sans avoir changé donne une ligne qui le dit (l'agent reçoit le texte de nouveau s'il insiste, ou s'il a modifié un fichier entre-temps).
 
-Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](../administration/host-folders.md). Réseau et paquets (`tools.network`, `tools.packages`) : [reseau-et-paquets.md](../administration/network-and-packages.md). Un démon par profil (`tools.profile_socket`) : [outils-isoles.md](../administration/isolated-tools.md#6-un-démon-doutils-par-profil).
+Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](../administration/host-folders.md). Réseau et paquets (`tools.network`, `tools.packages`) : [reseau-et-paquets.md](../administration/network-and-packages.md). Un démon par profil (`tools.profile_socket`) : [outils-isoles.md](../administration/isolated-tools.md#6-un-compte-par-agent).
 
 > Le quota d'espace de travail (200 Mio par profil) n'est **pas** dans ce fichier : c'est `--quota-bytes` dans le service `neo-tools` (voir [outils-isoles.md](../administration/isolated-tools.md#1-ce-quun-outil-peut-faire)).
 

@@ -1067,7 +1067,7 @@ impl AppState {
         if config.profiles.agent_create {
             registry.register(crate::role_gate::gate(
                 Box::new(ProfileCreateTool::new(
-                    ProfileRegistry::new(config.data_dir.clone()),
+                    agents_registry(&config),
                     config.effective_models().into_keys().collect(),
                 )),
                 &store,
@@ -1940,6 +1940,16 @@ pub async fn run_token_purge(auth: Arc<AuthState>, shutdown: CancellationToken, 
                 let _ = auth.tokens.purge_expired(now_secs()).await;
             }
         }
+    }
+}
+
+/// The registry that creates agents. With one tool daemon per agent (`tools.profile_socket`), a new name must
+/// also make a Linux user name (`neo-p-<name>`).
+pub(crate) fn agents_registry(config: &Config) -> ProfileRegistry {
+    let registry = ProfileRegistry::new(config.data_dir.clone());
+    match config.tools.profile_socket {
+        Some(_) => registry.with_max_name(neo_tools::provision::MAX_NAME),
+        None => registry,
     }
 }
 

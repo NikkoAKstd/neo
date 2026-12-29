@@ -81,11 +81,23 @@ pub struct NewProfile {
 #[derive(Debug, Clone)]
 pub struct ProfileRegistry {
     root: PathBuf,
+    /// Longest name of a new agent, when each one needs a Linux account of its own.
+    max_name: Option<usize>,
 }
 
 impl ProfileRegistry {
     pub fn new(root: impl Into<PathBuf>) -> ProfileRegistry {
-        ProfileRegistry { root: root.into() }
+        ProfileRegistry {
+            root: root.into(),
+            max_name: None,
+        }
+    }
+
+    /// Refuses new names longer than `max` (one tool daemon per agent: `neo-p-<name>` is a Linux user name).
+    #[must_use]
+    pub fn with_max_name(mut self, max: usize) -> ProfileRegistry {
+        self.max_name = Some(max);
+        self
     }
 
     pub fn profiles_dir(&self) -> PathBuf {
@@ -194,6 +206,11 @@ impl ProfileRegistry {
         let name = canonical_profile_name(&new.name)?;
         if name == DEFAULT_PROFILE {
             return Err(RegistryError::Exists(name));
+        }
+        if let Some(max) = self.max_name.filter(|max| name.len() > *max) {
+            return Err(RegistryError::Invalid(format!(
+                "agent names are limited to {max} characters here: each agent has a Linux account of its own"
+            )));
         }
         for (what, v) in [
             ("display_name", &new.display_name),

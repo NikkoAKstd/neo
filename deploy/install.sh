@@ -66,26 +66,24 @@
 #                             (RestrictNamespaces=user net) : le mode Code et le panneau Git en ont
 #                             besoin. deny le refuse, et ce choix est gardé aux mises à jour. Coût :
 #                             docs/fr/contributing/security/threat-model-network-packages.md
-#   --per-profile-tools       (docs/fr/contributing/notes/workspaces.md) un démon d'outils PAR
-#                             profil, chacun sous son utilisateur Linux : prépare
-#                             /var/lib/neo-tools/profiles (root, 0711) et AFFICHE la ligne
-#                             `tools.profile_socket` de config.yaml à ajouter à la main. Les
-#                             unités modèles neo-tools@.service et .socket et la commande
-#                             /usr/local/bin/neo-provision-profile sont TOUJOURS installées
-#                             (elles ne font rien tant qu'aucun profil n'est provisionné)
+#   --per-profile-tools       (docs/fr/contributing/notes/workspaces.md) D'OFFICE : un démon d'outils PAR
+#                             agent, chacun sous son utilisateur Linux (neo-p-NOM, dossier
+#                             /var/lib/neo-tools/profiles/NOM), créé à sa première utilisation d'un outil
+#                             par neo-provisioner (--auto-provision, d'office aussi). Une installation à
+#                             démon unique est reprise une fois (deploy/neo-agent-accounts.sh)
 #   --provision-profile NOM   (répétable ; implique --per-profile-tools) crée l'utilisateur
 #                             neo-p-NOM, son dossier et active sa socket. NOM : a-z 0-9 _ -,
 #                             20 caractères au plus, pas `default` (qui garde le démon unique)
 #   --agent-homes UTILISATEUR  donne à chaque agent un dossier sous /home (/home/neo, /home/neo-p-NOM),
 #                             lisible (lecture seule) par UTILISATEUR ; demande bindfs
 #   --no-agent-homes          revient à /var/lib/neo-tools seul (aucun fichier supprimé)
-#   --auto-provision          (implique --per-profile-tools) active le service de PROVISIONNEMENT
-#                             (neo-provisioner.socket, root) : un profil sans démon d'outils est
+#   --single-tools-daemon     garde un seul démon d'outils pour tous les agents (sinon : un compte et un
+#                             démon par agent, d'office) ; sans effet sur une installation déjà séparée
+#   --auto-provision          (implique --per-profile-tools ; D'OFFICE) active le service de PROVISIONNEMENT
+#                             (neo-provisioner.socket, root) : un agent sans démon d'outils est
 #                             provisionné à son premier appel d'outil, et son démon est arrêté à sa
-#                             suppression (ni utilisateur ni fichier supprimé). Affiche les deux lignes
-#                             de config.yaml à ajouter à la main. Garde-fous et risque résiduel :
-#                             docs/fr/contributing/security/threat-model-provisioner.md. Sans cette option, le service
-#                             est installé mais INACTIF
+#                             suppression (ni utilisateur ni fichier supprimé). Garde-fous et risque
+#                             résiduel : docs/fr/contributing/security/threat-model-provisioner.md
 #   --ui-update               le bouton « Installer » de l'interface web marche : active neo-update.socket, qui
 #                             laisse le serveur (sans droits root) DÉCLENCHER `neo update`, sans rien
 #                             choisir (ni version, ni dépôt, ni option). Gardé aux mises à jour. Sans cette
@@ -175,6 +173,9 @@ HOMES_SRC=neo-agent-homes.sh
 HOMES_DST=neo-agent-homes
 HOMES_MARK='# neo-agent-homes'
 HOMES_MARKER=/etc/neo/agent-homes
+# Un compte par agent (d'office) : la reprise d'une installation à démon unique.
+ACCOUNTS_SRC=neo-agent-accounts.sh
+SINGLE_MARKER=/etc/neo/single-tools-daemon
 PROFILES_DIR=$TOOLS_MNT/profiles
 PROFILE_SOCK_TEMPLATE='/run/neo-tools/{profile}.sock'
 PROFILE_USER_PREFIX=neo-p-
@@ -210,6 +211,7 @@ ENGINE=0
 TOOLS_ROOTS=()
 AGENT_HOMES=""
 AGENT_HOMES_OFF=0
+SINGLE_DAEMON=0
 CLEAR_ROOTS=0
 ROOTS_DIR=/etc/neo
 ROOTS_FILE=$ROOTS_DIR/tools-roots
@@ -366,6 +368,7 @@ parse_args() {
             --clear-tools-network) CLEAR_NETWORK=1 ;;
             --per-profile-tools) PER_PROFILE=1 ;;
             --no-agent-homes) AGENT_HOMES_OFF=1 ;;
+            --single-tools-daemon) SINGLE_DAEMON=1 ;;
             --ui-update) UI_UPDATE=1 ;;
             --no-ui-update) UI_UPDATE=0 ;;
             --auto-provision)
@@ -463,6 +466,15 @@ parse_args() {
     check_network_options
     if [ -n "$AGENT_HOMES" ] && [ "$AGENT_HOMES_OFF" = 1 ]; then
         die "--agent-homes et --no-agent-homes s'excluent"
+    fi
+    # Un compte et un démon d'outils par agent, sauf refus (ici ou lors d'une installation précédente).
+    if [ "$SINGLE_DAEMON" = 1 ]; then
+        [ "$PER_PROFILE" = 0 ] || die "--single-tools-daemon exclut --per-profile-tools, --provision-profile et --auto-provision"
+    elif [ "$CMD" = install ] || [ "$CMD" = update ]; then
+        if [ ! -f "$SINGLE_MARKER" ] || [ "$PER_PROFILE" = 1 ]; then
+            PER_PROFILE=1
+            AUTO_PROVISION=1
+        fi
     fi
 }
 
@@ -1558,6 +1570,48 @@ step_template_units() {
     fi
 }
 
+# Un compte par agent : les dossiers que le démon unique tenait passent à chacun, et config.yaml dit au
+# serveur où sont les sockets. Ne fait rien une fois fait ; un prérequis manquant laisse le démon unique.
+step_agent_accounts() {
+    if [ "$SINGLE_DAEMON" = 1 ]; then
+        run install -d -m 0755 "$(dirname "$SINGLE_MARKER")"
+        run touch "$SINGLE_MARKER"
+        return 0
+    fi
+    [ "$PER_PROFILE" = 1 ] || return 0
+    step "Un compte par agent"
+    if [ "$DRY" = 1 ]; then
+        plan "arrêter neo et neo-tools, donner à chaque agent son compte et ses dossiers, compléter tools: de config.yaml"
+        return 0
+    fi
+    rm -f -- "$SINGLE_MARKER"
+    local cfg=$STATE_DIR/config.yaml cli=$INST_BIN/$CLI_REAL folders was_running=0 rc=0
+    if [ -f "$cfg" ] && as_neo grep -qE '^[[:space:]]+profile_socket:' "$cfg"; then
+        skip "chaque agent a déjà son démon d'outils"
+        return 0
+    fi
+    if [ ! -x "$cli" ] || [ ! -f "${DEPLOY_DIR:-}/$ACCOUNTS_SRC" ]; then
+        warn "archive sans la CLI ou sans $ACCOUNTS_SRC : le démon d'outils reste unique"
+        return 0
+    fi
+    if systemctl is-active --quiet neo.service; then was_running=1; fi
+    systemctl stop neo.service neo-tools.socket neo-tools.service || die "arrêt de neo impossible"
+    if folders=$(as_neo env NEO_HOME="$STATE_DIR" "$cli" db agent-folders); then
+        printf '%s\n' "$folders" | bash "$DEPLOY_DIR/$ACCOUNTS_SRC" apply || rc=$?
+    else
+        rc=3
+    fi
+    systemctl start neo-tools.socket || true
+    case $rc in
+        0) CHANGED_CONFIG=1 ;;
+        3) warn "le démon d'outils reste unique (voir ci-dessus)" ;;
+        *) warn "reprise des dossiers des agents en échec : remis en place, le démon d'outils reste unique" ;;
+    esac
+    if [ "$was_running" = 1 ]; then
+        systemctl start neo.service || warn "neo.service n'a pas redémarré : journalctl -u neo"
+    fi
+}
+
 # Les dossiers des agents sous /home, lisibles par une personne. Rejoué à chaque mise à jour : le
 # drop-in reprend la ligne ExecStart= de l'unité qui vient d'être installée.
 step_agent_homes() {
@@ -1728,7 +1782,7 @@ step_per_profile() {
         if [ -d "$PROFILES_DIR" ] && [ -n "$(ls -A "$PROFILES_DIR" 2>/dev/null)" ]; then
             skip "démons d'outils par profil déjà en place ($PROFILES_DIR), conservés"
         else
-            skip "un seul démon d'outils (défaut) ; --per-profile-tools ou --provision-profile NOM pour un démon par profil"
+            skip "un seul démon d'outils pour tous les agents (--single-tools-daemon)"
         fi
         return 0
     fi
@@ -1760,12 +1814,6 @@ step_per_profile() {
             ok "service de provisionnement actif : $PROVISIONER_SOCK"
         fi
     fi
-    info "À AJOUTER À LA MAIN dans config.yaml, section tools: (le serveur envoie chaque profil, hors default, à sa socket) :"
-    info "    profile_socket: $PROFILE_SOCK_TEMPLATE"
-    if [ "$AUTO_PROVISION" = 1 ]; then
-        info "    provisioner_socket: $PROVISIONER_SOCK   # provisionnement automatique au premier appel d'outil"
-    fi
-    info "Puis : sudo systemctl restart neo. Autres profils : sudo $PROVISION_DST NOM (docs/fr/contributing/notes/workspaces.md)."
     info "Les dossiers de l'hôte (--tools-root) et leurs ACL restent ceux de l'utilisateur neo-tools : à étendre aux utilisateurs $PROFILE_USER_PREFIX* si un profil en a besoin."
 }
 
@@ -3460,6 +3508,7 @@ main() {
             step_first_launch
             step_secrets
             step_config
+            step_agent_accounts
             step_cli_credentials
             if [ "$DRY" = 1 ]; then
                 plan "systemctl restart neo si config.yaml ou .env ont changé (retour arrière de config.yaml si le serveur ne tient pas)"
@@ -3487,6 +3536,7 @@ main() {
             step_disk
             step_units
             step_migrate_enable
+            step_agent_accounts
             step_cli_credentials
             if [ "$DRY" = 1 ]; then
                 plan "redémarrage ordonné si binaires, unités ou config.yaml changés ; retour arrière automatique sur les .prev (et config.yaml) si le redémarrage ou les vérifications échouent"
