@@ -27,7 +27,7 @@ Vous hésitez ? Pour essayer en quelques minutes : [poste local](local.md). Pour
 
 ## Ce qu'il faut dans tous les cas
 
-- **Un modèle de langage** : une clé d'API (OpenRouter par défaut, Anthropic, OpenAI ou toute API compatible), ou un modèle local comme Ollama. Voir [`config.md`](../config.md#providers--providers-de-modèles).
+- **Un modèle de langage** : une clé d'API (OpenRouter par défaut, Anthropic, OpenAI ou toute API compatible), ou un modèle local comme Ollama. Voir [`config.md`](../config/providers.md#providers--providers-de-modèles).
 - **Une façon de prouver qui vous êtes**, pour l'interface web : Tailscale, l'annuaire de l'entreprise, ou un mot de passe (Docker Sandboxes, où un utilisateur seul sur son poste peut [le retirer](docker-sandboxes.md#sans-mot-de-passe)). Le serveur n'écoute que sur sa propre machine et refuse toute personne absente de `auth.allowed_logins`.
 
 > L'image Docker seule n'est pas un mode d'installation : le serveur n'écoute que sur l'adresse locale du conteneur, donc `docker run -p` ne le rend pas joignable. Il lui faut un voisin qui vérifie l'identité, ce que fournissent les modes Kubernetes et Docker Sandboxes.

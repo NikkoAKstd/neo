@@ -92,7 +92,7 @@ cron:
 
 ## Réglages
 
-Section [`cron.hooks`](config.md#cron--tâches-planifiées) de `config.yaml`. L'agent ne peut pas la modifier.
+Section [`cron.hooks`](config/automation.md#cron--tâches-planifiées) de `config.yaml`. L'agent ne peut pas la modifier.
 
 La clé dont les secrets sont tirés est `hooks.key`, dans le dossier de données. `neo backup` ne la prend qu'avec `--with-secrets` ; sans elle, renouvelez les secrets après une restauration.
 

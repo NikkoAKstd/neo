@@ -71,7 +71,7 @@ Les tours planifiés et Kanban sont enregistrés aussi, mais ne se reprennent pa
 - Le refus des appels répétés compare l'outil et les arguments. Le même effet obtenu autrement (autre commande, autre écriture d'un chemin) n'est pas détecté.
 - Un outil qui répond « erreur » a pu agir en partie ; il est noté `failed`, comme le modèle l'a vu.
 - Non enregistrés : les modèles servis par un harnais externe (`engine-*`), qui mènent leur propre boucle d'outils.
-- Les sous-agents sont couverts par l'appel de leur parent (`delegate_task`, `fan_out`) ; ils gardent [leurs propres traces](cli.md).
+- Les sous-agents sont couverts par l'appel de leur parent (`delegate_task`, `fan_out`) ; ils gardent [leurs propres traces](cli/commands.md#conversations).
 - Les 50 derniers runs de chaque conversation sont conservés, et supprimés avec elle.
 
 ## Stockage

@@ -17,7 +17,7 @@
 2. **regardez les images produites** (elles peuvent être vides ou tronquées sans que la commande échoue) ;
 3. commitez les PNG **et** `docs/assets/screenshots/manifest.json` dans le même commit que le changement d'interface ;
 4. un nouvel écran = une entrée dans `scripts/screenshots/shots.mjs`, des données dans `seed.mjs` si besoin, et l'image référencée dans le Markdown concerné ;
-5. les pages les plus vues ont une capture en anglais (`<nom>-en`) : régénérez-la avec la française ; un texte de démonstration nouveau se traduit dans `english.mjs`.
+5. chaque capture a sa version anglaise (`<nom>-en`), produite en même temps et montrée dans `docs/` ; un texte de démonstration nouveau se traduit dans `scripts/screenshots/english.mjs`.
 
 `node scripts/screenshots/capture.mjs --check` (sans dépendance, lancé par la CI) vérifie que le manifeste, les fichiers et les liens Markdown sont cohérents. Détails et limites : `scripts/screenshots/README.md`.
 

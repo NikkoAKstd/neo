@@ -2,7 +2,7 @@
 
 Par défaut, les commandes de l'agent tournent dans un conteneur du pod de neo. Le chart sait aussi les lancer **dans d'autres pods** : un pour tous, un par profil, ou un par sous-agent. C'est un réglage, `tools.mode` ; sans lui, rien ne change.
 
-Partez d'une installation où les [outils sont activés](kubernetes-options.md#activer-les-outils) : tout ce que dit cette page (mémoire, réseau, cgroup v2, espace de noms privilégié) reste vrai dans les quatre modes.
+Partez d'une installation où les [outils sont activés](kubernetes-tools.md) : tout ce que dit cette page (mémoire, réseau, cgroup v2, espace de noms privilégié) reste vrai dans les quatre modes.
 
 ## Choisir un mode
 
@@ -32,7 +32,7 @@ tools:
  serveur ─▶ /run/neo/tools.sock ─▶ link ═══ TLS ═══▶ link ─▶ tools (les commandes)
 ```
 
-Le pod de neo n'a alors aucun droit particulier : seul `neo-tools` a besoin du démarrage privilégié décrit dans [Activer les outils](kubernetes-options.md#activer-les-outils). Les deux conteneurs `link` sont minuscules (16 Mio). Si le pod d'outils redémarre, neo se reconnecte tout seul.
+Le pod de neo n'a alors aucun droit particulier : seul `neo-tools` a besoin du démarrage privilégié décrit dans [Activer les outils](kubernetes-tools.md). Les deux conteneurs `link` sont minuscules (16 Mio). Si le pod d'outils redémarre, neo se reconnecte tout seul.
 
 ## Un pod par profil
 
@@ -63,7 +63,7 @@ tools:
       limits: { memory: 2Gi }
 ```
 
-Quand l'agent [délègue](../config.md#delegation--sous-agents) des tâches, chaque sous-agent reçoit son pod à son premier appel d'outil, et ce pod est retiré quand il a fini. La conversation elle-même garde le pod `neo-tools`.
+Quand l'agent [délègue](../config/agents.md#delegation--sous-agents) des tâches, chaque sous-agent reçoit son pod à son premier appel d'outil, et ce pod est retiré quand il a fini. La conversation elle-même garde le pod `neo-tools`.
 
 - **Les fichiers sont les mêmes** que ceux de la conversation : un sous-agent travaille sur le même volume. Ce qu'il laisse dans `/tmp`, ou en arrière-plan, disparaît avec son pod.
 - **Comptez la mémoire** : `max` fois la limite. Quand toutes les places sont prises, le sous-agent suivant attend jusqu'à 5 minutes, puis ses outils sont refusés avec la raison.

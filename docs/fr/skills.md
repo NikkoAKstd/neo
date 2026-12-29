@@ -171,7 +171,7 @@ mcp_servers:
     require_approval: true   # une carte à chaque appel
 ```
 
-Toutes les clés : [`config.md`](config.md#mcp_servers--définition-des-serveurs-mcp). Les serveurs stdio sur un serveur Linux (installation, mémoire, sécurité) : [Serveurs MCP](administration/mcp-servers.md).
+Toutes les clés : [`config.md`](config/mcp.md#mcp_servers--définition-des-serveurs-mcp). Les serveurs stdio sur un serveur Linux (installation, mémoire, sécurité) : [Serveurs MCP](administration/mcp-servers.md).
 
 ### Utiliser ses outils
 
@@ -210,7 +210,7 @@ memory:
   per_profile: true        # une mémoire par agent, au lieu d'une seule pour tous
 ```
 
-`memory.memory_enabled: false` et `memory.user_profile_enabled: false` coupent l'une ou l'autre. Tous les réglages : [`config.md`](config.md#memory--mémoire-persistante).
+`memory.memory_enabled: false` et `memory.user_profile_enabled: false` coupent l'une ou l'autre. Tous les réglages : [`config.md`](config/agents.md#memory--mémoire-persistante).
 
 N'y mettez pas de secret : ces fichiers sont envoyés au modèle à chaque conversation.
 

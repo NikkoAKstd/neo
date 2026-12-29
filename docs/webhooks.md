@@ -8,7 +8,7 @@ An alert, a form, a deployment: an outside service calls an address on your serv
 2. In the task's menu: **Address (webhook)** → **Open an address**.
 3. Copy the **address** and the **secret** to the sender. The secret is shown only once; if you lose it, renew it (the old one then stops working).
 
-![Recurring: a task's address](assets/screenshots/web/cron-webhook.png)
+![Recurring: a task's address](assets/screenshots/web/cron-webhook-en.png)
 
 Only an administrator can open, renew or close an address. The agent cannot.
 
@@ -92,7 +92,7 @@ cron:
 
 ## Settings
 
-Section [`cron.hooks`](config.md#cron--scheduled-tasks) of `config.yaml`. The agent cannot change it.
+Section [`cron.hooks`](config/automation.md#cron--scheduled-tasks) of `config.yaml`. The agent cannot change it.
 
 The key the secrets are derived from is `hooks.key`, in the data folder. `neo backup` only takes it with `--with-secrets`; without it, renew the secrets after a restore.
 

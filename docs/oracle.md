@@ -32,11 +32,13 @@ Oracle never bypasses the safety floor or an agent's rights.
 - **New conversation** starts from an empty context (each turn costs less); work in progress keeps reporting in the new one. Oracle keeps what matters in its **notes**.
 - **Settings** (gear): the two agents, the switches below, the times of the brief and the night pass, **Brief now**, **Night pass now**, the notes (editable), and **Disable Oracle**.
 
-![Oracle: the settings, including Oracle's agent and the work agent](assets/screenshots/web/oracle-settings.png)
+![Oracle: the settings, including Oracle's agent and the work agent](assets/screenshots/web/oracle-settings-en.png)
 
 ## How the work comes back
 
-Each session Oracle hands a turn to has a line on the board. The prompt it receives ends with an instruction: finish with a short report (anything long goes in a file whose path it gives). The turn runs in the background, like a Kanban worker; when it ends, its answer comes back by itself into Oracle's conversation, as a folded message **Report #N · title · answered** (or *failed*); several reports that arrived while Oracle was busy are sent together. Oracle tells you what matters and decides what comes next.
+Each session Oracle hands a turn to has a line on the board. The prompt it receives ends with an instruction: finish with a short report (anything long goes in a file whose path it gives).
+
+The turn runs in the background, like a Kanban worker; when it ends, its answer comes back by itself into Oracle's conversation, as a folded message **Report #N · title · answered** (or *failed*); several reports that arrived while Oracle was busy are sent together. Oracle tells you what matters and decides what comes next.
 
 - A session that asks for an **approval** moves to *Awaiting your decision*: open it, answer the card, the turn resumes. Without an answer in 6 hours, the card is refused and the work is marked as failed.
 - If you **interrupt** the turn from the session, the work is marked *taken over by you* and no longer reports.
@@ -64,7 +66,7 @@ With a calendar and a mailbox, the brief starts with your appointments of the da
 
 Oracle's settings (gear) › **Your day**. Each addition is tried before being kept; the first one opens a new conversation, which has the tools to read them. You need a vault with a key ([`vault.key_file`](config.md)).
 
-![Oracle: adding a mailbox](assets/screenshots/web/oracle-mail.png)
+![Oracle: adding a mailbox](assets/screenshots/web/oracle-mail-en.png)
 
 **A calendar** is read through its iCal address (`https://….ics`, or `webcal://`), ten at most:
 
@@ -138,7 +140,7 @@ Settings (`PUT /api/oracle/settings`, every key optional): `enabled`, `profile`,
 
 The CLI opens the same database as the server and runs Oracle in its own process, like `neo chat`.
 
-![CLI: neo oracle, settings, notes and work board](assets/screenshots/cli/oracle.png)
+![CLI: neo oracle, settings, notes and work board](assets/screenshots/cli/oracle-en.png)
 
 | Command | Effect |
 |---|---|

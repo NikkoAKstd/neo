@@ -17,7 +17,7 @@ To read or change a file, run a command or read a web page, the agent has faster
 
 ## The isolated desktop
 
-![The agent's screen, live next to the conversation: it fills in a table in a real spreadsheet](assets/screenshots/web/computer.png)
+![The agent's screen, live next to the conversation: it fills in a table in a real spreadsheet](assets/screenshots/web/computer-en.png)
 
 Ask, for example: "Open `sales.csv` in the spreadsheet and add a total row in bold".
 
@@ -29,7 +29,7 @@ The **Agent's screen** panel opens next to the conversation as soon as the agent
 - **Give it back**: the agent looks at what has changed before continuing. Closing the panel, or leaving for more than a minute, also gives control back.
 - **Close the screen**: all its programs stop. What is not saved is lost.
 
-![The agent's screen on a phone, with the mouse and keyboard taken over by the person](assets/screenshots/web/computer-control.png)
+![The agent's screen on a phone, with the mouse and keyboard taken over by the person](assets/screenshots/web/computer-control-en.png)
 
 ### Showing a task
 
@@ -41,7 +41,7 @@ Some tasks are quicker to do than to explain. Do it once yourself on this deskto
 
 The agent looks at the pictures, asks you what it does not understand, and writes the skill. It names what is on the screen ("the Save button"), never a position: a window that moved does not matter.
 
-![The agent's screen: the steps the person has just shown, to read again before sending them](assets/screenshots/web/computer-demo.png)
+![The agent's screen: the steps the person has just shown, to read again before sending them](assets/screenshots/web/computer-demo-en.png)
 
 - **Nothing leaves before you send it.** Until then the gestures are only in the server's memory. They go when you give up, or when the server restarts.
 - **A text that looks like a password is hidden at first.** Read the others again: neo does not recognise them all. After a text you hide or remove, the pictures are left out too, since it could be read in them; you can put one back after looking at it. The other pictures show what was on the screen, a name or an amount included.
@@ -103,7 +103,7 @@ neo computer share --server neo.<tailnet>.ts.net         # lend it, until Ctrl-C
 neo computer share --server … --only Firefox,Numbers     # lend only these programs
 ```
 
-![CLI: neo computer share](assets/screenshots/cli/computer-share.png)
+![CLI: neo computer share](assets/screenshots/cli/computer-share-en.png)
 
 Then ask in a conversation, from anywhere: "On my computer, in Numbers, add the December column".
 

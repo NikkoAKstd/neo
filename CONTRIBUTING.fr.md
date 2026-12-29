@@ -35,7 +35,7 @@ cargo test --workspace            # tests unitaires + intégration
 cd web
 npm ci
 npm run dev                       # http://localhost:3000 (hot reload)
-# Contre un vrai serveur : voir docs/fr/web.md, « Développement de l'interface »
+# Contre un vrai serveur : voir docs/fr/web/extending.md, « Développement de l'interface »
 ```
 
 ---
@@ -90,7 +90,7 @@ Ouvrez la PR vers **`develop`** et remplissez le modèle.
 
 ### Configuration (`config.yaml`)
 - Schéma validé au démarrage (`crates/store/src/config.rs`)
-- Nouvelles clés : ajouter dans le schéma + `docs/config.md` et `docs/fr/config.md` + `docs/examples/config.example.yaml` + valeurs par défaut sensées
+- Nouvelles clés : ajouter dans le schéma + la page de leur section dans `docs/config/` et `docs/fr/config/` + `docs/examples/config.example.yaml` + valeurs par défaut sensées
 - **Jamais** de secrets dans `config.yaml` — `.env` (0600) seulement
 
 ---

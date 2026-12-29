@@ -20,7 +20,9 @@ docs/
 ├── README.md               index : par où aller selon le besoin
 ├── installation/           une page par mode d'installation
 ├── administration/         régler et vérifier un serveur Linux
-├── web.md  cli.md  config.md  …   une page par sujet
+├── web.md  cli.md  config.md      pages d'entrée : où se trouve quoi
+├── web/  cli/  config/     une page par écran, usage ou groupe de réglages
+├── oracle.md  documents.md  …     une page par sujet
 ├── contributing/           architecture, vérifications, documentation
 ├── examples/               fichiers à copier
 ├── assets/  brand/         images, captures générées, logo
@@ -42,6 +44,17 @@ Le [site](../../../site/README.md) est construit à partir de ces mêmes fichier
 4. **Dites ce qui manque.** Si un mode n'offre pas une étape, ou si quelque chose n'a pas été essayé, écrivez-le.
 5. **Phrases courtes.** Un terme technique est expliqué à sa première apparition. Une procédure est une liste numérotée.
 6. **Aucune donnée personnelle ni secret.** `alice@example.com`, `vous@example.com`, des clés fictives.
+
+### La taille d'une page
+
+Une page répond à une question et se lit en quelques minutes : environ 1 500 mots au plus. Au-delà, elle devient une page d'entrée et un dossier du même nom, comme `config.md` et `config/`.
+
+- Un paragraphe porte une idée. Au-delà d'environ 80 mots, coupez-le ou faites-en une liste.
+- Une cellule de tableau tient en une phrase. Le reste va sous le tableau.
+- Ce qui ne sert qu'à un développeur ou à un administrateur (routes, protocoles, stockage) va dans un bloc `<details>`, à la fin de sa section.
+- Quand une section déménage, son ancienne ancre reste dans la page d'entrée (`<a id="…"></a>`) : les liens déjà publiés mènent toujours quelque part.
+
+Une nouvelle page s'ajoute au [menu du site](../../../site/README.md), `site/.vitepress/nav.mjs` : la construction s'arrête s'il en manque une.
 
 ### Une page d'installation
 

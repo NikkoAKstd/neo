@@ -77,7 +77,9 @@ neo update --tag v1.14.0-rc.1
 
 The next stable version is then offered as usual.
 
-The number is written in a commit that only the tag carries: on the branches, `Cargo.toml` keeps an older one. That commit also sets `release = true` there, and only then do the programs show the number as it is. Built from a branch, they show `1.18.0-dev+4c56139`: the last stable version the code contains, then the commit (`scripts/build-version.sh`). `neo update` then offers only a later stable version. Without git or tags, for example from a source archive, the number of `Cargo.toml` is all there is: `1.13.0-dev`. `NEO_BUILD_VERSION` imposes another one.
+The number is written in a commit that only the tag carries: on the branches, `Cargo.toml` keeps an older one. That commit also sets `release = true` there, and only then do the programs show the number as it is.
+
+Built from a branch, they show `1.18.0-dev+4c56139`: the last stable version the code contains, then the commit (`scripts/build-version.sh`). `neo update` then offers only a later stable version. Without git or tags, for example from a source archive, the number of `Cargo.toml` is all there is: `1.13.0-dev`. `NEO_BUILD_VERSION` imposes another one.
 
 ## Publishing a stable version
 
@@ -92,7 +94,19 @@ Nothing is published before the CI of the same commit is green (`scripts/release
 
 This is also the time to refresh what neo knows about the models, with `scripts/model-table/gen_efforts.py` (effort levels), `gen_vision.py` (models without vision) and `gen_prices.py` (prices): the server never fetches them by itself.
 
-The extension is also published to the Visual Studio Marketplace (publisher `nikkoakstd`), for stable versions only. No token is stored: the Marketplace trusts this repository and the file `release.yml` ("Trusted Publishing"), so renaming that file stops the publication. If it fails, run the `marketplace` job again by itself. The extension is called "Neo Agent" there: the Marketplace refuses a display name already in use, and "Neo" is. Open VSX is not used for now: its step is skipped as long as the secret `OVSX_PAT` does not exist. Stable releases also write the Homebrew formula (`scripts/homebrew-formula.sh`) to `<owner>/homebrew-tap` when the secret `HOMEBREW_TAP_TOKEN` exists. With a Homebrew installation, `neo update` and the web interface point to `brew upgrade neo`. Stable releases also publish the Docker Sandboxes kit to `ghcr.io/<owner>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, built from the two Linux archives), to be made public once too. Stable releases also push the Helm chart to `oci://ghcr.io/<owner>/charts/neo` (a second package to make public once). It also calls `docker.yml`, which pushes the Docker image to `ghcr.io/<owner>/neo` for amd64 and arm64; `latest` only follows stable versions. The package has to be made public once, by the owner, in its GitHub settings. `docker.yml` can still be run by hand.
+The extension is also published to the Visual Studio Marketplace (publisher `nikkoakstd`), for stable versions only. No token is stored: the Marketplace trusts this repository and the file `release.yml` ("Trusted Publishing"), so renaming that file stops the publication.
+
+If it fails, run the `marketplace` job again by itself. The extension is called "Neo Agent" there: the Marketplace refuses a display name already in use, and "Neo" is.
+
+Open VSX is not used for now: its step is skipped as long as the secret `OVSX_PAT` does not exist.
+
+Stable releases also publish:
+
+- the **Homebrew formula** (`scripts/homebrew-formula.sh`) to `<owner>/homebrew-tap`, when the secret `HOMEBREW_TAP_TOKEN` exists. With a Homebrew installation, `neo update` and the web interface point to `brew upgrade neo`.
+- the **Docker Sandboxes kit** to `ghcr.io/<owner>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, built from the two Linux archives), to be made public once too.
+- the **Helm chart** to `oci://ghcr.io/<owner>/charts/neo` (a second package to make public once).
+
+The workflow also calls `docker.yml`, which pushes the Docker image to `ghcr.io/<owner>/neo` for amd64 and arm64; `latest` only follows stable versions. The package has to be made public once, by the owner, in its GitHub settings. `docker.yml` can still be run by hand.
 
 ### An urgent fix
 
@@ -104,7 +118,9 @@ The extension is also published to the Visual Studio Marketplace (publisher `nik
 
 Run the failed job again (*Actions › Release › Re-run failed jobs*). The other archives, the Docker image and the VS Code extension are added to a version that is already published: their failure does not block Linux x86_64. The signing jobs (`attest-*`) can be run again in the same way.
 
-Everything is compiled at the same time, on one machine per system and architecture. macOS often waits for a machine: GitHub gives up after about fifteen minutes. `release-retry.yml` then runs the job again every hour, for 24 hours. It only does so when nothing else failed, when no other release of the same branch is running or waiting, and as long as no later version has its macOS archives. To see what it would do: *Actions › Release retry › Run workflow*, with the box ticked.
+Everything is compiled at the same time, on one machine per system and architecture. macOS often waits for a machine: GitHub gives up after about fifteen minutes. `release-retry.yml` then runs the job again every hour, for 24 hours.
+
+It only does so when nothing else failed, when no other release of the same branch is running or waiting, and as long as no later version has its macOS archives. To see what it would do: *Actions › Release retry › Run workflow*, with the box ticked.
 
 To try the whole build without publishing anything: *Actions › Release › Run workflow*. The archives stay in the artifacts of the run, and the Docker image is built from them and started.
 

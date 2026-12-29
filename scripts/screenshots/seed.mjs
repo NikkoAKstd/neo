@@ -6,7 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 /** Dossiers et fichiers de l'hôte, créés AVANT le démarrage du serveur (la racine `projets` est déclarée dans config.yaml). */
-export async function prepareHome(home) {
+export async function prepareHome(home, to = (x) => x) {
   const root = path.join(home, "projets");
   const files = {
     "neo-demo/README.md": "# Neo demo\n\nUn petit dépôt pour essayer l'agent.\n\n- `src/` : le code\n- `docs/` : la documentation\n",
@@ -16,7 +16,7 @@ export async function prepareHome(home) {
     "site-vitrine/styles.css": "body { font: 16px/1.5 system-ui; margin: 2rem auto; max-width: 40rem; }\n",
   };
   await mkdir(path.join(home, "skills"), { recursive: true });
-  for (const [rel, text] of Object.entries(files)) {
+  for (const [rel, text] of Object.entries(files).map(to)) {
     await mkdir(path.dirname(path.join(root, rel)), { recursive: true });
     await writeFile(path.join(root, rel), text);
   }
@@ -201,7 +201,7 @@ export async function seed(client, stack) {
       const msgs = await call("session.resume", { session_id: st.session_id, cols: 100, source: "web" });
       const rows = Array.isArray(msgs.messages) ? msgs.messages : [];
       const answered = s.work.length >= 2 && s.work.every((w) => w.status === "answered");
-      const replied = rows.some((m) => m.role === "assistant" && String(m.text ?? "").includes("newsletter de décembre** est prête"));
+      const replied = rows.some((m) => m.role === "assistant" && String(m.text ?? "").includes((stack.words?.to ?? String)("newsletter de décembre** est prête")));
       if (answered && replied && !s.running) break;
       if (Date.now() > deadline) throw new Error("les rapports d'Oracle ne sont pas revenus");
       await new Promise((res) => setTimeout(res, 300));

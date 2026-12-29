@@ -15,7 +15,7 @@ The [installer](../installation/vps-linux.md) sets all this up. This page explai
 | `web_fetch` | reads a public page | no |
 | `web_search` | searches the web | no |
 
-An *approval card* is the request shown before the action. The rules are changed in [`config.md`](../config.md#tools--isolated-tools).
+An *approval card* is the request shown before the action. The rules are changed in [`config.md`](../config/tools.md#tools--isolated-tools).
 
 **Workspace**: one folder per profile, shared by all its conversations. Deleting a conversation deletes no file. Deleting a profile deletes its folder; if that fails, the log says so (`tool workspace of deleted profile … not removed`).
 
@@ -65,7 +65,7 @@ tools:
 
 A command never gets more memory than the daemon has: raising `memory_mb` alone changes nothing on a VPS whose service still has 400 MiB. These limits apply to `shell_exec`, `execute_code`, `cli_run` and background processes. The agent cannot change them.
 
-Also check the disk: a project's `node_modules` often weighs several hundred MiB ([the tools' disk](#2-the-tools-disk)). A command stops after `tools.shell.timeout_s` (300 s at most): a long installation runs better as a [background process](../config.md#tools--isolated-tools).
+Also check the disk: a project's `node_modules` often weighs several hundred MiB ([the tools' disk](#2-the-tools-disk)). A command stops after `tools.shell.timeout_s` (300 s at most): a long installation runs better as a [background process](../config/tools.md#tools--isolated-tools).
 
 ## 2. The tools' disk
 

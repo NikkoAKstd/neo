@@ -27,7 +27,7 @@ Not sure? To try it in a few minutes: [local machine](local.md). For everyday us
 
 ## What you need in every case
 
-- **A language model**: an API key (OpenRouter by default, Anthropic, OpenAI or any compatible API), or a local model such as Ollama. See [`config.md`](../config.md#providers--model-providers).
+- **A language model**: an API key (OpenRouter by default, Anthropic, OpenAI or any compatible API), or a local model such as Ollama. See [`config.md`](../config/providers.md#providers--model-providers).
 - **A way to prove who you are**, for the web interface: Tailscale, the company directory, or a password (Docker Sandboxes, where a single user on their own machine can [turn it off](docker-sandboxes.md#without-a-password)). The server only listens on its own machine and refuses anyone missing from `auth.allowed_logins`.
 
 > The Docker image alone is not an installation mode: the server only listens on the container's local address, so `docker run -p` does not make it reachable. It needs a neighbor that checks identity, which the Kubernetes and Docker Sandboxes modes provide.

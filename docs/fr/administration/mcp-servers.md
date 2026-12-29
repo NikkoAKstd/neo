@@ -29,7 +29,7 @@ Puis `sudo systemctl restart neo`. Le service `neo-mcp` est déjà posé par l'i
 
 - `url` : `https` seulement, sans redirection.
 - `command` : le chemin **absolu** d'un programme.
-- Toutes les clés : [`config.md`](../config.md#mcp_servers--définition-des-serveurs-mcp).
+- Toutes les clés : [`config.md`](../config/mcp.md#mcp_servers--définition-des-serveurs-mcp).
 
 ## 2. Les secrets
 

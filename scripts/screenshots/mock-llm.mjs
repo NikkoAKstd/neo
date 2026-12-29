@@ -8,27 +8,6 @@ import http from "node:http";
 /** Réponses par motif sur le DERNIER message de l'utilisateur ; la première qui correspond gagne. */
 export const REPLIES = [
   [
-    /repository is organized/,
-    `Here is the **map of the repository**, from the lowest level to the highest:
-
-| Crate | Role |
-|---|---|
-| \`neo-store\` | SQLite database, sessions, projects, settings |
-| \`neo-core\` | agent loop, model routing, compression |
-| \`neo-tools\` | tools run by the isolated daemon |
-| \`neo-server\` | JSON-RPC over WebSocket, REST, web interface |
-| \`neo-cli\` | the \`neo\` REPL, without a server |
-
-The server and the CLI **share the same core**: no agent logic is written twice.
-
-\`\`\`rust
-let state = AppState::open(&home).await?;
-let session = state.sessions.create(profile, cwd).await?;
-\`\`\`
-
-Would you like the details of one crate?`,
-  ],
-  [
     /architecture|dépôt|depot/i,
     `Voici la **carte du dépôt**, du plus bas niveau au plus haut :
 
@@ -291,17 +270,20 @@ function codeTurn(body) {
 }
 
 /** Un vrai tableur, sur l'écran de l'agent (outil `computer`) : ouvrir le fichier, ajouter le total, le mettre en gras. */
+const SALES_EN = "Month,Workshop,Online\nJuly,1840,2210\nAugust,1520,2480\nSeptember,2130,2690\nOctober,2380,3050\nNovember,2640,3420\n";
 const SALES = "Mois,Atelier,En ligne\nJuillet,1840,2210\nAoût,1520,2480\nSeptembre,2130,2690\nOctobre,2380,3050\nNovembre,2640,3420\n";
-function screenTurn(body) {
+function screenTurn(body, english) {
   const msgs = body.messages ?? [];
   const names = (body.tools ?? []).map((t) => t.function?.name);
   const from = msgs.findLastIndex((m) => m.role === "user" && /ventes\.csv/.test(JSON.stringify(m.content)));
   if (from < 0 || !names.includes("computer")) return null;
   const step = msgs.slice(from).filter((m) => m.role === "assistant" && m.tool_calls?.length).length;
+  // Un écran est une image : son contenu ne se traduit pas après coup.
+  const file = english ? "sales.csv" : "ventes.csv";
   const does = (action, more) => ["computer", { action, ...more }];
   const calls = [
-    ["write_file", { path: "ventes.csv", content: SALES }],
-    does("open", { app: "libreoffice-calc", file: "ventes.csv" }),
+    ["write_file", { path: file, content: english ? SALES_EN : SALES }],
+    does("open", { app: "libreoffice-calc", file }),
     does("key", { keys: "Enter" }),
     does("wait", { seconds: 2 }),
     does("key", { keys: "ctrl+End" }),
@@ -384,7 +366,8 @@ export function replyFor(text) {
 /** Découpe en petits morceaux (mots) pour que le flux ressemble à un vrai modèle. */
 const chunks = (s) => s.match(/\S+\s*|\s+/g) ?? [s];
 
-export function startMockLlm(port = 0) {
+/** `english` : le tableur est en anglais. `words` : tout l'est, demandes et réponses (english.mjs). */
+export function startMockLlm(port = 0, { english = false, words = { to: (x) => x, back: (x) => x } } = {}) {
   const server = http.createServer((req, res) => {
     if (req.method !== "POST" || !req.url?.endsWith("/chat/completions")) {
       res.writeHead(404).end();
@@ -393,11 +376,11 @@ export function startMockLlm(port = 0) {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", async () => {
-      const body = JSON.parse(raw || "{}");
-      const oracle = probedTurn(body) ?? comparedTurn(body) ?? oracleTurn(body) ?? fanTurn(body) ?? codeTurn(body) ?? lentTurn(body) ?? screenTurn(body) ?? documentsTurn(body);
+      const body = words.back(JSON.parse(raw || "{}"));
+      const oracle = words.to(probedTurn(body) ?? comparedTurn(body) ?? oracleTurn(body) ?? fanTurn(body) ?? codeTurn(body) ?? lentTurn(body) ?? screenTurn(body, english) ?? documentsTurn(body));
       if (oracle?.delay) await new Promise((r) => setTimeout(r, oracle.delay));
-      const text = oracle?.text ?? replyFor(lastUserText(body));
-      const model = body.model ?? "demo-model";
+      const text = oracle?.text ?? words.to(replyFor(lastUserText(body)));
+      const model = words.to(body.model ?? "demo-model");
       const base = { id: "chatcmpl-demo", object: "chat.completion.chunk", created: 1_700_000_000, model };
       if (!body.stream) {
         res.writeHead(200, { "content-type": "application/json" });

@@ -13,7 +13,7 @@ import { MarketplacePanel } from "./MarketplacePanel";
 import { errorText } from "@/lib/rpc";
 import { Info } from "../Info";
 
-const MOD_PART: Record<string, string> = { theme: tr("thème"), status: tr("ligne d'état"), toasts: "toasts", panels: "panneau", hooks: tr("hooks proposés") };
+const MOD_PART: Record<string, string> = { theme: tr("thème"), status: tr("ligne d'état"), toasts: "toasts", panels: tr("panneau"), hooks: tr("hooks proposés") };
 
 /** Fiche d'un mod qui apporte un panneau (code dans le navigateur) ou des hooks proposés : consentement et ajout explicites. */
 function ModDetails({ name, onError }: { name: string; onError: (e: unknown) => void }) {

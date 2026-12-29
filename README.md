@@ -28,28 +28,28 @@ Your conversations stay on your machine. Only the messages sent to the model lea
 |---|---|
 | **Pick up where you left off** | Close the tab: the answer keeps going on the server. A conversation started in the terminal continues in the browser. [Web interface](docs/web.md), [CLI](docs/cli.md) |
 | **Find things, even offline** | One search across your conversations, documents, tasks and memories. Your latest conversations can be read offline on your phone. [Web interface](docs/web.md#search-everywhere-ctrl-k) |
-| **Choose your models** | OpenRouter, OpenAI, Anthropic, Ollama, a LiteLLM proxy or any compatible API. A fallback model takes over when one goes down. [Models](docs/config.md#providers--model-providers) |
-| **Create several agents** | Each has its own personality, model and permissions. Bring them together in a **room**: they answer each other with `@name`. [Agents](docs/web.md#agent-editor-no-code--low-code) |
+| **Choose your models** | OpenRouter, OpenAI, Anthropic, Ollama, a LiteLLM proxy or any compatible API. A fallback model takes over when one goes down. [Models](docs/config/providers.md#providers--model-providers) |
+| **Create several agents** | Each has its own personality, model and permissions. Bring them together in a **room**: they answer each other with `@name`. [Agents](docs/web/agent-editor.md) |
 | **Teach it your habits** | The agent keeps a memory you can read and correct. A procedure you repeat becomes a **skill**. [Skills and memory](docs/skills.md) |
 
 ### Put it to work
 
 | | |
 |---|---|
-| **Files, commands and the web** | The agent reads, writes, runs commands and Python, searches the web and uses an [isolated browser](docs/config.md#webbrowser--a-browser-for-the-agent). All of it runs away from your keys. [Isolated tools](docs/administration/isolated-tools.md) |
+| **Files, commands and the web** | The agent reads, writes, runs commands and Python, searches the web and uses an [isolated browser](docs/config/web-and-screen.md#webbrowser--a-browser-for-the-agent). All of it runs away from your keys. [Isolated tools](docs/administration/isolated-tools.md) |
 | **A screen** | For programs that only have windows: the agent looks, clicks and types on an **isolated desktop** you can watch live, or on **your own computer**, for as long as you lend it. [A screen for the agent](docs/computer-use.md) |
 | **Your documents** | Drop PDFs, Office documents or notes into a project: the agent answers and cites the page, and one click opens it. Searched by words, and by meaning if you want. [Documents](docs/documents.md) |
-| **Plan mode** | `/plan`: the agent explores without changing anything, then submits a plan for your approval. [CLI](docs/cli.md) |
-| **Code mode** | A session on a GitHub or GitLab repository: repository, branch, environment, and off it goes. The server clones, pushes and opens the PR (or MR) without handing the token to the agent. It can then **follow the PR**: the agent fixes failing checks and answers reviews. A **label on an issue** is enough to start a session that proposes the PR. It can also **review a colleague's PR**, line by line, and you approve before anything is sent. [Code mode](docs/web.md#code-mode--working-on-a-github-or-gitlab-repository) |
-| **Sub-agents** | It hands tasks to other agents, in parallel. **Matrix mode** launches dozens of them on a large job and brings back only the summary. [Custom agents](docs/cli.md#custom-agents) |
+| **Plan mode** | `/plan`: the agent explores without changing anything, then submits a plan for your approval. [Plan mode](docs/web/chat.md#plan-mode) |
+| **Code mode** | A session on a GitHub or GitLab repository: repository, branch, environment, and off it goes. The server clones, pushes and opens the PR (or MR) without handing the token to the agent. It can then **follow the PR**: the agent fixes failing checks and answers reviews. A **label on an issue** is enough to start a session that proposes the PR. It can also **review a colleague's PR**, line by line, and you approve before anything is sent. [Code mode](docs/web/code.md) |
+| **Sub-agents** | It hands tasks to other agents, in parallel. **Matrix mode** launches dozens of them on a large job and brings back only the summary. [Custom agents](docs/cli/customize.md#custom-agents) |
 | **Your services** | Connect MCP servers (GitHub, tickets, databases…) and plugins. [MCP](docs/skills.md#2-mcp--model-context-protocol) |
 
 ### Let it work without you
 
 | | |
 |---|---|
-| **Scheduled tasks** | "Every morning at 8:30, summarize the news." The result lands in an inbox or a room. [Recurring](docs/web.md). A task can also start when a [signed address](docs/webhooks.md) is called (alert, form, deployment) |
-| **Task board** | A Kanban board whose cards are handed to your agents. [Tasks](docs/web.md) |
+| **Scheduled tasks** | "Every morning at 8:30, summarize the news." The result lands in an inbox or a room. [Recurring](docs/web/projects.md#recurring-tasks). A task can also start when a [signed address](docs/webhooks.md) is called (alert, form, deployment) |
+| **Task board** | A Kanban board whose cards are handed to your agents. [Tasks](docs/web/projects.md#tasks) |
 | **Oracle** | A single point of contact that splits work between sessions, follows their progress and gives you a brief every morning, with your appointments and messages if you add them. [Oracle](docs/oracle.md) |
 
 ### Use it wherever you are
@@ -57,10 +57,10 @@ Your conversations stay on your machine. Only the messages sent to the model lea
 | | |
 |---|---|
 | **Browser** | On a computer or a phone, in English or French. [Web interface](docs/web.md) |
-| **Voice** | A hands-free conversation: you speak, neo answers out loud. [Voice conversation](docs/web.md#voice-conversation) |
-| **Compare models** | The same question to two or three models, side by side, with duration and cost; you continue with the best answer. [Compare](docs/web.md#comparing-models) |
-| **Know what it costs** | Every month, what weighed the most, and where a cheaper model could have been enough. `neo eval` compares your models on your own cases: quality, duration, cost. [Monthly report](docs/web.md), [test cases](docs/cli.md#test-cases--neo-eval) |
-| **A link to send** | A copy of the conversation, readable without an account, with secrets masked, that expires. [Share](docs/web.md#sharing-a-conversation) |
+| **Voice** | A hands-free conversation: you speak, neo answers out loud. [Voice conversation](docs/web/voice.md) |
+| **Compare models** | The same question to two or three models, side by side, with duration and cost; you continue with the best answer. [Compare](docs/web/compare.md) |
+| **Know what it costs** | Every month, what weighed the most, and where a cheaper model could have been enough. `neo eval` compares your models on your own cases: quality, duration, cost. [Monthly report](docs/web/dashboard.md#monthly-report), [test cases](docs/cli/eval.md#test-cases--neo-eval) |
+| **A link to send** | A copy of the conversation, readable without an account, with secrets masked, that expires. [Share](docs/web/sharing.md#sharing-a-conversation) |
 | **Terminal** | Interactive, or in a script: `neo -q "…"` with JSON output. `@file` attaches a file, instructions you repeat become commands (`/deploy`), `neo commit` writes the message, and `neo --server <address>` drives the neo on your server from your workstation. [CLI](docs/cli.md) |
 | **Editor** | VS Code, Zed and JetBrains. [Editors](docs/editors.md) |
 | **Another agent** | Claude Code, Cursor or Codex can read your conversations, your memory and your documents. If you allow it, they can add a task or a memory, with your approval each time. [`neo mcp serve`](docs/mcp-serve.md) |
@@ -71,8 +71,8 @@ Your conversations stay on your machine. Only the messages sent to the model lea
 
 | | |
 |---|---|
-| **Approve** | A card shows the exact action. You accept once, for the session, forever, or you refuse. [Approvals](docs/config.md#approvals--when-to-ask-for-approval) |
-| **Cap spending** | Limits per turn, per day and per agent, in tokens or dollars. [Budget](docs/config.md#budget--spending-limits) |
+| **Approve** | A card shows the exact action. You accept once, for the session, forever, or you refuse. [Approvals](docs/config/tools.md#approvals--when-to-ask-for-approval) |
+| **Cap spending** | Limits per turn, per day and per agent, in tokens or dollars. [Budget](docs/config/spending.md#budget--spending-limits) |
 | **Choose who gets in** | Tailscale, or your company's SSO. Nothing is exposed to the Internet by default. [Installation](docs/installation/README.md) |
 | **Open it to a team** | Separate conversations per person, roles, audit log, metrics, data export and erasure. [Enterprise mode](docs/enterprise.md) |
 

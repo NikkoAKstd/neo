@@ -2,7 +2,7 @@ import { tr } from "./i18n";
 import { apiJson, apiFetch, HttpError } from "./api";
 import type { Artifact } from "./artifacts";
 
-// Le Studio : les éditeurs embarqués dans la WebUI (voir docs/web.md).
+// Le Studio : les éditeurs embarqués dans la WebUI (voir docs/web/studio.md).
 // Ce module ne touche pas au DOM : le protocole d'embarquement de draw.io (messages JSON échangés avec l'iframe),
 // l'URL de l'éditeur et l'écriture des versions. L'iframe est isolée (`sandbox="allow-scripts"`, origine opaque) :
 // tout ce qu'elle envoie est donc une entrée non fiable, jugée ici avant d'être crue.

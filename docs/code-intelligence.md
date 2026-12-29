@@ -61,10 +61,14 @@ Nothing leaves the machine.
 
 Turn `language_server` on **only for repositories you trust**: rust-analyzer runs cargo and the toolchain the
 folder names, and a repository can make them run its own programs. So it is **confined** (Linux): it reads the
-folder, the system and the toolchains, writes only a temporary folder of its own, and has no network. Where that
+folder, the system and the toolchains, writes only a temporary folder of its own, and has no network.
+
+Where that
 cannot be done, it is not started and the index answers; `language_server_unsandboxed: true` runs it as you
 instead. Ubuntu 23.10 and later restrict user namespaces by default, so it is not started there unless an
-administrator allows them (`kernel.apparmor_restrict_unprivileged_userns=0`). neo also lowers what it runs:
+administrator allows them (`kernel.apparmor_restrict_unprivileged_userns=0`).
+
+neo also lowers what it runs:
 
 - build scripts, procedural macros, `cargo check` and cache priming are off;
 - cargo is offline (`CARGO_NET_OFFLINE`), so run `cargo fetch` once for references across crates;

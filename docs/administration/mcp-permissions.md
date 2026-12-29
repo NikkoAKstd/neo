@@ -4,7 +4,7 @@ What an MCP server and its tools may do is written in the configuration, never i
 
 **Settings › MCP › Effective grants**, under each server, shows the result and the key that decides each line. `GET /api/mcp/servers` returns the same thing in `grants`. The names of secrets are shown, never their values.
 
-![Settings: the grants of an MCP server](../assets/screenshots/web/settings-mcp-grants.png)
+![Settings: the grants of an MCP server](../assets/screenshots/web/settings-mcp-grants-en.png)
 
 ## What a server gets
 
@@ -27,7 +27,7 @@ The first rule that applies decides:
 
 1. `tools.exclude`: **off**, for everyone.
 2. `tools.include` is not empty and does not name it: **off**.
-3. `tools.ask`: a card **at each call**, unless cards are turned off for everything ([`approvals`](../config.md#approvals--when-to-ask-for-approval)). « Always » is not offered, and what was granted earlier no longer counts.
+3. `tools.ask`: a card **at each call**, unless cards are turned off for everything ([`approvals`](../config/tools.md#approvals--when-to-ask-for-approval)). « Always » is not offered, and what was granted earlier no longer counts.
 4. `tools.allow`: **no card**.
 5. otherwise the server's rule, `require_approval`: a card (the default), or none.
 
@@ -46,7 +46,7 @@ A tool in both `ask` and `allow` makes the server unavailable, with the reason, 
 
 ## Who gets it
 
-A tool reaches an agent when every level lets it through; each can only narrow the one before: the server and its tools, then `mcp.agent_tools.<agent>` (administrator), then `tools.mcp_tools` in the agent's own profile. An agent that declares its own `mcp_servers` has those and only those, and nobody else has them. Sub-agents get no MCP tool. Details: [per tool and per agent](../config.md#mcp-tools-per-tool-and-per-agent).
+A tool reaches an agent when every level lets it through; each can only narrow the one before: the server and its tools, then `mcp.agent_tools.<agent>` (administrator), then `tools.mcp_tools` in the agent's own profile. An agent that declares its own `mcp_servers` has those and only those, and nobody else has them. Sub-agents get no MCP tool. Details: [per tool and per agent](../config/mcp.md#mcp-tools-per-tool-and-per-agent).
 
 ## Taking a right back
 

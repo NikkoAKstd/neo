@@ -104,7 +104,9 @@ An external memory service (`memory.provider: http`) receives the conversation's
 
 ### Agent tools reserved for administrators
 
-What the REST API refuses to an operator, their agent cannot do either: the `config`, `profile_create`, `profile_update`, `project_share` and `plugin_install` tools only succeed if the **owner of the session** is an administrator (the agent is told of the refusal, and it is counted in `neo_access_denied_total`). The same goes for models served by an external harness (`engine-*`), which runs under the server's uid: only `engines.sandbox: true` (the `neo-toolrunner --engine` daemon, dedicated uid `neo-engine`) allows them, with `engines.allow_operators: true`, to be opened to **operators** (never to readers); see the [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French). A session without an owner (created by the server) is not concerned.
+What the REST API refuses to an operator, their agent cannot do either: the `config`, `profile_create`, `profile_update`, `project_share` and `plugin_install` tools only succeed if the **owner of the session** is an administrator (the agent is told of the refusal, and it is counted in `neo_access_denied_total`).
+
+The same goes for models served by an external harness (`engine-*`), which runs under the server's uid: only `engines.sandbox: true` (the `neo-toolrunner --engine` daemon, dedicated uid `neo-engine`) allows them, with `engines.allow_operators: true`, to be opened to **operators** (never to readers); see the [harnesses' threat model](fr/contributing/security/threat-model-engine.md) (in French). A session without an owner (created by the server) is not concerned.
 
 ### Limits per login
 
@@ -166,11 +168,15 @@ In personal mode, the log is on by default (useful to know what an agent did whi
 | `neo_db_errors_total` | counter | Database operations that failed (disk full, damaged file, lost connection); the log says which |
 | `neo_sessions_purged_total` | counter | Sessions deleted by retention |
 
-For traces, see `telemetry` (OpenTelemetry) in [config.md](config.md).
+For traces, see [`telemetry`](config/operations.md#telemetry--traces-and-opentelemetry-export) (OpenTelemetry).
 
 ## Database copies and retention
 
-- `db_backup`: a **consistent** copy of the SQLite database (`VACUUM INTO`, without stopping the server) every `interval_h` hours, in `dir` (default `<data>/backups/db`), files `neo-<date>.db` in mode 0600, the latest `keep` ones kept. "Copy the database now" in Settings › Organization, or `POST /api/db-backup`. To restore: stop the server, replace `neo.db` with a copy, restart. On Kubernetes, put `dir` on a volume that is backed up (snapshot): the copy is local. On PostgreSQL ([high availability](high-availability.md)), these copies are disabled: back up the database with `pg_dump` or the managed offer's backups.
+- `db_backup`: a **consistent** copy of the SQLite database (`VACUUM INTO`, without stopping the server) every `interval_h` hours, in `dir` (default `<data>/backups/db`), files `neo-<date>.db` in mode 0600, the latest `keep` ones kept. "Copy the database now" in Settings › Organization, or `POST /api/db-backup`.
+
+  To restore: stop the server, replace `neo.db` with a copy, restart.
+
+  On Kubernetes, put `dir` on a volume that is backed up (snapshot): the copy is local. On PostgreSQL ([high availability](high-availability.md)), these copies are disabled: back up the database with `pg_dump` or the managed offer's backups.
 - `retention.sessions_days`: conversations **without activity** for that number of days are deleted (every hour, in batches); **pinned** sessions and sessions in progress never are.
 
 Do not confuse this with `backup` (private Git repository), which backs up the configuration, profiles and skills, never the conversations.
@@ -183,7 +189,7 @@ Do not confuse this with `backup` (private Git repository), which backs up the c
 
 Settings › Organization offers the same actions (exporting, erasing).
 
-![Settings: organization](assets/screenshots/web/settings-organization.png)
+![Settings: organization](assets/screenshots/web/settings-organization-en.png)
 
 ## High availability
 

@@ -125,4 +125,4 @@ Dans un canal, l'agent n'écrit pas sa mémoire et ne cherche pas dans vos autre
 - Ce que vous écrivez passe par Slack ou Microsoft et y reste : ce sont leurs règles de conservation qui s'y appliquent, pas celles de neo.
 - Si neo redémarre pendant une réponse, le fil est prévenu : renvoyez le message.
 
-Tous les réglages : [`chat`](config.md#chat--slack-et-teams).
+Tous les réglages : [`chat`](config/automation.md#chat--slack-et-teams).

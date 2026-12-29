@@ -161,7 +161,7 @@ La compilation tourne dans un service limité en mémoire, sans accès aux donn�
 | `--tools-namespaces allow\|deny` | `allow` (défaut) laisse neo isoler son git du réseau, ce que demandent le mode Code et le panneau Git ; `deny` le refuse, et reste en place aux mises à jour ([ce que cela coûte](../troubleshooting.md#le-mode-code-ne-peut-pas-isoler-ses-commandes)) |
 | `--mcp-allow-launchers` | autorise `npx`, `uvx`… pour les [serveurs MCP](../administration/mcp-servers.md) |
 | `--per-profile-tools`, `--provision-profile NOM`, `--auto-provision` | un démon d'outils [par profil](../administration/isolated-tools.md#6-un-démon-doutils-par-profil) |
-| `--engine` | un compte dédié pour les [harnais externes](../config.md#harnais-sous-un-uid-dédié-engines) |
+| `--engine` | un compte dédié pour les [harnais externes](../config/tools.md#harnais-sous-un-uid-dédié-engines) |
 | `--ui-update`, `--no-ui-update` | active ou retire le [bouton Installer](#depuis-les-réglages) de l'interface web |
 | `--cli-repo PROPRIÉTAIRE/DÉPÔT`, `--no-cli-credentials` | règle ou refuse l'accès de l'agent aux [commandes à identifiants](../administration/credential-commands.md) |
 

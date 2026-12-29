@@ -131,7 +131,9 @@ personne : neo ne peut pas séparer ce qu'il renvoie. Avec `sync_turns`, n'en br
 
 Ce que l'API REST refuse à un opérateur, son agent ne le fait pas non plus : les outils `config`, `profile_create`,
 `profile_update`, `project_share` et `plugin_install` n'aboutissent que si le **propriétaire de la session** est
-administrateur (le refus est dit à l'agent, et compté dans `neo_access_denied_total`). Il en va de même des modèles
+administrateur (le refus est dit à l'agent, et compté dans `neo_access_denied_total`).
+
+Il en va de même des modèles
 servis par un harnais externe (`engine-*`), qui tourne sous l'uid du serveur : seul `engines.sandbox: true` (démon `neo-toolrunner --engine`,
 uid dédié `neo-engine`) permet, avec `engines.allow_operators: true`, de les ouvrir aux **opérateurs** (jamais aux lecteurs) ; voir
 `docs/fr/contributing/security/threat-model-engine.md`. Une session sans propriétaire (créée par le serveur) n'est pas concernée.
@@ -223,7 +225,7 @@ réservée à un administrateur ou, pour un scraper, à `Authorization: Bearer <
 | `neo_db_errors_total` | counter | Opérations de la base en échec (disque plein, fichier abîmé, connexion perdue) ; le journal dit lesquelles |
 | `neo_sessions_purged_total` | counter | Sessions supprimées par la rétention |
 
-Pour les traces, voir `telemetry` (OpenTelemetry) dans [config.md](config.md).
+Pour les traces, voir `telemetry` (OpenTelemetry) dans [`telemetry`](config/operations.md#telemetry--traces-et-export-opentelemetry).
 
 ## Copies de la base et conservation
 

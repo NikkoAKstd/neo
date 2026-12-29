@@ -49,7 +49,7 @@ Statut : `ok`, `error` ou `cancelled` (arrêté, ni succès ni échec ; exporté
 
 Un span contient des noms, des nombres, des durées et des issues. **Jamais un message, un argument, un résultat, un texte d'erreur ou un secret** ; aucune option ne permet de les ajouter. Les noms d'outils et de modèles sont enregistrés tels quels.
 
-- Les traces restent dans votre base. Elles ne quittent la machine que si vous réglez [`telemetry.otlp_endpoint`](config.md), et ne vont alors qu'à ce collecteur.
+- Les traces restent dans votre base. Elles ne quittent la machine que si vous réglez [`telemetry.otlp_endpoint`](config/operations.md#telemetry--traces-et-export-opentelemetry), et ne vont alors qu'à ce collecteur.
 - Elles sont supprimées avec leur conversation, et après `telemetry.retention_days` (7 par défaut).
 - `telemetry.traces: false` arrête l'enregistrement local ; `telemetry.sample_percent: 0` arrête le traçage.
 - Sur un serveur partagé, chacun lit les traces de ses propres conversations, comme les conversations elles-mêmes.

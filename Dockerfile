@@ -12,7 +12,7 @@
 
 ARG RUST_VERSION=1.94.1
 ARG NODE_VERSION=20
-# uv (et uvx) : l'image les embarque pour les serveurs MCP stdio lancés par `uvx` (voir docs/installation/kubernetes-options.md).
+# uv (et uvx) : l'image les embarque pour les serveurs MCP stdio lancés par `uvx` (voir docs/installation/kubernetes-mcp.md).
 ARG UV_VERSION=0.5.11
 
 # --- Interface web : export statique (web/out), servi par neo-server. ---

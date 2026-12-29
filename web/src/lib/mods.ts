@@ -2,7 +2,7 @@ import { tr } from "@/lib/i18n";
 // Mods d'interface (déclaratifs) : ce que `GET /api/dashboard/mods` renvoie est DÉJÀ validé par le serveur
 // (jetons connus, couleurs sans fonction imbriquée, gabarits à champs fixes, messages en texte brut). Ici on ne fait
 // qu'appliquer : variables CSS, texte de la ligne d'état, toasts. Jamais de HTML, jamais de code du mod.
-// Voir docs/web.md.
+// Voir docs/web/extending.md.
 
 export type ModTheme = { dark?: Record<string, string>; light?: Record<string, string> };
 export type ToastEvent = "turn_end" | "connection_lost" | "connection_restored";

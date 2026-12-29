@@ -1,4 +1,4 @@
-# EXEMPLE de drop-in : le navigateur de l'agent (`web.browser.enabled`, docs/config.md).
+# EXEMPLE de drop-in : le navigateur de l'agent (`web.browser.enabled`, docs/config/web-and-screen.md).
 # NON installé par défaut. Il faut Chromium sur la machine (Debian : `apt install chromium`).
 #
 # Chaque navigateur tourne dans un espace de noms réseau VIDE, dont la seule sortie est le proxy

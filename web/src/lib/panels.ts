@@ -3,7 +3,7 @@ import { tr } from "@/lib/i18n";
 // un <iframe sandbox="allow-scripts"> SANS allow-same-origin (origine opaque : ni jeton, ni cookies, ni stockage
 // de l'app). Il ne parle que par postMessage ; le shell répond seulement pour les sources que le manifeste
 // déclare ET que l'humain a consenties, et ces sources se limitent à `session` et `theme` (état déjà présent
-// dans le navigateur, en lecture seule). Aucune écriture, aucun tour lancé. Voir docs/web.md.
+// dans le navigateur, en lecture seule). Aucune écriture, aucun tour lancé. Voir docs/web/extending.md.
 
 import { THEME_TOKENS } from "./mods";
 

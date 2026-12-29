@@ -22,7 +22,7 @@ On a Linux server:
 
 `config.yaml`, `.env`, conversations, skills, memory and plugins are kept. The database is converted on the first start if the new version requires it.
 
-You can also update from the interface (*Settings › System › Updates*), if the server is allowed to install itself: see [`update`](config.md#update--updates).
+You can also update from the interface (*Settings › System › Updates*), if the server is allowed to install itself: see [`update`](config/operations.md#update--updates).
 
 ## Backing up and restoring
 
@@ -46,7 +46,7 @@ neo backup -o /tmp/neo-$(date +%F).tar.gz --with-secrets
 
 On a Linux server, the command runs under the `neo` account: write to an open folder such as `/tmp`, then store the archive outside the server (`sudo mv`, `scp`) and delete it from `/tmp`. An existing archive is never overwritten. A new one is read back before it is announced.
 
-There are also two automatic backups: [configuration, profiles and skills to a private Git repository](config.md#backup--backup-to-a-private-git-repository), and [regular copies of the database](enterprise.md#database-copies-and-retention). With PostgreSQL, use `pg_dump`: the conversations are not in the archive. Database copies (`backups/`) are not put in the archive: it already contains the database.
+There are also two automatic backups: [configuration, profiles and skills to a private Git repository](config/operations.md#backup--backup-to-a-private-git-repository), and [regular copies of the database](enterprise.md#database-copies-and-retention). With PostgreSQL, use `pg_dump`: the conversations are not in the archive. Database copies (`backups/`) are not put in the archive: it already contains the database.
 
 ### Restoring
 
@@ -172,4 +172,4 @@ neo import-home ~/.hermes --dry-run     # shows what would be carried over
 neo import-home ~/.hermes
 ```
 
-Skills are scanned before being copied and overwrite nothing. Memory is only carried over if neo's is empty. Add `--sessions` to carry over conversations too. Scheduled tasks and secrets are not carried over. Options: [`neo import-home`](cli.md#subcommands).
+Skills are scanned before being copied and overwrite nothing. Memory is only carried over if neo's is empty. Add `--sessions` to carry over conversations too. Scheduled tasks and secrets are not carried over. Options: [`neo import-home`](cli/commands.md).

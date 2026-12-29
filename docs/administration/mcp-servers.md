@@ -29,7 +29,7 @@ Then `sudo systemctl restart neo`. The `neo-mcp` service is already in place, pu
 
 - `url`: `https` only, without redirects.
 - `command`: the **absolute** path of a program.
-- Every key: [`config.md`](../config.md#mcp_servers--defining-mcp-servers).
+- Every key: [`config.md`](../config/mcp.md#mcp_servers--defining-mcp-servers).
 
 ## 2. Secrets
 

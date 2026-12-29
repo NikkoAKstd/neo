@@ -35,7 +35,7 @@ cargo test --workspace            # unit and integration tests
 cd web
 npm ci
 npm run dev                       # http://localhost:3000 (hot reload)
-# Against a real server: see docs/web.md, "Developing the interface"
+# Against a real server: see docs/web/extending.md, "Developing the interface"
 ```
 
 ---
@@ -90,7 +90,7 @@ Open the PR against **`develop`** and fill in the template.
 
 ### Configuration (`config.yaml`)
 - The schema is validated at startup (`crates/store/src/config.rs`)
-- New keys: add them to the schema, `docs/config.md`, `docs/examples/config.example.yaml`, with sensible defaults
+- New keys: add them to the schema, the page of their section under `docs/config/`, `docs/examples/config.example.yaml`, with sensible defaults
 - **Never** put secrets in `config.yaml`: `.env` (0600) only
 
 ---

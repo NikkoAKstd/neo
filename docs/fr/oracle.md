@@ -58,7 +58,9 @@ espace. Elle confie ces demandes à une session.
 ## Comment le travail revient
 
 Chaque session à qui Oracle confie un tour a une ligne au tableau. Le prompt qu'elle reçoit se termine par une
-consigne : finir par un compte rendu court (ce qui est long va dans un fichier dont elle donne le chemin). Le tour
+consigne : finir par un compte rendu court (ce qui est long va dans un fichier dont elle donne le chemin).
+
+Le tour
 tourne en arrière-plan, comme un worker Kanban ; quand il finit, sa réponse revient d'elle-même dans la conversation
 d'Oracle, sous la forme d'un message replié **Rapport #N · titre · a répondu** (ou *a échoué*) ; plusieurs rapports
 arrivés pendant qu'Oracle était occupé partent ensemble. Oracle vous dit ce qui compte et décide de la suite.

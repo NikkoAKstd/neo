@@ -2,7 +2,7 @@
 
 Drop PDFs or notes into a project and ask your question: the agent searches the documents, answers, and cites the page. A click on the citation opens the PDF at that page.
 
-![An answer drawn from the project's documents, each source linking to its page](assets/screenshots/web/chat-citations.png)
+![An answer drawn from the project's documents, each source linking to its page](assets/screenshots/web/chat-citations-en.png)
 
 By default nothing leaves for the search: no index to build, no service to connect. Only the passages found are given to the model you chose, as with any file the agent reads.
 
@@ -12,7 +12,7 @@ By default nothing leaves for the search: no index to build, no service to conne
 2. Drag your files into the **Documents** area, or click *Add documents*.
 3. Start a conversation in that project and ask your question.
 
-![Documents dropped into a project](assets/screenshots/web/project-documents.png)
+![Documents dropped into a project](assets/screenshots/web/project-documents-en.png)
 
 The files go into the project's `documents` subfolder. You can also put them there another way (Files page, `git`, a copy on the server): the agent searches the **whole** working folder, not only that subfolder.
 
@@ -89,7 +89,7 @@ The secrets neo knows are masked before sending.
 - **Backups** leave the index out, and say so: neo makes it again. Turning the option off erases it at the next start.
 - Conversations and memory are still searched by words, and so are documents in a terminal or an editor that works on your own machine.
 
-All the settings: [`semantic`](config.md#semantic--search-by-meaning).
+All the settings: [`semantic`](config/agents.md#semantic--search-by-meaning).
 
 ### What to expect
 

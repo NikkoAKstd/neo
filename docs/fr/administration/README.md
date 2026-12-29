@@ -21,7 +21,7 @@ Ces pages s'adressent à la personne qui a l'accès root du serveur. Elles suppo
 | `neo` | `neo` | le serveur : conversations, modèles, interface web | 350 Mo |
 | `neo-tools` | `neo-tools` | les outils de l'agent : fichiers, commandes, code, lecture web | 400 Mo |
 | `neo-mcp` | `neo-mcp` | les serveurs MCP locaux | 288 Mo |
-| `neo-engine` | `neo-engine` | les [harnais externes](../config.md#harnais-sous-un-uid-dédié-engines), inactif sans `--engine` | 768 Mo |
+| `neo-engine` | `neo-engine` | les [harnais externes](../config/tools.md#harnais-sous-un-uid-dédié-engines), inactif sans `--engine` | 768 Mo |
 
 `neo-tools`, `neo-mcp` et `neo-engine` ne démarrent qu'au premier besoin.
 

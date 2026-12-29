@@ -871,7 +871,7 @@ async fn set_fan_out(chat: &Chat, on: bool) -> Result<()> {
 async fn skills(chat: &Chat) {
     let cmds = chat.more_commands().await;
     if cmds.is_empty() {
-        chat.note("no skill or custom command (write one in commands/<name>.md, see docs/cli.md)");
+        chat.note("no skill or custom command (write one in commands/<name>.md, see docs/cli/customize.md)");
     }
     for c in cmds {
         put(

@@ -15,8 +15,8 @@ Pour qui modifie neo, humain ou agent. Pour **utiliser** neo, voir la [documenta
 | le code du serveur ou du noyau | [architecture](architecture.md) | les tests du crate |
 | une méthode, une route ou un événement | [contrat](contract/README.md), [contrat relevé](contract/tier1.md), [profils](contract/bot-profiles.md) | le contrat |
 | les outils, le réseau, les secrets, les droits | le [modèle de menace](security/README.md) du sujet | ce modèle, et `scripts/verify-isolation.sh` si un critère change |
-| l'interface web ou la sortie de la CLI | [`DESIGN.md`](../../../DESIGN.md), [`PRODUCT.md`](../../../PRODUCT.md), [web](../web.md#développement-de-linterface) | les [captures d'écran](../../../scripts/screenshots/README.md) |
-| une clé de configuration | [`config.md`](../config.md) | `config.md` et [`config.example.yaml`](../../examples/config.example.yaml) |
+| l'interface web ou la sortie de la CLI | [`DESIGN.md`](../../../DESIGN.md), [`PRODUCT.md`](../../../PRODUCT.md), [web](../web/extending.md#développement-de-linterface) | les [captures d'écran](../../../scripts/screenshots/README.md) |
+| une clé de configuration | [`config.md`](../config.md) | la page de sa section, dans `config/`, et [`config.example.yaml`](../../examples/config.example.yaml) |
 | la documentation | [conventions](documentation.md) | l'[index](../README.md) si une page est ajoutée |
 | un mécanisme qui touche plusieurs crates | [notes de conception](notes/README.md) | la note |
 | une décision qui engage la suite | [décisions d'architecture](adr/README.md) | une nouvelle décision |

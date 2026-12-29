@@ -2,6 +2,7 @@
 //! (`neo doctor`).
 
 use std::path::Path;
+use std::time::Duration;
 
 use crate::sql::params;
 
@@ -68,13 +69,21 @@ impl Store {
 
     /// Ce que `PRAGMA quick_check` trouve (vide : la base est saine), et si l'index plein texte des
     /// messages suit la table (même nombre de lignes).
+    ///
+    /// Sur une connexion neuve : FTS5 garde en mémoire la forme de l'index après une recherche, et
+    /// `quick_check` ne la relit pas. Une connexion du pool annoncerait donc une corruption dès
+    /// qu'une autre a écrit entre-temps. Une seule transaction : un message ajouté pendant le
+    /// contrôle ne fait pas diverger les deux comptes.
     pub async fn integrity_report(&self) -> Result<Vec<String>> {
         self.read(|conn| {
             let mut problems: Vec<String> = Vec::new();
-            if conn.is_postgres() {
-                // PostgreSQL checks its pages itself (checksums, amcheck): nothing to report here.
+            // PostgreSQL checks its pages itself (checksums, amcheck): nothing to report here.
+            let Some(path) = conn.sqlite().and_then(|c| c.path()) else {
                 return Ok(problems);
-            }
+            };
+            let mut fresh = rusqlite::Connection::open(path)?;
+            fresh.busy_timeout(Duration::from_secs(5))?;
+            let conn = fresh.transaction()?;
             let mut stmt = conn.prepare("PRAGMA quick_check(20)")?;
             let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
             for r in rows {
