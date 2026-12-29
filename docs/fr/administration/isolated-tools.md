@@ -179,4 +179,6 @@ L'installateur affiche les lignes à ajouter à `config.yaml`. Nom du profil : l
 - **Une autorisation permanente vaut aussi pour les tâches planifiées**, donc sans personne devant l'écran. Ne mettez dans `tools.allow.always` que des actions exactes que vous acceptez dans ce cas.
 - **Le fournisseur de recherche voit vos requêtes.**
 
+**Le chemin complet de l'espace de travail** (`/var/lib/neo-tools/…`) n'est pas un secret : une commande le voit, par exemple avec `pwd`. L'agent a pour consigne d'utiliser des chemins relatifs. S'il écrit quand même `cd <son propre dossier> && npm test`, neo retire ce début inutile avant de vous demander votre accord : la carte montre `npm test`, et une autorisation déjà donnée pour `npm test` s'applique.
+
 Analyse complète : [modèle de menace des outils](../contributing/security/threat-model-tools.md) et [du web, du code et des tâches planifiées](../contributing/security/threat-model-web-code-cron.md).

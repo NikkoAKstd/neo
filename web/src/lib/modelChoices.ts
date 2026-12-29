@@ -33,3 +33,16 @@ export function chatChoices(p: ProviderOpt): { value: string; label: string; sco
   const autos = all.filter((c) => c.auto);
   return [...autos, ...byScore(all.filter((c) => !autos.includes(c)), (c) => c.score)];
 }
+
+/**
+ * Ce que le routage automatique propose : des ALIAS déclarés (`routing.auto` n'accepte qu'eux, pas l'identifiant du
+ * modèle), sans l'alias virtuel « Auto ». Un palier sert une conversation : modèles de texte seulement. Le routeur,
+ * lui, n'est pas filtré, sa sortie n'étant devinée que d'après son nom.
+ */
+export function routingChoices(providers: ProviderOpt[], role: "router" | "tier"): { value: string; label: string }[] {
+  const out = new Map<string, string>();
+  for (const d of providers.flatMap((p) => p.model_details ?? [])) {
+    if (!d.auto_router && (role === "router" || (d.output ?? "chat") === "chat")) out.set(d.alias, d.label?.trim() || d.alias);
+  }
+  return [...out].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+}

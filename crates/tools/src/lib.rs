@@ -32,8 +32,9 @@ pub mod local;
 #[cfg(unix)]
 pub mod mcp_client;
 #[cfg(unix)]
-pub mod provision;
+mod own_folder;
 #[cfg(unix)]
+pub mod provision;
 pub mod proxy;
 pub mod sandbox;
 

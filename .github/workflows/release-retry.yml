@@ -1,0 +1,40 @@
+name: Release retry
+
+# GitHub manque souvent de machines Mac : la publication sort alors sans ses archives macOS (ni la formule Homebrew). Toutes les
+# heures, ce qui n'a échoué que pour cela depuis 24 heures est relancé, sans rien recompiler d'autre. Règles et cas écartés :
+# scripts/release-retry-macos.sh.
+#
+# Une heure fixe plutôt que `workflow_run` : une relance faite avec le jeton du workflow ne déclenche pas d'autre workflow.
+# Une exécution planifiée part de la branche par défaut (develop) et s'occupe aussi des publications de main.
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dire ce qui serait relancé, sans relancer"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-retry
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # relancer une exécution
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: scripts/release-retry-macos.sh ${DRY:+"$DRY"}

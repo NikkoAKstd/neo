@@ -179,4 +179,6 @@ The installer prints the lines to add to `config.yaml`. Profile name: lowercase 
 - **A permanent authorization also applies to scheduled tasks**, so with nobody in front of the screen. Only put in `tools.allow.always` the exact actions you accept in that case.
 - **The search provider sees your queries.**
 
+**The full path of the workspace** (`/var/lib/neo-tools/…`) is not a secret: a command sees it, for example with `pwd`. The agent is told to use relative paths. When it still writes `cd <its own folder> && npm test`, neo removes this useless start before asking you: the card shows `npm test`, and an authorization already given for `npm test` applies.
+
 Full analysis (in French): [threat model of the tools](../fr/contributing/security/threat-model-tools.md) and [of the web, code and scheduled tasks](../fr/contributing/security/threat-model-web-code-cron.md).

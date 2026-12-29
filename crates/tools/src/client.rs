@@ -512,6 +512,9 @@ pub const CODE_WORKSPACE_PREFIX: &str = "c_";
 /// Workspace of a code environment: what it installed (tools, caches), kept between its sessions.
 pub const ENV_WORKSPACE_PREFIX: &str = "e_";
 
+/// Sessions whose workspace key is remembered before the memory is emptied (it refills on use).
+const LAST_KEYS_MAX: usize = 4096;
+
 struct PerProfile {
     /// The provisioning service (`neo-provisioner`): when set, a profile whose socket does not exist yet
     /// is provisioned on its first tool call (docs/fr/contributing/notes/workspaces.md).
@@ -538,6 +541,8 @@ pub struct ToolClient {
     per_profile: Option<PerProfile>,
     /// Maps a session to the key of its workspace (the profile's); `None`: a session is its own key.
     resolver: std::sync::OnceLock<Arc<dyn WorkspaceResolver>>,
+    /// The workspace key of the last call of each session (see [`ToolClient::last_key`]).
+    last_keys: Mutex<HashMap<String, String>>,
     inner: Arc<Inner>,
     slots: Semaphore,
     caps: ClientCaps,
@@ -583,6 +588,7 @@ impl ToolClient {
             root: None,
             per_profile: None,
             resolver: std::sync::OnceLock::new(),
+            last_keys: Mutex::default(),
             inner,
             slots: Semaphore::new(caps.max_in_flight.max(1)),
             caps,
@@ -738,6 +744,7 @@ impl ToolClient {
         handler: Option<&mut (dyn FnMut(CallbackReq) -> BoxFuture<'static, CallbackAnswer> + Send)>,
     ) -> Result<ToolOutput, ToolError> {
         let route = self.route_of(session_id).await?;
+        self.remember_key(session_id, &route.key);
         if route.readonly && !READONLY_TOOLS.contains(&tool) {
             return Err(ToolError::Failed(
                 "this shared workspace is read-only for this profile: only reading tools are allowed"
@@ -1141,6 +1148,24 @@ impl ToolClient {
                 .await
                 .ok_or_else(|| ToolError::Failed("unknown session".to_string())),
         }
+    }
+
+    fn remember_key(&self, session_id: &str, key: &str) {
+        let mut keys = self.last_keys.lock().unwrap_or_else(|e| e.into_inner());
+        if keys.get(session_id).is_some_and(|k| k == key) {
+            return;
+        }
+        if keys.len() >= LAST_KEYS_MAX {
+            keys.clear();
+        }
+        keys.insert(session_id.to_owned(), key.to_owned());
+    }
+
+    /// The workspace key of the last call of the session, `None` before the first one. It may have changed since:
+    /// what is decided from it is checked against [`ToolClient::route_of`] when the call runs.
+    pub(crate) fn last_key(&self, session_id: &str) -> Option<String> {
+        let keys = self.last_keys.lock().unwrap_or_else(|e| e.into_inner());
+        keys.get(session_id).cloned()
     }
 
     /// Tells the daemon to delete a workspace (by key: `p_<profile>`, or a session id without resolver).

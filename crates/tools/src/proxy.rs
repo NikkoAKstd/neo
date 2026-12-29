@@ -842,8 +842,9 @@ pub(crate) fn schema_of(
             json!(["action"]),
         ),
         Kind::ShellExec => (
-            "Run a shell command (/bin/sh -c) in the session workspace. Output is capped at 64 KiB \
-             (start and end are kept). Requires user approval.",
+            "Run a shell command (/bin/sh -c) in the session workspace. It already starts there: use \
+             relative paths, never `cd` to the workspace or write its full path. Output is capped at \
+             64 KiB (start and end are kept). Requires user approval.",
             json!({
                 "command": {"type": "string", "description": "The shell command to run."},
                 "timeout_s": {"type": "integer", "minimum": 1, "maximum": 300, "description": "Time limit in seconds (default 60)."}
@@ -1056,6 +1057,80 @@ impl ProxyTool {
     }
 }
 
+/// Set by the server on a call whose path was shortened: the workspace key it was shortened for.
+const OWN_FOLDER: &str = "own_folder";
+
+impl ProxyTool {
+    /// The full path of the session's own folder is taken off the call (see [`crate::own_folder`]): before the
+    /// card, the rules and the floor, so that they judge what runs.
+    fn own_folder(&self, session: &str, args: &mut Value) {
+        let Value::Object(m) = args else { return };
+        m.remove(OWN_FOLDER); // the server's, never the model's
+        let Some(key) = self.client.last_key(session) else {
+            return;
+        };
+        // Relative paths of such a session start in a host folder.
+        let in_root = self
+            .roots
+            .as_ref()
+            .is_some_and(|r| r.root_cwd(session).is_some());
+        let shorter = match self.kind {
+            Kind::ShellExec => {
+                let elsewhere = m
+                    .get("cwd")
+                    .is_some_and(|c| !c.is_null() && c.as_str() != Some(""));
+                if in_root || elsewhere {
+                    return;
+                }
+                let command = m.get("command").and_then(Value::as_str);
+                command
+                    .and_then(|c| crate::own_folder::without_cd(c, &key))
+                    .map(|c| ("command", c))
+            }
+            Kind::ReadFile
+            | Kind::WriteFile
+            | Kind::PatchFile
+            | Kind::ListDir
+            | Kind::SearchFiles
+            | Kind::CodeIntel => {
+                let path = m.get("path").and_then(Value::as_str).map(str::trim);
+                path.and_then(|p| crate::own_folder::relative(p, &key))
+                    .map(|rel| match rel {
+                        "" if in_root => "@workspace".to_owned(),
+                        "" => ".".to_owned(),
+                        rel if in_root || rel.starts_with('@') => format!("@workspace/{rel}"),
+                        rel => rel.to_owned(),
+                    })
+                    .map(|p| ("path", p))
+            }
+            Kind::Checkpoint | Kind::Process | Kind::WebFetch => None,
+        };
+        if let Some((name, value)) = shorter {
+            m.insert(name.into(), Value::String(value));
+            m.insert(OWN_FOLDER.into(), Value::String(key));
+        }
+    }
+
+    /// A shortened call only runs in the folder it was shortened for: the session may have moved meanwhile.
+    async fn same_folder(&self, session: &str, args: &mut Value) -> Result<(), String> {
+        let Some(key) = args.as_object_mut().and_then(|m| m.remove(OWN_FOLDER)) else {
+            return Ok(());
+        };
+        let now = self
+            .client
+            .route_of(session)
+            .await
+            .map_err(|e| e.to_string())?;
+        if key.as_str() == Some(now.key.as_str()) {
+            return Ok(());
+        }
+        Err(
+            "not run: the session has moved to another workspace. Use paths relative to it."
+                .to_string(),
+        )
+    }
+}
+
 #[async_trait::async_trait]
 impl Tool for ProxyTool {
     fn name(&self) -> &str {
@@ -1086,6 +1161,7 @@ impl Tool for ProxyTool {
 
     fn prepare_args(&self, session: &str, mut args: Value) -> Value {
         self.upstream_aliases(&mut args);
+        self.own_folder(session, &mut args);
         // The network policy is the server's, never the model's: whatever `net` the model wrote
         // is replaced (open: removed, which is what the daemon then reads as "no request"). The
         // session's own policy (its profile's, which may be looser than the tool's) replaces the
@@ -1353,6 +1429,7 @@ impl Tool for ProxyTool {
     async fn call(&self, ctx: ToolCtx, args: Value) -> Result<ToolOutput, String> {
         validate(self.kind, &args)?;
         let mut args = args;
+        self.same_folder(&ctx.session_id, &mut args).await?;
         self.site_arg(&mut args, true)?;
         if let Some(why) = self.refused_target(&args) {
             return Err(why);
