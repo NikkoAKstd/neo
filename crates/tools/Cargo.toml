@@ -20,7 +20,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 ignore = "0.4"
 lopdf = { version = "0.48", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate"] }
-quick-xml = "0.42"
+quick-xml = "0.43"
 tree-sitter = "0.27"
 tree-sitter-c = "0.24"
 tree-sitter-c-sharp = "0.25"
