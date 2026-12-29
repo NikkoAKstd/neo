@@ -49,7 +49,7 @@ Status: `ok`, `error`, or `cancelled` (stopped, neither a success nor a failure;
 
 A span holds names, counts, durations and outcomes. **Never a message, an argument, a result, an error text or a secret**; there is no option to add them. Tool and model names are recorded as they are.
 
-- The traces stay in your database. They leave the machine only if you set [`telemetry.otlp_endpoint`](config.md), and then go to that collector only.
+- The traces stay in your database. They leave the machine only if you set [`telemetry.otlp_endpoint`](config/operations.md#telemetry--traces-and-opentelemetry-export), and then go to that collector only.
 - They are deleted with their conversation, and after `telemetry.retention_days` (7 by default).
 - `telemetry.traces: false` stops the local record; `telemetry.sample_percent: 0` stops tracing.
 - On a shared server, a person reads the traces of their own conversations, like the conversations themselves.

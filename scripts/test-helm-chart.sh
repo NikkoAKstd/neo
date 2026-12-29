@@ -30,6 +30,72 @@ render "${IN[@]}" --set tools.enabled=true --set tools.resources.limits.memory=4
 check "outils : la mémoire du conteneur se règle" grep -q 'memory: 4Gi' "$T/tools.yaml"
 render "${IN[@]}" --set tools.enabled=true --set tools.resources=null >"$T/tools.yaml"
 check "outils : jamais sans limite de mémoire" grep -q 'memory: 1Gi' "$T/tools.yaml"
+render "${IN[@]}" --set tools.enabled=true --set tools.workspace.size=20Gi --set storage.className=rapide >"$T/work.yaml"
+check "espace de travail : sur son volume, à la taille demandée" grep -q 'storage: 20Gi' "$T/work.yaml"
+check "espace de travail : monté" grep -q 'claimName: neo-tools-work' "$T/work.yaml"
+check "espace de travail : la classe des données par défaut" test "$(grep -c 'storageClassName: "rapide"' "$T/work.yaml")" = 2
+check "espace de travail : les deux volumes survivent à helm uninstall" test "$(grep -c 'helm.sh/resource-policy: keep' "$T/work.yaml")" = 2
+check "espace de travail : le quota des outils de fichiers suit" grep -q '"21474836480"' "$T/work.yaml"
+check "espace de travail : l'agent sait qu'il reste" grep -q 'NEO_WORKSPACE_KEPT' "$T/work.yaml"
+render "${IN[@]}" --set tools.enabled=true --set tools.workspace.persistent=false --set tools.workspace.size=3Gi >"$T/work.yaml"
+check "espace de travail temporaire : sa taille se règle" grep -q 'emptyDir: { sizeLimit: 3Gi }' "$T/work.yaml"
+check "espace de travail temporaire : ni volume ni promesse" not grep -qE 'neo-tools-work|NEO_WORKSPACE_KEPT' "$T/work.yaml"
+render "${IN[@]}" --set tools.enabled=true --set tools.workspace.existingClaim=mes-projets >"$T/work.yaml"
+check "espace de travail : un volume existant est monté" grep -q 'claimName: mes-projets' "$T/work.yaml"
+check "espace de travail : rien n'est créé à côté d'un volume existant" not grep -q 'neo-tools-work' "$T/work.yaml"
+check "espace de travail : taille illisible, refus" not render "${IN[@]}" --set tools.enabled=true --set tools.workspace.size=10GB
+render "${IN[@]}" --set tools.enabled=true --set postgresHa.enabled=true >"$T/work.yaml"
+check "HA : pas de volume partagé supposé pour l'espace de travail" not grep -q 'neo-tools-work' "$T/work.yaml"
+render "${IN[@]}" --set tools.enabled=true --set postgresHa.enabled=true --set tools.workspace.className=nfs >"$T/work.yaml"
+check "HA : espace de travail partagé quand sa classe est donnée" test "$(grep -c 'ReadWriteMany' "$T/work.yaml")" = 2
+# Les outils hors du pod du serveur (tools.mode).
+kinds() { grep -c "^kind: $1\$" "$2"; }
+server_pod() { awk '/^# Source: neo.templates.deployment.yaml/{p=1;next} /^# Source/{p=0} p' "$1"; } # le déploiement du serveur seul
+MODE=("${IN[@]}" --set tools.enabled=true)
+render "${MODE[@]}" --set tools.mode=separate >"$T/mode.yaml"
+server_pod "$T/mode.yaml" >"$T/server.yaml"
+check "separate : le pod du serveur n'a plus de droit particulier" not grep -qE 'SYS_ADMIN|neo-agents|neo-tools-work' "$T/server.yaml"
+check "separate : la liaison ouvre la socket habituelle" grep -q '/run/neo/tools.sock=neo-tools:7443' "$T/server.yaml"
+check "separate : un pod d'outils, un seul démon" test "$(kinds Deployment "$T/mode.yaml")" = 2
+check "separate : la sonde des outils peut voir la socket" grep -q 'supplementalGroups: \[10001\]' "$T/mode.yaml"
+check "separate : seul le serveur atteint les outils" grep -q 'policyTypes: \[Ingress, Egress\]' "$T/mode.yaml"
+check "separate : aucun droit sur le cluster" not grep -qE '^kind: (Role|ServiceAccount|ValidatingAdmissionPolicy)$' "$T/mode.yaml"
+key() { awk -v s="$1" -v k="$2" '/^kind: /{n=""} $1=="name:"&&n==""{n=$2} n==s&&$1==k":"{print $2; exit}' "$T/mode.yaml"; }
+if command -v openssl >/dev/null; then
+    for s in tools server; do for f in tls.crt ca.crt; do key "neo-link-$s" "$f" | base64 -d >"$T/$s-$f"; done; done
+    check "liaison : chaque bout est prouvé à l'autre" bash -c "openssl verify -CAfile '$T/server-ca.crt' '$T/tools-tls.crt' && openssl verify -CAfile '$T/tools-ca.crt' '$T/server-tls.crt'"
+    check "liaison : la clé d'un pod d'outils n'ouvre pas un autre pod d'outils" not openssl verify -CAfile "$T/tools-ca.crt" "$T/tools-tls.crt"
+fi
+render "${MODE[@]}" --set tools.mode=separate --set tools.link.toolsSecret=a --set tools.link.serverSecret=b >"$T/mode.yaml"
+check "liaison : vos Secrets, aucun n'est créé" bash -c "grep -q 'secretName: a' '$T/mode.yaml' && grep -q 'secretName: b' '$T/mode.yaml' && ! grep -q 'neo-link-' '$T/mode.yaml'"
+check "liaison : un seul des deux Secrets, refus" not render "${MODE[@]}" --set tools.mode=separate --set tools.link.toolsSecret=a
+render "${MODE[@]}" --set tools.mode=separate --set tools.network.mode=allowlist --set 'tools.network.allow={api.example.com:443}' >"$T/mode.yaml"
+check "separate : les hôtes autorisés restent joignables" grep -q 'policyTypes: \[Ingress\]' "$T/mode.yaml"
+render "${MODE[@]}" --set tools.mode=separate --set postgresHa.enabled=true >"$T/mode.yaml"
+check "separate et HA : l'espace de travail est gardé, sans volume partagé" bash -c "grep -q 'claimName: neo-tools-work' '$T/mode.yaml' && [ \$(grep -c 'accessModes: .ReadWriteMany' '$T/mode.yaml') = 1 ]"
+render "${MODE[@]}" --set tools.mode=profiles --set 'tools.profiles={dev,legal-fr}' >"$T/mode.yaml"
+check "profiles : un pod et un volume par profil" bash -c "[ \$(grep -c 'claimName: neo-tools-work' '$T/mode.yaml') = 3 ] && grep -q 'claimName: neo-tools-work-legal-fr' '$T/mode.yaml' && [ \$(grep -c 'resource-policy: keep' '$T/mode.yaml') = 4 ]"
+check "profiles : le serveur sait où les trouver" bash -c "grep -q 'profile-dev.sock=neo-tools-dev:7443' '$T/mode.yaml' && grep -q 'NEO_TOOLS_PROFILE_SOCKET' '$T/mode.yaml'"
+check "profiles : nom impossible, refus" not render "${MODE[@]}" --set tools.mode=profiles --set 'tools.profiles={Dev_1}'
+check "profiles : default a déjà le sien, refus" not render "${MODE[@]}" --set tools.mode=profiles --set 'tools.profiles={default}'
+check "profiles : liste vide, refus" not render "${MODE[@]}" --set tools.mode=profiles
+check "mode inconnu : refus" not render "${MODE[@]}" --set tools.mode=pods
+check "des profils sans leur mode : refus" not render "${MODE[@]}" --set 'tools.profiles={dev}'
+render "${MODE[@]}" --set tools.mode=agents --set 'tools.profiles={dev}' --set tools.agents.max=5 --set tools.agents.resources.limits.memory=3Gi >"$T/mode.yaml"
+server_pod "$T/mode.yaml" >"$T/server.yaml"
+check "agents : un modèle de pod par profil" bash -c "grep -qE '^  default.json: ' '$T/mode.yaml' && grep -qE '^  dev.json: ' '$T/mode.yaml'"
+check "agents : la mémoire des sous-agents se règle" grep -q '3Gi' "$T/mode.yaml"
+check "agents : sur le nœud de leur volume" grep -q 'podAffinity' "$T/mode.yaml"
+check "agents : le compte est écrit, et celui d'avant revient quand on quitte ce mode" bash -c "grep -q 'serviceAccountName: neo-agents' '$T/server.yaml' && grep -q 'serviceAccountName: default' '$T/ts.yaml'"
+check "agents : le nombre de pods est borné" grep -q '"5"' "$T/server.yaml"
+check "agents : le jeton n'est monté que dans un conteneur" test "$(grep -c 'agents-account, mountPath' "$T/server.yaml")" = 1
+check "agents : le cluster refuse tout autre pod" test "$(kinds ValidatingAdmissionPolicy "$T/mode.yaml")" = 1
+render "${MODE[@]}" --set tools.mode=agents --set tools.workspace.accessMode=ReadWriteMany --set tools.agents.admissionPolicy=false >"$T/mode.yaml"
+check "agents : volume partagé, ils vont sur d'autres nœuds" not grep -q 'podAffinity' "$T/mode.yaml"
+check "agents : sans la politique si on la refuse" not grep -q 'ValidatingAdmissionPolicy' "$T/mode.yaml"
+check "agents : sans volume qui reste, refus" not render "${MODE[@]}" --set tools.mode=agents --set tools.workspace.persistent=false
+render "${IN[@]}" >"$T/work.yaml"
+check "sans outils, pas de volume de travail" not grep -q 'neo-tools-work' "$T/work.yaml"
 render "${IN[@]}" --set postgresHa.enabled=true >"$T/ha.yaml"
 check "HA : la mise à jour n'attend pas un second pod prêt" grep -q 'maxUnavailable: 1' "$T/ha.yaml"
 check "HA : rien n'empêche de vider le nœud du pod actif" not grep -q 'kind: PodDisruptionBudget' "$T/ha.yaml"

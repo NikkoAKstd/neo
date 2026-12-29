@@ -1,13 +1,13 @@
 # Benchmarks — `neo eval` in format 2
 
-A [plain eval file](cli.md#test-cases--neo-eval) checks a prompt or a skill on your own setup. A **benchmark** (`format: 2`) is made to be run again and compared: it has a name and a version, its tasks start from fixtures, each run has a data folder of its own, and what counts is checked by rules, not by a model's opinion.
+A [plain eval file](cli/eval.md#test-cases--neo-eval) checks a prompt or a skill on your own setup. A **benchmark** (`format: 2`) is made to be run again and compared: it has a name and a version, its tasks start from fixtures, each run has a data folder of its own, and what counts is checked by rules, not by a model's opinion.
 
 ```bash
 neo eval benchmark.yaml -m fast,deep --allow-commands --repeat 3 --out results/
 neo eval benchmark.yaml -m fast --allow-commands --against results/results.json
 ```
 
-![CLI: a benchmark on three configurations](assets/screenshots/cli/eval-benchmark.png)
+![CLI: a benchmark on three configurations](assets/screenshots/cli/eval-benchmark-en.png)
 
 A ready-made one, with its fixtures: [`examples/benchmark/`](https://github.com/NikkoAKstd/neo/tree/main/docs/examples/benchmark).
 
@@ -76,11 +76,15 @@ A case that is not `external` sees nothing of yours:
 - a configuration rebuilt from your providers, models, routing, delegation and compression settings only: no connector, messaging, hook, telemetry export or web search;
 - the keys of the model providers are lent in memory, not copied to disk;
 - file tools stay in the folder of the run; a write is approved and counted;
-- **commands are off.** `--allow-commands` turns on `shell_exec` and the `commands` validators. They run on this machine, **confined** (Linux): no network, not even a server of your machine; they read the system and the toolchains of your `PATH`, write only in the folders of the run (working folder, empty home, its own `TMPDIR`), and cannot read your files, neo's data or the memory of other processes. Where that cannot be done (macOS, a kernel without Landlock or without user namespaces), the benchmark is refused rather than run unconfined. **Ubuntu 23.10 and later restrict user namespaces by default**, so it is refused there until an administrator allows them (`sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`, for the whole machine). `--no-sandbox` runs the commands **as you**, with your files and your network: read a benchmark before doing that.
+- **commands are off.** `--allow-commands` turns on `shell_exec` and the `commands` validators. They run on this machine, **confined** (Linux): no network, not even a server of your machine; they read the system and the toolchains of your `PATH`, write only in the folders of the run (working folder, empty home, its own `TMPDIR`), and cannot read your files, neo's data or the memory of other processes.
+
+  Where that cannot be done (macOS, a kernel without Landlock or without user namespaces), the benchmark is refused rather than run unconfined. **Ubuntu 23.10 and later restrict user namespaces by default**, so it is refused there until an administrator allows them (`sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`, for the whole machine).
+
+  `--no-sandbox` runs the commands **as you**, with your files and your network: read a benchmark before doing that.
 
   What confinement does not stop: connecting to a Unix socket by its path (a container engine's, for instance, if your account may use it), using processor, memory and disk, and reading what lies under `/etc`, `/opt` and the toolchain folders. For a benchmark you do not trust at all, use a virtual machine. A case that downloads dependencies needs `--no-sandbox`, or dependencies vendored in its files.
 
-Sign-ins that are not keys (a provider you connected with OAuth) and models served by an [external harness](config.md#external-harnesses) are not available in an isolated run.
+Sign-ins that are not keys (a provider you connected with OAuth) and models served by an [external harness](config/providers.md#external-harnesses) are not available in an isolated run.
 
 `external: true` marks a case that needs your real setup: your accounts, connectors or data. It is skipped unless `--allow-external` is given, then runs on your setup, where approvals are refused unless `--yolo`. What it does is real: its session is deleted afterwards, its side effects are not undone. It takes no fixtures, files or commands. To benchmark external tasks safely, point `NEO_HOME` at an install made for it.
 

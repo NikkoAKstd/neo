@@ -77,7 +77,9 @@ neo update --tag v1.14.0-rc.1
 
 La version stable suivante est ensuite proposée comme d'habitude.
 
-Le numéro est écrit dans un commit que seul le tag porte : sur les branches, `Cargo.toml` en garde un plus ancien. Ce commit y met aussi `release = true`, et les programmes n'affichent le numéro tel quel que dans ce cas. Compilés depuis une branche, ils affichent `1.18.0-dev+4c56139` : la dernière version stable que contient le code, puis le commit (`scripts/build-version.sh`). `neo update` ne leur propose alors qu'une version stable plus récente. Sans git ni tags, par exemple depuis une archive des sources, il ne reste que le numéro de `Cargo.toml` : `1.13.0-dev`. `NEO_BUILD_VERSION` en impose un autre.
+Le numéro est écrit dans un commit que seul le tag porte : sur les branches, `Cargo.toml` en garde un plus ancien. Ce commit y met aussi `release = true`, et les programmes n'affichent le numéro tel quel que dans ce cas.
+
+Compilés depuis une branche, ils affichent `1.18.0-dev+4c56139` : la dernière version stable que contient le code, puis le commit (`scripts/build-version.sh`). `neo update` ne leur propose alors qu'une version stable plus récente. Sans git ni tags, par exemple depuis une archive des sources, il ne reste que le numéro de `Cargo.toml` : `1.13.0-dev`. `NEO_BUILD_VERSION` en impose un autre.
 
 ## Publier une version stable
 
@@ -92,7 +94,19 @@ Rien n'est publié avant que la CI du même commit soit verte (`scripts/release-
 
 C'est aussi le moment de rafraîchir ce que Neo sait des modèles, avec `scripts/model-table/gen_efforts.py` (niveaux d’effort), `gen_vision.py` (modèles sans vision) et `gen_prices.py` (prix) : le serveur ne va jamais les chercher lui-même.
 
-L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikkoakstd`), pour les versions stables seulement. Aucun jeton n'est enregistré : le Marketplace fait confiance à ce dépôt et au fichier `release.yml` (« Trusted Publishing »), donc renommer ce fichier arrête la publication. En cas d'échec, relancez le job `marketplace` seul. L'extension s'y appelle « Neo Agent » : le Marketplace refuse un nom affiché déjà utilisé, et « Neo » l'est. Open VSX n'est pas utilisé pour le moment : son étape est sautée tant que le secret `OVSX_PAT` n'existe pas. Les versions stables écrivent aussi la formule Homebrew (`scripts/homebrew-formula.sh`) dans `<propriétaire>/homebrew-tap` quand le secret `HOMEBREW_TAP_TOKEN` existe. Avec une installation Homebrew, `neo update` et l'interface web renvoient à `brew upgrade neo`. Les versions stables publient aussi le kit Docker Sandboxes sur `ghcr.io/<propriétaire>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, fait des deux archives Linux), à rendre public une fois lui aussi. Les versions stables poussent aussi le chart Helm sur `oci://ghcr.io/<propriétaire>/charts/neo` (un second paquet à rendre public une fois). Elle appelle aussi `docker.yml`, qui pousse l'image Docker sur `ghcr.io/<propriétaire>/neo` pour amd64 et arm64 ; `latest` ne suit que les versions stables. Le propriétaire doit rendre le paquet public une fois, dans ses réglages GitHub. `docker.yml` se lance toujours à la main.
+L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikkoakstd`), pour les versions stables seulement. Aucun jeton n'est enregistré : le Marketplace fait confiance à ce dépôt et au fichier `release.yml` (« Trusted Publishing »), donc renommer ce fichier arrête la publication.
+
+En cas d'échec, relancez le job `marketplace` seul. L'extension s'y appelle « Neo Agent » : le Marketplace refuse un nom affiché déjà utilisé, et « Neo » l'est.
+
+Open VSX n'est pas utilisé pour le moment : son étape est sautée tant que le secret `OVSX_PAT` n'existe pas.
+
+Les versions stables publient aussi :
+
+- la **formule Homebrew** (`scripts/homebrew-formula.sh`) dans `<propriétaire>/homebrew-tap`, quand le secret `HOMEBREW_TAP_TOKEN` existe. Avec une installation Homebrew, `neo update` et l'interface web renvoient à `brew upgrade neo`.
+- le **kit Docker Sandboxes** sur `ghcr.io/<propriétaire>/neo-sandbox` (`scripts/docker-sandbox-publish.sh`, fait des deux archives Linux), à rendre public une fois lui aussi.
+- le **chart Helm** sur `oci://ghcr.io/<propriétaire>/charts/neo` (un second paquet à rendre public une fois).
+
+Le workflow appelle aussi `docker.yml`, qui pousse l'image Docker sur `ghcr.io/<propriétaire>/neo` pour amd64 et arm64 ; `latest` ne suit que les versions stables. Le propriétaire doit rendre le paquet public une fois, dans ses réglages GitHub. `docker.yml` se lance toujours à la main.
 
 ### Un correctif urgent
 

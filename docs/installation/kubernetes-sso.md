@@ -12,7 +12,7 @@ An HTTPS `Ingress` leads to `oauth2-proxy`, a program that handles sign-in and r
 - The right to register an application with your identity provider.
 - An API key for the model.
 
-This deployment installs the server **alone**: conversations, memory, Kanban, rooms, scheduled tasks, remote MCP servers, web interface. The agent's tools (files, commands, code) are added [as an option](kubernetes-options.md#enabling-the-tools), because they need elevated rights on the cluster.
+This deployment installs the server **alone**: conversations, memory, Kanban, rooms, scheduled tasks, remote MCP servers, web interface. The agent's tools (files, commands, code) are added [as an option](kubernetes-tools.md), because they need elevated rights on the cluster.
 
 ## Installing
 
@@ -147,7 +147,7 @@ Each person then runs, on their own machine:
 neo --server https://<host>
 ```
 
-Their browser opens on the company's sign-in page, then tells them to go back to the terminal. The following commands ask for nothing for 12 hours. Details: [remote server](../cli.md#remote-server--neo---server).
+Their browser opens on the company's sign-in page, then tells them to go back to the terminal. The following commands ask for nothing for 12 hours. Details: [remote server](../cli/remote.md).
 
 **What this changes**: on these five routes, neo no longer sees the SSO cookie but a token it issued itself after a successful sign-in. A person removed from the directory therefore keeps access until their token ends, 12 hours at most; it cannot be extended without going through the SSO again. To cut access right away: [SCIM provisioning](../enterprise.md), or disable the person in neo.
 

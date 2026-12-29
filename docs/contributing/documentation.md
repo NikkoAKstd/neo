@@ -20,7 +20,9 @@ docs/
 ├── README.md               index: where to go depending on the need
 ├── installation/           one page per installation mode
 ├── administration/         configuring and checking a Linux server
-├── web.md  cli.md  config.md  …   one page per subject
+├── web.md  cli.md  config.md      entry pages: what is where
+├── web/  cli/  config/     one page per screen, use or group of settings
+├── oracle.md  documents.md  …     one page per subject
 ├── contributing/           architecture, checks, documentation
 ├── examples/               files to copy
 ├── assets/  brand/         images, generated screenshots, logo
@@ -42,6 +44,17 @@ The [site](../../site/README.md) is built from these same files: there is nothin
 4. **Say what is missing.** If a mode does not offer a step, or if something has not been tried, write it.
 5. **Short sentences.** A technical term is explained the first time it appears. A procedure is a numbered list.
 6. **No personal data or secret.** `alice@example.com`, `you@example.com`, made-up keys.
+
+### The size of a page
+
+A page answers one question and is read in a few minutes: around 1,500 words at most. Beyond that, it becomes an entry page and a folder of the same name, as `config.md` and `config/`.
+
+- A paragraph holds one idea. Past about 80 words, split it or make it a list.
+- A table cell holds one sentence. The rest goes under the table.
+- What only a developer or an administrator needs (routes, protocols, storage) goes in a `<details>` block, at the end of its section.
+- When a section moves, its old anchor stays in the entry page (`<a id="…"></a>`), so that links already published still lead somewhere.
+
+A new page is added to the [site's menu](../../site/README.md), `site/.vitepress/nav.mjs`: the build stops if one is missing.
 
 ### An installation page
 

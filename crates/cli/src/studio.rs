@@ -1,5 +1,5 @@
 //! `neo studio status` et `neo studio install drawio|mermaid|excalidraw|ffmpeg` : les éditeurs du Studio (voir
-//! `docs/web.md`). Tout le travail est dans `neo_server::studio` ;
+//! `docs/web/studio.md`). Tout le travail est dans `neo_server::studio` ;
 //! ici : arguments et sorties. L'installation télécharge la release officielle de jgraph (ou prend un
 //! `draw.war` local, ou un dossier d'archives npm, avec `--from`) et vérifie son empreinte SHA-256 avant de l'extraire.
 

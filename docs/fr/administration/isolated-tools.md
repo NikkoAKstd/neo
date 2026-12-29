@@ -15,7 +15,7 @@ L'[installateur](../installation/vps-linux.md) met tout cela en place. Cette pag
 | `web_fetch` | lit une page publique | non |
 | `web_search` | cherche sur le web | non |
 
-Une *carte d'approbation* est la demande d'accord affichée avant l'action. Les règles se changent dans [`config.md`](../config.md#tools--outils-isolés).
+Une *carte d'approbation* est la demande d'accord affichée avant l'action. Les règles se changent dans [`config.md`](../config/tools.md#tools--outils-isolés).
 
 **Espace de travail** : un dossier par profil, partagé par toutes ses conversations. Supprimer une conversation ne supprime aucun fichier. Supprimer un profil supprime son dossier ; si cela échoue, le journal le dit (`tool workspace of deleted profile … not removed`).
 
@@ -65,7 +65,7 @@ tools:
 
 Une commande n'a jamais plus de mémoire que le démon : relever `memory_mb` seul ne change rien sur un VPS dont le service a toujours 400 Mio. Ces limites valent pour `shell_exec`, `execute_code`, `cli_run` et les processus d'arrière-plan. L'agent ne peut pas les changer.
 
-Regardez aussi le disque : le `node_modules` d'un projet pèse souvent plusieurs centaines de Mio ([le disque des outils](#2-le-disque-des-outils)). Une commande s'arrête après `tools.shell.timeout_s` (300 s au plus) : une longue installation passe mieux en [processus d'arrière-plan](../config.md#tools--outils-isolés).
+Regardez aussi le disque : le `node_modules` d'un projet pèse souvent plusieurs centaines de Mio ([le disque des outils](#2-le-disque-des-outils)). Une commande s'arrête après `tools.shell.timeout_s` (300 s au plus) : une longue installation passe mieux en [processus d'arrière-plan](../config/tools.md#tools--outils-isolés).
 
 ## 2. Le disque des outils
 

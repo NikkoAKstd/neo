@@ -1,6 +1,6 @@
 //! Studio : les éditeurs embarqués dans la WebUI (installer et servir draw.io).
 //!
-//! Voir `docs/web.md`. Rien de draw.io n'est dans le dépôt : à la
+//! Voir `docs/web/studio.md`. Rien de draw.io n'est dans le dépôt : à la
 //! demande d'un administrateur (`neo studio install drawio`, ou le bouton des réglages « Système »), le
 //! serveur télécharge la **release officielle de jgraph** (`draw.war`, une archive zip), en vérifie l'empreinte
 //! **SHA-256 épinglée** avant tout dépaquetage, l'extrait (chemins jugés, tailles bornées, ni lien ni fichier

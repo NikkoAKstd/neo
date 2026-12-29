@@ -7,18 +7,20 @@ import path from "node:path";
 import { git, serveRepos } from "./git-http.mjs";
 
 export const TOKEN = "ghp_demo";
-const REPOS = [
+const FRENCH_REPOS = [
   { full_name: "atelier/boutique", private: true, description: "La boutique en ligne : catalogue, panier, paiement", branches: ["main", "correction-panier", "refonte-paiement"] },
   { full_name: "atelier/api-commandes", private: true, description: "L'API des commandes et des stocks", branches: ["main", "v2"] },
   { full_name: "atelier/site-vitrine", private: false, description: "Le site public", branches: ["main"] },
 ];
-/** Démarre le faux GitHub ; ses dépôts vivent dans `dir`. */
-export async function startMockGithub(dir) {
-  const backend = await serveRepos(dir, REPOS.map((r) => ({ path: r.full_name, branches: r.branches })));
+/** Démarre le faux GitHub ; ses dépôts vivent dans `dir`, `to` traduit ce qu'il montre. */
+export async function startMockGithub(dir, to = (x) => x) {
+  const REPOS = to(FRENCH_REPOS);
+  const SHOP = to("atelier/boutique");
+  const backend = await serveRepos(dir, REPOS.map((r) => ({ path: r.full_name, branches: r.branches })), to);
   const pulls = [];
 
   // La PR 42 (« api-commandes ») : un test échoue sur son premier commit ; les suivants sont encore en cours.
-  const bare = path.join(dir, "atelier/api-commandes.git");
+  const bare = path.join(dir, to("atelier/api-commandes.git"));
   let first = null;
   function discussion(what, json) {
     const p = pulls.find((x) => x.number === 42);
@@ -43,7 +45,7 @@ export async function startMockGithub(dir) {
     { number: 31, title: "Le total du panier oublie les frais de port", body: "Avec deux articles, le total affiché n'inclut pas la livraison.", state: "open", updated_at: "2026-01-03T00:00:00Z", author_association: "MEMBER", user: user("sacha-dev"), labels: [{ name: "neo" }], by: "camille-dev" },
   ];
   function issues(repo, what, json) {
-    if (repo !== "atelier/boutique") return false;
+    if (repo !== SHOP) return false;
     if (what === "issues") return json(ISSUES), true;
     const who = /^collaborators\/([^/]+)\/permission$/.exec(what)?.[1];
     if (who) return json({ permission: decodeURIComponent(who) === "camille-dev" ? "admin" : "read" }), true;
@@ -63,9 +65,9 @@ export async function startMockGithub(dir) {
   }
 
   // La PR 15 (« boutique »), écrite par une collègue : Neo la relit.
-  const boutique = path.join(dir, "atelier/boutique.git");
-  const theirs = path.join(dir, "travail/atelier/boutique");
-  await writeFile(path.join(theirs, "src/panier.js"), "export function total(lignes, remise) {\n  const somme = lignes.reduce((s, l) => s + l.prix * l.quantite, 0);\n  return somme - (somme * remise) / 100;\n}\n");
+  const boutique = path.join(dir, `${SHOP}.git`);
+  const theirs = path.join(dir, "travail", SHOP);
+  await writeFile(path.join(theirs, to("src/panier.js")), to("export function total(lignes, remise) {\n  const somme = lignes.reduce((s, l) => s + l.prix * l.quantite, 0);\n  return somme - (somme * remise) / 100;\n}\n"));
   git(theirs, "commit", "-q", "-am", "Applique le code promo au total");
   const asked = git(theirs, "rev-parse", "HEAD").trim();
   git(theirs, "push", "-q", boutique, "HEAD:refs/pull/15/head");
@@ -84,7 +86,7 @@ export async function startMockGithub(dir) {
     req.on("end", () => {
       const url = new URL(req.url, "http://localhost");
       const body = Buffer.concat(parts);
-      const json = (o, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(o));
+      const json = (o, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(to(o)));
       const auth = req.headers.authorization ?? "";
       const ok = auth === `Bearer ${TOKEN}` || Buffer.from(auth.replace(/^Basic /i, ""), "base64").toString().endsWith(`:${TOKEN}`);
       if (!ok) return res.writeHead(401, { "www-authenticate": 'Basic realm="GitHub"' }).end();
@@ -109,8 +111,8 @@ export async function startMockGithub(dir) {
         pulls.push({ repo: repo.full_name, ...p });
         return json(p, 201);
       }
-      if (m[2] === "pulls" && !url.searchParams.has("head")) return json(repo.full_name === "atelier/boutique" ? [PR15] : []);
-      if (repo.full_name === "atelier/boutique" && review(m[2], json)) return undefined;
+      if (m[2] === "pulls" && !url.searchParams.has("head")) return json(repo.full_name === SHOP ? [PR15] : []);
+      if (repo.full_name === SHOP && review(m[2], json)) return undefined;
       if (m[2] === "pulls") return json(pulls.filter((p) => p.repo === repo.full_name && url.searchParams.get("head")?.endsWith(`:${p.head}`)));
       if (issues(repo.full_name, m[2], json)) return undefined;
       return discussion(m[2], json);

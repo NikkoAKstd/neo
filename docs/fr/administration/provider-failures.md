@@ -1,6 +1,6 @@
 # Quand un fournisseur échoue
 
-Un fournisseur qui limite, cale ou casse ne doit ni vous coûter le tour, ni être payé deux fois pour rien. Cette page dit ce que neo fait de chaque échec, dans quel ordre, et où le voir. Réglages : [`fallback`](../config.md#fallback--modèles-de-secours-et-limites-de-débit), [`providers`](../config.md#providers--providers-de-modèles).
+Un fournisseur qui limite, cale ou casse ne doit ni vous coûter le tour, ni être payé deux fois pour rien. Cette page dit ce que neo fait de chaque échec, dans quel ordre, et où le voir. Réglages : [`fallback`](../config/providers.md#fallback--modèles-de-secours-et-limites-de-débit), [`providers`](../config/providers.md#providers--providers-de-modèles).
 
 ## Chaque échec
 

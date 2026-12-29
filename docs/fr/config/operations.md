@@ -1,0 +1,101 @@
+# Exploiter le serveur
+
+Mode de déploiement, base de données, sauvegardes, mises à jour et traces : les sections de `config.yaml` pour la personne qui exploite le serveur. [Toutes les sections](../config.md).
+
+## `deployment`, `database`, `audit`, `metrics`, `db_backup`, `retention`, `enterprise` — Modes de déploiement
+
+`deployment.mode` vaut `personal` (défaut) ou `enterprise` (alias `corp`). Le mode ne change que des valeurs par défaut et
+rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le cloisonnement des sessions et le RGPD sont dans
+[enterprise.md](../enterprise.md). Toutes ces sections sont au **plancher de config**.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `deployment.mode` | `personal` \| `enterprise` | `personal` | Mode de déploiement |
+| `database.url_env` | `String?` | `null` | Nom de la variable (`.env`) qui tient l'URL `postgres://…` : la base passe sur PostgreSQL, en haute disponibilité ([high-availability.md](../high-availability.md)) ; `null` : SQLite |
+| `metrics.enabled` | `bool?` | `null` | `GET /metrics` (Prometheus) ; `null` : actif en `enterprise` seulement |
+| `metrics.token_env` | `String?` | `null` | Nom de la variable (`.env`) d'un jeton `Authorization: Bearer` pour le scraper |
+| `audit.enabled` | `bool` | `true` | Journal d'audit chaîné ; `false` n'a d'effet qu'en `personal` |
+| `audit.retention_days` | `u32` | `365` | 0 : pour toujours ; en `enterprise`, 0 ou ≥ 30 (max 36500) |
+| `audit.file` | `Path?` | `null` | Copie JSON Lines (chemin absolu), pour un SIEM |
+| `db_backup.enabled` | `bool` | `false` | Copie cohérente de la base SQLite toutes les `interval_h` heures (sans effet sous PostgreSQL : `pg_dump`) |
+| `db_backup.interval_h` | `u32` | `24` | 1..=720 |
+| `db_backup.keep` | `u32` | `7` | Copies gardées (1..=365) |
+| `db_backup.dir` | `Path?` | `null` | Chemin absolu ; défaut `<données>/backups/db` |
+| `retention.sessions_days` | `u32` | `0` | Supprime les conversations inactives depuis N jours (0 : jamais ; sinon 7..=36500) ; jamais les épinglées |
+| `enterprise.groups_header` | `String?` | `null` | En-tête des groupes posé par le proxy SSO (`x-forwarded-groups`) |
+| `enterprise.group_roles` | `{admins, operators, readers}` | `[]` | Groupes de l'IdP par rôle ; le plus strict gagne |
+| `enterprise.admins` | `[String]` | `[]` | Logins administrateurs (`*@domaine` accepté) |
+| `enterprise.default_role` | `String` | `operator` | Rôle d'un login sans groupe reconnu |
+| `enterprise.session_isolation` | `bool` | `true` | Chaque login ne voit que ses sessions (administrateurs : toutes) |
+| `enterprise.rate_limit_per_min` | `u32` | `0` | Requêtes par minute et par login (0 : sans limite) |
+| `enterprise.user_daily_tokens` | `u64` | `0` | Jetons par jour UTC et par login (0 : sans limite) |
+| `enterprise.user_daily_usd` | `f64` | `0` | Dollars par jour UTC et par login (0 : sans limite) |
+| `enterprise.user_limits` | `Map` | `{}` | Plafonds propres à un login : `{"chef@example.com": {daily_usd: 50}}` |
+| `enterprise.scim.enabled` | `bool` | `false` | Provisionnement SCIM 2.0 sur `/scim/v2` ([enterprise.md](../enterprise.md)) |
+| `enterprise.scim.token_env` | `String?` | `null` | Nom de la variable (`.env`) du jeton Bearer de l'IdP (≥ 16 caractères) |
+| `enterprise.scim.require_provisioned` | `bool` | `false` | Seuls les logins provisionnés et actifs entrent (`enterprise.admins` toujours) |
+
+## `backup` — Sauvegarde vers un dépôt Git privé
+
+Une copie de **la configuration, des profils et des skills** dans un dépôt Git privé (GitHub, GitLab, Gitea…), à la demande
+(Réglages › Système › Sauvegarde) ou toutes les `interval_h` heures. Ni `.env`, ni le coffre, ni les jetons MCP, ni la base de
+conversations (pour celle-ci : `neo backup`).
+
+Un fichier dont le texte ressemble à un secret (clé d'API, jeton, clé privée)
+n'est **pas** envoyé : son chemin est signalé, jamais son contenu. Le jeton (`token_env`, nom d'une variable de `.env`, droit
+d'écriture sur le dépôt) passe par un en-tête HTTP de Git, jamais dans l'URL ni dans le dépôt ; aucun `--force`.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Sauvegarde périodique (la manuelle n'exige que `repo`) |
+| `repo` | `String?` | `null` | Dépôt en `https://`, sans identifiants |
+| `branch` | `String` | `main` | Branche |
+| `token_env` | `String?` | `null` | Nom de la variable (`.env`) du jeton d'accès |
+| `interval_h` | `u32` | `24` | Période, en heures (1..=720) |
+
+**Restaurer** remplace `config.yaml`, `profiles/`, `skills/` et `commands/` par le contenu du dépôt (relu et re-scanné ; refusé s'il contient
+quelque chose qui ressemble à un secret). L'ancienne version est gardée dans `<données>/avant-restauration-<date>/` ; un
+redémarrage applique la configuration restaurée. Pour migrer vers un nouveau serveur : installer Neo, déclarer le même `backup`
+(avec le jeton), puis « Restaurer ». La section est au **plancher de config** et réservée à l'administrateur.
+
+## `update` — Mises à jour
+
+Une vérification périodique de la dernière release GitHub : une nouvelle version est notée dans le **journal** (événement
+`update.available`, une fois par version, utilisable par `automations` et `webhooks`).
+
+Avec `auto_install`, la version est installée
+quand le serveur est **inactif** (aucun tour, aucun client connecté depuis `idle_min` minutes) : c'est le script de `neo update`
+(celui embarqué dans ce binaire ; sommes de contrôle de la release vérifiées), suivi d'un redémarrage propre.
+
+Sous Linux, il faut que
+l'utilisateur du service puisse installer (root, ou `sudo` sans mot de passe), ou que le [service de mise à jour](../installation/vps-linux.md#depuis-les-réglages)
+soit activé : le service livré n'a pas ces droits à lui seul.
+
+Là où le serveur ne peut pas installer (ce cas, une image Docker, un sandbox Docker), rien n'est tenté : avec
+`auto_install`, chaque nouvelle version est notée en `update.failed` avec la marche à suivre, et les réglages l'affichent au
+lieu du bouton d'installation. `neo update` refuse aussi dans une image ou un sandbox Docker.
+
+Sans `check`, aucune requête ne sort. Réglages › Système › Mises à jour : vérifier maintenant, installer.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `check` | `bool` | `false` | Interroge `api.github.com` périodiquement |
+| `auto_install` | `bool` | `false` | Installe seul quand le serveur est inactif (exige `check`) |
+| `repo` | `String` | `NikkoAKstd/neo` | `proprietaire/depot` des releases |
+| `check_interval_h` | `u32` | `168` | Heures entre deux vérifications (1..=720) |
+| `idle_min` | `u32` | `10` | Minutes d'inactivité avant l'installation (5..=1440) |
+
+## `telemetry` — Traces et export OpenTelemetry
+
+Chaque tour est tracé : appels modèle, outils, approbations, nouvelles tentatives, sous-agents. Les traces restent dans la base locale ; sans `otlp_endpoint`, rien ne sort. Ce qui est enregistré, comment le lire et les limites : [tracing.md](../tracing.md). Plancher de config : l'agent ne peut pas changer ces réglages.
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `traces` | `bool` | `true` | Garder les traces dans la base locale |
+| `sample_percent` | `u32` | `100` | Part des tours tracés (0..=100) ; `0` coupe le traçage |
+| `retention_days` | `u32` | `7` | Les spans locaux plus anciens sont supprimés (1..=365) |
+| `max_spans_per_trace` | `u32` | `1000` | Spans d'un tour au plus (10..=10000) |
+| `otlp_endpoint` | `String?` | `null` | Base d'un collecteur (`https://collector:4318`), pour exporter les spans ; `http://` seulement vers le loopback |
+| `headers` | `Map` | `{}` | En-têtes envoyés au collecteur (jeton, locataire) ; `${NAME}` est remplacé par un secret |
+| `service_name` | `String` | `neo` | Attribut `service.name` |
+| `timeout_s` | `u32` | `5` | Délai d'un envoi (1..=60) |

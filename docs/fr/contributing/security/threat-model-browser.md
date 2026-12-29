@@ -1,6 +1,6 @@
 # Modèle de menace : le navigateur de l'agent (`browser`)
 
-Réglage et installation : [docs/fr/config.md](../../config.md#webbrowser--un-navigateur-pour-lagent). Code : `crates/tools/src/daemon/browser/` (démon), `crates/server/src/agent_tools/browser.rs` (cartes). Tests, avec un vrai Chromium : `crates/tools/tests/browser.rs`.
+Réglage et installation : [docs/fr/config.md](../../config/web-and-screen.md#webbrowser--un-navigateur-pour-lagent). Code : `crates/tools/src/daemon/browser/` (démon), `crates/server/src/agent_tools/browser.rs` (cartes). Tests, avec un vrai Chromium : `crates/tools/tests/browser.rs`.
 
 Ce qui change avec un navigateur : la page **exécute du code** et choisit ce que le modèle lit, et l'agent **agit** sur des sites. On suppose la page hostile, le modèle trompé par elle, et Chromium faillible.
 

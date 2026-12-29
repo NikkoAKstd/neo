@@ -1,6 +1,6 @@
 # Bancs d'essai — `neo eval` au format 2
 
-Un [fichier d'eval simple](cli.md#cas-de-test--neo-eval) vérifie un prompt ou un skill sur votre propre installation. Un **banc d'essai** (`format: 2`) est fait pour être rejoué et comparé : il a un nom et une version, ses tâches partent de fixtures, chaque essai a son propre dossier de données, et ce qui compte est vérifié par des règles, pas par l'avis d'un modèle.
+Un [fichier d'eval simple](cli/eval.md#cas-de-test--neo-eval) vérifie un prompt ou un skill sur votre propre installation. Un **banc d'essai** (`format: 2`) est fait pour être rejoué et comparé : il a un nom et une version, ses tâches partent de fixtures, chaque essai a son propre dossier de données, et ce qui compte est vérifié par des règles, pas par l'avis d'un modèle.
 
 ```bash
 neo eval banc.yaml -m rapide,approfondi --allow-commands --repeat 3 --out resultats/
@@ -76,11 +76,15 @@ Un cas qui n'est pas `external` ne voit rien de chez vous :
 - une configuration reconstruite à partir de vos seuls fournisseurs, modèles, routage, délégation et compression : aucun connecteur, messagerie, hook, export de télémétrie ni recherche web ;
 - les clés des fournisseurs de modèles sont prêtées en mémoire, sans copie sur le disque ;
 - les outils de fichiers restent dans le dossier de l'essai ; une écriture est approuvée et comptée ;
-- **les commandes sont coupées.** `--allow-commands` active `shell_exec` et les validateurs `commands`. Elles s'exécutent sur cette machine, **isolées** (Linux) : aucun réseau, pas même un serveur de votre machine ; elles lisent le système et les toolchains de votre `PATH`, n'écrivent que dans les dossiers de l'essai (dossier de travail, dossier personnel vide, `TMPDIR` à elles) et ne peuvent lire ni vos fichiers, ni les données de neo, ni la mémoire des autres processus. Là où c'est impossible (macOS, noyau sans Landlock ou sans espaces de noms utilisateur), le banc est refusé plutôt que lancé sans isolation. **Ubuntu 23.10 et suivants brident par défaut les espaces de noms utilisateur** : le banc y est donc refusé tant qu'un administrateur ne les autorise pas (`sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`, pour toute la machine). `--no-sandbox` exécute les commandes **sous votre compte**, avec vos fichiers et votre réseau : lisez un banc avant de le faire.
+- **les commandes sont coupées.** `--allow-commands` active `shell_exec` et les validateurs `commands`. Elles s'exécutent sur cette machine, **isolées** (Linux) : aucun réseau, pas même un serveur de votre machine ; elles lisent le système et les toolchains de votre `PATH`, n'écrivent que dans les dossiers de l'essai (dossier de travail, dossier personnel vide, `TMPDIR` à elles) et ne peuvent lire ni vos fichiers, ni les données de neo, ni la mémoire des autres processus.
+
+  Là où c'est impossible (macOS, noyau sans Landlock ou sans espaces de noms utilisateur), le banc est refusé plutôt que lancé sans isolation. **Ubuntu 23.10 et suivants brident par défaut les espaces de noms utilisateur** : le banc y est donc refusé tant qu'un administrateur ne les autorise pas (`sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`, pour toute la machine).
+
+  `--no-sandbox` exécute les commandes **sous votre compte**, avec vos fichiers et votre réseau : lisez un banc avant de le faire.
 
   Ce que l'isolation n'empêche pas : se connecter à un socket Unix par son chemin (celui d'un moteur de conteneurs, par exemple, si votre compte y a droit), consommer processeur, mémoire et disque, et lire ce qui est sous `/etc`, `/opt` et les dossiers des toolchains. Pour un banc dont vous ne voulez rien croire, prenez une machine virtuelle. Un cas qui télécharge des dépendances demande `--no-sandbox`, ou des dépendances jointes à ses fichiers.
 
-Les connexions qui ne sont pas des clés (un fournisseur relié en OAuth) et les modèles servis par un [harnais externe](config.md) ne sont pas disponibles dans un essai isolé.
+Les connexions qui ne sont pas des clés (un fournisseur relié en OAuth) et les modèles servis par un [harnais externe](config/providers.md) ne sont pas disponibles dans un essai isolé.
 
 `external: true` marque un cas qui a besoin de votre vraie installation : comptes, connecteurs ou données. Il est sauté sans `--allow-external`, puis s'exécute chez vous, où les approbations sont refusées sauf avec `--yolo`. Ce qu'il fait est réel : sa session est supprimée ensuite, ses effets ne sont pas annulés. Il n'a ni fixtures, ni fichiers, ni commandes. Pour évaluer sans risque des tâches externes, faites pointer `NEO_HOME` vers une installation faite pour cela.
 

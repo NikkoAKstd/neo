@@ -15,14 +15,14 @@ neo est un agent IA que vous hébergez vous-même. Première visite ? Commencez 
 | [Docker Sandboxes](installation/docker-sandboxes.md) | tout sur votre poste, outils isolés compris |
 | [Poste local](installation/local.md) | le terminal et l'éditeur, sans serveur |
 
-Pour aller plus loin sur Kubernetes : [outils, MCP, sauvegardes, haute disponibilité](installation/kubernetes-options.md).
+Pour aller plus loin sur Kubernetes : [au quotidien, LiteLLM, haute disponibilité](installation/kubernetes-options.md), [activer les outils](installation/kubernetes-tools.md), [les commandes dans d'autres pods](installation/kubernetes-tools-pods.md), [serveurs MCP stdio](installation/kubernetes-mcp.md).
 
 ### S'en servir au quotidien
 
 | Page | Contenu |
 |---|---|
-| [Interface web](web.md) | chat, agents, projets, salons, tâches, mode Code, réglages |
-| [Ligne de commande](cli.md) | `neo` dans le terminal et dans les scripts |
+| [Interface web](web.md) | les écrans, puis une page pour chacun : [chat](web/chat.md), [artefacts](web/artifacts.md), [projets et tâches](web/projects.md), [dashboard](web/dashboard.md), [mode Code](web/code.md), [réglages](web/settings.md), [sur téléphone](web/phone.md)… |
+| [Ligne de commande](cli.md) | `neo` dans le terminal et dans les scripts : [sous-commandes](cli/commands.md), [REPL](cli/repl.md), [commandes et agents personnalisés](cli/customize.md), [serveur distant](cli/remote.md)… |
 | [Éditeurs](editors.md) | VS Code, Zed, JetBrains |
 | [Donner accès à un autre agent](mcp-serve.md) | Claude Code, Cursor ou Codex lisent vos conversations, votre mémoire et vos documents |
 | [Un écran pour l'agent](computer-use.md) | il se sert d'un tableur ou d'un logiciel à fenêtres, sur un bureau isolé ou sur votre ordinateur |
@@ -42,7 +42,7 @@ Pour aller plus loin sur Kubernetes : [outils, MCP, sauvegardes, haute disponibi
 
 | Page | Contenu |
 |---|---|
-| [Configuration](config.md) | toutes les sections de `config.yaml` ; [exemple complet](../examples/config.example.yaml) |
+| [Configuration](config.md) | `config.yaml`, une page par sujet : [providers](config/providers.md), [dépense](config/spending.md), [outils et accords](config/tools.md), [MCP](config/mcp.md)… ; [exemple complet](../examples/config.example.yaml) |
 | [Administrer un serveur Linux](administration/README.md) | outils isolés, dossiers, réseau, MCP, vérification de l'isolation |
 | [Mode entreprise](enterprise.md) | rôles, audit, métriques, données personnelles |
 | [Haute disponibilité](high-availability.md) | PostgreSQL et serveurs de secours |

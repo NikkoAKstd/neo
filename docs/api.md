@@ -147,6 +147,6 @@ A proxy in front of neo must let answers through as they are written (no bufferi
 
 ## Settings
 
-Section [`api`](config.md#api--api-for-other-programs) of `config.yaml`. The agent cannot change it.
+Section [`api`](config/automation.md#api--api-for-other-programs) of `config.yaml`. The agent cannot change it.
 
 What protects these addresses: [threat model](fr/contributing/security/threat-model-api.md) (in French).

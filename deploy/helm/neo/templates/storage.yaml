@@ -36,3 +36,29 @@ spec:
     requests:
       storage: 100Mi
 {{- end }}
+{{- if include "neo.workspaceKept" . }}
+{{- $w := .Values.tools.workspace }}
+{{- $mode := $w.accessMode | default (and .Values.postgresHa.enabled (eq .Values.tools.mode "sidecar") | ternary "ReadWriteMany" "ReadWriteOnce") }}
+{{- $names := list }}
+{{- if not $w.existingClaim }}{{- $names = append $names "neo-tools-work" }}{{- end }}
+{{- range .Values.tools.profiles }}{{- $names = append $names (printf "neo-tools-work-%s" .) }}{{- end }}
+{{- range $names }}
+---
+# L'espace de travail de l'agent (ses fichiers, ses projets) : un volume à part, que seuls les conteneurs d'outils montent.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ . }}
+  labels: {{- include "neo.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [{{ $mode }}]
+  {{- with $w.className | default $.Values.storage.className }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $w.size }}
+{{- end }}
+{{- end }}

@@ -15,14 +15,14 @@ neo is an AI agent you host yourself. First visit? Start by [choosing an install
 | [Docker Sandboxes](installation/docker-sandboxes.md) | everything on your own machine, isolated tools included |
 | [Local machine](installation/local.md) | the terminal and the editor, without a server |
 
-Going further on Kubernetes: [tools, MCP, backups, high availability](installation/kubernetes-options.md).
+Going further on Kubernetes: [day to day, LiteLLM, high availability](installation/kubernetes-options.md), [enabling the tools](installation/kubernetes-tools.md), [the commands in other pods](installation/kubernetes-tools-pods.md), [stdio MCP servers](installation/kubernetes-mcp.md).
 
 ### Use it every day
 
 | Page | Content |
 |---|---|
-| [Web interface](web.md) | chat, agents, projects, rooms, tasks, Code mode, settings |
-| [Command line](cli.md) | `neo` in the terminal and in scripts |
+| [Web interface](web.md) | the screens, then a page for each: [chat](web/chat.md), [artifacts](web/artifacts.md), [projects and tasks](web/projects.md), [dashboard](web/dashboard.md), [Code mode](web/code.md), [settings](web/settings.md), [on a phone](web/phone.md)… |
+| [Command line](cli.md) | `neo` in the terminal and in scripts: [subcommands](cli/commands.md), [REPL](cli/repl.md), [custom commands and agents](cli/customize.md), [remote server](cli/remote.md)… |
 | [Editors](editors.md) | VS Code, Zed, JetBrains |
 | [Giving access to another agent](mcp-serve.md) | Claude Code, Cursor or Codex read your conversations, your memory and your documents |
 | [A screen for the agent](computer-use.md) | it uses a spreadsheet or any windowed program, on an isolated desktop or on your computer |
@@ -42,7 +42,7 @@ Going further on Kubernetes: [tools, MCP, backups, high availability](installati
 
 | Page | Content |
 |---|---|
-| [Configuration](config.md) | every section of `config.yaml`; [full example](examples/config.example.yaml) |
+| [Configuration](config.md) | `config.yaml`, one page per subject: [providers](config/providers.md), [spending](config/spending.md), [tools and approvals](config/tools.md), [MCP](config/mcp.md)…; [full example](examples/config.example.yaml) |
 | [Running a Linux server](administration/README.md) | isolated tools, folders, network, MCP, checking the isolation |
 | [Enterprise mode](enterprise.md) | roles, audit, metrics, personal data |
 | [High availability](high-availability.md) | PostgreSQL and standby servers |

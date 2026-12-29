@@ -1,6 +1,6 @@
 # When a provider fails
 
-A provider that limits, stalls or breaks must not cost you the turn, nor be paid twice for nothing. This page says what neo does with each failure, in what order, and where to see it. Settings: [`fallback`](../config.md#fallback--fallback-models-and-rate-limits), [`providers`](../config.md#providers--model-providers).
+A provider that limits, stalls or breaks must not cost you the turn, nor be paid twice for nothing. This page says what neo does with each failure, in what order, and where to see it. Settings: [`fallback`](../config/providers.md#fallback--fallback-models-and-rate-limits), [`providers`](../config/providers.md#providers--model-providers).
 
 ## Each failure
 

@@ -1,6 +1,6 @@
 # Modèle de menace : le suivi d'une pull request, et les issues confiées à l'agent
 
-Réglages : [`code.watch`](../../config.md#code--mode-code-sessions-sur-un-dépôt-github-ou-gitlab). Code : `crates/server/src/code/watch.rs` (la boucle), `pull.rs` (la lecture de GitHub), `gitlab.rs` (celle de GitLab), `tool.rs` (`code_review`, `code_remote`). Tests : `crates/server/tests/code_mode.rs`, `code_gitlab.rs`, et les tests de ces fichiers. Ce qui est dit de GitHub vaut pour GitLab, sauf mention contraire.
+Réglages : [`code.watch`](../../config/code.md). Code : `crates/server/src/code/watch.rs` (la boucle), `pull.rs` (la lecture de GitHub), `gitlab.rs` (celle de GitLab), `tool.rs` (`code_review`, `code_remote`). Tests : `crates/server/tests/code_mode.rs`, `code_gitlab.rs`, et les tests de ces fichiers. Ce qui est dit de GitHub vaut pour GitLab, sauf mention contraire.
 
 Ce qui change avec le suivi : l'agent travaille **sans que la personne écrive**, à cause de textes venus de GitHub, et il peut pousser et répondre. On suppose un dépôt public, où n'importe qui commente.
 

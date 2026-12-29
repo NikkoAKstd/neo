@@ -6,7 +6,11 @@
 
 ![The VS Code extension: the diff of a change before you approve it](assets/editors/vscode.png)
 
-The extension is in [`editors/vscode`](../editors/vscode/README.md): chat panel, native diffs, "Send Selection to Neo" (`Ctrl+Alt+N`, `Cmd+Alt+N` on a Mac), `/` commands, history (open or delete a conversation), Matrix mode with its progress, questions with several choices or free text, and a notification when a long turn ends while the panel is hidden. It is on the Visual Studio Marketplace: search for "Neo Agent" by `nikkoakstd` in the Extensions view, or run `code --install-extension nikkoakstd.neo-vscode`; VS Code then keeps it up to date. For a release candidate, or an editor without the Marketplace, each release also attaches `neo-vscode.vsix`:
+The extension is in [`editors/vscode`](../editors/vscode/README.md): chat panel, native diffs, "Send Selection to Neo" (`Ctrl+Alt+N`, `Cmd+Alt+N` on a Mac), `/` commands, history (open or delete a conversation), Matrix mode with its progress, questions with several choices or free text, and a notification when a long turn ends while the panel is hidden.
+
+It is on the Visual Studio Marketplace: search for "Neo Agent" by `nikkoakstd` in the Extensions view, or run `code --install-extension nikkoakstd.neo-vscode`; VS Code then keeps it up to date.
+
+For a release candidate, or an editor without the Marketplace, each release also attaches `neo-vscode.vsix`:
 
 ```bash
 gh release download -R NikkoAKstd/neo -p neo-vscode.vsix
@@ -64,7 +68,7 @@ Without a key for the model, the editor offers to run the setup (`neo acp --setu
 - **Sub-agents** (daemon only): the turn stays open while they work, then neo answers with their synthesis. A report that arrives for a conversation you have closed is kept in it.
 - **Matrix mode** (daemon only, unless `delegation.fan_out.enabled` is off): the switch in the VS Code panel, the *Matrix mode* setting in other editors, `/matrix`, or "Matrix mode" written in a message. The progress of each dispatch is a tool call, updated as the agents finish; the VS Code panel draws one square per agent. Stopping the turn stops the wait, not agents already started.
 - **Questions**: the VS Code extension takes free text and several choices. Other editors only offer a single choice among those proposed; neo asks the other questions in its answer.
-- **Approvals**: neo waits for your answer as long as `tools.approval_timeout_s` (see [config.md](config.md)).
+- **Approvals**: neo waits for your answer as long as `tools.approval_timeout_s` (see [`tools`](config/tools.md#tools--isolated-tools)).
 
 Limits: the editor's MCP servers are not picked up (declare them in neo); no audio.
 

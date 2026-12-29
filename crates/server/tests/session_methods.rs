@@ -572,7 +572,7 @@ async fn second_prompt_submit_on_same_session_is_rejected_busy() {
     read_until(&mut c, is_session_info_idle).await;
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn third_concurrent_turn_waits_when_two_are_running() {
     let script = vec![
         text(&["a ", "b ", "c ", "d "]),
@@ -580,6 +580,11 @@ async fn third_concurrent_turn_waits_when_two_are_running() {
         text(&["a ", "b "]),
     ];
     let srv = start_with(script, Duration::from_millis(60), |_| {}).await;
+    // A slot is free BEFORE the end of its turn is told (see `turn.rs`): on a busy machine the third turn starts in
+    // between. Here it always does, so that the test does not depend on the machine.
+    srv.state.sessions.set_before_conclude_hook(Arc::new(|| {
+        tokio::task::block_in_place(|| std::thread::sleep(Duration::from_millis(200)))
+    }));
     let mut c = connect(&srv).await;
     let mut ids = Vec::new();
     for i in 0..3 {
@@ -614,7 +619,8 @@ async fn third_concurrent_turn_waits_when_two_are_running() {
         assert_eq!(r["result"]["status"], "streaming");
     }
     // Which turn gets a slot first is up to scheduling; the THIRD one to
-    // start must come after a turn ended.
+    // start must come after one of the two others wrote its whole answer (its
+    // `message.complete` may still be on its way).
     let starts: Vec<usize> = frames
         .iter()
         .enumerate()
@@ -623,8 +629,16 @@ async fn third_concurrent_turn_waits_when_two_are_running() {
         .collect();
     assert_eq!(starts.len(), 3);
     let third_start = starts[2];
+    let whole = ids.iter().any(|rt| {
+        let text: String = frames[..third_start]
+            .iter()
+            .filter(|f| is_event(f, "message.delta") && f["params"]["session_id"] == rt.as_str())
+            .filter_map(|f| f["params"]["payload"]["text"].as_str())
+            .collect();
+        text == "a b c d "
+    });
     assert!(
-        third_start > first_complete,
+        whole,
         "the third turn's first event waits until one of the two running turns finished"
     );
     tokio::time::timeout(Duration::from_secs(5), async {

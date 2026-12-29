@@ -1,6 +1,6 @@
 # Un agent qui contribue à un dépôt
 
-L'agent clone le dépôt, le modifie, le teste, pousse **une branche** et ouvre une **pull request**. Une personne relit et fusionne. Le [mode Code](../../web.md) le fait depuis l'interface ; cette note décrit la mise en place à la main, avec les [commandes à identifiants](../../administration/credential-commands.md), et ce qui protège le dépôt dans les deux cas.
+L'agent clone le dépôt, le modifie, le teste, pousse **une branche** et ouvre une **pull request**. Une personne relit et fusionne. Le [mode Code](../../web/code.md) le fait depuis l'interface ; cette note décrit la mise en place à la main, avec les [commandes à identifiants](../../administration/credential-commands.md), et ce qui protège le dépôt dans les deux cas.
 
 **La vraie barrière est côté GitHub** : la protection de branche et les droits du jeton. Les règles de neo (arguments, approbations, journal) s'y ajoutent, elles ne la remplacent pas.
 

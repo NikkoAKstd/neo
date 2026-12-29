@@ -4,6 +4,7 @@
 //   node capture.mjs                 tout (web + cli), binaires de target/debug
 //   node capture.mjs --only web      seulement la WebUI   (--only cli : seulement la CLI)
 //   node capture.mjs --only web/today   une seule capture (id du manifeste) ; plusieurs : --only web/a,web/b
+//   node capture.mjs --lang en       seulement les captures en anglais, <nom>-en (--lang fr : les autres)
 //   node capture.mjs --release       binaires de target/release
 //   node capture.mjs --layout        en plus, signale les défauts de mise en page de chaque écran (audit-layout.mjs)
 //   node capture.mjs --check         vérifie le manifeste et les liens Markdown (sans rien lancer)
@@ -25,7 +26,7 @@ import { connect } from "./client.mjs";
 import { seed, seedCode, prepareHome } from "./seed.mjs";
 import { WEB_SHOTS, CLI_SHOTS, VIEWPORT, SCALE } from "./shots.mjs";
 import { renderTerminal } from "./render-cli.mjs";
-import { translateDemo } from "./english.mjs";
+import { inEnglish, translateDemo, words } from "./english.mjs";
 import { layout } from "./audit-layout.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -42,9 +43,14 @@ const only = opt("only");
 const profileDir = flag("release") ? "release" : "debug";
 const BIN = (n) => path.join(ROOT, "target", profileDir, n);
 
-const wanted = (id) => !only || only.split(",").some((o) => o === id || id.startsWith(`${o}/`));
+const lang = opt("lang");
+const isEnglish = (id) => id.endsWith("-en");
+const wanted = (id) => (!lang || (lang === "en") === isEnglish(id)) && (!only || only.split(",").some((o) => o === id || `${o}-en` === id || id.startsWith(`${o}/`)));
 
 // ---------------------------------------------------------------- vérification (--check)
+
+/** Les pages en anglais : le README, et `docs/` sauf `docs/fr/`. */
+const isEnglishPage = (file) => file === "README.md" || (file.startsWith(`docs${path.sep}`) && !file.startsWith(path.join("docs", "fr") + path.sep));
 
 /** Les images du manifeste existent, et chaque image référencée par un Markdown du dépôt existe. */
 async function check() {
@@ -75,6 +81,8 @@ async function check() {
     for (const m of text.matchAll(/(?:!\[[^\]]*\]\(|(?:src|srcset)=")((?:\.\.?\/)*(?:docs\/)?assets\/screenshots\/[^)"\s]+)/g)) {
       const target = path.resolve(path.dirname(f), m[1]);
       if (!existsSync(target)) problems.push(`${path.relative(ROOT, f)} : image introuvable ${m[1]}`);
+      const english = target.replace(/\.png$/, "-en.png");
+      if (isEnglishPage(path.relative(ROOT, f)) && !target.endsWith("-en.png") && existsSync(english)) problems.push(`${path.relative(ROOT, f)} : une page en anglais montre ${path.basename(target)}, prenez ${path.basename(english)}`);
     }
   }
   if (problems.length) {
@@ -155,13 +163,14 @@ export async function startStack(opts = {}) {
   const home = opts.home ?? path.join(os.tmpdir(), "neo-demo");
   await rm(home, { recursive: true, force: true });
   await mkdir(home, { recursive: true });
-  const mock = await startMockLlm(0);
+  const mock = await startMockLlm(0, { english: opts.english, words: opts.words });
   const port = await freePort();
-  const roots = await prepareHome(home);
+  const say = opts.words?.to ?? ((x) => x);
+  const roots = await prepareHome(home, say);
   // Faux `claude` : rien d'externe, jamais connecté (l'écran de connexion des harnais s'affiche sans compte réel).
   const claudeCmd = path.join(home, "fake-claude");
   await writeFile(claudeCmd, '#!/bin/sh\nif [ "$1 $2" = "auth status" ]; then echo \'{"loggedIn":false}\'; exit 1; fi\nexit 1\n', { mode: 0o755 });
-  await writeFile(path.join(home, "config.yaml"), (opts.patchConfig ?? ((y) => y))(configYaml(mock.port, port, roots, claudeCmd)));
+  await writeFile(path.join(home, "config.yaml"), say((opts.patchConfig ?? ((y) => y))(configYaml(mock.port, port, roots, claudeCmd))));
   const webDir = path.join(ROOT, "web/out");
   if (!existsSync(path.join(webDir, "index.html"))) throw new Error("web/out est absent : lancez `cd web && npm ci && npm run build`.");
   // Le jeton GitHub de la machine ne sert jamais ici : le mode Code parle à un faux GitHub, ou à rien.
@@ -175,7 +184,7 @@ export async function startStack(opts = {}) {
   const origin = `http://127.0.0.1:${port}`;
   await waitFor(async () => (await fetch(`${origin}/`)).ok, "démarrage du serveur");
   return {
-    home, origin, env, mock,
+    home, origin, env, mock, words: opts.words,
     async stop() {
       server.kill("SIGTERM");
       await mock.close();
@@ -186,12 +195,14 @@ export async function startStack(opts = {}) {
 
 // ---------------------------------------------------------------- captures
 
-async function webShots(demo, codeDemo, screenDemo, compareDemo) {
+/** Les captures qui n'ont pas abouti : les autres continuent, et la commande finit en échec. */
+const failed = [];
+
+async function webShots(shots, demo, codeDemo, screenDemo, compareDemo) {
   const { chromium } = await import("playwright");
   const browser = await chromium.launch({ args: ["--no-sandbox"], executablePath: process.env.CHROMIUM_PATH || undefined });
   const done = {};
-  for (const shot of WEB_SHOTS) {
-    if (!wanted(shot.id)) continue;
+  for (const shot of shots) {
     // Une capture qui a besoin d'un élément absent de cette machine (draw.io) est sautée : son entrée reste.
     if (shot.needsEnv && !process.env[shot.needsEnv]) {
       console.log(`- ${shot.id} sautée : ${shot.needsEnv} n'est pas défini (voir scripts/screenshots/README.md)`);
@@ -220,7 +231,7 @@ async function webShots(demo, codeDemo, screenDemo, compareDemo) {
       } catch {}
     }, { theme: shot.theme ?? "dark", rail: shot.rail === "collapsed" });
     if (shot.before) await shot.before({ context, data, stack });
-    const page = await context.newPage();
+    const page = shot.english ? await inEnglish(await context.newPage()) : await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     // Une page pré-rendue dans une autre langue que celle du visiteur : React la refait (erreur d'hydratation).
@@ -233,8 +244,11 @@ async function webShots(demo, codeDemo, screenDemo, compareDemo) {
     } catch (e) {
       // Ce que la page disait au moment de l'échec : « délai dépassé » seul n'apprend rien.
       const said = await page.evaluate(() => [...document.querySelectorAll("main .error, main .note, .toast, [role=alert], main .ab-test-log")].map((el) => el.innerText.trim()).filter(Boolean).join(" | ")).catch(() => "");
-      console.error(`✗ ${shot.id} : ${said || "aucun message dans la page"}`);
-      throw e;
+      console.error(`✗ ${shot.id} : ${said || "aucun message dans la page"}\n  ${e.message.split("\n").slice(0, 4).join("\n  ")}`);
+      failed.push(shot.id);
+      if (shot.after) await shot.after({ page, data, stack }).catch(() => undefined);
+      await context.close();
+      continue;
     }
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(shot.settleMs ?? 500);
@@ -272,13 +286,14 @@ export async function codeStack(opts = {}) {
   const base = path.join(opts.dir ?? os.tmpdir(), "neo-demo-code");
   await rm(base, { recursive: true, force: true });
   await mkdir(base, { recursive: true });
-  const [hub, lab] = await Promise.all([startMockGithub(path.join(base, "github")), startMockGitlab(path.join(base, "gitlab"))]);
+  const [hub, lab] = await Promise.all([startMockGithub(path.join(base, "github"), opts.words?.to), startMockGitlab(path.join(base, "gitlab"), opts.words?.to)]);
   const run = path.join(base, "demon");
   const daemon = await startDaemon(run);
   const socket = path.join(base, "relais.sock");
   const relay = await startRelay({ socket, daemon: daemon.socket, workspaces: path.join(run, "ws"), uid: process.getuid?.() === 0 ? NOBODY : undefined });
   const stack = await startStack({
     home: path.join(base, "donnees"),
+    words: opts.words,
     env: { GITHUB_TOKEN: hub.token, GITLAB_TOKEN: lab.token, NEO_VAULT_KEY: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" },
     patchConfig: (y) => `${y.replace("tools:\n  enabled: false", `tools:\n  enabled: true\n  socket: ${socket}`)}code:\n  api_url: ${hub.url}\n  web_url: ${hub.url}\n  gitlab: { web_url: "${lab.url}" }\napprovals:\n  mode: "off"\n`,
   });
@@ -298,7 +313,7 @@ export async function codeStack(opts = {}) {
  * Un serveur à part, dont l'agent a un écran : un vrai Xvfb et un vrai LibreOffice, servis par l'exemple `screen_demo`
  * (le démon d'outils sans cgroup, que peu de machines de développement délèguent).
  */
-export async function screenStack() {
+export async function screenStack(opts = {}) {
   const base = path.join(os.tmpdir(), "neo-demo-ecran");
   await rm(base, { recursive: true, force: true });
   const [socket, ws, homes, apps] = ["outils.sock", "ws", "bureaux", "programmes"].map((n) => path.join(base, n));
@@ -311,6 +326,7 @@ export async function screenStack() {
   await waitFor(async () => existsSync(socket), "démarrage de l'écran de démonstration (cargo build -p neo-tools --example screen_demo)");
   const stack = await startStack({
     home: path.join(base, "donnees"),
+    ...opts,
     patchConfig: (y) => `${y.replace("tools:\n  enabled: false", `tools:\n  enabled: true\n  socket: ${socket}`)}computer:\n  desktop: { enabled: true }\n  share: { enabled: true }\n`,
   });
   return {
@@ -351,14 +367,16 @@ configs:
 ${CASES}`;
 
 /** Un serveur à part, avec trois modèles à comparer (`COMPARED` dans `mock-llm.mjs`) : les autres captures n'en montrent que deux. */
-export async function compareStack() {
+export async function compareStack(opts = {}) {
   const model = (name, input, output) => `  ${name}:\n    provider: default\n    model: demo-${name}\n    context_window: 200000\n    price_input: ${input}\n    price_output: ${output}\n`;
   const stack = await startStack({
+    ...opts,
     home: path.join(os.tmpdir(), "neo-demo-comparaison"),
     patchConfig: (y) => y.replace("  model: demo-model\n  api_key_env", "  model: demo-rapide\n  api_key_env").replace(/^models:\n[\s\S]*?^providers:/m, `models:\n${model("rapide", 0.3, 1.5)}${model("approfondi", 4, 20)}${model("local", 0.05, 0.1)}providers:`),
   });
-  await writeFile(path.join(stack.home, "cas.yaml"), CASES);
-  await writeFile(path.join(stack.home, "banc.yaml"), BENCHMARK);
+  const say = opts.words?.to ?? ((x) => x);
+  await writeFile(path.join(stack.home, "cas.yaml"), say(CASES));
+  await writeFile(path.join(stack.home, "banc.yaml"), say(BENCHMARK));
   return stack;
 }
 
@@ -387,7 +405,7 @@ async function demoDisplay(homes) {
  * conversation qui s'en sert part quand le partage est annoncé.
  */
 async function lentComputer(stack) {
-  const client = await connect(stack.origin, LOGIN, { approve: true });
+  const client = await connect(stack.origin, LOGIN, { approve: true, say: stack.words?.to });
   await client.conversation(["Ajoute une ligne de total à ventes.csv, dans le tableur."]);
   const display = await demoDisplay(stack.homes);
   if (!display) throw new Error("l'affichage du bureau de démonstration est introuvable");
@@ -422,10 +440,9 @@ async function identityProxy(target) {
   return { url: `http://localhost:${proxy.address().port}`, stop: () => (proxy.closeAllConnections(), proxy.close()) };
 }
 
-async function cliShots(demo, codeDemo, screenDemo, compareDemo) {
+async function cliShots(shots, demo, codeDemo, screenDemo, compareDemo) {
   const done = {};
-  for (const shot of CLI_SHOTS) {
-    if (!wanted(shot.id)) continue;
+  for (const shot of shots) {
     if (shot.needs && !existsSync(shot.needs)) {
       console.log(`- ${shot.id} sautée : ${shot.needs} est absent (voir scripts/screenshots/README.md)`);
       continue;
@@ -452,29 +469,45 @@ async function cliShots(demo, codeDemo, screenDemo, compareDemo) {
 async function main() {
   if (flag("check")) return check();
   for (const b of ["neo-server", "neo"]) if (!existsSync(BIN(b))) throw new Error(`${BIN(b)} est absent : cargo build${profileDir === "release" ? " --release" : ""} -p neo-server -p neo-cli`);
-  const stack = await startStack();
+  const shots = {};
+  // Une série après l'autre, chacune sur ses serveurs neufs : ce qu'une capture laisse ne se voit pas dans une autre série.
+  // En anglais, la WebUI garde des données en français, traduites dans la page ; celles de la CLI le sont à la source.
+  for (const [english, web, cli] of [[false, WEB_SHOTS, CLI_SHOTS], [true, WEB_SHOTS, []], [true, [], CLI_SHOTS]]) {
+    const some = (list) => list.filter((s) => wanted(s.id) && isEnglish(s.id) === english);
+    if (some([...web, ...cli]).length) Object.assign(shots, await series(some(web), some(cli), { english, words: english && cli.length ? words : undefined }));
+  }
+  // Le manifeste garde les entrées des captures non relancées (--only).
+  const manifestPath = path.join(OUT, "manifest.json");
+  const prev = existsSync(manifestPath) ? JSON.parse(await readFile(manifestPath, "utf8")).shots : {};
+  const ids = [...WEB_SHOTS, ...CLI_SHOTS].map((s) => s.id);
+  const merged = Object.fromEntries(ids.filter((id) => shots[id] || prev[id]).map((id) => [id, shots[id] ?? prev[id]]));
+  await writeFile(manifestPath, JSON.stringify({ generated_by: "scripts/screenshots/capture.mjs", shots: merged }, null, 2) + "\n");
+  if (failed.length) {
+    console.error(`${failed.length} capture(s) en échec : ${failed.join(" ")}`);
+    process.exitCode = 1;
+  }
+}
+
+/** Une série de captures, avec les serveurs de démonstration qu'il leur faut. */
+async function series(web, cli, opts) {
+  const say = opts.words?.to;
+  const stack = await startStack(opts);
   // Le mode Code a son serveur à lui, démarré à la première capture qui le demande.
   let code;
   const codeDemo = () => (code ??= (async () => {
-    const own = await codeStack();
-    const client = await connect(own.origin, LOGIN);
+    const own = await codeStack({ words: opts.words });
+    const client = await connect(own.origin, LOGIN, { say });
     try { return { stack: own, data: await seedCode(client) }; } catch (e) { await own.stop(); throw e; } finally { client.close(); }
   })());
   let screen;
-  const screenDemo = () => (screen ??= screenStack().then((own) => ({ stack: own, data: {} })));
+  const screenDemo = () => (screen ??= screenStack(opts).then((own) => ({ stack: own, data: {} })));
   let compare;
-  const compareDemo = () => (compare ??= compareStack().then((own) => ({ stack: own, data: {} })));
+  const compareDemo = () => (compare ??= compareStack(opts).then((own) => ({ stack: own, data: {} })));
   try {
-    const client = await connect(stack.origin, LOGIN);
+    const client = await connect(stack.origin, LOGIN, { say });
     const demo = { stack, data: await seed(client, stack) };
     client.close();
-    const shots = { ...(await webShots(demo, codeDemo, screenDemo, compareDemo)), ...(await cliShots(demo, codeDemo, screenDemo, compareDemo)) };
-    // Le manifeste garde les entrées des captures non relancées (--only).
-    const manifestPath = path.join(OUT, "manifest.json");
-    const prev = existsSync(manifestPath) ? JSON.parse(await readFile(manifestPath, "utf8")).shots : {};
-    const ids = [...WEB_SHOTS, ...CLI_SHOTS].map((s) => s.id);
-    const merged = Object.fromEntries(ids.filter((id) => shots[id] || prev[id]).map((id) => [id, shots[id] ?? prev[id]]));
-    await writeFile(manifestPath, JSON.stringify({ generated_by: "scripts/screenshots/capture.mjs", shots: merged }, null, 2) + "\n");
+    return { ...(await webShots(web, demo, codeDemo, screenDemo, compareDemo)), ...(await cliShots(cli, demo, codeDemo, screenDemo, compareDemo)) };
   } finally {
     await stack.stop();
     await code?.then((d) => d.stack.stop(), () => undefined);

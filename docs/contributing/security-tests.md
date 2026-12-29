@@ -47,6 +47,7 @@ These tests do not prove that neo is invulnerable. They complete the [threat mod
 | Redirections | judged again at each hop | `tools/web_fetch::redirects_to_forbidden_targets_are_refused_at_each_hop`<br>`tools/netproxy::a_redirect_to_an_internal_address_is_judged_again_and_refused` | fast |
 | The whole path, from the model | the real policy refuses loopback and metadata | `server/web_extract::r_the_real_daemon_policy_applies_loopback_and_metadata_are_refused_without_a_connection` | fast |
 | Commands without a network | nothing is reached; the only way out is the filtering proxy | `tools/netns_isolation::an_isolated_call_reaches_nothing`<br>`tools/netns_isolation::the_only_way_out_is_the_filtering_proxy` | slow |
+| Tools in another pod (Kubernetes) | only the server opens the link, only with its own certificate; the server can only name a profile, never an image or a command | `tools/link::each_end_refuses_anyone_but_the_other`<br>`tools/agent_pods::a_sub_agent_has_its_pod_for_as_long_as_it_lives`<br>`tools/agent_pods::a_profile_the_chart_did_not_prepare_makes_nothing` | fast |
 
 ## Prompt injection
 

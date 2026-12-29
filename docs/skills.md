@@ -93,7 +93,7 @@ A skill the agent writes is untrusted text that reaches the prompt of later sess
 
 **Your part.** In *Settings › Skills*, a held skill has a badge. **Review and history** in its menu shows what the checks found, who wrote each version and every decision, and lets you activate, mark as reviewed, deprecate, revoke, evaluate, or go back to the previous approved version (the last three are kept in `skills/.approved/`). Switching on a held skill accepts it only when nothing blocking was found. Only an administrator decides.
 
-![Settings: the review of an agent's skill](assets/screenshots/web/settings-skill-review.png)
+![Settings: the review of an agent's skill](assets/screenshots/web/settings-skill-review-en.png)
 
 Skills that existed before this lifecycle stay active. Skills written by people, bundled skills and hub installs are not part of it.
 
@@ -171,7 +171,7 @@ mcp_servers:
     require_approval: true   # a card for each call
 ```
 
-Every key: [`config.md`](config.md#mcp_servers--defining-mcp-servers). stdio servers on a Linux server (installation, memory, security): [MCP servers](administration/mcp-servers.md).
+Every key: [`config.md`](config/mcp.md#mcp_servers--defining-mcp-servers). stdio servers on a Linux server (installation, memory, security): [MCP servers](administration/mcp-servers.md).
 
 ### Using its tools
 
@@ -210,7 +210,7 @@ memory:
   per_profile: true        # one memory per agent, instead of one for all
 ```
 
-`memory.memory_enabled: false` and `memory.user_profile_enabled: false` turn off one or the other. Every setting: [`config.md`](config.md#memory--persistent-memory).
+`memory.memory_enabled: false` and `memory.user_profile_enabled: false` turn off one or the other. Every setting: [`config.md`](config/agents.md#memory--persistent-memory).
 
 Do not put secrets there: these files are sent to the model in every conversation.
 

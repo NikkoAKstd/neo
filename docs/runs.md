@@ -29,7 +29,7 @@ Before anything else starts, the server looks at the turns that were still runni
 
 In the web interface, a conversation whose last turn was cut off shows a card with its calls: say what happened to the unknown ones, then **Resume** or **Give up**.
 
-![A turn cut off by a restart: what is known of its calls, and what you can do](assets/screenshots/web/chat-interrupted.png)
+![A turn cut off by a restart: what is known of its calls, and what you can do](assets/screenshots/web/chat-interrupted-en.png)
 
 In a terminal (`neo --resume` and `neo --continue` say when a turn waits):
 
@@ -71,7 +71,7 @@ Scheduled and Kanban turns are recorded too but are not resumed by hand: their o
 - The refusal of repeated calls compares tool and arguments. The same effect obtained another way (another command, another path spelling) is not detected.
 - A tool that answers "error" may have partly acted; it is recorded as `failed`, as the model saw it.
 - Not recorded: models served by an external harness (`engine-*`), which run their own tool loop.
-- Sub-agents are covered by their parent's call (`delegate_task`, `fan_out`); they keep [their own records](cli.md).
+- Sub-agents are covered by their parent's call (`delegate_task`, `fan_out`); they keep [their own records](cli/commands.md#conversations).
 - The last 50 runs of each conversation are kept, and they are deleted with it.
 
 ## Storage

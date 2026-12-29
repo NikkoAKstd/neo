@@ -12,7 +12,7 @@ Un `Ingress` HTTPS mène à `oauth2-proxy`, un programme qui gère la connexion 
 - Le droit de déclarer une application chez votre fournisseur d'identité.
 - Une clé d'API pour le modèle.
 
-Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, salons, tâches planifiées, serveurs MCP distants, interface web. Les outils de l'agent (fichiers, commandes, code) s'ajoutent [en option](kubernetes-options.md#activer-les-outils), car ils demandent des droits élevés sur le cluster.
+Ce déploiement installe le serveur **seul** : conversations, mémoire, Kanban, salons, tâches planifiées, serveurs MCP distants, interface web. Les outils de l'agent (fichiers, commandes, code) s'ajoutent [en option](kubernetes-tools.md), car ils demandent des droits élevés sur le cluster.
 
 ## Installer
 
@@ -149,7 +149,7 @@ Chaque personne lance ensuite, sur sa machine :
 neo --server https://<hôte>
 ```
 
-Son navigateur s'ouvre sur la page de connexion de l'entreprise, puis lui dit de revenir au terminal. Les commandes suivantes ne demandent plus rien pendant 12 heures. Détail : [serveur distant](../cli.md#serveur-distant--neo---server).
+Son navigateur s'ouvre sur la page de connexion de l'entreprise, puis lui dit de revenir au terminal. Les commandes suivantes ne demandent plus rien pendant 12 heures. Détail : [serveur distant](../cli/remote.md).
 
 **Ce que cela change** : sur ces cinq routes, neo ne voit plus le cookie du SSO mais un jeton qu'il a lui-même donné après une connexion réussie. Une personne retirée de l'annuaire garde donc l'accès jusqu'à la fin de son jeton, 12 heures au plus ; il ne peut pas être prolongé sans repasser par le SSO. Pour couper tout de suite : le [provisionnement SCIM](../enterprise.md), ou désactivez la personne dans neo.
 

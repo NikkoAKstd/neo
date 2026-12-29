@@ -428,13 +428,6 @@
       "theme": "dark",
       "viewport": "390x844"
     },
-    "web/today-en": {
-      "file": "web/today-en.png",
-      "title": "Today in English: the page is prerendered in the visitor's language (browser in English, or Settings › Appearance › Language)",
-      "kind": "web",
-      "theme": "dark",
-      "viewport": "1280x800"
-    },
     "web/today": {
       "file": "web/today.png",
       "title": "Dashboard : tableau de bord en widgets",
@@ -1109,84 +1102,952 @@
     },
     "web/chat-home-en": {
       "file": "web/chat-home-en.png",
-      "title": "Chat, in English: the first screen",
+      "title": "En anglais. Chat : premier écran, agent et projet sous le titre, modèle et autonomie sous la zone de saisie",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
     },
     "web/chat-conversation-en": {
       "file": "web/chat-conversation-en.png",
-      "title": "Chat, in English: a conversation with a Markdown answer (table, code)",
+      "title": "En anglais. Chat : conversation avec réponse en Markdown (tableau, code)",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
     },
-    "web/chat-subagents-en": {
-      "file": "web/chat-subagents-en.png",
-      "title": "Chat, in English: following a sub-agent, its tools with their arguments and output",
+    "web/chat-tabs-en": {
+      "file": "web/chat-tabs-en.png",
+      "title": "En anglais. Chat : les dernières conversations ouvertes en onglets, avec leur état",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-mentions-en": {
+      "file": "web/chat-mentions-en.png",
+      "title": "En anglais. Chat : en tapant @, la liste propose les agents et les conversations récentes",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-conversation-light-en": {
+      "file": "web/chat-conversation-light-en.png",
+      "title": "En anglais. Chat : conversation, thème clair",
+      "kind": "web",
+      "theme": "light",
+      "viewport": "1280x800"
+    },
+    "web/chat-mobile-en": {
+      "file": "web/chat-mobile-en.png",
+      "title": "En anglais. Chat sur téléphone",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/compare-en": {
+      "file": "web/compare-en.png",
+      "title": "En anglais. Comparer des modèles : la même question, trois réponses côte à côte, avec leur durée et leur coût",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/compare-mobile-en": {
+      "file": "web/compare-mobile-en.png",
+      "title": "En anglais. Comparer des modèles, sur téléphone : une réponse par onglet",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/share-en": {
+      "file": "web/share-en.png",
+      "title": "En anglais. Partager un lien : la durée, et les liens actifs",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/shared-mobile-en": {
+      "file": "web/shared-mobile-en.png",
+      "title": "En anglais. La page d'un lien partagé, sur téléphone : la conversation à lire, sans compte",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/search-everywhere-en": {
+      "file": "web/search-everywhere-en.png",
+      "title": "En anglais. Chercher partout : un mot trouvé dans les conversations et les tâches",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x720"
+    },
+    "web/offline-mobile-en": {
+      "file": "web/offline-mobile-en.png",
+      "title": "En anglais. Sans réseau : les dernières conversations, gardées sur le téléphone",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/voice-mobile-en": {
+      "file": "web/voice-mobile-en.png",
+      "title": "En anglais. Conversation vocale, sur téléphone",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/chat-mobile-plus-en": {
+      "file": "web/chat-mobile-plus-en.png",
+      "title": "En anglais. Chat sur téléphone : le menu « + » propose l'appareil photo, la photothèque et les fichiers",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/computer-en": {
+      "file": "web/computer-en.png",
+      "title": "En anglais. L'écran de l'agent, en direct à côté de la conversation : il complète un tableau dans un vrai tableur",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1440x860"
+    },
+    "web/computer-control-en": {
+      "file": "web/computer-control-en.png",
+      "title": "En anglais. L'écran de l'agent sur téléphone, la souris et le clavier repris par la personne",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/computer-demo-en": {
+      "file": "web/computer-demo-en.png",
+      "title": "En anglais. L'écran de l'agent : les gestes que la personne vient de montrer, à relire avant d'en faire un skill",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1440x1000"
+    },
+    "web/code-en": {
+      "file": "web/code-en.png",
+      "title": "En anglais. Code : les sessions en cours, et le choix de l'environnement, du dépôt et de la branche au-dessus de la saisie",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
     },
     "web/code-session-en": {
       "file": "web/code-session-en.png",
-      "title": "Code, in English: a session, its repository, the changes to review and the pull request",
+      "title": "En anglais. Code : une session, son dépôt et sa branche, les changements à relire, le push et la pull request",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/code-watch-en": {
+      "file": "web/code-watch-en.png",
+      "title": "En anglais. Code : une PR suivie, l'agent a corrigé un contrôle en échec et répondu à une relecture",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/code-gitlab-en": {
+      "file": "web/code-gitlab-en.png",
+      "title": "En anglais. Code : une session sur un projet GitLab, sa merge request ouverte et suivie",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/code-review-en": {
+      "file": "web/code-review-en.png",
+      "title": "En anglais. Code : la relecture de la PR d'une collègue, le brouillon des commentaires avant l'envoi",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/code-issues-en": {
+      "file": "web/code-issues-en.png",
+      "title": "En anglais. Code : les issues confiées à Neo par une étiquette, et la session et la PR de chacune",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/code-environment-light-en": {
+      "file": "web/code-environment-light-en.png",
+      "title": "En anglais. Code : l'environnement, seul élément gardé d'une session à l'autre (réseau, variables et secrets, script), thème clair",
+      "kind": "web",
+      "theme": "light",
+      "viewport": "1280x800"
+    },
+    "web/code-mobile-en": {
+      "file": "web/code-mobile-en.png",
+      "title": "En anglais. Code sur téléphone : la session, sa branche et ses changements",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/artifacts-en": {
+      "file": "web/artifacts-en.png",
+      "title": "En anglais. Artefacts : les livrables de l'agent en table, et une page HTML ouverte dans son cadre isolé, avec ses versions",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/artifacts-live-en": {
+      "file": "web/artifacts-live-en.png",
+      "title": "En anglais. Artefacts : une page vivante, dont neo tient les chiffres à jour sans appeler de modèle",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/artifacts-info-en": {
+      "file": "web/artifacts-info-en.png",
+      "title": "En anglais. Artefacts : le volet « Infos » donne la taille, le poids de l'historique, les dates, l'auteur et le rangement",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/studio-diagram-en": {
+      "file": "web/studio-diagram-en.png",
+      "title": "En anglais. Studio : un diagramme ouvert dans draw.io, embarqué dans le volet de l'artefact (enregistrement automatique, plein écran)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/studio-markdown-en": {
+      "file": "web/studio-markdown-en.png",
+      "title": "En anglais. Studio : un document Markdown corrigé à la main, avec la barre de mise en forme et l'aperçu en direct (« Les deux »)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/studio-mermaid-en": {
+      "file": "web/studio-mermaid-en.png",
+      "title": "En anglais. Studio : un diagramme Mermaid, le source à gauche et le rendu en direct à droite (plein écran)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/studio-image-mobile-en": {
+      "file": "web/studio-image-mobile-en.png",
+      "title": "En anglais. Studio sur téléphone : retoucher une image ; un filtre remplace le précédent, « Original » annule tout, chaque enregistrement est une nouvelle version",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/studio-video-mobile-en": {
+      "file": "web/studio-video-mobile-en.png",
+      "title": "En anglais. Studio sur téléphone : monter une vidéo (découpe, vitesse, son, filtres, taille, export) ; les réglages se voient sur le lecteur avant tout calcul",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/studio-image-ai-mobile-en": {
+      "file": "web/studio-image-ai-mobile-en.png",
+      "title": "En anglais. Studio sur téléphone : retouche IA d'une image (consigne, zone entourée au doigt, modèle d'images du serveur)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/artifacts-folders-en": {
+      "file": "web/artifacts-folders-en.png",
+      "title": "En anglais. Artefacts : classés par dossiers et rattachés à des projets, avec filtres et étiquettes de rangement",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/artifacts-select-mobile-en": {
+      "file": "web/artifacts-select-mobile-en.png",
+      "title": "En anglais. Artefacts sur téléphone : un appui long sur une ligne passe en sélection, la barre du bas déplace ou supprime les artefacts cochés",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/artifacts-video-en": {
+      "file": "web/artifacts-video-en.png",
+      "title": "En anglais. Artefacts : une vidéo générée, lue dans son lecteur ; l'artefact renvoie au fichier de l'espace de travail",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-artifact-en": {
+      "file": "web/chat-artifact-en.png",
+      "title": "En anglais. Chat : l'artefact produit par l'agent s'ouvre dans un volet à droite (aperçu, code, versions, téléchargement)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-options-en": {
+      "file": "web/chat-options-en.png",
+      "title": "En anglais. Chat : la pastille du modèle ouvre ses réglages (modèle, effort, vitesse, autonomie)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-effort-en": {
+      "file": "web/chat-effort-en.png",
+      "title": "En anglais. Chat : le sélecteur d'effort n'offre que les niveaux du modèle ; la barre s'anime d'autant plus vite que l'effort est élevé",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-matrix-en": {
+      "file": "web/chat-matrix-en.png",
+      "title": "En anglais. Chat : le mode Matrix, sous l'effort, laisse l'agent décomposer le travail entre plusieurs sous-agents ; il pleut des signes derrière l'interrupteur",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-matrix-run-en": {
+      "file": "web/chat-matrix-run-en.png",
+      "title": "En anglais. Chat : une dispersion en cours, une phase par ligne et un signe par agent (allumé : terminé ; mouvant : au travail ; croix : manqué)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-plus-en": {
+      "file": "web/chat-plus-en.png",
+      "title": "En anglais. Chat : le menu « + » joint une image ou un fichier, et porte le mode plan",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-slash-en": {
+      "file": "web/chat-slash-en.png",
+      "title": "En anglais. Chat : taper « / » ouvre la liste des commandes (compresser, nouvelle conversation, plan…), des vôtres et des skills",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-plan-mode-en": {
+      "file": "web/chat-plan-mode-en.png",
+      "title": "En anglais. Chat : « Mode plan » activé dans le menu « + » (lecture seule jusqu'à l'approbation du plan)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-changed-files-en": {
+      "file": "web/chat-changed-files-en.png",
+      "title": "En anglais. Chat : fichiers modifiés par l'agent, diff de chacun et « Rétablir » / « Garder »",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-interrupted-en": {
+      "file": "web/chat-interrupted-en.png",
+      "title": "En anglais. Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-workflow-en": {
+      "file": "web/chat-workflow-en.png",
+      "title": "En anglais. Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-subagents-en": {
+      "file": "web/chat-subagents-en.png",
+      "title": "En anglais. Chat : suivre un sous-agent dans le volet, ses outils avec leurs arguments et leur sortie",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-approval-rule-en": {
+      "file": "web/chat-approval-rule-en.png",
+      "title": "En anglais. Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/chat-interview-en": {
+      "file": "web/chat-interview-en.png",
+      "title": "En anglais. Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/interview-mobile-en": {
+      "file": "web/interview-mobile-en.png",
+      "title": "En anglais. La page d'une interview, sur téléphone : répondre à l'agent sans compte",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "390x844"
+    },
+    "web/office-en": {
+      "file": "web/office-en.png",
+      "title": "En anglais. Le bureau : les agents dans leur siège à bord du vaisseau, branchés au travail, débranchés quand ils sont libres",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
+    },
+    "web/today-en": {
+      "file": "web/today-en.png",
+      "title": "En anglais. Dashboard : tableau de bord en widgets",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/today-spending-en": {
+      "file": "web/today-spending-en.png",
+      "title": "En anglais. Dashboard : widget Dépenses (dollars du jour face au plafond, et par jour sur la semaine)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/today-journal-en": {
+      "file": "web/today-journal-en.png",
+      "title": "En anglais. Dashboard : widget Journal (fins de tâches planifiées, Kanban bloqué ou terminé, tours en échec)",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
     },
     "web/workspaces-en": {
       "file": "web/workspaces-en.png",
-      "title": "A project linked to a shared workspace, in English: who has access, and rooms",
+      "title": "En anglais. Projet relié à un espace partagé : qui a accès, et salons",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
     },
-    "web/api-keys-en": {
-      "file": "web/api-keys-en.png",
-      "title": "Settings › Agents, in English: the API keys, the one just made and the form for another",
+    "web/project-new-en": {
+      "file": "web/project-new-en.png",
+      "title": "En anglais. Nouveau projet : un dossier de l'hôte, ou un dossier géré par Neo (partageable, rien à déclarer sur l'hôte)",
       "kind": "web",
       "theme": "dark",
-      "viewport": "1280x1000"
+      "viewport": "1280x800"
     },
-    "web/chat-accounts-en": {
-      "file": "web/chat-accounts-en.png",
-      "title": "Settings › Agents, in English: a Slack account waits to be confirmed, a Teams account is linked",
+    "web/projects-en": {
+      "file": "web/projects-en.png",
+      "title": "En anglais. Projets : dossiers de l'hôte et leurs conversations",
       "kind": "web",
       "theme": "dark",
-      "viewport": "1280x620"
+      "viewport": "1280x800"
     },
-    "web/semantic-en": {
-      "file": "web/semantic-en.png",
-      "title": "Settings › System, in English: the search by meaning, with a local model, and its index",
+    "web/project-documents-en": {
+      "file": "web/project-documents-en.png",
+      "title": "En anglais. Projet : les documents déposés, que ses conversations cherchent",
       "kind": "web",
       "theme": "dark",
-      "viewport": "1280x420"
+      "viewport": "1280x640"
+    },
+    "web/chat-citations-en": {
+      "file": "web/chat-citations-en.png",
+      "title": "En anglais. Conversation : une réponse tirée des documents du projet, chaque source en lien vers sa page",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x760"
+    },
+    "web/projects-delete-menu-en": {
+      "file": "web/projects-delete-menu-en.png",
+      "title": "En anglais. Projets : menu d'une conversation (déplacer vers un autre projet, Supprimer)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
     },
     "web/rooms-en": {
       "file": "web/rooms-en.png",
-      "title": "Rooms, in English: several agents answering each other with @handle",
+      "title": "En anglais. Salons : plusieurs agents qui se répondent par @handle",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/kanban-task-chain-en": {
+      "file": "web/kanban-task-chain-en.png",
+      "title": "En anglais. Tâches : fiche d'une tâche, enchaînement et découpage en sous-tâches",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/kanban-list-en": {
+      "file": "web/kanban-list-en.png",
+      "title": "En anglais. Tâches : vue Liste avec saisie rapide et actions groupées",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/kanban-week-en": {
+      "file": "web/kanban-week-en.png",
+      "title": "En anglais. Tâches : vue Semaine, les tâches sur leur jour d'échéance",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
     },
     "web/oracle-en": {
       "file": "web/oracle-en.png",
-      "title": "Oracle, in English: the conversation, and the work handed to sessions",
+      "title": "En anglais. Oracle : la conversation avec l'assistant qui pilote Neo, et le travail confié à des sessions",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/oracle-settings-en": {
+      "file": "web/oracle-settings-en.png",
+      "title": "En anglais. Oracle : les réglages, dont l'agent d'Oracle et l'agent de travail",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1100"
+    },
+    "web/oracle-mail-en": {
+      "file": "web/oracle-mail-en.png",
+      "title": "En anglais. Oracle : ajouter la boîte mail que le brief du matin lira, sans rien envoyer",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/kanban-tools-en": {
+      "file": "web/kanban-tools-en.png",
+      "title": "En anglais. Tâches : panneau Outils du tableau (état, orchestration, export)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1100"
+    },
+    "web/files-git-en": {
+      "file": "web/files-git-en.png",
+      "title": "En anglais. Fichiers : panneau Git, branches, diff depuis la branche de base et worktrees",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
+    },
+    "web/settings-commands-en": {
+      "file": "web/settings-commands-en.png",
+      "title": "En anglais. Réglages : une commande personnalisée (nom, description, arguments, consigne) en cours de modification",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x900"
+    },
+    "web/settings-skill-review-en": {
+      "file": "web/settings-skill-review-en.png",
+      "title": "En anglais. Réglages : revue d'un skill écrit par l'agent, retenu par les contrôles (constats, décisions, historique)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x900"
+    },
+    "web/settings-skills-proposals-en": {
+      "file": "web/settings-skills-proposals-en.png",
+      "title": "En anglais. Réglages : propositions du curateur et mises à jour du hub",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1100"
+    },
+    "web/kanban-task-tools-en": {
+      "file": "web/kanban-task-tools-en.png",
+      "title": "En anglais. Tâches : outils d'une tâche (estimation, journal de travail, pièces jointes)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1100"
+    },
+    "web/api-keys-en": {
+      "file": "web/api-keys-en.png",
+      "title": "En anglais. Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
+    },
+    "web/chat-accounts-en": {
+      "file": "web/chat-accounts-en.png",
+      "title": "En anglais. Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x620"
+    },
+    "web/semantic-en": {
+      "file": "web/semantic-en.png",
+      "title": "En anglais. Réglages › Système : la recherche par le sens, avec un modèle local, et son index",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x420"
+    },
+    "web/settings-voices-en": {
+      "file": "web/settings-voices-en.png",
+      "title": "En anglais. Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x900"
+    },
+    "web/settings-appearance-en": {
+      "file": "web/settings-appearance-en.png",
+      "title": "En anglais. Réglages › Apparence : langue, thème, densité, largeur du texte et raisonnement du modèle",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x760"
+    },
+    "web/settings-effort-animation-en": {
+      "file": "web/settings-effort-animation-en.png",
+      "title": "En anglais. Réglages › Apparence : six scènes pour la barre d'effort, animées à l'effort que l'on essaie, et leurs couleurs",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-colors-en": {
+      "file": "web/settings-colors-en.png",
+      "title": "En anglais. Réglages › Apparence : couleurs personnalisées, une palette pour le thème sombre et une pour le clair, avec aperçu en direct et contrôle du contraste",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
+    },
+    "web/settings-provider-budgets-en": {
+      "file": "web/settings-provider-budgets-en.png",
+      "title": "En anglais. Réglages : budgets des providers (solde restant quand le fournisseur le publie, dépenses locales, plafond du jour)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1000"
+    },
     "web/kanban-en": {
       "file": "web/kanban-en.png",
-      "title": "Tasks, in English: the Kanban board",
+      "title": "En anglais. Tâches : tableau Kanban",
       "kind": "web",
       "theme": "dark",
       "viewport": "1800x560"
     },
     "web/cron-en": {
       "file": "web/cron-en.png",
-      "title": "Recurring, in English: scheduled tasks",
+      "title": "En anglais. Récurrentes : tâches planifiées",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/cron-inbox-en": {
+      "file": "web/cron-inbox-en.png",
+      "title": "En anglais. Récurrentes : les résultats des exécutions, les non lus signalés ; « Répondre » reprend la conversation",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/cron-webhook-en": {
+      "file": "web/cron-webhook-en.png",
+      "title": "En anglais. Récurrentes : l'adresse signée d'une tâche et les derniers appels reçus",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/memory-en": {
+      "file": "web/memory-en.png",
+      "title": "En anglais. Mémoire : MEMORY.md, USER.md, âme d'un agent, et la consolidation proposée par la revue périodique (à appliquer ou écarter)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-en": {
+      "file": "web/settings-en.png",
+      "title": "En anglais. Réglages : modèles",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-provider-en": {
+      "file": "web/settings-provider-en.png",
+      "title": "En anglais. Réglages : ajouter un provider (OAuth ou passerelle), puis « Tester la connexion »",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-routing-en": {
+      "file": "web/settings-routing-en.png",
+      "title": "En anglais. Réglages : routage par usage (modèle des workers Kanban, du triage, du cron, des sous-agents…), écrit dans config.yaml",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-routing-catalog-en": {
+      "file": "web/settings-routing-catalog-en.png",
+      "title": "En anglais. Réglages : routage par usage, par famille de modèle (texte, vision, génération d'images, génération de vidéos, audio) : ce que chaque usage attend, les modèles adaptés d'abord et le catalogue OpenRouter pour ceux qui ne sont pas de chat",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-tools-en": {
+      "file": "web/settings-mcp-tools-en.png",
+      "title": "En anglais. Réglages : serveurs MCP, un interrupteur par outil (un outil éteint n'est offert à aucun agent)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-grants-en": {
+      "file": "web/settings-mcp-grants-en.png",
+      "title": "En anglais. Réglages : les droits d'un serveur MCP, chacun avec la clé qui en décide, et la règle d'approbation de chaque outil",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-oauth-en": {
+      "file": "web/settings-mcp-oauth-en.png",
+      "title": "En anglais. Réglages : un serveur MCP qui demande une autorisation (OAuth) a son bouton « Autoriser » ; la page du fournisseur s'ouvre dans un onglet et l'écran attend le retour",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-oauth-client-en": {
+      "file": "web/settings-mcp-oauth-client-en.png",
+      "title": "En anglais. Réglages : un serveur MCP à autorisation peut avoir son propre client OAuth (client pré-enregistré, ex. Gmail, ou flux sans navigateur) ; son secret se saisit dans un champ masqué et part au coffre chiffré",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-oauth-address-en": {
+      "file": "web/settings-mcp-oauth-address-en.png",
+      "title": "En anglais. Réglages : tant que l'adresse publique de Neo n'est pas renseignée, un serveur MCP à autorisation ne peut pas se connecter ; l'écran la demande et propose l'adresse du navigateur",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-catalog-en": {
+      "file": "web/settings-mcp-catalog-en.png",
+      "title": "En anglais. Réglages : catalogue de connecteurs MCP (Gmail, Notion, GitHub…), avec leur icône et l'ajout en un clic",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-registry-en": {
+      "file": "web/settings-mcp-registry-en.png",
+      "title": "En anglais. Réglages : recherche dans le registre officiel des serveurs MCP (filtre par authentification, ajout en un clic)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-agents-mcp-en": {
+      "file": "web/settings-agents-mcp-en.png",
+      "title": "En anglais. Réglages : agents, avec pour chacun le nombre de serveurs MCP et d'outils qu'il peut utiliser (le choix se fait dans l'éditeur de l'agent)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-secrets-en": {
+      "file": "web/settings-secrets-en.png",
+      "title": "En anglais. Réglages : clés d'API et secrets (nom, état, champ de saisie et bouton alignés)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-config-en": {
+      "file": "web/settings-config-en.png",
+      "title": "En anglais. Réglages : éditeur de configuration par thème (libellés, aide, listes en pastilles, menus ; une clé à la fois, validée par le serveur)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-config-pending-en": {
+      "file": "web/settings-config-pending-en.png",
+      "title": "En anglais. Réglages : un réglage écrit mais pas encore appliqué (bandeau « redémarrage en attente », valeur en cours d'exécution, filtre « En attente »)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-config-search-en": {
+      "file": "web/settings-config-search-en.png",
+      "title": "En anglais. Réglages : recherche dans la configuration (nombres avec leur unité et durées lisibles)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-routing-auto-en": {
+      "file": "web/settings-routing-auto-en.png",
+      "title": "En anglais. Réglages : formulaire du routage automatique par difficulté (routeur et choix du modèle de décision, un modèle par palier, effort, avancé)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-agents-en": {
+      "file": "web/settings-agents-en.png",
+      "title": "En anglais. Réglages : agents",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/agent-builder-en": {
+      "file": "web/agent-builder-en.png",
+      "title": "En anglais. Éditeur d'agent : canevas de nœuds déplaçables (modèle, droits, sous-agents) et formulaire du nœud choisi",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1360x820"
+    },
+    "web/agent-builder-http-en": {
+      "file": "web/agent-builder-http-en.png",
+      "title": "En anglais. Éditeur d'agent : outil personnalisé sans code (appel HTTP nommé, paramètres, en-tête avec secret ${NOM})",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1360x900"
+    },
+    "web/agent-builder-rights-en": {
+      "file": "web/agent-builder-rights-en.png",
+      "title": "En anglais. Éditeur d'agent : droits (approbations, réseau, paquets, dossiers) ; un élargissement est signalé et demande une confirmation consignée au journal d'audit",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1360x1000"
+    },
+    "web/agent-builder-test-en": {
+      "file": "web/agent-builder-test-en.png",
+      "title": "En anglais. Éditeur d'agent : panneau de test (vraie conversation avec l'agent enregistré, appels d'outils visibles)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1360x820"
+    },
+    "web/agent-builder-source-en": {
+      "file": "web/agent-builder-source-en.png",
+      "title": "En anglais. Éditeur d'agent : vue source (SOUL.md, droits en YAML, sous-agents en Markdown), validation et différences avant d'enregistrer",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1360x820"
+    },
+    "web/settings-system-en": {
+      "file": "web/settings-system-en.png",
+      "title": "En anglais. Réglages : système, avec « Redémarrer le serveur » (relit config.yaml, par exemple après l'ajout d'un modèle)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-doctor-live-en": {
+      "file": "web/settings-doctor-live-en.png",
+      "title": "En anglais. Réglages : système, « Essayer mes comptes » dans le Docteur (chaque accès sert une fois, avec le coût total)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-month-en": {
+      "file": "web/settings-month-en.png",
+      "title": "En anglais. Réglages : usage, « Bilan du mois » (total, modèles, et où un modèle moins cher aurait pu suffire)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-organization-en": {
+      "file": "web/settings-organization-en.png",
+      "title": "En anglais. Réglages : organisation, vue d'ensemble (mode de déploiement, utilisateurs)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-model-edit-en": {
+      "file": "web/settings-model-edit-en.png",
+      "title": "En anglais. Réglages : modifier un modèle déclaré (nom affiché, contexte, prix, capacités) ; l'alias, clé des routages, ne change pas",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-models-routing-en": {
+      "file": "web/settings-models-routing-en.png",
+      "title": "En anglais. Réglages : modèles, avec en bas l'écran dédié « Secours et routage automatique »",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-ranking-en": {
+      "file": "web/settings-ranking-en.png",
+      "title": "En anglais. Réglages : modèles, carte « Classement par capacité » (les listes mettent en haut les plus capables d'après Artificial Analysis ; clé d'API à coller sur place, sinon table intégrée)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-system-server-en": {
+      "file": "web/settings-system-server-en.png",
+      "title": "En anglais. Réglages : système, avec en bas l'écran dédié « Serveur et maintenance » (adresse d'écoute, mises à jour, télémétrie, registres)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-studio-en": {
+      "file": "web/settings-studio-en.png",
+      "title": "En anglais. Réglages : système, écran dédié « Studio » (draw.io, Mermaid, Excalidraw et ffmpeg se téléchargent depuis leurs sources officielles, empreintes vérifiées)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-skills-config-en": {
+      "file": "web/settings-skills-config-en.png",
+      "title": "En anglais. Réglages : skills, avec en bas l'écran dédié aux réglages des skills (hub, création par l'agent, curateur)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-plugins-config-en": {
+      "file": "web/settings-plugins-config-en.png",
+      "title": "En anglais. Réglages : plugins, avec en bas l'écran dédié aux réglages des plugins",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-drawio-en": {
+      "file": "web/settings-mcp-drawio-en.png",
+      "title": "En anglais. Réglages : MCP, catalogue « Recommandés », catégorie Design : draw.io (mode distant ou local au choix), Excalidraw et Mermaid",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-add-en": {
+      "file": "web/settings-mcp-add-en.png",
+      "title": "En anglais. Réglages : MCP, formulaire « Ajouter un serveur MCP » (champs espacés, sélecteur distant ou local)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-mcp-limits-en": {
+      "file": "web/settings-mcp-limits-en.png",
+      "title": "En anglais. Réglages : MCP, avec en bas l'écran dédié « Limites et sécurité des serveurs MCP »",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-org-identity-en": {
+      "file": "web/settings-org-identity-en.png",
+      "title": "En anglais. Réglages : organisation, écran dédié « Identité et SSO » (connexion et rôles ; groupes, SCIM et le reste sous « Avancé »)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-org-budgets-en": {
+      "file": "web/settings-org-budgets-en.png",
+      "title": "En anglais. Réglages : organisation, écran dédié « Plafonds et budgets » (par tour, par jour, par utilisateur)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-org-audit-en": {
+      "file": "web/settings-org-audit-en.png",
+      "title": "En anglais. Réglages : organisation, écran dédié « Audit et conservation » (journal d'audit, conservation, copies de la base)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1100"
+    },
+    "web/settings-harness-account-en": {
+      "file": "web/settings-harness-account-en.png",
+      "title": "En anglais. Réglages : installation d'un harnais externe (npm), connexion à son compte (navigateur, SSO, jeton d'abonnement) et ressources allouées",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-agent-avatar-en": {
+      "file": "web/settings-agent-avatar-en.png",
+      "title": "En anglais. Réglages : le personnage en pixel art d'un agent (tenue, peau, coiffure, visage, accessoire)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-import-en": {
+      "file": "web/settings-import-en.png",
+      "title": "En anglais. Réglages : automatisations, reprise d'un autre agent et projets de départ",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/settings-plugins-en": {
+      "file": "web/settings-plugins-en.png",
+      "title": "En anglais. Réglages : plugins et marketplace (Hermes Agent, Claude Code, vos sources)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/mod-theme-en": {
+      "file": "web/mod-theme-en.png",
+      "title": "En anglais. Mod d'interface : thème bleu nuit et ligne d'état (plugin « nuit-bleue »)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/mod-preview-en": {
+      "file": "web/mod-preview-en.png",
+      "title": "En anglais. Plugins : un mod installé s'essaie 30 s avant d'être activé (« Essayer 30 s », puis Garder ou Annuler)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/mod-panel-en": {
+      "file": "web/mod-panel-en.png",
+      "title": "En anglais. Mod d'interface : panneau isolé à droite du chat (plugin « tableau-session », autorisé par l'humain)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/mod-hooks-en": {
+      "file": "web/mod-hooks-en.png",
+      "title": "En anglais. Plugins : un mod propose un panneau et un hook, rien n'est actif sans un clic (« Autoriser l'exécution », « Ajouter ce hook »)",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"
@@ -1197,13 +2058,6 @@
       "kind": "cli",
       "theme": "dark",
       "viewport": "100x46 caractères"
-    },
-    "cli/repl-en": {
-      "file": "cli/repl-en.png",
-      "title": "CLI, in English: a conversation in the terminal",
-      "kind": "cli",
-      "theme": "dark",
-      "viewport": "100x40 caractères"
     },
     "cli/help": {
       "file": "cli/help.png",
@@ -1320,6 +2174,118 @@
     "cli/eval-benchmark": {
       "file": "cli/eval-benchmark.png",
       "title": "CLI : un banc d'essai (format 2), chaque essai dans un dossier à part, puis les mesures par configuration",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "104x22 caractères"
+    },
+    "cli/repl-en": {
+      "file": "cli/repl-en.png",
+      "title": "En anglais. CLI : conversation dans le terminal (enseigne, ligne d'état, réponse, /sessions)",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x46 caractères"
+    },
+    "cli/help-en": {
+      "file": "cli/help-en.png",
+      "title": "En anglais. CLI : /help, les commandes du REPL",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x60 caractères"
+    },
+    "cli/input-en": {
+      "file": "cli/input-en.png",
+      "title": "En anglais. CLI : un fichier joint avec @, une commande lancée avec !, dont l'agent voit la sortie",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x46 caractères"
+    },
+    "cli/remote-en": {
+      "file": "cli/remote-en.png",
+      "title": "En anglais. CLI : neo --server, la même conversation tenue par un neo qui tourne ailleurs",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x46 caractères"
+    },
+    "cli/computer-share-en": {
+      "file": "cli/computer-share-en.png",
+      "title": "En anglais. CLI : neo computer share, l'ordinateur prêté à une conversation, geste par geste",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x17 caractères"
+    },
+    "cli/status-en": {
+      "file": "cli/status-en.png",
+      "title": "En anglais. CLI : /status et /context, où en est la conversation et ce qui remplit sa fenêtre de contexte",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x60 caractères"
+    },
+    "cli/effort-en": {
+      "file": "cli/effort-en.png",
+      "title": "En anglais. CLI : /effort, un panneau de LED allumé jusqu'au niveau choisi, d'autant plus vif que l'effort est élevé ; « m » bascule le mode Matrix",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x34 caractères"
+    },
+    "cli/matrix-en": {
+      "file": "cli/matrix-en.png",
+      "title": "En anglais. CLI : une dispersion en cours (mode Matrix), une ligne par phase et un signe par agent",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x40 caractères"
+    },
+    "cli/code-en": {
+      "file": "cli/code-en.png",
+      "title": "En anglais. CLI : /code, le choix du dépôt ; taper filtre la liste, puis viennent la branche et l'environnement",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x34 caractères"
+    },
+    "cli/code-session-en": {
+      "file": "cli/code-session-en.png",
+      "title": "En anglais. CLI : une session de code, de la branche choisie aux changements à pousser",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x60 caractères"
+    },
+    "cli/code-review-en": {
+      "file": "cli/code-review-en.png",
+      "title": "En anglais. CLI : la relecture d'une PR, le brouillon des commentaires avant l'envoi",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x50 caractères"
+    },
+    "cli/sessions-en": {
+      "file": "cli/sessions-en.png",
+      "title": "En anglais. CLI : neo sessions list",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x14 caractères"
+    },
+    "cli/oracle-en": {
+      "file": "cli/oracle-en.png",
+      "title": "En anglais. CLI : neo oracle, réglages, notes et tableau du travail d'Oracle",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x18 caractères"
+    },
+    "cli/doctor-live-en": {
+      "file": "cli/doctor-live-en.png",
+      "title": "En anglais. CLI : neo doctor --live, chaque modèle déclaré répond pour de vrai, avec sa durée et le coût total",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x26 caractères"
+    },
+    "cli/eval-en": {
+      "file": "cli/eval-en.png",
+      "title": "En anglais. CLI : neo eval -m, les mêmes cas sur trois modèles, puis qualité, durée et coût",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x20 caractères"
+    },
+    "cli/eval-benchmark-en": {
+      "file": "cli/eval-benchmark-en.png",
+      "title": "En anglais. CLI : un banc d'essai (format 2), chaque essai dans un dossier à part, puis les mesures par configuration",
       "kind": "cli",
       "theme": "dark",
       "viewport": "104x22 caractères"

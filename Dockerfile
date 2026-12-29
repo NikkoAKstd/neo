@@ -12,7 +12,7 @@
 
 ARG RUST_VERSION=1.94.1
 ARG NODE_VERSION=20
-# uv (et uvx) : l'image les embarque pour les serveurs MCP stdio lancés par `uvx` (voir docs/installation/kubernetes-options.md).
+# uv (et uvx) : l'image les embarque pour les serveurs MCP stdio lancés par `uvx` (voir docs/installation/kubernetes-mcp.md).
 ARG UV_VERSION=0.5.11
 
 # --- Interface web : export statique (web/out), servi par neo-server. ---
@@ -45,9 +45,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     NEO_BUILD_VERSION="$NEO_BUILD_VERSION" cargo build --release --locked \
       -p neo-server -p neo-cli -p neo-tools \
-      --bin neo-server --bin neo --bin neo-toolrunner \
+      --bin neo-server --bin neo --bin neo-toolrunner --bin neo-link \
  && mkdir -p /out \
- && cp target/release/neo-server target/release/neo target/release/neo-toolrunner /out/
+ && cp target/release/neo-server target/release/neo target/release/neo-toolrunner target/release/neo-link /out/
 
 # --- Sources de node/npm/npx et de uv/uvx pour l'image d'exécution (même glibc que l'image d'exécution). ---
 FROM node:${NODE_VERSION}-bookworm-slim AS node-runtime
@@ -80,7 +80,7 @@ COPY --from=uv-runtime /uv /uvx /usr/local/bin/
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
  && node --version && npm --version && npx --version && uv --version && uvx --version
-COPY --from=build /out/neo-server /out/neo /out/neo-toolrunner /usr/local/bin/
+COPY --from=build /out/neo-server /out/neo /out/neo-toolrunner /out/neo-link /usr/local/bin/
 COPY --from=build /out-rtk/ /usr/local/libexec/neo/rtk/
 COPY LICENSE NOTICE /usr/share/licenses/neo/
 COPY deploy/docker/tools-entrypoint.sh /usr/local/bin/neo-tools-entrypoint

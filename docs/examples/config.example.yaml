@@ -314,7 +314,7 @@ routing:
   voice: null
   plan: null                            # modèle d'une conversation en MODE PLAN (ex. smart) ; l'approbation du plan rend la main au modèle de la conversation
   speech: null                  # synthèse vocale (POST /api/audio/speak) : alias openai-compatible avec clé, /audio/speech
-  auto: null                            # routage par difficulté (Jev via OpenRouter) ; voir docs/config.md « routing.auto » :
+  auto: null                            # routage par difficulté (Jev via OpenRouter) ; voir docs/config/routing.md :
   #  auto: {router: jev, simple: fast, intermediate: mid, complex: strong, fallback_tier: intermediate, min_confidence: 0, timeout_s: 8, effort: off}  # effort : off | tier | router (+ simple_effort, intermediate_effort, complex_effort, max_effort)
 
 # --- Politique d'approbation. Valable pour tous les profils ; un profil ne peut qu'être
@@ -580,7 +580,7 @@ delegation:
     max_seconds: 3600                   # temps de travail d'une exécution, 10..=86400
     auto_resume: false                  # true : après un redémarrage, le serveur reprend seul les graphes sans appel à effet resté sans résultat
 
-# --- Mode Code (docs/web.md, docs/cli.md) : une session liée à un dépôt GitHub ou GitLab, une branche, un environnement. Le
+# --- Mode Code (docs/web/code.md, docs/cli/code.md) : une session liée à un dépôt GitHub ou GitLab, une branche, un environnement. Le
 #     serveur clone, pousse et ouvre la PR ; le jeton n'entre jamais dans le bac à sable de l'agent. Le dossier de travail
 #     est détruit avec la session. Au plancher de l'outil `config`. Redémarrage requis. ---
 code:

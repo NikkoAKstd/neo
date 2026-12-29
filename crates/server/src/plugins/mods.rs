@@ -1,6 +1,6 @@
 //! Mods d'interface (déclaratifs, AUCUN code tiers) : un plugin dont le manifeste porte une section
 //! `mod:` apporte un **thème**, une **ligne d'état** et des **toasts**, trois fichiers JSON du dossier du plugin.
-//! Voir `docs/web.md`.
+//! Voir `docs/web/extending.md`.
 //!
 //! Ici, tout est validé contre une liste blanche AVANT d'atteindre le navigateur ; ce que la WebUI reçoit ne
 //! contient que des jetons connus, des valeurs de couleur sans fonction imbriquée (`url()`, `var()` refusés),

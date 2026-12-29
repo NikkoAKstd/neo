@@ -301,7 +301,7 @@ async fn run_steps(w: &Wizard, home: &Path) -> std::result::Result<bool, Cancell
             if p.id == "litellm" {
                 w.say(&format!(
                     "  {}\n",
-                    st.dim("Signing in through an identity provider (OAuth)? See `providers.*.oauth` in docs/config.md.")
+                    st.dim("Signing in through an identity provider (OAuth)? See `providers.*.oauth` in docs/config/providers.md.")
                 ));
             }
             w.ask("Base URL", Some(p.base_url), |v| {

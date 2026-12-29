@@ -238,8 +238,12 @@ impl Inner {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn set_connected(&self) {
-        self.lock().connected = true;
+    /// The outcome of a connection attempt, written at once: a call that saw "attempted" without "connected" in between
+    /// would report a daemon that has just accepted as unavailable.
+    fn set_attempted(&self, connected: bool) {
+        let mut st = self.lock();
+        st.attempted = true;
+        st.connected = connected;
     }
 
     fn set_ready(&self) {
@@ -527,6 +531,61 @@ struct PerProfile {
     clients: Mutex<HashMap<String, Arc<ToolClient>>>,
 }
 
+tokio::task_local! {
+    /// The sub-agent whose tool calls run on this task.
+    static AGENT: Arc<Agent>;
+}
+
+/// The tools of ONE sub-agent, in pods of its own (`tools.mode: agents` of the Helm chart): made at its first tool
+/// call, removed when this is dropped.
+pub struct Agent {
+    service: PathBuf,
+    caps: ClientCaps,
+    env_secrets: std::collections::BTreeMap<String, String>,
+    /// By profile: a sub-agent that works in a workspace shared by another profile needs that one's files.
+    pods: tokio::sync::Mutex<HashMap<String, AgentTools>>,
+}
+
+struct AgentTools {
+    client: Arc<ToolClient>,
+    pod: crate::agent_pods::AgentPod,
+}
+
+impl Agent {
+    async fn client(&self, profile: &str) -> Result<Arc<ToolClient>, ToolError> {
+        let mut pods = self.pods.lock().await;
+        // A socket that is gone: the service restarted, and removed the pod.
+        if let Some(t) = pods.get(profile).filter(|t| t.pod.socket.exists()) {
+            return Ok(t.client.clone());
+        }
+        pods.remove(profile);
+        let pod = crate::agent_pods::request(&self.service, profile)
+            .await
+            .map_err(|why| ToolError::Failed(format!("this sub-agent has no tools: {why}")))?;
+        let client = Arc::new(ToolClient::connect_with_secrets(
+            &pod.socket,
+            self.caps.clone(),
+            self.env_secrets.clone(),
+        ));
+        pods.insert(
+            profile.to_owned(),
+            AgentTools {
+                client: client.clone(),
+                pod,
+            },
+        );
+        Ok(client)
+    }
+}
+
+/// Runs `work` as the sub-agent `agent`: every tool call it makes goes to that sub-agent's pod.
+pub async fn as_agent<F: std::future::Future>(agent: Option<Arc<Agent>>, work: F) -> F::Output {
+    match agent {
+        Some(a) => AGENT.scope(a, work).await,
+        None => work.await,
+    }
+}
+
 /// Profiles served by the ROOT daemon (`tools.root_profiles`, development only): their own client.
 struct RootRoute {
     profiles: Vec<String>,
@@ -534,6 +593,8 @@ struct RootRoute {
 }
 
 pub struct ToolClient {
+    /// The service that makes the pods of the sub-agents, when they have their own.
+    agent_service: Option<PathBuf>,
     /// The profiles whose tools run under root, through a daemon of their own; checked before anything else.
     root: Option<RootRoute>,
     /// One daemon per profile: the socket template (`{profile}`) and the clients of the profiles
@@ -585,6 +646,7 @@ impl ToolClient {
             caps.clone(),
         ));
         ToolClient {
+            agent_service: None,
             root: None,
             per_profile: None,
             resolver: std::sync::OnceLock::new(),
@@ -751,8 +813,13 @@ impl ToolClient {
                     .to_string(),
             ));
         }
-        self.ensure_daemon(&route.daemon).await?;
-        let child = self.client_for(&route.daemon)?;
+        let child = match self.agent_client(&route.daemon, cancel).await? {
+            Some(c) => Some(c),
+            None => {
+                self.ensure_daemon(&route.daemon).await?;
+                self.client_for(&route.daemon)?
+            }
+        };
         let target: &ToolClient = child.as_deref().unwrap_or(self);
         let workspace = route.key;
         target
@@ -989,6 +1056,46 @@ impl ToolClient {
         c
     }
 
+    /// Gives each sub-agent a pod of its own, made by `service` ([`crate::agent_pods`]).
+    #[must_use]
+    pub fn with_agent_pods(mut self, service: impl Into<PathBuf>) -> ToolClient {
+        self.agent_service = Some(service.into());
+        self
+    }
+
+    /// The tools of a new sub-agent, for [`as_agent`]; `None` when sub-agents share the daemon of their parent.
+    pub fn new_agent(&self) -> Option<Arc<Agent>> {
+        self.agent_service.as_ref().map(|service| {
+            Arc::new(Agent {
+                service: service.clone(),
+                caps: self.caps.clone(),
+                env_secrets: self.env_secrets.clone(),
+                pods: tokio::sync::Mutex::default(),
+            })
+        })
+    }
+
+    /// The client of the pod of the sub-agent running on this task, if there is one.
+    async fn agent_client(
+        &self,
+        daemon: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Arc<ToolClient>>, ToolError> {
+        let Some(agent) = AGENT.try_with(Clone::clone).ok() else {
+            return Ok(None);
+        };
+        // Without a daemon per profile, they all share the files of `default`'s.
+        let profile = if self.per_profile.is_some() {
+            daemon
+        } else {
+            "default"
+        };
+        tokio::select! {
+            got = agent.client(profile) => got.map(Some),
+            () = cancel.cancelled() => Err(ToolError::Cancelled),
+        }
+    }
+
     /// Sends the profiles of `profiles` to the ROOT daemon on `socket` (`tools.root_profiles`). Everything
     /// else keeps its usual daemon. Development only: see `docs/fr/contributing/security/root-tools.md`.
     #[must_use]
@@ -1029,7 +1136,7 @@ impl ToolClient {
         }
         if !Path::new(&path).exists() {
             return Err(ToolError::Failed(format!(
-                "profile {profile} has no tool daemon (not provisioned): run `neo-provision-profile {profile}` as root"
+                "profile {profile} has no tool daemon (not provisioned): run `neo-provision-profile {profile}` as root, or on Kubernetes add it to `tools.profiles` of the chart"
             )));
         }
         let c = Arc::new(ToolClient::connect_with_secrets(
@@ -1213,19 +1320,20 @@ async fn run(inner: Arc<Inner>, path: PathBuf, mut rx: mpsc::Receiver<Vec<u8>>, 
     let mut delay = caps.backoff_min;
     loop {
         let conn = UnixStream::connect(&path).await;
-        inner.lock().attempted = true;
         if let Ok(stream) = conn {
             // Frames queued for a dead connection must not reach the new one.
             while let Ok(f) = rx.try_recv() {
                 inner.queued_bytes.fetch_sub(f.len(), Ordering::AcqRel);
             }
-            inner.set_connected();
+            inner.set_attempted(true);
             let up = serve(&inner, stream, &mut rx, &caps).await;
             inner.disconnect();
             // Only a connection that was ready and stayed up counts as stable.
             if up.is_some_and(|t| t.elapsed() >= STABLE_AFTER) {
                 delay = caps.backoff_min;
             }
+        } else {
+            inner.set_attempted(false);
         }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(caps.backoff_max);
@@ -1283,4 +1391,32 @@ async fn serve(
     }
     let at = ready_at.lock().unwrap_or_else(|e| e.into_inner()).take();
     at
+}
+
+#[cfg(all(test, unix))]
+mod first_connection {
+    use super::*;
+
+    /// A first call gives up on "attempted, not connected": with a daemon that accepts, that state never shows, even
+    /// for an instant.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_daemon_that_accepts_is_never_seen_as_refusing() {
+        let d = tempfile::tempdir().unwrap();
+        let socket = d.path().join("daemon.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let mut accepted = Vec::new();
+        for _ in 0..300 {
+            let client = ToolClient::connect(&socket, ClientCaps::default());
+            let inner = client.inner.clone();
+            let seen = tokio::task::spawn_blocking(move || loop {
+                let st = inner.lock();
+                if st.attempted {
+                    return st.connected;
+                }
+            });
+            // Kept open: nothing here makes the client lose its connection.
+            accepted.push(listener.accept().await.unwrap());
+            assert!(seen.await.unwrap(), "seen as refused while accepted");
+        }
+    }
 }

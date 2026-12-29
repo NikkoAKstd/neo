@@ -1,0 +1,43 @@
+# Éditeur d'agent (no-code / low-code)
+
+[Toutes les pages sur l'interface](../web.md).
+
+Le bouton **Éditeur** d'un agent (Réglages › Agents) ouvre un **canevas de nœuds** (`/agents/?name=<agent>`) : l'agent est au centre, ses réglages à gauche et ses **sous-agents** à droite. Un clic sur un nœud ouvre son formulaire. Les boîtes se **déplacent** (glisser, ou Alt + flèches) ; le navigateur retient la disposition, et « Réinitialiser la disposition » la remet à zéro. Sur téléphone, le canevas devient une liste de sections.
+
+![Éditeur d'agent : canevas](../../assets/screenshots/web/agent-builder.png)
+
+- **Identité** : description et personnalité (`SOUL.md`). **Modèle** : le modèle par défaut de l'agent.
+- **Droits** : mode d'approbation, réseau, installation de paquets, dossiers de l'hôte, modèles permis ([détail ci-dessous](#élargir-les-droits-dun-agent)).
+- **Outils** : les groupes d'outils proposés à l'agent (`web`, `terminal`, `file`, `code_execution`, `skills`, `memory`, `clarify`, `delegation`), écrits dans `tools.toolsets` de sa `config.yaml`. Cela ne fait que **retirer** des outils et ne touche que les nouvelles conversations.
+- **Skills** : activer ou désactiver chacun pour cet agent.
+- **Serveurs MCP** : ceux du global, ou un choix parmi eux (`mcp_servers` de sa `config.yaml`). Leur programme et leurs clés restent une déclaration d'administrateur. L'agent peut restreindre la liste d'outils MCP qu'on lui laisse (`tools.mcp_tools`), jamais l'élargir.
+- **Mémoire** : remplissage de `MEMORY.md` et `USER.md`, mémoire propre ou partagée (`memory.per_profile`), lien vers la page Mémoire.
+- **Outils personnalisés** : des appels à une API web, sans code ([détail ci-dessous](#outils-personnalisés-dun-agent)).
+- **Sous-agents** : un formulaire par spécialiste (quand l'utiliser, outils, modèle, tours d'outils, rôle) écrit `<agent>/agents/<nom>.md`, au [format des agents personnalisés](../cli/customize.md#agents-personnalisés) ; `delegate_task {agent}` les voit tout de suite.
+- **Test** : une vraie conversation avec l'agent **tel qu'il est enregistré**. Elle agit pour de bon et reste dans l'historique ; « Nouveau test » repart d'une conversation vide.
+- **Source** : les mêmes fichiers tels quels (`SOUL.md`, droits en YAML, sous-agents en Markdown) ; « Valider et comparer » contrôle le texte côté serveur et montre les différences avant « Enregistrer ».
+
+![Éditeur d'agent : panneau de test](../../assets/screenshots/web/agent-builder-test.png)
+
+![Éditeur d'agent : vue source](../../assets/screenshots/web/agent-builder-source.png)
+
+## Élargir les droits d'un agent
+
+Les droits de l'agent remplacent ceux du global dans les deux sens, dans les bornes que seul l'administrateur fixe : un dossier n'est jamais en écriture là où le global est en lecture, le plafond réseau du démon et le plancher de sécurité restent. L'enregistrement montre d'abord les différences.
+
+![Éditeur d'agent : droits et élargissement](../../assets/screenshots/web/agent-builder-rights.png)
+
+**Élargir** (moins de cartes, plus de réseau, des paquets, un dossier de plus ou passé en écriture, des entrées `allow` ou moins de `deny`) est signalé en toutes lettres et exige une case de confirmation (`confirm_widen` côté API, sinon 400). L'écriture est consignée au journal d'audit sous `agent.rights.widen`, avec la liste de ce qui s'élargit.
+
+## Outils personnalisés d'un agent
+
+Un formulaire décrit l'appel (`http_tools` de la `config.yaml` de l'agent) : l'adresse (https, hôte écrit en toutes lettres, `{{paramètre}}` seulement après l'hôte), la méthode (GET, POST, DELETE), des en-têtes fixes et un corps JSON modèle. Les secrets s'écrivent `${NOM}` : la valeur reste dans le `.env` du serveur.
+
+![Éditeur d'agent : outil personnalisé](../../assets/screenshots/web/agent-builder-http.png)
+
+- Le modèle ne fournit que le nom de l'outil et les valeurs des paramètres, par l'outil `http_call`, offert seulement aux agents qui déclarent au moins un outil.
+- **Chaque appel demande une approbation**, respecte la politique réseau de la session et refuse les adresses privées et les redirections. La réponse est marquée non fiable.
+
+## Qui peut modifier un agent
+
+Réservé aux administrateurs ; chaque écriture est consignée au journal d'audit (`agent.policy.update`, `agent.subagent.save`, `agent.subagent.delete`, `agent.meta.update`, `agent.http_tools.update`, `agent.http_call` à chaque appel). API : `GET|PUT /api/profiles/{nom}/builder`, `PUT /api/profiles/{nom}/policy`, `PUT …/skills`, `PUT …/mcp`, `PUT …/http-tools`, `POST …/builder/validate`, `PUT|DELETE …/subagents/{agent}`.

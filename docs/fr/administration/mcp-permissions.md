@@ -46,7 +46,7 @@ Un outil à la fois dans `ask` et dans `allow` rend le serveur indisponible, ave
 
 ## Qui le reçoit
 
-Un outil atteint un agent quand tous les niveaux le laissent passer ; chacun ne peut que restreindre le précédent : le serveur et ses outils, puis `mcp.agent_tools.<agent>` (administrateur), puis `tools.mcp_tools` du profil de l'agent. Un agent qui déclare ses propres `mcp_servers` a ceux-là et seulement ceux-là, et personne d'autre ne les a. Les sous-agents ne reçoivent aucun outil MCP. Détails : [par outil et par agent](../config.md#outils-mcp--par-outil-et-par-agent).
+Un outil atteint un agent quand tous les niveaux le laissent passer ; chacun ne peut que restreindre le précédent : le serveur et ses outils, puis `mcp.agent_tools.<agent>` (administrateur), puis `tools.mcp_tools` du profil de l'agent. Un agent qui déclare ses propres `mcp_servers` a ceux-là et seulement ceux-là, et personne d'autre ne les a. Les sous-agents ne reçoivent aucun outil MCP. Détails : [par outil et par agent](../config/mcp.md#outils-mcp--par-outil-et-par-agent).
 
 ## Retirer un droit
 

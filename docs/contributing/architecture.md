@@ -143,7 +143,7 @@ A single file, `config.yaml`, read at startup by `crates/store/src/config*.rs`. 
 
 The **floor** is the list of sections that the agent's `config` tool cannot change, even with an approval: authentication, tools, network, approvals, plugins… A new key that affects security must be part of it.
 
-Reference: [`config.md`](../config.md).
+Reference: [`config.yaml`](../config.md).
 
 ## 7. What is frozen when a session is created
 
@@ -181,7 +181,7 @@ The environment (`e_…`) is the only thing kept: network (it narrows `tools.net
 | **Delegation** | `delegate_task`: 1 to 5 tasks in parallel (`delegation.max_children`, 3 by default), a single level. A sub-agent has neither `delegate_task`, `clarify`, `execute_code`, the memory nor the MCP tools |
 | **Dispatch** (Matrix mode) | `fan_out` (`crates/server/src/fan_out/`): up to 6 phases, one agent per item then per result, 6 at a time, 60 at most (`delegation.fan_out`); only offered if the person turned the mode on (session or message); only the synthesis of the last phase comes back. On the server, a run is saved as it goes (`fan_out/saved.rs`, tables `fan_out_runs` and `fan_out_agents`, until its report is delivered) and resumed at startup. Displayed name: `neo_core::fan_out::NAME` and `FAN_NAME` (`web/src/lib/fanOut.ts`); the identifiers stay `fan_out` |
 | **Exploration** | `explore` (`crates/server/src/subagents/explore.rs`): a read-only sub-agent answers in the same turn; only its answer enters the conversation, its tokens count in it. Allowed in plan mode |
-| **Custom agents** | `<data folder>/agents/*.md`: role, tools, model; named by `delegate_task {agent}` (see [`cli.md`](../cli.md#custom-agents)) |
+| **Custom agents** | `<data folder>/agents/*.md`: role, tools, model; named by `delegate_task {agent}` (see [`cli.md`](../cli/customize.md#custom-agents)) |
 | **Approvals** | a sub-agent's card is displayed in the parent session |
 | **Scheduled tasks** | each run is a `source: "cron"` session. A waiting card frees the slot, then expires (30 minutes by default) |
 

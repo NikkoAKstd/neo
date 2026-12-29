@@ -804,6 +804,38 @@ async fn a_snapshot_is_a_consistent_copy_and_the_report_is_clean() {
 }
 
 #[tokio::test]
+async fn messages_written_elsewhere_after_a_search_are_not_reported_as_a_corruption() {
+    // The full-text index of SQLite: PostgreSQL checks its own.
+    if neo_store::testing_on_postgres() {
+        return;
+    }
+    let f = fx().await;
+    f.chat("default", &[(Role::User, "the dishwasher leaks")])
+        .await;
+    // The search leaves this connection with the layout of the index as it is now.
+    assert_eq!(f.find("dishwasher").await.len(), 1);
+    // Another connection (the CLI next to the server) writes enough for the index to be laid out again.
+    let other = Store::open(&f.dir.path().join("neo.db")).unwrap();
+    let s = other
+        .create_session_in_profile(new_session(), "default")
+        .await
+        .unwrap();
+    for n in 0..80 {
+        let text = (0..200)
+            .map(|k| format!("word{} ", (n * 7919 + k * 104_729) % 1_000_003))
+            .collect::<String>();
+        other
+            .append_message(&s.id, msg(Role::User, &text))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        f.store.integrity_report().await.unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
 async fn a_compaction_archives_what_its_summary_replaces_and_the_archive_is_searchable() {
     let f = fx().await;
     let id = f
