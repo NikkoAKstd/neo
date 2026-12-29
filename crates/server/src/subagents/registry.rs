@@ -561,6 +561,8 @@ pub struct SubagentRegistry {
     bound: OnceLock<Bound>,
     /// Git worktrees for children (`delegation.worktrees`); absent: a task asking for one is refused.
     worktrees: OnceLock<Arc<dyn Worktrees>>,
+    /// The tools' client, when each child has a pod of its own (`tools.mode: agents` of the Helm chart).
+    tools: OnceLock<Arc<neo_tools::client::ToolClient>>,
     /// Durable task rows: status / result by id, and the restart recovery.
     store: OnceLock<neo_store::Store>,
     recovered: tokio::sync::OnceCell<()>,
@@ -601,6 +603,7 @@ impl SubagentRegistry {
             inner: Mutex::new(Inner::default()),
             bound: OnceLock::new(),
             worktrees: OnceLock::new(),
+            tools: OnceLock::new(),
             store: OnceLock::new(),
             recovered: tokio::sync::OnceCell::new(),
             agents_home: OnceLock::new(),
@@ -614,6 +617,13 @@ impl SubagentRegistry {
     /// answer nothing and a restart leaves no trace.
     pub fn bind_worktrees(&self, w: Arc<dyn Worktrees>) {
         let _ = self.worktrees.set(w);
+    }
+
+    /// Where a child gets the tools of its own pod, if this client gives any ([`ToolClient::new_agent`]).
+    ///
+    /// [`ToolClient::new_agent`]: neo_tools::client::ToolClient::new_agent
+    pub fn bind_tools(&self, client: Arc<neo_tools::client::ToolClient>) {
+        let _ = self.tools.set(client);
     }
 
     pub fn bind_workflows(&self, service: &Arc<crate::workflow::WorkflowService>) {
@@ -1680,6 +1690,9 @@ impl SubagentRegistry {
         let mut model_used = c.info.model.clone();
         let mut spent: Vec<(String, neo_core::TurnUsage)> = Vec::new();
         let mut fell_back = false;
+        // Its own pod, if sub-agents have one: made at its first tool call, removed at the end of its turn (before its
+        // worktree is settled, by the tools of the parent).
+        let pod = self.tools.get().and_then(|t| t.new_agent());
         let (status, usage, acc, cut) = loop {
             let prior = c.resume.as_ref().map_or(&[][..], |(p, _)| p.as_slice());
             let store = self.store.get().cloned();
@@ -1732,11 +1745,9 @@ impl SubagentRegistry {
                 drop(tx);
                 None
             } else {
-                let work = AssertUnwindSafe(child.run_turn_persisted(
-                    &snapshot.id,
-                    cancel.clone(),
-                    tx,
-                    &interaction,
+                let work = AssertUnwindSafe(neo_tools::client::as_agent(
+                    pod.clone(),
+                    child.run_turn_persisted(&snapshot.id, cancel.clone(), tx, &interaction),
                 ))
                 .catch_unwind();
                 let collect = self.collect(rx, &c, &mut acc, &log);
@@ -1797,6 +1808,7 @@ impl SubagentRegistry {
             break (status, usage, acc, cut);
         };
         drop(agent);
+        drop(pod);
         let summary = match status {
             // Said first: the end of a long report is the part that gets shortened.
             SubagentStatus::Completed if acc.cut => {

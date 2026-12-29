@@ -960,6 +960,7 @@ impl AppState {
                 place.clone(),
                 worktrees,
             );
+            sub.bind_tools(client.clone());
             subagents = Some(sub);
             if config.code.enabled {
                 registry.register(Box::new(crate::code::tool::CodeRemoteTool::new(
@@ -1317,7 +1318,13 @@ pub async fn connect_tools(
         Err(m) => eprintln!("neo-server: warning: {m}; tools use the default registries"),
     }
     let caps = neo_tools::client::ClientCaps::default();
-    let client = match &config.tools.profile_socket {
+    // The Helm chart says by these variables where the daemons of the other pods answer (`tools.mode`): changing the
+    // mode then takes no change of the config.yaml of the volume.
+    let from_chart = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let profile_socket = from_chart("NEO_TOOLS_PROFILE_SOCKET")
+        .filter(|t| t.starts_with('/') && t.matches("{profile}").count() == 1)
+        .or_else(|| config.tools.profile_socket.clone());
+    let client = match &profile_socket {
         // One daemon per profile, each under its own Linux user (docs/fr/contributing/notes/workspaces.md).
         Some(template) => ToolClient::connect_per_profile_with(
             &config.tools.socket,
@@ -1331,6 +1338,10 @@ pub async fn connect_tools(
             caps.clone(),
             env_secrets.clone(),
         ),
+    };
+    let client = match from_chart("NEO_TOOLS_AGENT_SERVICE") {
+        Some(service) => client.with_agent_pods(service),
+        None => client,
     };
     // PHASE DE DÉVELOPPEMENT : les profils de `tools.root_profiles` travaillent sous root (docs/fr/contributing/security/root-tools.md).
     let client = match (

@@ -47,6 +47,7 @@ Ces tests ne prouvent pas que neo est invulnérable. Ils complètent les [modèl
 | Redirections | rejugées à chaque saut | `tools/web_fetch::redirects_to_forbidden_targets_are_refused_at_each_hop`<br>`tools/netproxy::a_redirect_to_an_internal_address_is_judged_again_and_refused` | fast |
 | Le chemin entier, depuis le modèle | la vraie politique refuse loopback et métadonnées | `server/web_extract::r_the_real_daemon_policy_applies_loopback_and_metadata_are_refused_without_a_connection` | fast |
 | Commandes sans réseau | rien n'est joignable ; la seule sortie est le proxy filtrant | `tools/netns_isolation::an_isolated_call_reaches_nothing`<br>`tools/netns_isolation::the_only_way_out_is_the_filtering_proxy` | slow |
+| Outils dans un autre pod (Kubernetes) | seul le serveur ouvre la liaison, avec son propre certificat ; il ne peut nommer qu'un profil, jamais une image ni une commande | `tools/link::each_end_refuses_anyone_but_the_other`<br>`tools/agent_pods::a_sub_agent_has_its_pod_for_as_long_as_it_lives`<br>`tools/agent_pods::a_profile_the_chart_did_not_prepare_makes_nothing` | fast |
 
 ## Injection dans le prompt
 

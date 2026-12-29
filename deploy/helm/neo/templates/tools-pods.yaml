@@ -1,0 +1,236 @@
+{{/* Les outils hors du pod du serveur (tools.mode separate, profiles, agents) : docs/installation/kubernetes-tools-pods.md,
+modèle de menace dans docs/fr/contributing/security/threat-model-tools-pods.md. */}}
+{{- if and .Values.tools.enabled (ne .Values.tools.mode "sidecar") }}
+{{- $root := . }}
+{{- range prepend (.Values.tools.profiles | default list) "default" }}
+{{- $name := eq . "default" | ternary "neo-tools" (printf "neo-tools-%s" .) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "neo.labels" $root | nindent 4 }}
+spec:
+  # Un seul démon par espace de travail : il en tient les verrous et le quota.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: neo-tools
+      neo/profile: {{ . | quote }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: neo-tools
+        neo/profile: {{ . | quote }}
+    spec:
+      {{- include "neo.toolsPodSpec" (dict "root" $root "profile" . "resources" $root.Values.tools.resources "agent" false) | nindent 6 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "neo.labels" $root | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: neo-tools
+    neo/profile: {{ . | quote }}
+  ports:
+    - { name: link, port: 7443, targetPort: 7443 }
+{{- end }}
+---
+# Seul le pod du serveur parle aux pods d'outils (il lui faut aussi son certificat : cette règle n'est qu'une barrière de plus,
+# que tous les réseaux de cluster n'appliquent pas).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: neo-tools
+  labels: {{- include "neo.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [neo-tools, neo-agent] }
+  # Sans hôte autorisé (tools.network.mode deny), rien ne sort non plus.
+  policyTypes: [Ingress{{ if eq .Values.tools.network.mode "deny" }}, Egress{{ end }}]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: neo
+      ports:
+        - { protocol: TCP, port: 7443 }
+{{- if not .Values.tools.link.toolsSecret }}
+{{- /* Deux autorités : la clé d'un pod d'outils n'ouvre pas les autres. Faites une fois, relues à chaque mise à jour. */}}
+{{- $tools := lookup "v1" "Secret" .Release.Namespace "neo-link-tools" }}
+{{- $server := lookup "v1" "Secret" .Release.Namespace "neo-link-server" }}
+{{- $toolsData := dict }}
+{{- $serverData := dict }}
+{{- if and $tools $server }}
+{{- $toolsData = $tools.data }}
+{{- $serverData = $server.data }}
+{{- else }}
+{{- $toolsCa := genCA "neo-link-tools" 3650 }}
+{{- $serverCa := genCA "neo-link-server" 3650 }}
+{{- $toolsCert := genSignedCert "neo-tools" nil (list "neo-tools") 3650 $toolsCa }}
+{{- $serverCert := genSignedCert "neo-core" nil (list "neo-core") 3650 $serverCa }}
+{{- $toolsData = dict "tls.crt" ($toolsCert.Cert | b64enc) "tls.key" ($toolsCert.Key | b64enc) "ca.crt" ($serverCa.Cert | b64enc) }}
+{{- $serverData = dict "tls.crt" ($serverCert.Cert | b64enc) "tls.key" ($serverCert.Key | b64enc) "ca.crt" ($toolsCa.Cert | b64enc) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: neo-link-tools
+  labels: {{- include "neo.labels" . | nindent 4 }}
+type: Opaque
+data: {{- toYaml $toolsData | nindent 2 }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: neo-link-server
+  labels: {{- include "neo.labels" . | nindent 4 }}
+type: Opaque
+data: {{- toYaml $serverData | nindent 2 }}
+{{- end }}
+{{- if eq .Values.tools.mode "agents" }}
+{{- $resources := .Values.tools.agents.resources | default .Values.tools.resources }}
+---
+# Le pod d'un sous-agent, par profil. Le service n'y ajoute que le nom et le propriétaire.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: neo-agent-pods
+  labels: {{- include "neo.labels" . | nindent 4 }}
+data:
+  {{- range prepend (.Values.tools.profiles | default list) "default" }}
+  {{- $spec := include "neo.toolsPodSpec" (dict "root" $root "profile" . "resources" $resources "agent" true) | fromYaml }}
+  {{- $labels := dict "app.kubernetes.io/name" "neo-agent" "neo/profile" . }}
+  {{ . }}.json: {{ dict "apiVersion" "v1" "kind" "Pod" "metadata" (dict "labels" $labels) "spec" $spec | toJson | quote }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: neo-agents
+  labels: {{- include "neo.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: neo-agents
+  labels: {{- include "neo.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: neo-agents
+  labels: {{- include "neo.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: neo-agents
+subjects:
+  - kind: ServiceAccount
+    name: neo-agents
+    namespace: {{ .Release.Namespace }}
+{{- if .Values.tools.agents.admissionPolicy }}
+{{- $model := include "neo.toolsPodSpec" (dict "root" . "profile" "default" "resources" $resources "agent" true) | fromYaml }}
+{{- $tools := index $model.containers 0 }}
+{{- $link := index $model.containers 1 }}
+{{- /* L'endroit compte autant que le volume : l'espace de travail monté sur /usr/local/bin ferait lancer les fichiers de l'agent. */}}
+{{- $mounts0 := list }}
+{{- range $tools.volumeMounts }}{{ $mounts0 = append $mounts0 (printf "%s:%s" .name .mountPath) }}{{ end }}
+{{- $mounts1 := list }}
+{{- range $link.volumeMounts }}{{ $mounts1 = append $mounts1 (printf "%s:%s" .name .mountPath) }}{{ end }}
+{{- $claims := list }}
+{{- range prepend (.Values.tools.profiles | default list) "default" }}
+{{- $claims = append $claims (include "neo.workspaceClaim" (dict "root" $root "profile" .)) }}
+{{- end }}
+---
+# Créer un pod, c'est pouvoir beaucoup : le cluster lui-même n'accepte de ce compte que le pod prévu ci-dessus.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: neo-agents-{{ .Release.Namespace }}
+  labels: {{- include "neo.labels" . | nindent 4 }}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, DELETE]
+        resources: [pods]
+  matchConditions:
+    - name: from-neo-agents
+      expression: request.userInfo.username == {{ printf "system:serviceaccount:%s:neo-agents" .Release.Namespace | toJson }}
+  variables:
+    - name: pod
+      expression: "request.operation == 'DELETE' ? oldObject : object"
+    - name: spec
+      expression: variables.pod.spec
+  validations:
+    - expression: variables.pod.metadata.name.startsWith('neo-agent-')
+      message: only the pods of sub-agents
+    - expression: >-
+        request.operation == 'DELETE' || (
+        variables.spec.containers.map(c, c.name) == ['tools', 'link'] &&
+        (!has(variables.spec.initContainers) || variables.spec.initContainers.size() == 0) &&
+        variables.spec.containers.all(c, c.image == {{ $tools.image | toJson }} && !has(c.envFrom) && !has(c.ports) && !has(c.lifecycle) &&
+        !has(c.volumeDevices) && !has(c.livenessProbe) && !has(c.startupProbe)))
+      message: only the containers of the chart, with the image of neo
+    - expression: >-
+        request.operation == 'DELETE' || (
+        variables.spec.containers[0].command == {{ $tools.command | toJson }} &&
+        variables.spec.containers[0].args == {{ $tools.args | toJson }} &&
+        variables.spec.containers[0].env.map(e, e.name) == ['TOOLS_NETWORK_MODE'] &&
+        variables.spec.containers[0].env[0].value == {{ .Values.tools.network.mode | toJson }} &&
+        variables.spec.containers[1].command == {{ $link.command | toJson }} &&
+        variables.spec.containers[1].args == {{ $link.args | toJson }} &&
+        !has(variables.spec.containers[1].env) &&
+        variables.spec.containers[0].readinessProbe.exec.command == {{ $tools.readinessProbe.exec.command | toJson }} &&
+        !has(variables.spec.containers[1].readinessProbe))
+      message: only the commands of the chart
+    - expression: >-
+        request.operation == 'DELETE' || (
+        (!has(variables.spec.hostNetwork) || !variables.spec.hostNetwork) &&
+        (!has(variables.spec.hostPID) || !variables.spec.hostPID) &&
+        (!has(variables.spec.shareProcessNamespace) || !variables.spec.shareProcessNamespace) &&
+        (!has(variables.spec.hostIPC) || !variables.spec.hostIPC) &&
+        has(variables.spec.automountServiceAccountToken) && !variables.spec.automountServiceAccountToken &&
+        variables.spec.containers.all(c, !has(c.securityContext.privileged) || !c.securityContext.privileged) &&
+        variables.spec.containers[0].securityContext.capabilities.add.all(k, k in {{ $tools.securityContext.capabilities.add | toJson }}) &&
+        !has(variables.spec.containers[1].securityContext.capabilities.add) &&
+        variables.spec.containers[1].securityContext.runAsUser == 10001)
+      message: no access to the node, no more rights than the tools have
+    - expression: >-
+        request.operation == 'DELETE' || (
+        variables.spec.volumes.all(v, has(v.emptyDir) ||
+        (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName in {{ $claims | toJson }}) ||
+        (has(v.secret) && v.name == 'link-tls' && v.secret.secretName == {{ .Values.tools.link.toolsSecret | default "neo-link-tools" | toJson }})) &&
+        variables.spec.containers[0].volumeMounts.map(m, m.name + ':' + m.mountPath) == {{ $mounts0 | toJson }} &&
+        variables.spec.containers[1].volumeMounts.map(m, m.name + ':' + m.mountPath) == {{ $mounts1 | toJson }})
+      message: only the volumes of the tools, where they belong
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: neo-agents-{{ .Release.Namespace }}
+  labels: {{- include "neo.labels" . | nindent 4 }}
+spec:
+  policyName: neo-agents-{{ .Release.Namespace }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Release.Namespace }}
+{{- end }}
+{{- end }}
+{{- end }}

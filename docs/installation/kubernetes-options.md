@@ -8,6 +8,7 @@ This page completes the two Kubernetes installation modes: [access through Tails
 | change a setting, back up, restart, use the CLI | [Day to day](#day-to-day) |
 | go through a LiteLLM proxy | [LiteLLM proxy](#models-behind-a-litellm-proxy) |
 | give the agent files and commands | [Enabling the tools](#enabling-the-tools) |
+| run the commands in other pods, one per profile or per subagent | [Other pods](kubernetes-tools-pods.md) |
 | run local MCP servers | [stdio MCP servers](#stdio-mcp-servers) |
 | use Claude Code or Codex as the engine | [External harnesses](#external-harnesses-claude-code-codex) |
 | not depend on a single pod | [High availability](#high-availability-postgresql) |
@@ -118,7 +119,7 @@ The `tools` container therefore needs:
 
 **Checking.** `kubectl -n neo logs deploy/neo -c tools` should only show warnings about what the node does not offer: "cgroup v2 is not mounted" or "shell_exec and execute_code are disabled" means that the confinement could not be set up and that **commands are refused** (file tools are still served). Then ask the agent to run `id`: `uid=65534(nobody)`, no network: the command runs in its own user namespace, where its real uid (10002) has no name.
 
-**Current limits.** The daemon serves a single agent profile, without the VPS's dedicated daemons per profile. **stdio** MCP servers are covered in the next section. **Tried on K3s**: the agent's files kept in a new pod, after an upgrade and after `helm uninstall`, the container starting and dropping its rights, the file tools from a conversation, `/data` out of reach, admission by Pod Security, and commands being refused on a node without cgroup v2. **Tried [at each version](../contributing/real-conditions.md)** in a throwaway cluster (kind, on Ubuntu): an approved command, in its cgroup and without network. A cluster can still refuse it: check yours with the `id` test above. Up to version 1.19.0, commands could stay refused after a start of the pod ("Device or resource busy" in the logs of `tools`): delete the pod, the next one starts again.
+**Current limits.** In this pod, one daemon serves all the profiles; [`tools.mode`](kubernetes-tools-pods.md) gives each its own pod, or takes the commands out of neo's pod. **stdio** MCP servers are covered in the next section. **Tried on K3s**: the agent's files kept in a new pod, after an upgrade and after `helm uninstall`, the container starting and dropping its rights, the file tools from a conversation, `/data` out of reach, admission by Pod Security, and commands being refused on a node without cgroup v2. **Tried [at each version](../contributing/real-conditions.md)** in a throwaway cluster (kind, on Ubuntu): an approved command, in its cgroup and without network. A cluster can still refuse it: check yours with the `id` test above. Up to version 1.19.0, commands could stay refused after a start of the pod ("Device or resource busy" in the logs of `tools`): delete the pod, the next one starts again.
 
 ### The agent's files
 

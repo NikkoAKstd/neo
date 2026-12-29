@@ -77,14 +77,34 @@ sso:
 # Outils de l'agent (shell, fichiers, execute_code).
 tools:
   enabled: false
+  # Où tournent les commandes (docs/installation/kubernetes-tools-pods.md) :
+  #   sidecar  : dans le pod du serveur, dans un conteneur à part ;
+  #   separate : dans un pod à part, le même pour tous ;
+  #   profiles : un pod et un volume par profil de `profiles`, plus celui du profil par défaut ;
+  #   agents   : comme separate (ou profiles si `profiles` est rempli), et un pod temporaire pour chaque sous-agent.
+  mode: sidecar
+  # Les profils qui ont leur pod (minuscules, chiffres et tirets, 20 caractères au plus). Un profil absent n'a pas d'outils.
+  profiles: []
+  agents:
+    # Pods de sous-agents en même temps ; les suivants attendent leur tour.
+    max: 3
+    # Vide : celles de `resources` ci-dessous. Par pod : comptez `max` fois cette mémoire.
+    resources: {}
+    # N'accepter du compte qui crée ces pods que le pod prévu ici. Demande le droit de poser une politique sur le cluster.
+    admissionPolicy: true
+  link:
+    # Les clés de la liaison entre les pods sont créées à l'installation, puis gardées. Vos propres Secrets (tls.crt, tls.key,
+    # et ca.crt : l'autorité de l'AUTRE bout) s'il faut un rendu toujours identique (Argo CD, Flux) :
+    toolsSecret: "" # certificat au nom `neo-tools`
+    serverSecret: ""
   network:
     # deny : aucun réseau pour les commandes ; allowlist : les hôtes ci-dessous (hôte:port).
     mode: deny
     allow: []
   # Les fichiers et projets de l'agent, sur le volume `neo-tools-work` : ils survivent au pod.
   workspace:
-    # false : un dossier temporaire, vidé avec le pod. Avec postgresHa (deux pods), il l'est aussi tant que `className` ou
-    # `existingClaim` ne désigne pas ici un volume ReadWriteMany.
+    # false : un dossier temporaire, vidé avec le pod. Avec postgresHa (deux pods) en mode sidecar, il l'est aussi tant que
+    # `className` ou `existingClaim` ne désigne pas ici un volume ReadWriteMany.
     persistent: true
     # La taille du volume, et le quota des outils de fichiers. En Mi, Gi ou Ti. Agrandir ensuite demande une classe de
     # stockage qui le permet.
@@ -92,6 +112,9 @@ tools:
     # Vide : `storage.className`, puis la classe par défaut du cluster.
     className: ""
     existingClaim: ""
+    # Vide : ReadWriteOnce (ReadWriteMany avec postgresHa en mode sidecar). En mode agents, ReadWriteMany laisse les
+    # sous-agents aller sur d'autres nœuds ; sinon ils restent sur celui de leur volume.
+    accessMode: ""
   # Le conteneur des commandes. Chacune a droit à la moitié de sa mémoire, 256 Mio au moins (`tools.limits` de config.yaml
   # pour en décider) : 4Gi pour installer ou compiler un projet Node.
   resources:

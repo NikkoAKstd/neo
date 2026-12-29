@@ -13,6 +13,8 @@ pub mod wire;
 pub mod x_search;
 
 #[cfg(unix)]
+pub mod agent_pods;
+#[cfg(unix)]
 pub mod bytes_client;
 #[cfg(unix)]
 pub mod cli_tool;
@@ -27,6 +29,8 @@ pub mod engine_client;
 /// Definitions, references and syntax errors of a project (`code_intel`).
 #[cfg(unix)]
 pub mod intel;
+#[cfg(unix)]
+pub mod link;
 #[cfg(unix)]
 pub mod local;
 #[cfg(unix)]
