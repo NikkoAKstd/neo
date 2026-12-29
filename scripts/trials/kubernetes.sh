@@ -54,6 +54,7 @@ YAML
     k wait --for=condition=Ready pod/model --timeout=180s
 }
 ready() { k rollout status deploy/neo --timeout=300s || { k get pods; k describe pods -l app.kubernetes.io/name=neo | tail -40; k logs deploy/neo --all-containers --tail=30; return 1; }; }
+at_most() { [ "$(printf '%s\n%s\n' "${1%%-*}" "$2" | sort -V | tail -1)" = "$2" ]; } # VERSION MAXIMUM
 # Jusqu'à la 1.19.0, la sonde de Kubernetes peut tomber dans le cgroup du démon pendant qu'il le prépare : les commandes
 # restent alors refusées jusqu'au redémarrage du conteneur. Contourné et DIT pour ces versions, un échec ensuite.
 commands_on() { # VERSION
@@ -62,7 +63,7 @@ commands_on() { # VERSION
         why=$(k logs deploy/neo -c tools | grep 'are disabled' || true)
         [ -n "$why" ] || return 0
         echo "$why"
-        [ "$(printf '%s\n1.19.0\n' "${1%%-*}" | sort -V | tail -1)" = 1.19.0 ] || return 1
+        at_most "$1" 1.19.0 || return 1
         row skipped "Commands refused after the start of $1 (try $n)" "known, fixed in the next version: pod restarted. $why"
         k delete pod -l app.kubernetes.io/name=neo --wait
         ready
@@ -90,8 +91,21 @@ through_forward() { # commande… : le serveur n'écoute qu'en loopback du pod
     return "$rc"
 }
 first_talk() { talk page && talk say before-update && talk tool tool-before-update; }
-then_talk() { talk kept before-update tool-before-update && talk tool after-update && talk leave file-before-new-pod; }
-new_pod() { k delete pod -l app.kubernetes.io/name=neo --wait; ready; commands_on "$VERSION"; through_forward talk left file-after-new-pod; }
+then_talk() { talk kept before-update tool-before-update && talk tool after-update; }
+files_stay() {
+    # Jusqu'à la 1.21.1, le chart publié n'a pas de volume pour ces fichiers : celui de ces sources, avec l'image publiée.
+    if at_most "$VERSION" 1.21.1; then
+        echo "chart de ces sources, image $VERSION"
+        helm upgrade neo "$ROOT/deploy/helm/neo" -n neo -f "$WORK/values.yaml" --set "image.tag=$VERSION"
+        ready
+        commands_on "$VERSION"
+    fi
+    through_forward talk leave file-before-new-pod
+    k delete pod -l app.kubernetes.io/name=neo --wait
+    ready
+    commands_on "$VERSION"
+    through_forward talk left file-after-new-pod
+}
 proxy_asks() { # sans connexion, oauth2-proxy montre sa page et ne laisse pas passer
     local code
     code=$(k run ask --rm -i --quiet --restart=Never --image=curlimages/curl:8.11.1 -- -s -o /dev/null -w '%{http_code}' -H 'Host: neo.example.com' http://neo/api/sessions | tail -1)
@@ -108,7 +122,7 @@ try "Install the chart $PREVIOUS, isolated tools on" install_previous
 try "Conversation, and approved command in the tools container" through_forward first_talk
 try "Upgrade to $TAG" upgrade
 try "Conversations kept, tools work" through_forward then_talk
-try "The agent's files are still there in a new pod" new_pod
+try "The agent's files are still there in a new pod" files_stay
 try "Nothing without signing in" proxy_asks
 try "Uninstall: the data stays" uninstall
 row skipped "Tailscale variant, and a real identity provider" "needs an account"
