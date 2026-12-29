@@ -238,8 +238,12 @@ impl Inner {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn set_connected(&self) {
-        self.lock().connected = true;
+    /// The outcome of a connection attempt, written at once: a call that saw "attempted" without "connected" in between
+    /// would report a daemon that has just accepted as unavailable.
+    fn set_attempted(&self, connected: bool) {
+        let mut st = self.lock();
+        st.attempted = true;
+        st.connected = connected;
     }
 
     fn set_ready(&self) {
@@ -1316,19 +1320,20 @@ async fn run(inner: Arc<Inner>, path: PathBuf, mut rx: mpsc::Receiver<Vec<u8>>, 
     let mut delay = caps.backoff_min;
     loop {
         let conn = UnixStream::connect(&path).await;
-        inner.lock().attempted = true;
         if let Ok(stream) = conn {
             // Frames queued for a dead connection must not reach the new one.
             while let Ok(f) = rx.try_recv() {
                 inner.queued_bytes.fetch_sub(f.len(), Ordering::AcqRel);
             }
-            inner.set_connected();
+            inner.set_attempted(true);
             let up = serve(&inner, stream, &mut rx, &caps).await;
             inner.disconnect();
             // Only a connection that was ready and stayed up counts as stable.
             if up.is_some_and(|t| t.elapsed() >= STABLE_AFTER) {
                 delay = caps.backoff_min;
             }
+        } else {
+            inner.set_attempted(false);
         }
         tokio::time::sleep(delay).await;
         delay = (delay * 2).min(caps.backoff_max);
@@ -1386,4 +1391,32 @@ async fn serve(
     }
     let at = ready_at.lock().unwrap_or_else(|e| e.into_inner()).take();
     at
+}
+
+#[cfg(all(test, unix))]
+mod first_connection {
+    use super::*;
+
+    /// A first call gives up on "attempted, not connected": with a daemon that accepts, that state never shows, even
+    /// for an instant.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_daemon_that_accepts_is_never_seen_as_refusing() {
+        let d = tempfile::tempdir().unwrap();
+        let socket = d.path().join("daemon.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let mut accepted = Vec::new();
+        for _ in 0..300 {
+            let client = ToolClient::connect(&socket, ClientCaps::default());
+            let inner = client.inner.clone();
+            let seen = tokio::task::spawn_blocking(move || loop {
+                let st = inner.lock();
+                if st.attempted {
+                    return st.connected;
+                }
+            });
+            // Kept open: nothing here makes the client lose its connection.
+            accepted.push(listener.accept().await.unwrap());
+            assert!(seen.await.unwrap(), "seen as refused while accepted");
+        }
+    }
 }
