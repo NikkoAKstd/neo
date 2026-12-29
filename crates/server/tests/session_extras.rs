@@ -8,6 +8,7 @@ use axum::http::{header, Request, StatusCode};
 use http_body_util::BodyExt;
 use neo_server::router;
 use neo_store::{NewMessage, Role, SessionId};
+use neo_testkit::Scripted;
 use serde_json::{json, Value};
 use support::*;
 use tower::ServiceExt;
@@ -84,6 +85,22 @@ async fn compress_replaces_old_turns_by_a_hidden_summary() {
     assert_eq!(rows[0].display_kind.as_deref(), Some("hidden"));
     assert!(rows[0].content.contains("They discussed recycling."));
     assert_eq!(rows[1].content, "question 2 about recycling");
+}
+
+#[tokio::test]
+async fn a_failed_summary_says_which_model_and_why() {
+    let srv = start(vec![(
+        "Conversation to summarize",
+        vec![Scripted::Status(401)],
+    )])
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, _) = chat(&srv, &mut c, 3).await;
+    let r = call(&mut c, 2, "session.compress", json!({"session_id": rt})).await;
+    assert_eq!(
+        r["error"]["message"], "the summary could not be made (model fake-model: auth)",
+        "{r}"
+    );
 }
 
 #[tokio::test]

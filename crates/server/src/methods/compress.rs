@@ -81,18 +81,19 @@ pub(super) async fn compress_stored(
             return Ok(aborted("The model returned an empty summary."))
         }
         Err(e) => {
-            // Class and cause only, never content: without them the refusal cannot be diagnosed.
+            // Class and cause only, never content: they are safe to log and to show, and without
+            // them the refusal cannot be diagnosed.
             let (class, cause) = match &e {
-                CompressError::Llm(e) => ("summary_call", format!(" cause={}", e.log_cause())),
-                CompressError::Repo(_) => ("storage", String::new()),
+                CompressError::Llm(e) => ("summary_call", e.log_cause()),
+                CompressError::Repo(_) => ("storage", "database".to_owned()),
             };
+            let model = &aux.model;
             layer.log.warn(&format!(
-                "compression failed session={stored} model={} class={class}{cause}",
-                aux.model
+                "compression failed session={stored} model={model} class={class} cause={cause}"
             ));
             return Err(RpcError::new(
                 COMPRESS_FAILED,
-                "the summary could not be made",
+                format!("the summary could not be made (model {model}: {cause})"),
             ));
         }
     };
