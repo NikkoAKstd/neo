@@ -76,6 +76,9 @@
 #   --provision-profile NOM   (répétable ; implique --per-profile-tools) crée l'utilisateur
 #                             neo-p-NOM, son dossier et active sa socket. NOM : a-z 0-9 _ -,
 #                             20 caractères au plus, pas `default` (qui garde le démon unique)
+#   --agent-homes UTILISATEUR  donne à chaque agent un dossier sous /home (/home/neo, /home/neo-p-NOM),
+#                             lisible (lecture seule) par UTILISATEUR ; demande bindfs
+#   --no-agent-homes          revient à /var/lib/neo-tools seul (aucun fichier supprimé)
 #   --auto-provision          (implique --per-profile-tools) active le service de PROVISIONNEMENT
 #                             (neo-provisioner.socket, root) : un profil sans démon d'outils est
 #                             provisionné à son premier appel d'outil, et son démon est arrêté à sa
@@ -167,6 +170,11 @@ UPDATE_DST=/usr/local/libexec/neo/neo-update
 PROVISION_SRC=neo-provision-profile.sh
 PROVISION_DST=neo-provision-profile
 PROVISION_MARK='# neo-provision-profile'
+# Dossiers des agents sous /home (--agent-homes) : commande installée toujours, inerte sans l'option.
+HOMES_SRC=neo-agent-homes.sh
+HOMES_DST=neo-agent-homes
+HOMES_MARK='# neo-agent-homes'
+HOMES_MARKER=/etc/neo/agent-homes
 PROFILES_DIR=$TOOLS_MNT/profiles
 PROFILE_SOCK_TEMPLATE='/run/neo-tools/{profile}.sock'
 PROFILE_USER_PREFIX=neo-p-
@@ -200,6 +208,8 @@ MCP_LAUNCHERS=0
 ENGINE=0
 # Racines de l'hôte des outils (NOM:MODE:CHEMIN), fichier du démon et drop-in.
 TOOLS_ROOTS=()
+AGENT_HOMES=""
+AGENT_HOMES_OFF=0
 CLEAR_ROOTS=0
 ROOTS_DIR=/etc/neo
 ROOTS_FILE=$ROOTS_DIR/tools-roots
@@ -355,6 +365,7 @@ parse_args() {
             --clear-tools-roots) CLEAR_ROOTS=1 ;;
             --clear-tools-network) CLEAR_NETWORK=1 ;;
             --per-profile-tools) PER_PROFILE=1 ;;
+            --no-agent-homes) AGENT_HOMES_OFF=1 ;;
             --ui-update) UI_UPDATE=1 ;;
             --no-ui-update) UI_UPDATE=0 ;;
             --auto-provision)
@@ -373,7 +384,7 @@ parse_args() {
                 fi
                 PER_PROFILE=1
                 ;;
-            --bin-dir | --web-dir | --tools-disk-size | --tools-disk-path | --tailscale-login | --cli-repo | --tools-root | --tools-network | --tools-network-allow | --tools-namespaces)
+            --bin-dir | --web-dir | --tools-disk-size | --tools-disk-path | --tailscale-login | --cli-repo | --tools-root | --tools-network | --tools-network-allow | --tools-namespaces | --agent-homes)
                 [ $# -ge 2 ] || die "$1 demande une valeur"
                 case $1 in
                     --tools-network)
@@ -397,6 +408,11 @@ parse_args() {
                         TOOLS_ROOTS+=("$2")
                         ;;
                     --bin-dir) BIN_DIR=$2 ;;
+                    --agent-homes)
+                        [[ $2 =~ ^[a-z_][a-z0-9_-]{0,31}$ && $2 != neo && $2 != neo-* && $2 != root ]] ||
+                            die "--agent-homes invalide : $2 (le compte d'une personne, pas root ni un compte de neo)"
+                        AGENT_HOMES=$2
+                        ;;
                     --web-dir) WEB_SRC=$2 ;;
                     --tools-disk-size) DISK_SIZE=$2 ;;
                     --tools-disk-path) DISK_PATH=$2 ;;
@@ -445,6 +461,9 @@ parse_args() {
     fi
     check_root_list
     check_network_options
+    if [ -n "$AGENT_HOMES" ] && [ "$AGENT_HOMES_OFF" = 1 ]; then
+        die "--agent-homes et --no-agent-homes s'excluent"
+    fi
 }
 
 valid_profile_name() { # NOM : mêmes règles que deploy/neo-provision-profile.sh
@@ -1477,6 +1496,7 @@ step_units() {
     step_template_dropins
     step_tools_state_mode
     step_per_profile
+    step_agent_homes
     if [ "$UNITS_CHANGED" = 1 ]; then
         run systemctl daemon-reload
         okr "systemctl daemon-reload"
@@ -1524,6 +1544,41 @@ step_template_units() {
         run install -m 0755 -o root -g root "$src" "$dst"
         okr "$dst installé"
     fi
+    src=${DEPLOY_DIR:-}/$HOMES_SRC
+    dst=$INST_BIN/$HOMES_DST
+    [ -f "$src" ] || [ "$DRY" = 1 ] || die "introuvable : $src"
+    if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+        skip "$dst déjà à jour"
+    else
+        if [ -e "$dst" ] && ! grep -qxF "$HOMES_MARK" "$dst" 2>/dev/null; then
+            die "$dst existe et n'est pas la commande de neo : non remplacé"
+        fi
+        run install -m 0755 -o root -g root "$src" "$dst"
+        okr "$dst installé"
+    fi
+}
+
+# Les dossiers des agents sous /home, lisibles par une personne. Rejoué à chaque mise à jour : le
+# drop-in reprend la ligne ExecStart= de l'unité qui vient d'être installée.
+step_agent_homes() {
+    local user=$AGENT_HOMES
+    if [ "$AGENT_HOMES_OFF" = 1 ]; then
+        [ -f "$HOMES_MARKER" ] || return 0
+        run "$INST_BIN/$HOMES_DST" disable || die "retrait des dossiers des agents impossible"
+        UNITS_CHANGED=1
+        return 0
+    fi
+    if [ -z "$user" ] && [ -f "$HOMES_MARKER" ]; then
+        user=$(head -n 1 "$HOMES_MARKER")
+    fi
+    [ -n "$user" ] || return 0
+    if [ "$DRY" = 1 ]; then
+        plan "$INST_BIN/$HOMES_DST enable $user (/home/neo, lisible par $user)"
+        return 0
+    fi
+    have bindfs || die "--agent-homes demande bindfs : sudo apt-get install bindfs"
+    "$INST_BIN/$HOMES_DST" enable "$user" || die "dossiers des agents sous /home refusés"
+    UNITS_CHANGED=1
 }
 
 # Le bouton « Installer » de l'interface web : la commande et ses unités, inertes tant que --ui-update ne les active pas.
@@ -3209,6 +3264,12 @@ step_uninstall() {
     run systemctl disable --now "$PROVISIONER_SOCKET_UNIT" 2>/dev/null || true
     run systemctl stop 'neo-provisioner@*.service' 2>/dev/null || true
     run systemctl disable --now "$UPDATE_SOCKET_UNIT" 2>/dev/null || true
+    if [ -e "$INST_BIN/$HOMES_DST" ] && grep -qxF "$HOMES_MARK" "$INST_BIN/$HOMES_DST" 2>/dev/null; then
+        # Avant les unités : les vues sous /home sont démontées, aucun fichier n'est supprimé.
+        run "$INST_BIN/$HOMES_DST" disable || warn "dossiers des agents sous /home non retirés"
+        run rm -f -- "$INST_BIN/$HOMES_DST"
+        okr "$INST_BIN/$HOMES_DST retiré"
+    fi
     for u in $UNITS $TEMPLATE_UNITS $PROVISIONER_UNITS $UPDATE_UNITS; do
         if [ -e "$UNIT_DIR/$u" ]; then
             run rm -f -- "$UNIT_DIR/$u"

@@ -21,6 +21,8 @@ set -euo pipefail
 BASE=/var/lib/neo-tools
 PROFILES="$BASE/profiles"
 PREFIX=neo-p-
+# Dossiers sous /home (install.sh --agent-homes) ; absent ou éteint : sans effet.
+HOMES=/usr/local/bin/neo-agent-homes
 
 die() { echo "neo-provision-profile: $*" >&2; exit 1; }
 
@@ -69,6 +71,7 @@ case "${1:-}" in
     valid_name "$name" || die "invalid profile name '$name' (a-z 0-9 _ -, at most 20, not 'default')"
     systemctl disable --now "neo-tools@$name.socket" 2>/dev/null || true
     systemctl stop "neo-tools@$name.service" 2>/dev/null || true
+    if [[ -x $HOMES ]]; then "$HOMES" remove "$name" || echo "neo-provision-profile: /home/$PREFIX$name not removed" >&2; fi
     # One directory, named exactly, never a pattern; stays on the bounded filesystem.
     rm -rf --one-file-system -- "${PROFILES:?}/$name"
     if id "$PREFIX$name" >/dev/null 2>&1; then userdel "$PREFIX$name"; fi
@@ -109,5 +112,7 @@ open_base
 install -d -m 0711 -o root -g root "$PROFILES"
 install -d -m 0700 -o "$user" -g "$user" "$PROFILES/$name"
 systemctl daemon-reload
+# The view of the folder in /home; a failure there must not cost the agent its tools.
+if [[ -x $HOMES ]]; then "$HOMES" add "$name" || echo "neo-provision-profile: /home/$user not shown (the agent works anyway)" >&2; fi
 systemctl enable --now "neo-tools@$name.socket"
 echo "profile $name: tool daemon provisioned (user $user, socket /run/neo-tools/$name.sock)"

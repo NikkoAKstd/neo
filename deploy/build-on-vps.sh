@@ -1006,13 +1006,14 @@ install_kit() { # DOSSIER
     install -m 0644 "$SRC_DIR"/deploy/*.service "$SRC_DIR"/deploy/*.socket "$d/deploy/"
     install -m 0755 "$SRC_DIR/deploy/neo-cli-wrapper.sh" "$SRC_DIR/deploy/neo-provision-profile.sh" "$d/deploy/"
     # Absent d'un commit antérieur (--ref) : install.sh s'en passe.
+    if [ -f "$SRC_DIR/deploy/neo-agent-homes.sh" ]; then install -m 0755 "$SRC_DIR/deploy/neo-agent-homes.sh" "$d/deploy/"; fi
     if [ -f "$SRC_DIR/deploy/neo-update.sh" ]; then install -m 0755 "$SRC_DIR/deploy/neo-update.sh" "$d/deploy/"; fi
     install -m 0644 "$SRC_DIR/deploy/cli-credentials.yaml" "$d/deploy/"
     install -m 0644 "$SRC_DIR/deploy/migrate-from-hermes.sh" "$d/deploy/"
     install -m 0644 "$SRC_DIR/deploy/sysusers.d/neo.conf" "$d/deploy/sysusers.d/"
     install -m 0644 "$SRC_DIR"/deploy/neo-tools.service.d/*.example "$d/deploy/neo-tools.service.d/"
     KIT_FILES=$(cd "$d" && for f in install.sh deploy/*.service deploy/*.socket deploy/neo-cli-wrapper.sh \
-        deploy/neo-provision-profile.sh deploy/migrate-from-hermes.sh deploy/cli-credentials.yaml deploy/sysusers.d/neo.conf \
+        deploy/neo-agent-homes.sh deploy/neo-provision-profile.sh deploy/migrate-from-hermes.sh deploy/cli-credentials.yaml deploy/sysusers.d/neo.conf \
         deploy/neo-update.sh deploy/neo-tools.service.d/*.example; do
         [ -f "$f" ] || continue
         printf '%s ' "$f"

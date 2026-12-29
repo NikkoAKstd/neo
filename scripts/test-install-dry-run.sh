@@ -560,6 +560,34 @@ check "le modèle tourne sous un utilisateur de profil" grep -q '^User=neo-p-%i'
 check "le modèle ne sert qu'un profil" grep -q -- '--profile %i' "$ROOT/deploy/neo-tools@.service"
 check "package-release embarque le provisionneur" grep -q 'neo-provision-profile.sh' "$ROOT/scripts/package-release.sh"
 
+# ------------------------------------------- dossiers des agents sous /home
+AH=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --agent-homes ada 2>&1)
+contains "dossiers : --agent-homes planifie la vue" "$AH" 'neo-agent-homes enable ada'
+lacks "dossiers : sans option, rien sous /home" "$OUT" 'neo-agent-homes enable'
+check_not "dossiers : un compte de neo est refusé" bash "$INSTALL" install --dry-run --agent-homes neo-tools
+check_not "dossiers : root est refusé" bash "$INSTALL" install --dry-run --agent-homes root
+check "dossiers : package-release embarque la commande" grep -q 'deploy/neo-agent-homes.sh' "$ROOT/scripts/package-release.sh"
+
+# La commande elle-même, sur une racine de test (systemctl et bindfs simulés).
+AHR=$WORK/homes
+mkdir -p "$AHR/bin" "$AHR/root/etc/systemd/system" "$AHR/root/home" "$AHR/root/var/lib/neo-tools/workspaces" "$AHR/root/var/lib/neo-tools/profiles/coder"
+cp "$ROOT/deploy/neo-tools.service" "$ROOT/deploy/neo-tools@.service" "$AHR/root/etc/systemd/system/"
+printf '#!/bin/sh\nexit 0\n' >"$AHR/bin/systemctl"
+cp "$AHR/bin/systemctl" "$AHR/bin/bindfs"
+chmod +x "$AHR/bin/systemctl" "$AHR/bin/bindfs"
+homes() { PATH=$AHR/bin:$PATH NEO_HOMES_ROOT=$AHR/root bash "$ROOT/deploy/neo-agent-homes.sh" "$@"; }
+if command -v systemd-escape >/dev/null 2>&1; then
+    check "dossiers : activation" homes enable nobody
+    contains "dossiers : le démon travaille sous /home/neo" "$(cat "$AHR/root/etc/systemd/system/neo-tools.service.d/agent-homes.conf")" '--workspaces /home/neo '
+    contains "dossiers : le reste de /home reste caché" "$(cat "$AHR/root/etc/systemd/system/neo-tools.service.d/agent-homes.conf")" 'ProtectHome=tmpfs'
+    contains "dossiers : un démon de profil a le sien" "$(cat "$AHR/root/etc/systemd/system/neo-tools@.service.d/agent-homes.conf")" '--workspaces /home/neo-p-%i '
+    contains "dossiers : vue en lecture seule" "$(cat "$AHR/root/etc/systemd/system/home-neo.mount")" 'Options=ro,'
+    check "dossiers : retrait" homes disable
+    check_not "dossiers : retrait complet" test -e "$AHR/root/etc/neo/agent-homes"
+    mkdir -p "$AHR/root/home/neo" && : >"$AHR/root/home/neo/fichier"
+    check_not "dossiers : un /home/neo occupé est refusé" homes enable nobody
+fi
+
 # ------------------------------------------- provisionnement automatique (service root)
 AP=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --auto-provision 2>&1)
 contains "auto : le service est activé au plan" "$AP" 'systemctl enable --now neo-provisioner.socket'

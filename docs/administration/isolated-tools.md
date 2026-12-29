@@ -87,6 +87,29 @@ sudo chown neo-tools: /var/lib/neo-tools && sudo chmod 0700 /var/lib/neo-tools
 
 **The mount fails?** Some servers are themselves containers (LXC, OpenVZ) and have no *loop* device. In that case, mount a small partition or a dedicated volume in the same place, with the same line in `/etc/fstab`. Otherwise: `sudo modprobe loop`, then `sudo dmesg | tail`.
 
+### The agents' folders under /home
+
+By default the agents work in `/var/lib/neo-tools`. They can have a home folder like a human user instead:
+
+```bash
+sudo apt-get install bindfs
+sudo ./install.sh update --agent-homes YOUR_USER
+sudo systemctl restart neo-tools
+```
+
+| Folder | Agent |
+|---|---|
+| `/home/neo` | the agent `neo` (the default one, shared daemon) |
+| `/home/neo-p-NAME` | the agent `NAME`, when it has its own daemon ([§ 6](#6-one-tools-daemon-per-profile)) |
+
+- The files stay on the tools' disk: nothing is copied or moved, and the size limit still applies.
+- Each daemon sees only its own folder of `/home`.
+- `YOUR_USER` reads these folders, **read-only**: it is a `bindfs` view, which changes no right on the files. To change a file, copy it, or use `sudo` under `/var/lib/neo-tools`.
+- A folder of `/home` that already exists and is not empty is refused.
+- `sudo ./install.sh update --no-agent-homes` goes back; no file is deleted.
+
+Updates keep the setting.
+
 ## 3. DNS for the tools
 
 The tools can reach the Internet, but not your private network. The service refuses:
@@ -168,7 +191,7 @@ sudo neo-provision-profile --list
 sudo neo-provision-profile --remove research             # removes the account AND its files
 ```
 
-The installer prints the lines to add to `config.yaml`. Profile name: lowercase letters, digits, `_` and `-`, 20 characters at most. The `default` profile keeps the shared daemon.
+The installer prints the lines to add to `config.yaml`. Profile name: lowercase letters, digits, `_` and `-`, 20 characters at most. The `neo` agent (profile `default`) keeps the shared daemon.
 
 `--auto-provision` enables a root service that creates these accounts for the server; its safeguards and its remaining risk are in the [threat model](../fr/contributing/security/threat-model-provisioner.md) (in French).
 

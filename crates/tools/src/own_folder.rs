@@ -6,9 +6,13 @@
 //! Only the folder the session works in is recognised, by its key; the path of another one is left as written.
 
 /// Does the daemon keep its workspaces in a folder that ends like this? `--workspaces` of the units and of the
-/// containers: `…/workspaces`, or `…/profiles/<profile>` for the daemon of a profile.
+/// containers: `…/workspaces`, or `…/profiles/<profile>` for the daemon of a profile; with agent folders
+/// (`install.sh --agent-homes`), `/home/neo` or `/home/neo-p-<profile>`.
 fn holds_workspaces(parent: &[&str]) -> bool {
-    matches!(parent, [.., "workspaces"] | [.., "profiles", _])
+    match parent {
+        ["home", agent] => *agent == "neo" || agent.starts_with("neo-p-"),
+        _ => matches!(parent, [.., "workspaces"] | [.., "profiles", _]),
+    }
 }
 
 /// `path` relative to the workspace `key`, when it is an absolute path to it or inside it (`""`: itself).
@@ -63,6 +67,14 @@ mod tests {
     use super::*;
 
     const HOME: &str = "/var/lib/neo-tools/workspaces/p_default";
+
+    #[test]
+    fn a_folder_under_home_is_recognised_only_for_an_agent() {
+        assert_eq!(relative("/home/neo/p_default/a", "p_default"), Some("a"));
+        assert_eq!(relative("/home/neo-p-coder/p_coder", "p_coder"), Some(""));
+        assert_eq!(relative("/home/ada/p_default", "p_default"), None);
+        assert_eq!(relative("/srv/neo/p_default", "p_default"), None);
+    }
 
     #[test]
     fn the_own_folder_is_taken_off_a_path() {

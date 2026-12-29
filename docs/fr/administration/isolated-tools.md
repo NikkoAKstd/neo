@@ -87,6 +87,29 @@ sudo chown neo-tools: /var/lib/neo-tools && sudo chmod 0700 /var/lib/neo-tools
 
 **Le montage échoue ?** Certains serveurs sont eux-mêmes des conteneurs (LXC, OpenVZ) et n'ont pas de périphérique *loop*. Montez alors une petite partition ou un volume dédié au même endroit, avec la même ligne dans `/etc/fstab`. Sinon : `sudo modprobe loop`, puis `sudo dmesg | tail`.
 
+### Les dossiers des agents sous /home
+
+Par défaut, les agents travaillent dans `/var/lib/neo-tools`. Ils peuvent avoir à la place un dossier personnel, comme un utilisateur humain :
+
+```bash
+sudo apt-get install bindfs
+sudo ./install.sh update --agent-homes VOTRE_UTILISATEUR
+sudo systemctl restart neo-tools
+```
+
+| Dossier | Agent |
+|---|---|
+| `/home/neo` | l'agent `neo` (celui par défaut, démon commun) |
+| `/home/neo-p-NOM` | l'agent `NOM`, quand il a son propre démon ([§ 6](#6-un-démon-doutils-par-profil)) |
+
+- Les fichiers restent sur le disque des outils : rien n'est copié ni déplacé, et la limite de taille reste.
+- Chaque démon ne voit que son propre dossier de `/home`.
+- `VOTRE_UTILISATEUR` lit ces dossiers, **en lecture seule** : c'est une vue `bindfs`, qui ne change aucun droit sur les fichiers. Pour modifier un fichier, copiez-le, ou passez par `sudo` sous `/var/lib/neo-tools`.
+- Un dossier de `/home` qui existe déjà et n'est pas vide est refusé.
+- `sudo ./install.sh update --no-agent-homes` revient en arrière ; aucun fichier n'est supprimé.
+
+Les mises à jour conservent le réglage.
+
 ## 3. DNS des outils
 
 Les outils accèdent à Internet, mais pas à votre réseau privé. Le service refuse :
@@ -168,7 +191,7 @@ sudo neo-provision-profile --list
 sudo neo-provision-profile --remove recherche            # retire le compte ET ses fichiers
 ```
 
-L'installateur affiche les lignes à ajouter à `config.yaml`. Nom du profil : lettres minuscules, chiffres, `_` et `-`, 20 caractères au plus. Le profil `default` garde le démon commun.
+L'installateur affiche les lignes à ajouter à `config.yaml`. Nom du profil : lettres minuscules, chiffres, `_` et `-`, 20 caractères au plus. L'agent `neo` (profil `default`) garde le démon commun.
 
 `--auto-provision` active un service root qui crée ces comptes pour le serveur ; ses garde-fous et son risque restant sont dans le [modèle de menace](../contributing/security/threat-model-provisioner.md).
 
