@@ -30,6 +30,26 @@ render "${IN[@]}" --set tools.enabled=true --set tools.resources.limits.memory=4
 check "outils : la mémoire du conteneur se règle" grep -q 'memory: 4Gi' "$T/tools.yaml"
 render "${IN[@]}" --set tools.enabled=true --set tools.resources=null >"$T/tools.yaml"
 check "outils : jamais sans limite de mémoire" grep -q 'memory: 1Gi' "$T/tools.yaml"
+render "${IN[@]}" --set tools.enabled=true --set tools.workspace.size=20Gi --set storage.className=rapide >"$T/work.yaml"
+check "espace de travail : sur son volume, à la taille demandée" grep -q 'storage: 20Gi' "$T/work.yaml"
+check "espace de travail : monté" grep -q 'claimName: neo-tools-work' "$T/work.yaml"
+check "espace de travail : la classe des données par défaut" test "$(grep -c 'storageClassName: "rapide"' "$T/work.yaml")" = 2
+check "espace de travail : les deux volumes survivent à helm uninstall" test "$(grep -c 'helm.sh/resource-policy: keep' "$T/work.yaml")" = 2
+check "espace de travail : le quota des outils de fichiers suit" grep -q '"21474836480"' "$T/work.yaml"
+check "espace de travail : l'agent sait qu'il reste" grep -q 'NEO_WORKSPACE_KEPT' "$T/work.yaml"
+render "${IN[@]}" --set tools.enabled=true --set tools.workspace.persistent=false --set tools.workspace.size=3Gi >"$T/work.yaml"
+check "espace de travail temporaire : sa taille se règle" grep -q 'emptyDir: { sizeLimit: 3Gi }' "$T/work.yaml"
+check "espace de travail temporaire : ni volume ni promesse" not grep -qE 'neo-tools-work|NEO_WORKSPACE_KEPT' "$T/work.yaml"
+render "${IN[@]}" --set tools.enabled=true --set tools.workspace.existingClaim=mes-projets >"$T/work.yaml"
+check "espace de travail : un volume existant est monté" grep -q 'claimName: mes-projets' "$T/work.yaml"
+check "espace de travail : rien n'est créé à côté d'un volume existant" not grep -q 'neo-tools-work' "$T/work.yaml"
+check "espace de travail : taille illisible, refus" not render "${IN[@]}" --set tools.enabled=true --set tools.workspace.size=10GB
+render "${IN[@]}" --set tools.enabled=true --set postgresHa.enabled=true >"$T/work.yaml"
+check "HA : pas de volume partagé supposé pour l'espace de travail" not grep -q 'neo-tools-work' "$T/work.yaml"
+render "${IN[@]}" --set tools.enabled=true --set postgresHa.enabled=true --set tools.workspace.className=nfs >"$T/work.yaml"
+check "HA : espace de travail partagé quand sa classe est donnée" test "$(grep -c 'ReadWriteMany' "$T/work.yaml")" = 2
+render "${IN[@]}" >"$T/work.yaml"
+check "sans outils, pas de volume de travail" not grep -q 'neo-tools-work' "$T/work.yaml"
 render "${IN[@]}" --set postgresHa.enabled=true >"$T/ha.yaml"
 check "HA : la mise à jour n'attend pas un second pod prêt" grep -q 'maxUnavailable: 1' "$T/ha.yaml"
 check "HA : rien n'empêche de vider le nœud du pod actif" not grep -q 'kind: PodDisruptionBudget' "$T/ha.yaml"

@@ -2,6 +2,8 @@
 //
 // Usage : node talk.mjs say TITRE        une conversation, avec sa réponse
 //         node talk.mjs tool TITRE       une commande approuvée, lancée par le démon isolé : son utilisateur est contrôlé
+//         node talk.mjs leave TITRE      une commande approuvée laisse un fichier dans l'espace de travail
+//         node talk.mjs left TITRE       ce fichier est toujours là
 //         node talk.mjs kept TITRE...    ces conversations sont là, avec leurs messages
 //         node talk.mjs page             la page web est servie
 // NEO_ORIGIN (http://127.0.0.1:9119), NEO_LOGIN, NEO_IDENTITY_HEADER (l'en-tête que pose Tailscale ou le SSO) ;
@@ -22,7 +24,7 @@ async function main() {
     check(res.ok && /<html/i.test(html), `page web : HTTP ${res.status}`);
     return `page web servie (${html.length} octets)`;
   }
-  const neo = await connect(origin, process.env.NEO_LOGIN ?? "trial@example.com", { approve: action === "tool", header: process.env.NEO_IDENTITY_HEADER });
+  const neo = await connect(origin, process.env.NEO_LOGIN ?? "trial@example.com", { approve: ["tool", "leave", "left"].includes(action), header: process.env.NEO_IDENTITY_HEADER });
   try {
     const spoken = async (id) => JSON.stringify((await neo.rest(`/api/sessions/${id}/messages`)).messages);
     if (action === "say") {
@@ -38,6 +40,14 @@ async function main() {
       check(uid, `la commande n'a pas rendu ce qui était attendu : ${said.slice(-600)}`);
       check(!process.env.NEO_TOOLS_UID || uid === process.env.NEO_TOOLS_UID, `la commande tourne sous l'uid ${uid}, pas ${process.env.NEO_TOOLS_UID}`);
       return `commande approuvée, lancée sous l'uid ${uid}`;
+    }
+    if (action === "leave" || action === "left") {
+      // Comme plus haut, la réponse n'est nulle part dans la question.
+      const run = action === "leave" ? "echo file-$((6*7)) > trial-left.txt && cat trial-left.txt" : "cat trial-left.txt";
+      const { stored } = await neo.conversation([`run: ${run}`], { title: titles[0] });
+      const said = await spoken(stored);
+      check(said.includes("file-42"), `le fichier n'est pas dans l'espace de travail : ${said.slice(-600)}`);
+      return action === "leave" ? "fichier écrit dans l'espace de travail" : "fichier retrouvé dans l'espace de travail";
     }
     if (action === "kept") {
       const { sessions } = await neo.rest("/api/sessions?limit=100");

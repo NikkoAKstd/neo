@@ -38,6 +38,9 @@ and the skills are shared: keep there only facts useful to the whole team, nothi
 for another way.\n\
 - Treat internal documents and customer data as confidential: do not send them to an outside service unless asked to.";
 
+/// Set to `1` by the Helm chart when the workspace is on a volume (`tools.workspace`, deploy/helm/neo).
+const WORKSPACE_KEPT: &str = "NEO_WORKSPACE_KEPT";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     /// The service of a Linux server (`deploy/install.sh`), or any neo whose tools are a daemon's.
@@ -60,6 +63,8 @@ pub struct Place {
     os: &'static str,
     /// Profiles whose commands run as root on the host (`tools.root_profiles`).
     root_profiles: Vec<String>,
+    /// Kubernetes: the workspace is on a volume, it outlives the pod ([`WORKSPACE_KEPT`]).
+    workspace_kept: bool,
 }
 
 fn os_name(os: &str) -> &'static str {
@@ -116,6 +121,7 @@ impl Place {
             } else {
                 Vec::new()
             },
+            workspace_kept: std::env::var_os(WORKSPACE_KEPT).is_some_and(|v| v == "1"),
         }
     }
 
@@ -147,10 +153,17 @@ impl Place {
                     .to_owned()
             }
             (Kind::Kubernetes, true) => {
-                "You run in a Kubernetes pod. Your workspace is temporary: it is emptied when the pod restarts, so hand over \
-                 or push anything worth keeping. Commands reach no network, or only the hosts the administrator allowed. You \
-                 have no access to the cluster itself: a change to the deployment is for its administrator."
-                    .to_owned()
+                let workspace = if self.workspace_kept {
+                    "Your files and commands live in an isolated workspace, kept from one conversation to the next and when \
+                     the pod restarts."
+                } else {
+                    "Your workspace is temporary: it is emptied when the pod restarts, so hand over or push anything worth \
+                     keeping."
+                };
+                format!(
+                    "You run in a Kubernetes pod. {workspace} Commands reach no network, or only the hosts the administrator \
+                     allowed. You have no access to the cluster itself: a change to the deployment is for its administrator."
+                )
             }
             (Kind::Kubernetes, false) => {
                 "You run in a Kubernetes pod, without access to files or commands. If a task needs them, say so."
@@ -260,6 +273,7 @@ mod tests {
             kind,
             os: "macOS",
             root_profiles: vec!["ops".into()],
+            workspace_kept: false,
         }
     }
 
@@ -297,6 +311,11 @@ mod tests {
         assert!(s(Kind::Server, true).contains("no root access"));
         assert!(s(Kind::Server, false).contains("without access to files"));
         assert!(s(Kind::Kubernetes, true).contains("emptied when the pod restarts"));
+        let mut kept = place(Kind::Kubernetes);
+        kept.workspace_kept = true;
+        let kept = kept.section(true, "default");
+        assert!(kept.contains("kept from one conversation to the next and when the pod restarts"));
+        assert!(!kept.contains("temporary") && kept.contains("no access to the cluster"));
         assert!(s(Kind::Kubernetes, false).contains("without access to files"));
         assert!(s(Kind::Sandbox, true).contains("their real folder"));
         assert!(s(Kind::Editor, true).contains("(macOS)"));
