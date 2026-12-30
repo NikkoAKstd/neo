@@ -14,6 +14,7 @@ What the agent may run, and when it has to ask. [All the sections](../config.md)
 | `max_rounds` | `usize` | `50` | Tool rounds at most per turn (1..200) |
 | `max_turn_s` | `u64` | `1800` | Maximum duration of a turn (s) before it is cancelled ("turn exceeded the maximum duration"), 60..14400: a protection, not a constraint. The time spent waiting for an approval counts. Applied when the server restarts |
 | `max_concurrent_turns` | `usize` | `2` | Turns running at once on the whole server (1..8): the chat, the Kanban, scheduled jobs and rooms share these slots, a person's message first. Applied when the server restarts |
+| `max_waiting_turns` | `usize` | `100` | Messages that may wait for one of these slots (1..1000). Beyond, a new message is refused at once with an explanation, and nothing is written. Scheduled jobs and the other background turns have as much room of their own. Applied when the server restarts |
 | `shell.timeout_s` | `u32` | `60` | Time limit of a shell command (1..300) |
 | `shell.compact_output` | `bool` | `true` | Shortens the output of common commands (tests, builds, git…) before the model reads it, with rtk when it is installed. See [compact-output.md](../administration/compact-output.md) |
 | `limits.memory_mb` | `u64` | `0` | Memory of one command, in MiB (64..1048576); beyond it the command is stopped. `0`: half of the memory of the tools daemon, 256 at least. Never more than the daemon has: [more memory for the commands](../administration/isolated-tools.md#more-memory-for-the-commands) |

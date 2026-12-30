@@ -510,20 +510,34 @@ async fn terminal_survives_registry_eviction_between_guard_drop_and_emission() {
 
 // ------------------------------------- reserve before persisting (P15b)
 
-use neo_server::methods::supervisor::{SpawnPermit, SPAWN_QUEUE};
+use neo_server::methods::supervisor::{Priority, SpawnPermit, DEFAULT_ACCEPTED};
 use neo_server::ws::SpawnError;
 
-/// Takes every free slot of the spawn queue; the next `reserve` is `Full`.
+/// Takes all the room for the turns someone waits for; the next `reserve` is `Full`.
 fn exhaust(sup: &TurnSupervisor) -> Vec<SpawnPermit> {
     let mut held = Vec::new();
     loop {
-        match sup.reserve() {
+        match sup.reserve(Priority::Interactive) {
             Ok(p) => held.push(p),
             Err(SpawnError::Full) => return held,
             Err(_) => panic!("loop not driven"),
         }
-        assert!(held.len() <= SPAWN_QUEUE, "capacity is bounded");
+        assert!(held.len() <= DEFAULT_ACCEPTED, "capacity is bounded");
     }
+}
+
+/// [`exhaust`], and keeps taking the room the running turn gives back when it ends.
+fn exhaust_but(sup: &Arc<TurnSupervisor>) -> tokio_util::sync::DropGuard {
+    let stop = CancellationToken::new();
+    let (over, sup) = (stop.clone(), sup.clone());
+    let mut held = exhaust(&sup);
+    tokio::spawn(async move {
+        while !over.is_cancelled() {
+            held.extend(sup.reserve(Priority::Interactive).ok());
+            tokio::task::yield_now().await;
+        }
+    });
+    stop.drop_guard()
 }
 
 async fn user_rows(srv: &Srv, stored: &str) -> usize {
@@ -545,12 +559,15 @@ async fn dropped_permit_returns_capacity() {
         tokio::task::yield_now().await;
     }
     let mut held = exhaust(&sup);
-    assert_eq!(held.len(), SPAWN_QUEUE);
-    assert!(matches!(sup.reserve(), Err(SpawnError::Full)));
+    assert_eq!(held.len(), DEFAULT_ACCEPTED);
+    let reserve = || sup.reserve(Priority::Interactive);
+    assert!(matches!(reserve(), Err(SpawnError::Full)));
+    // A crowd takes nothing from the scheduled jobs.
+    assert!(sup.reserve(Priority::Background).is_ok());
     drop(held.pop());
-    let again = sup.reserve();
+    let again = reserve();
     assert!(again.is_ok(), "the dropped permit's slot is free again");
-    assert!(matches!(sup.reserve(), Err(SpawnError::Full)));
+    assert!(matches!(reserve(), Err(SpawnError::Full)));
 }
 
 #[tokio::test]
@@ -573,7 +590,8 @@ async fn refused_spawn_leaves_no_user_row_and_a_retry_stores_exactly_one() {
     )
     .await;
     assert_eq!(r["error"]["code"], -32001, "{r}");
-    assert_eq!(r["error"]["message"], "too many turns starting");
+    let said = r["error"]["message"].as_str().unwrap();
+    assert!(said.contains("too many messages already wait"), "{said}");
     assert_eq!(user_rows(&srv, &stored).await, 0, "nothing persisted");
     assert_eq!(
         srv.state.sessions.registry.running_count(),
@@ -694,4 +712,39 @@ async fn a_task_sent_after_the_loop_ended_is_dropped_not_parked() {
         dropped.load(Ordering::SeqCst),
         "the task must not wait for ever"
     );
+}
+
+/// A message neo said it had queued is played once there is room, not dropped because the server was full when its
+/// turn came.
+#[tokio::test]
+async fn a_queued_message_survives_a_full_server() {
+    let srv = start(
+        vec![text(&["one ", "two ", "three "]), text(&["later "])],
+        Duration::from_millis(200),
+    )
+    .await;
+    let mut c = connect(&srv).await;
+    let r = call(&mut c, 1, "session.create", json!({"cols": 96})).await;
+    let rt = r["result"]["session_id"].as_str().unwrap().to_owned();
+    let stored = r["result"]["stored_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let submit = |text: &str| json!({"session_id": rt, "text": text, "queued": true});
+    let r = call(&mut c, 2, "prompt.submit", submit("first")).await;
+    assert_eq!(r["result"]["status"], "streaming", "{r}");
+    let r = call(&mut c, 3, "prompt.submit", submit("second")).await;
+    assert_eq!(r["result"]["status"], "queued", "{r}");
+
+    let held = exhaust_but(&srv.state.sessions.supervisor);
+    read_until(&mut c, |f| {
+        is_event(f, "session.info") && f["params"]["payload"]["running"] == false
+    })
+    .await;
+    // Its turn came while the server was full.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(user_rows(&srv, &stored).await, 1);
+    drop(held);
+    read_until(&mut c, |f| is_event(f, "message.complete")).await;
+    assert_eq!(user_rows(&srv, &stored).await, 2);
 }

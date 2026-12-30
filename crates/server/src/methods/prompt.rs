@@ -10,7 +10,7 @@
 //! waits. The submitting connection becomes the first sink of the session.
 //!
 //! Order of steps: refuse unsupported params -> `begin_turn` (guard held) ->
-//! phantom check against the store -> `reserve` spawn capacity -> persist the
+//! phantom check against the store -> `reserve` room for the turn (`tools.max_waiting_turns`) -> persist the
 //! user row -> attach the submitter -> `send` through the reserved permit.
 
 use std::sync::Arc;
@@ -19,12 +19,17 @@ use neo_protocol::{codes, RpcError};
 use neo_store::{NewMessage, Role, SessionId, MAX_MESSAGE_BYTES};
 use serde_json::{json, Value};
 
+use super::limiter::Priority;
 use super::registry::BeginError;
 use super::turn::{self, TurnSpec};
 use super::{invalid_params, params_object, session_not_found, store_error, SessionLayer};
 use crate::stats::OVERLOADED_MESSAGE;
 use crate::tracing::Why;
 use crate::ws::{Ctx, SpawnError};
+
+/// Said when `tools.max_waiting_turns` is reached; nothing is written.
+const TOO_MANY_WAITING: &str =
+    "the server is busy: too many messages already wait for an answer, send yours again in a moment";
 
 fn validate_text(p: &serde_json::Map<String, Value>) -> Result<String, RpcError> {
     let text = match p.get("text") {
@@ -132,10 +137,13 @@ pub(super) async fn submit(
     // Room for the turn is reserved BEFORE anything is written: a refused
     // spawn (queue full, loop not driven) leaves no orphan user row. The
     // permit is dropped (capacity returned) on every early return below.
-    let permit = layer.supervisor.reserve().map_err(|e| match e {
-        SpawnError::Full => RpcError::new(codes::OVERLOADED, "too many turns starting"),
-        SpawnError::Closed => RpcError::new(codes::INTERNAL, "server shutting down"),
-    })?;
+    let permit = layer
+        .supervisor
+        .reserve(Priority::Interactive)
+        .map_err(|e| match e {
+            SpawnError::Full => RpcError::new(codes::OVERLOADED, TOO_MANY_WAITING),
+            SpawnError::Closed => RpcError::new(codes::INTERNAL, "server shutting down"),
+        })?;
 
     // The user message is persisted HERE, before the turn exists, so its
     // global id is known for the response (the guard keeps the session to
@@ -208,9 +216,9 @@ fn enqueue_prompt(
 /// How starting a turn without a client went.
 pub(crate) enum Background {
     Started,
-    /// A turn runs for the session: try again once it ends.
+    /// A turn runs for the session, or the server is full or short of memory for a moment: try again.
     Busy,
-    /// The session is gone, or the server cannot take a turn: give up.
+    /// The session is gone, or the server is stopping: give up.
     Gone,
 }
 
@@ -274,7 +282,7 @@ pub(super) async fn start_turn(
 ) -> Background {
     if layer.watchdog.over_limit() {
         layer.log_watchdog_refusal();
-        return Background::Gone;
+        return Background::Busy;
     }
     let Ok(session) = layer.registry.ensure(stored) else {
         return Background::Busy;
@@ -289,8 +297,14 @@ pub(super) async fn start_turn(
         Err(BeginError::Unknown) => return Background::Busy,
     };
     let id = SessionId(stored.to_owned());
-    let Ok(permit) = layer.supervisor.reserve() else {
-        return Background::Gone;
+    let class = match background {
+        Some(_) => Priority::Background,
+        None => Priority::Interactive,
+    };
+    let permit = match layer.supervisor.reserve(class) {
+        Ok(p) => p,
+        Err(SpawnError::Full) => return Background::Busy,
+        Err(SpawnError::Closed) => return Background::Gone,
     };
     let user_row_id = match layer
         .store
