@@ -33,8 +33,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
+use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolHost, ToolOutput};
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
 use crate::client::{BoxFuture, CallbackAnswer, CallbackReq, ToolClient, ToolError};
 use crate::daemon::code::{CODE_MAX_TIMEOUT_S, CODE_OUTPUT_MAX};
@@ -154,7 +155,7 @@ impl ExecuteCodeTool {
 
 /// The code to run, checked: a non-blank string short enough to be shown in
 /// full on the card.
-fn code_arg(args: &Value) -> Result<&str, String> {
+pub(crate) fn code_arg(args: &Value) -> Result<&str, String> {
     match args.get("code").and_then(Value::as_str) {
         Some(c) if c.trim().is_empty() => {
             Err("invalid arguments: `code` must be a non-empty string".into())
@@ -185,7 +186,7 @@ fn bounded(s: &str, max: usize) -> String {
 
 /// The nested calls of one script, for the result footer.
 #[derive(Default)]
-struct Transcript {
+pub(crate) struct Transcript {
     lines: String,
     calls: usize,
     omitted: usize,
@@ -214,7 +215,7 @@ impl Transcript {
         format!("[tool call {}] {line}\n", self.calls)
     }
 
-    fn footer(&self) -> String {
+    pub(crate) fn footer(&self) -> String {
         if self.calls == 0 {
             return String::new();
         }
@@ -230,6 +231,100 @@ impl Transcript {
     }
 }
 
+/// The tool calls of one script: run by the agent under the policy of a model call, shown and listed.
+#[derive(Clone)]
+pub(crate) struct Nested {
+    host: Arc<dyn ToolHost>,
+    session: String,
+    cancel: CancellationToken,
+    progress: tokio::sync::mpsc::Sender<String>,
+    transcript: Arc<Mutex<Transcript>>,
+}
+
+impl Nested {
+    /// `Err`: this call may not run others.
+    pub(crate) fn of(ctx: &ToolCtx) -> Result<Nested, String> {
+        let host = ctx.host.clone();
+        Ok(Nested {
+            host: host.ok_or("execute_code cannot be called from a tool")?,
+            session: ctx.session_id.clone(),
+            cancel: ctx.cancel.clone(),
+            progress: ctx.progress.clone(),
+            transcript: Arc::default(),
+        })
+    }
+
+    pub(crate) async fn call(&self, tool: &str, args: Value) -> Result<String, String> {
+        let shown = args.clone();
+        let r = self
+            .host
+            .call_nested(&self.session, tool, args, &self.cancel)
+            .await;
+        let line = self.transcript().record(tool, &shown, &r);
+        let _ = self.progress.send(line).await;
+        r.map(|o| o.content)
+    }
+
+    fn transcript(&self) -> std::sync::MutexGuard<'_, Transcript> {
+        self.transcript.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(crate) fn footer(&self) -> String {
+        self.transcript().footer()
+    }
+}
+
+/// What `prepare_args` leaves of the arguments about the kept state: whether it is kept is a setting
+/// (`tools.code_state`), never the model's choice, and `reset` only means something when it is.
+pub(crate) fn state_args(m: &mut serde_json::Map<String, Value>, kept: bool) {
+    m.remove("state");
+    if kept {
+        m.insert("state".into(), Value::Bool(true));
+    }
+    if !kept || !matches!(m.get("reset"), Some(Value::Bool(_))) {
+        m.remove("reset");
+    }
+}
+
+/// The schema of the tool. `place`: what the description says of where the script runs, and its limits.
+pub(crate) fn schema_of(place: &str, state: bool, mcp: bool) -> Value {
+    let mut properties = json!({
+        "code": {"type": "string", "description": "The Python script to run."}
+    });
+    if state {
+        properties["reset"] = json!({"type": "boolean", "description": "Forget the variables, imports, functions and classes kept from the previous calls of this session, then run."});
+    }
+    let mcp = if mcp {
+        " Code Mode: it can also call MCP tools with \
+                neo_tools.mcp_call(\"mcp__server__tool\", **args) (names and parameters from \
+                tool_search); chain several calls, filter their results in code and print only \
+                what you need."
+    } else {
+        ""
+    };
+    json!({
+        "name": NAME,
+        "description": format!("Run a Python 3 script {place} \
+                The script can call tools with `import neo_tools` (upstream's names and \
+                signatures): read_file(path, offset=1, limit=2000), write_file(path, content), \
+                patch(path, old_string, new_string, replace_all=False), \
+                search_files(pattern, target=\"content\", path=None, file_glob=None, limit=50, \
+                context=0), terminal(command, timeout=None, workdir=None), \
+                web_search(query, limit=5), web_extract(urls), web_fetch(url), plus json_parse, \
+                shell_quote, retry. Each result is text that also reads like upstream's dict \
+                (`read_file(p)[\"content\"]`, `terminal(c)[\"exit_code\"]`); a refused or failed \
+                call raises neo_tools.ToolError. At most 50 tool calls. Variables, imports and top-level functions and classes are kept from one call to the next when the server allows it (`reset` forgets them; open files, sockets and threads never survive). The \
+                script itself and each sensitive tool call it makes require user approval. \
+                Print what you need to see.{mcp}"),
+        "parameters": {
+            "type": "object",
+            "properties": properties,
+            "required": ["code"],
+            "additionalProperties": false
+        }
+    })
+}
+
 #[async_trait::async_trait]
 impl Tool for ExecuteCodeTool {
     fn name(&self) -> &str {
@@ -242,18 +337,8 @@ impl Tool for ExecuteCodeTool {
         crate::proxy::grants_arg(&mut args, None);
         if let Value::Object(m) = &mut args {
             m.remove("net");
-            // Whether state is kept is the server's decision (`tools.code_state`), never the
-            // model's: `state` is set here, and `reset` only means something when it is.
-            m.remove("state");
             m.remove("envk");
-            if self.state {
-                m.insert("state".into(), Value::Bool(true));
-                if !matches!(m.get("reset"), Some(Value::Bool(_))) {
-                    m.remove("reset");
-                }
-            } else {
-                m.remove("reset");
-            }
+            state_args(m, self.state);
         }
         match self.roots.as_ref().and_then(|r| r.root_cwd(session)) {
             Some(base) => crate::proxy::with_default_cwd(args, &base),
@@ -262,45 +347,13 @@ impl Tool for ExecuteCodeTool {
     }
 
     fn schema(&self) -> Value {
-        let mut properties = json!({
-            "code": {"type": "string", "description": "The Python script to run."}
-        });
-        if self.state {
-            properties["reset"] = json!({"type": "boolean", "description": "Forget the variables, imports, functions and classes kept from the previous calls of this session, then run."});
-        }
+        let place = "in the sandbox of the session workspace (300 s \
+                of CPU time, output capped at 50 KiB, start and end kept).";
+        let mut schema = schema_of(place, self.state, self.mcp);
         if self.roots.as_ref().is_some_and(|r| r.has_roots()) {
-            properties["cwd"] = json!({"type": "string", "description": "Folder to run in: `@name[/subfolder]` of an available host folder (default: the session folder)."});
+            schema["parameters"]["properties"]["cwd"] = json!({"type": "string", "description": "Folder to run in: `@name[/subfolder]` of an available host folder (default: the session folder)."});
         }
-        let mcp = if self.mcp {
-            " Code Mode: it can also call MCP tools with \
-                neo_tools.mcp_call(\"mcp__server__tool\", **args) (names and parameters from \
-                tool_search); chain several calls, filter their results in code and print only \
-                what you need."
-        } else {
-            ""
-        };
-        json!({
-            "name": NAME,
-            "description": format!("Run a Python 3 script in the sandbox of the session workspace (300 s \
-                of CPU time, output capped at 50 KiB, start and end kept). \
-                The script can call tools with `import neo_tools` (upstream's names and \
-                signatures): read_file(path, offset=1, limit=2000), write_file(path, content), \
-                patch(path, old_string, new_string, replace_all=False), \
-                search_files(pattern, target=\"content\", path=None, file_glob=None, limit=50, \
-                context=0), terminal(command, timeout=None, workdir=None), \
-                web_search(query, limit=5), web_extract(urls), web_fetch(url), plus json_parse, \
-                shell_quote, retry. Each result is text that also reads like upstream's dict \
-                (`read_file(p)[\"content\"]`, `terminal(c)[\"exit_code\"]`); a refused or failed \
-                call raises neo_tools.ToolError. At most 50 tool calls. Variables, imports and top-level functions and classes are kept from one call to the next when the server allows it (`reset` forgets them; open files, sockets and threads never survive). The \
-                script itself and each sensitive tool call it makes require user approval. \
-                Print what you need to see.{mcp}"),
-            "parameters": {
-                "type": "object",
-                "properties": properties,
-                "required": ["code"],
-                "additionalProperties": false
-            }
-        })
+        schema
     }
 
     fn max_output_bytes(&self) -> usize {
@@ -335,45 +388,15 @@ impl Tool for ExecuteCodeTool {
             .and_then(Value::as_str)
             .filter(|c| !c.trim().is_empty())
             .map(str::to_owned);
-        let host = ctx
-            .host
-            .clone()
-            .ok_or("execute_code cannot be called from a tool")?;
-        let transcript = Arc::new(Mutex::new(Transcript::default()));
+        let nested = Nested::of(&ctx)?;
         let handler = {
-            let (session, cancel, progress, transcript) = (
-                ctx.session_id.clone(),
-                ctx.cancel.clone(),
-                ctx.progress.clone(),
-                transcript.clone(),
-            );
+            let nested = nested.clone();
             move |req: CallbackReq| -> BoxFuture<'static, CallbackAnswer> {
-                let (host, session, cancel, progress, transcript) = (
-                    host.clone(),
-                    session.clone(),
-                    cancel.clone(),
-                    progress.clone(),
-                    transcript.clone(),
-                );
+                let nested = nested.clone();
                 Box::pin(async move {
-                    let shown = req.args.clone();
-                    let r = host
-                        .call_nested(&session, &req.tool, req.args, &cancel)
-                        .await;
-                    let line = transcript
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .record(&req.tool, &shown, &r);
-                    let _ = progress.send(line).await;
-                    match r {
-                        Ok(o) => CallbackAnswer {
-                            ok: true,
-                            content: o.content,
-                        },
-                        Err(e) => CallbackAnswer {
-                            ok: false,
-                            content: e,
-                        },
+                    match nested.call(&req.tool, req.args).await {
+                        Ok(content) => CallbackAnswer { ok: true, content },
+                        Err(content) => CallbackAnswer { ok: false, content },
                     }
                 })
             }
@@ -422,10 +445,7 @@ impl Tool for ExecuteCodeTool {
                 handler,
             )
             .await;
-        let footer = transcript
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .footer();
+        let footer = nested.footer();
         match r {
             Ok(out) => Ok(ToolOutput {
                 content: out.content + &footer,

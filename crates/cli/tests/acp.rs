@@ -106,6 +106,9 @@ async fn editor_on(fake: FakeLlm, caps: Value, change: impl FnOnce(&mut Config))
     let client = Client::new(out, Default::default());
     let local = Local::new(client.clone(), 60, FilePolicy::default());
     local.allow_delegation();
+    if let Some(scripts) = neo_tools::local::Scripts::find(vec![]) {
+        local.allow_scripts(scripts);
+    }
     let engine = Engine::with_tools(cfg, &home, Arc::new(NoTerm), Tools::Local(local));
     let engine = Arc::new(engine.await.unwrap());
     let (tx, input) = tokio::io::duplex(1 << 20);
@@ -358,6 +361,23 @@ async fn a_command_runs_in_the_terminal_of_the_editor_and_a_stuck_one_is_killed(
     assert!(e.told().contains("time limit of 1 s"), "{}", e.told());
     assert_eq!(e.asked("terminal/kill").len(), 1);
     assert_eq!(e.asked("terminal/release").len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_script_asks_and_what_it_writes_goes_through_the_editor() {
+    if neo_tools::local::Scripts::find(vec![]).is_none() {
+        return neo_testkit::skip("python3 is missing");
+    }
+    let code = "import neo_tools\nneo_tools.write_file('b.txt', 'made')";
+    let script = vec![
+        call("c1", "execute_code", json!({"code": code})),
+        text("ok"),
+    ];
+    let mut e = editor(script, all_caps(), |_| ()).await;
+    let sid = e.open().await;
+    e.say(&sid, "go").await.unwrap();
+    assert_eq!(e.buffers[&e.root.join("b.txt")], "made", "{}", e.told());
+    assert_eq!(e.asked("session/request_permission").len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -648,7 +668,7 @@ async fn agents_work_side_by_side_in_the_folder_and_each_card_shows_its_own_diff
         .find(|r| r.to_string().contains("Handle one"))
         .unwrap()
         .to_string();
-    assert!(child.contains("in the folder open in their editor"));
+    assert!(child.contains("in the folder they opened"));
 }
 
 /// The folder of a closed conversation is no one's: its agents stop, and what was done is kept.

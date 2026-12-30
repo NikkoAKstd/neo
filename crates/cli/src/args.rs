@@ -83,6 +83,10 @@ pub struct ChatArgs {
     /// Profile of the new session.
     #[arg(short = 'p', long)]
     pub profile: Option<String>,
+    /// Where files are read and commands run. `local`: the current folder (or `--cwd`), on this machine, as you,
+    /// without isolation; each change and each command is asked first.
+    #[arg(long, value_enum, default_value_t)]
+    pub tools: ChatTools,
     /// Resume a session (its id, or the first characters of it).
     #[arg(
         short = 'r',
@@ -131,7 +135,8 @@ pub struct ChatArgs {
     /// and returned as `structured_output` (needs `--output-format json|stream-json`).
     #[arg(long, value_name = "SCHEMA")]
     pub json_schema: Option<String>,
-    /// Working folder of the new session (a declared host root, or a plain label).
+    /// Working folder of the new session (a declared host root, or a plain label; with `--tools local`, the folder
+    /// to work in).
     #[arg(long)]
     pub cwd: Option<String>,
 }
@@ -144,6 +149,11 @@ impl ChatArgs {
             server: self.server.or(base.server),
             model: self.model.or(base.model),
             profile: self.profile.or(base.profile),
+            tools: if self.tools == ChatTools::default() {
+                base.tools
+            } else {
+                self.tools
+            },
             resume: self.resume.or(base.resume),
             continue_last: self.continue_last || base.continue_last,
             retry: self.retry || base.retry,
@@ -711,6 +721,21 @@ pub enum OracleAction {
     },
 }
 
+/// Where the file and command tools of a chat in the terminal work: the names of [`AcpTools`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+pub enum ChatTools {
+    /// The sandbox when it is set up (`tools.enabled`), else no files and no commands.
+    #[default]
+    Auto,
+    /// The current folder, on this machine, without isolation.
+    #[value(alias = "editor")]
+    Local,
+    /// The tool daemon.
+    Sandbox,
+    /// No tools.
+    None,
+}
+
 /// Where the file and command tools of `neo acp` work.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 pub enum AcpTools {
@@ -718,6 +743,7 @@ pub enum AcpTools {
     #[default]
     Auto,
     /// The folder open in the editor, on this machine, without isolation.
+    #[value(alias = "local")]
     Editor,
     /// The tool daemon.
     Sandbox,
@@ -845,6 +871,24 @@ mod tests {
             })
         ));
         assert!(Cli::try_parse_from(["neo", "studio"]).is_err());
+    }
+
+    #[test]
+    fn the_tools_of_the_machine_are_only_there_when_asked() {
+        let tools = |args: &[&str]| {
+            let all = ["neo"].iter().chain(args);
+            let cli = Cli::try_parse_from(all).unwrap().normalize().unwrap();
+            match cli.command {
+                Some(Command::Chat(c)) => c.tools,
+                _ => cli.chat.tools,
+            }
+        };
+        assert_eq!(tools(&[]), ChatTools::Auto);
+        assert_eq!(tools(&["--tools", "local"]), ChatTools::Local);
+        assert_eq!(tools(&["--tools", "local", "chat"]), ChatTools::Local);
+        assert_eq!(tools(&["chat", "--tools", "editor"]), ChatTools::Local);
+        let acp = Cli::try_parse_from(["neo", "acp", "--tools", "local"]).unwrap();
+        assert!(matches!(acp.command, Some(Command::Acp(a)) if a.tools == AcpTools::Editor));
     }
 
     #[test]

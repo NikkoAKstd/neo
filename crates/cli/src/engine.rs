@@ -31,7 +31,7 @@ pub fn background_sources() -> Vec<String> {
 pub enum Tools {
     /// Le démon d'outils, s'il est activé (`tools.enabled`) ; sinon le web seul.
     Daemon,
-    /// Le dossier de cette machine ouvert dans un éditeur, sans isolement.
+    /// Un dossier de cette machine, ouvert dans un éditeur ou choisi par `--tools local`, sans isolement.
     Local(Arc<Local>),
     /// Rien : la conversation seule.
     Off,
@@ -97,6 +97,7 @@ impl Engine {
             Tools::Local(l) => (None, Some(l), false),
             Tools::Off => (None, None, true),
         };
+        let shown = local.clone();
         let mcp = connect_mcp(&config, DAEMON_WAIT).await;
         let state = if talk_only {
             AppState::build_talk_only(store, config.clone(), home, mcp).await
@@ -112,10 +113,9 @@ impl Engine {
             *neo_store::config::APPROVAL_TIMEOUT_RANGE.start(),
             *neo_store::config::APPROVAL_TIMEOUT_RANGE.end(),
         ));
-        state
-            .sessions
-            .interaction
-            .set_front(Arc::new(TerminalFront::new(term, timeout)));
+        state.sessions.interaction.set_front(Arc::new(
+            TerminalFront::new(term, timeout).with_local(shown),
+        ));
         Ok(Engine {
             state,
             home: home.to_path_buf(),

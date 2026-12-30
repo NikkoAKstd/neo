@@ -30,7 +30,7 @@ echo "hello" | neo -q -                   # the message comes from stdin
 | [In scripts and editors](cli/scripting.md) | JSON output, replaying a failure, limits, `neo acp` |
 | [Remote server](cli/remote.md) | driving the neo on your server from your terminal |
 
-This page: [what is shared with the server](#what-is-shared-with-the-server), [options](#options-neo-and-neo-chat), [plan mode](#plan-mode), [approvals](#approvals-in-the-terminal), [tools](#tools), [on a VPS](#on-a-vps-deployment-kit), [limits](#differences-and-limits).
+This page: [what is shared with the server](#what-is-shared-with-the-server), [options](#options-neo-and-neo-chat), [plan mode](#plan-mode), [approvals](#approvals-in-the-terminal), [tools](#tools), [tools on your machine](#tools-on-your-machine---tools-local), [on a VPS](#on-a-vps-deployment-kit), [limits](#differences-and-limits).
 
 ## What is shared with the server
 
@@ -56,7 +56,8 @@ What changes is the interface. Approval cards and `clarify` questions are displa
 | `--max-turns <N>`, `--max-tokens <N>`, `--max-budget-usd <USD>` | [limits](cli/scripting.md#limits-for-a-turn) for a turn |
 | `-Q, --quiet` | only the answer on stdout: no banner, tool lines or notes |
 | `--show-reasoning` | displays the reasoning when the model streams it |
-| `--cwd <FOLDER>` | the session's working folder (a declared host root, or a simple label) |
+| `--tools auto\|local\|sandbox\|none` | where files are read and commands run; `local`: the current folder, on your machine, [without isolation](#tools-on-your-machine---tools-local) |
+| `--cwd <FOLDER>` | the session's working folder (a declared host root, or a simple label); with `--tools local`, the folder to work in |
 
 Outputs: the **answer** goes to stdout (as it comes), everything else (tools, notes, errors, cards) to stderr; `neo -q … | cmd` therefore only receives the answer. Colors only on a terminal and without `NO_COLOR`.
 
@@ -82,9 +83,31 @@ Only what the card offers is accepted (`s`, `a` only if the policy allows them);
 
 ## Tools
 
-The tools (`shell_exec`, files, web, `execute_code`) come from the `neo-toolrunner` daemon: `tools.enabled: true` and a reachable daemon, as for the server ([isolation](administration/isolated-tools.md), [installation](installation/vps-linux.md)). The daemon serves the server and the CLI at the same time (four connections at most, four calls at once in total); on exit, the CLI only stops the processes it started. Without a daemon, the CLI has no files and no commands; skills, memory, `web_search` (once a [provider](config/web-and-screen.md#web--web-tools) is set) and `web_fetch` (one card per site) still work. Tools are frozen when the session is created.
+The tools (`shell_exec`, files, web, `execute_code`) come from the `neo-toolrunner` daemon: `tools.enabled: true` and a reachable daemon, as for the server ([isolation](administration/isolated-tools.md), [installation](installation/vps-linux.md)). The daemon serves the server and the CLI at the same time (four connections at most, four calls at once in total); on exit, the CLI only stops the processes it started. Without a daemon, the CLI has no files and no commands unless you ask for [those of your machine](#tools-on-your-machine---tools-local); skills, memory, `web_search` (once a [provider](config/web-and-screen.md#web--web-tools) is set) and `web_fetch` (one card per site) still work. Tools are frozen when the session is created.
 
 `search_files` also searches the folder's PDFs, Office documents and notes, and the agent cites the page: [Asking your documents](documents.md).
+
+### Tools on your machine (`--tools local`)
+
+```bash
+cd my-project
+neo --tools local
+```
+
+The agent reads, writes and runs commands in the current folder (or the one given with `--cwd`), on a Mac as on Linux, without a daemon. It has the same tools as [in an editor](editors.md#where-the-agent-works): files, `shell_exec`, `execute_code` if the machine has a `python3`, sub-agents and [Matrix mode](cli/repl.md#effort-and-matrix-mode).
+
+![CLI: working in a folder of the machine, with the card of a change](assets/screenshots/cli/local-en.png)
+
+**Nothing is isolated**: what you approve runs under your account, with your files and your network. neo therefore never turns this on by itself, and says so at the start of the conversation. What protects you is described for the editor and is the same here: [a card for each write, command and script](editors.md#where-the-agent-works), file tools that stay in the folder, and commands without your model keys.
+
+- **The card shows the change** before you approve it, as a diff. `[v]iew all` shows the end of a long one.
+- **What it starts stops with it.** `Ctrl-C` stops the command or the script in progress and everything it had started, sub-agents' included; so does closing the terminal, except under `nohup`. When a command ends normally, a program it left in the background on purpose goes on.
+- **A long script is stopped** after 5 minutes of its own work, with what it started. The time spent in the tools it calls, or waiting for your answer, does not count, up to an hour in all.
+- **No copy of your files is kept**: `/diff` and `/rollback` do not work here. Keep the project under Git.
+- `--yolo` and `approvals.mode: off` remove the cards here too, except a script's: the agent then changes your files and runs commands without asking.
+- Refused with `--server`: a neo elsewhere does not reach your folder. `/` as the folder is refused too.
+
+The other values: `auto` (default) uses the tools daemon if `tools.enabled` is on, and nothing otherwise; `sandbox` wants the daemon, or fails; `none` gives no tools.
 
 ## On a VPS (deployment kit)
 

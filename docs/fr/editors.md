@@ -40,19 +40,22 @@ Seule l'entrée de neo est ajoutée ou remplacée : vos commentaires et le reste
 | `neo acp --tools …` | Fichiers et commandes |
 |---|---|
 | `auto` (par défaut) | le démon d'outils s'il est activé (`tools.enabled`), sinon `editor` |
-| `editor` | le dossier ouvert dans l'éditeur, sur votre machine : marche sur un Mac, sans démon |
+| `editor` (ou `local`) | le dossier ouvert dans l'éditeur, sur votre machine : marche sur un Mac, sans démon |
 | `sandbox` | le démon d'outils seulement ; erreur s'il n'est pas activé |
 | `none` | rien : la conversation seule |
 
-En mode `editor`, l'agent a `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` et `shell_exec`, plus `web_search` (si un [fournisseur](config/web-and-screen.md#web--outils-web) est réglé), `web_fetch` (une carte par site), les sous-agents et le [mode Matrix](web/sub-agents.md#mode-matrix), les skills, la mémoire et la liste de tâches. Il n'a pas `execute_code`, qui demande le démon.
+En mode `editor`, l'agent a `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` et `shell_exec`, plus `web_search` (si un [fournisseur](config/web-and-screen.md#web--outils-web) est réglé), `web_fetch` (une carte par site), les sous-agents et le [mode Matrix](web/sub-agents.md#mode-matrix), les skills, la mémoire et la liste de tâches. Si la machine a un `python3`, il a aussi `execute_code`, pour des scripts qui appellent ces outils.
+
+Le terminal peut travailler de la même façon, dans le dossier courant : [`neo --tools local`](cli.md#outils-sur-votre-machine---tools-local).
 
 Les sous-agents travaillent **dans le même dossier**, en même temps. Celui qui s'apprête à écrire sur un fichier qu'un autre vient de changer est refusé et doit d'abord le relire, mais neo ne sépare pas leur travail : donnez-leur des fichiers distincts, ou gardez votre projet sous Git. Leurs commandes demandent votre accord comme celles de l'agent.
 
 **Ce mode n'isole rien.** Une commande que vous approuvez tourne sous votre compte, avec vos fichiers et votre réseau. Ce qui vous protège :
 
-- la même politique d'approbation que partout (`approvals.*`, plancher compris) : par défaut, une carte pour chaque écriture et chaque commande ;
+- la même politique d'approbation que partout (`approvals.*`, plancher compris) : par défaut, une carte pour chaque écriture, chaque commande et chaque script ; les outils qu'un script appelle demandent à leur tour, mais ce qu'il fait lui-même (un fichier qu'il ouvre, un programme qu'il lance) ne redemande pas : lisez-le avant d'approuver ;
 - les outils de fichiers ne sortent pas du dossier ouvert, liens symboliques suivis, et refusent les fichiers d'identifiants (`.env`, clés, `.git/config`…) ;
-- les commandes ne reçoivent ni les clés des modèles ni les variables `NEO_*`, quand c'est neo qui les lance. Dans le terminal de l'éditeur, elles ont l'environnement de l'éditeur.
+- les commandes et les scripts ne reçoivent ni les clés des modèles ni les variables `NEO_*`, quand c'est neo qui les lance. Dans le terminal de l'éditeur, elles ont l'environnement de l'éditeur. Une commande peut quand même lire les fichiers que votre compte peut lire, `~/.neo/.env` compris ;
+- un script est arrêté au bout de 5 minutes de travail propre, avec ce qu'il a lancé.
 
 ## Ce que montre l'éditeur
 

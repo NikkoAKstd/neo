@@ -555,6 +555,10 @@ const WORDS = {
   "/equipe": "/team",
   // conversations
   "Peux-tu résumer l'architecture du dépôt ?": "Can you sum up this repository's architecture?",
+  "Change le message d'accueil du programme": "Change the program's welcome message",
+  "bonjour depuis neo-demo": "hello from neo-demo",
+  "bienvenue dans neo-demo": "welcome to neo-demo",
+  "Le message est changé.": "The message is changed.",
   "Résume le dépôt d'après @docs/arch": "Sum up the repository from @docs/arch",
   "Voici la **carte du dépôt**, du plus bas niveau au plus haut :": "Here is the **map of the repository**, from the lowest level to the highest:",
   "| Crate | Rôle |": "| Crate | Role |",

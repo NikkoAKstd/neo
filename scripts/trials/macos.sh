@@ -36,6 +36,7 @@ YAML
     [ "$("$1" -q hello -Q </dev/null)" = trial-reply ] || { echo "neo -q ne rend pas la réponse du modèle"; return 1; }
     echo "neo -q répond"
 }
+local_tools() { python3 "$HERE/terminal.py" "$1"; } # NEO
 web() { # le serveur de Homebrew, sans réglage : la page web doit être trouvée
     local pid rc=0
     "$(brew --prefix)/bin/neo-server" >"$WORK/server.log" 2>&1 &
@@ -55,6 +56,12 @@ model_start
 try "brew install $FORMULA" brew_install
 try "brew test" brew test "$FORMULA"
 try "neo doctor, then a question in the terminal" converse "$(brew --prefix)/bin/neo"
+LOCAL_TOOLS="neo --tools local: files, commands, a script, Matrix mode, then Ctrl-C"
+if [[ $("$(brew --prefix)/bin/neo" --help) == *"--tools "* ]]; then
+    try "$LOCAL_TOOLS" local_tools "$(brew --prefix)/bin/neo"
+else # une version d'avant cette option, que l'essai d'une pull request peut prendre
+    row skipped "$LOCAL_TOOLS" "$TAG does not have it"
+fi
 try "neo-server: web page and conversation" web
 try "brew uninstall" uninstall
 try "Install with get.sh" script

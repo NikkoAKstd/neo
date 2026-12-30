@@ -1,5 +1,5 @@
 //! File and command tools on a folder of THIS machine, under the account that runs the process: what an
-//! editor (`neo acp`) offers the agent, with no tool daemon. Same names, arguments and outputs as the
+//! editor (`neo acp`) or a terminal (`neo --tools local`) offers the agent, with no tool daemon. Same names, arguments and outputs as the
 //! daemon's tools (`read_file`, `list_dir`, `search_files`, `write_file`, `patch_file`, `shell_exec`), so
 //! prompts, skills, plan mode and the approval policy see no difference.
 //!
@@ -15,8 +15,10 @@
 //! Where a file is read or a command runs is the [`Host`]'s business: the disk ([`disk::Disk`]), or an
 //! editor that knows the unsaved text of its buffers and shows the command in its own terminal.
 
+mod code;
 pub mod disk;
 mod find;
+pub mod proc;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
@@ -34,6 +36,8 @@ use crate::daemon::edit;
 use crate::daemon::files::{self, FilePolicy};
 use crate::intel::{self, lsp::Lsp};
 use crate::proxy::{self, Kind};
+
+pub use code::Scripts;
 
 /// Output of a command kept for the model (start and end), as in the daemon.
 const SHELL_MAX_OUTPUT: usize = neo_core::MAX_TOOL_OUTPUT_BYTES;
@@ -135,6 +139,8 @@ pub struct Local {
     delegation: std::sync::atomic::AtomicBool,
     /// `code_intel`, when offered (see [`Local::allow_code_intel`]).
     code: std::sync::OnceLock<Code>,
+    /// `execute_code`, when offered (see [`Local::allow_scripts`]).
+    scripts: std::sync::OnceLock<Scripts>,
 }
 
 /// A write asked for: who asks, what its card says, its arguments.
@@ -194,6 +200,7 @@ impl Local {
             writing: Default::default(),
             delegation: Default::default(),
             code: Default::default(),
+            scripts: Default::default(),
         })
     }
 
@@ -207,6 +214,23 @@ impl Local {
             indexes: Default::default(),
             servers: Default::default(),
         });
+    }
+
+    /// Also offer `execute_code`, run on this machine without isolation. Call it before the engine is built.
+    pub fn allow_scripts(&self, scripts: Scripts) {
+        let _ = self.scripts.set(scripts);
+    }
+
+    /// `execute_code`, when [`Local::allow_scripts`] was called. `state`, `mcp`: the settings
+    /// `tools.code_state` and `tools.mcp_code_mode`.
+    pub fn script_tool(self: &Arc<Local>, state: bool, mcp: bool) -> Option<Box<dyn Tool>> {
+        let scripts = self.scripts.get()?.clone();
+        Some(Box::new(code::LocalCode::new(
+            self.clone(),
+            scripts,
+            state,
+            mcp,
+        )))
     }
 
     /// Also offer sub-agents (`delegate_task`, `explore`, `fan_out`, `workflow`) on this folder: they run
@@ -621,7 +645,7 @@ struct Planned {
 /// The path of `raw` in `root` (canonical), links followed for as far as the path exists. A `file:` URI, an
 /// absolute path of the folder and a relative path all work; anything that leaves the folder is refused.
 fn inside(root: &Path, raw: &str) -> Result<String, String> {
-    const OUT: &str = "refused: this path is outside the folder open in the editor";
+    const OUT: &str = "refused: this path is outside the project folder";
     let raw = raw.trim();
     let decoded = raw
         .starts_with("file://")

@@ -27,7 +27,7 @@ The agent cannot turn it on itself: everything under `tools.` is protected from 
 
 | | syntax index | language server |
 |---|---|---|
-| where | everywhere: web interface, chat apps, CLI, editor | editor only (`neo acp` with its tools on your machine) |
+| where | everywhere: web interface, chat apps, CLI, editor | where the tools run on your machine only (`neo acp`, `neo --tools local`) |
 | languages | Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP | Rust (rust-analyzer) |
 | matches | names | what the names mean |
 | diagnostics | syntax errors | what rust-analyzer finds without building, one file at a time |
@@ -77,8 +77,8 @@ neo also lowers what it runs:
 - places outside the folder (standard library, dependencies) are counted, not shown.
 
 Install it with `rustup component add rust-analyzer`. It is used where the tools run on your machine instead of
-in the tool daemon: `neo acp` in an editor (`--tools editor`, or when `tools.enabled` is off). The daemon, which
-serves the web interface, the chat apps and the CLI, only has the syntax index.
+in the tool daemon: `neo acp` in an editor (`--tools editor`, or when `tools.enabled` is off), and `neo --tools local`
+in the terminal. The daemon, which serves the web interface, the chat apps and the CLI, only has the syntax index.
 
 With build scripts and macros off, some generated code is unknown to it, and it can list fewer uses than there
 are: check `references` against the index or a search when that matters.

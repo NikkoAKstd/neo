@@ -20,7 +20,7 @@ What the agent may run, and when it has to ask. [All the sections](../config.md)
 | `limits.processes` | `u64` | `0` | Processes and threads of one command (16..32768). `0`: depending on the memory, 64 at least |
 | `limits.cpu_percent` | `u64` | `0` | Processor time of one command, in percent of one core (10..25600; 200: two cores). `0`: half of the cores, one at least |
 | `code_intel.enabled` | `bool` | `false` | Offers `code_intel`: where a name is defined or used, and syntax errors, from an index of the code. Read-only. See [code-intelligence.md](../code-intelligence.md) |
-| `code_intel.language_server` | `bool` | `false` | Editor only (`neo acp` with its tools on your machine): ask rust-analyzer first. It may run code of the repository: trusted repositories only |
+| `code_intel.language_server` | `bool` | `false` | Only where the tools run on your machine (`neo acp`, `neo --tools local`): ask rust-analyzer first. It may run code of the repository: trusted repositories only |
 | `lazy` | `Vec<String>` | seven tools | Tools not described to the model at each call, which saves about 3,000 tokens: it finds them with `tool_search` when it needs them. By default `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage`; `[]`: every tool is described |
 | `allow.always` | `Vec<String>` | `[]` | Approvals granted for good (64 at most). Filled by "always" on a card; each key is worth one exact action, **including in scheduled tasks**, with nobody in front of the screen |
 

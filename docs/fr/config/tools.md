@@ -20,7 +20,7 @@ Ce que l'agent peut lancer, et quand il doit demander. [Toutes les sections](../
 | `limits.processes` | `u64` | `0` | Processus et fils d'exécution d'une commande (16..32768). `0` : selon la mémoire, 64 au moins |
 | `limits.cpu_percent` | `u64` | `0` | Temps processeur d'une commande, en pourcentage d'un cœur (10..25600 ; 200 : deux cœurs). `0` : la moitié des cœurs, un au moins |
 | `code_intel.enabled` | `bool` | `false` | Offre `code_intel` : où un nom est défini ou utilisé, et les erreurs de syntaxe, d'après un index du code. En lecture seule. Voir [code-intelligence.md](../code-intelligence.md) |
-| `code_intel.language_server` | `bool` | `false` | Éditeur seulement (`neo acp` avec ses outils sur votre machine) : demander d'abord à rust-analyzer. Il peut exécuter du code du dépôt : dépôts de confiance uniquement |
+| `code_intel.language_server` | `bool` | `false` | Seulement là où les outils tournent sur votre machine (`neo acp`, `neo --tools local`) : demander d'abord à rust-analyzer. Il peut exécuter du code du dépôt : dépôts de confiance uniquement |
 | `lazy` | `Vec<String>` | sept outils | Outils qui ne sont pas décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens : il les trouve avec `tool_search` quand il en a besoin. Par défaut `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage` ; `[]` : tous les outils sont décrits |
 | `allow.always` | `Vec<String>` | `[]` | Accords donnés pour de bon (64 au plus). Se remplit par « toujours » sur une carte ; chaque clé vaut pour une action exacte, **y compris dans les tâches planifiées**, sans personne devant l'écran |
 

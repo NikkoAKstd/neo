@@ -358,6 +358,22 @@ function documentsTurn(body) {
   return { text: `Le préavis est de **trois mois**, par lettre recommandée ou remise en main propre (${link(/bail-atelier\.pdf, p\. 3/)}).\n\nÀ savoir avant de partir :\n\n- le dépôt de garantie est rendu dans les deux mois qui suivent la remise des clés (${link(/bail-atelier\.pdf, p\. 4/)}) ;\n- la propriétaire a dit accepter un départ plus tôt si un repreneur est trouvé (${link(/visite-octobre\.md/)}).` };
 }
 
+/** `neo --tools local` : changer le message du programme, puis le vérifier par une commande ; une carte pour chaque. */
+function folderTurn(body) {
+  const msgs = body.messages ?? [];
+  const names = (body.tools ?? []).map((t) => t.function?.name);
+  const from = msgs.findLastIndex((m) => m.role === "user" && /message d'accueil/.test(JSON.stringify(m.content)));
+  if (from < 0 || !names.includes("write_file")) return null;
+  const step = msgs.slice(from).filter((m) => m.role === "assistant" && m.tool_calls?.length).length;
+  const [name, args] = [
+    ["read_file", { path: "src/main.rs" }],
+    ["write_file", { path: "src/main.rs", content: 'fn main() {\n    println!("bienvenue dans neo-demo");\n}\n' }],
+    ["shell_exec", { command: "rustc src/main.rs -o /tmp/neo-demo && /tmp/neo-demo" }],
+  ][step] ?? [];
+  if (!name) return { text: "Le message est changé." };
+  return { calls: [{ index: 0, id: `call_folder_${step}`, type: "function", function: { name, arguments: JSON.stringify(args) } }] };
+}
+
 export function replyFor(text) {
   for (const [re, reply] of REPLIES) if (re.test(text)) return reply;
   return FALLBACK;
@@ -377,7 +393,7 @@ export function startMockLlm(port = 0, { english = false, words = { to: (x) => x
     req.on("data", (c) => (raw += c));
     req.on("end", async () => {
       const body = words.back(JSON.parse(raw || "{}"));
-      const oracle = words.to(probedTurn(body) ?? comparedTurn(body) ?? oracleTurn(body) ?? fanTurn(body) ?? codeTurn(body) ?? lentTurn(body) ?? screenTurn(body, english) ?? documentsTurn(body));
+      const oracle = words.to(probedTurn(body) ?? comparedTurn(body) ?? oracleTurn(body) ?? fanTurn(body) ?? codeTurn(body) ?? lentTurn(body) ?? screenTurn(body, english) ?? documentsTurn(body) ?? folderTurn(body));
       if (oracle?.delay) await new Promise((r) => setTimeout(r, oracle.delay));
       const text = oracle?.text ?? words.to(replyFor(lastUserText(body)));
       const model = words.to(body.model ?? "demo-model");

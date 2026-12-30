@@ -348,6 +348,7 @@ fn banner(chat: &Chat) {
         &s.id.0,
     );
     chat.note(text.trim_end());
+    crate::local::warn(chat);
 }
 
 /// Exécute une commande `/…`. Chaque commande a son futur sur le tas : ensemble, ils débordaient la pile.
@@ -830,7 +831,7 @@ async fn effort(chat: &mut Chat, arg: &str) -> Result<()> {
 async fn fan_out_mode(chat: &mut Chat, arg: &str) -> Result<()> {
     if chat.engine.state.sessions.fan_out().is_none() {
         chat.note(&format!(
-            "{} mode is not available: it needs the tools (tools.enabled) and delegation.fan_out.enabled",
+            "{} mode is not available: it needs tools (tools.enabled, or neo --tools local) and delegation.fan_out.enabled",
             fan_out::NAME
         ));
         return Ok(());

@@ -115,7 +115,7 @@ async fn names_are_found_in_the_folder_and_nowhere_else() {
     )
     .await
     .unwrap_err();
-    assert!(e.contains("outside the folder"), "{e}");
+    assert!(e.contains("outside the project folder"), "{e}");
     let e = call(&t, "code_intel", json!({"action": "rename"}))
         .await
         .unwrap_err();

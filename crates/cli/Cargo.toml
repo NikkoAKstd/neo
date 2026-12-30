@@ -24,6 +24,7 @@ futures = "0.3"
 clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
 clap_complete = "4"
 ignore = "0.4"
+libc = "0.2"
 crossterm = { version = "0.29", default-features = false, features = ["events"] }
 neo-core = { path = "../core" }
 neo-desktop = { path = "../desktop" }
