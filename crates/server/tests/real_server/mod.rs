@@ -38,6 +38,14 @@ impl Server {
     }
 
     pub fn start_with(llm_base_url: &str, tune: impl FnOnce(&mut Config)) -> Server {
+        Server::start_with_env(llm_base_url, &[], tune)
+    }
+
+    pub fn start_with_env(
+        llm_base_url: &str,
+        env: &[(&str, &str)],
+        tune: impl FnOnce(&mut Config),
+    ) -> Server {
         let home = tempfile::tempdir().unwrap();
         // Free loopback port (released just before the server binds it).
         let port = TcpListener::bind("127.0.0.1:0")
@@ -56,6 +64,7 @@ impl Server {
         assert!(home.path().join(CONFIG_FILE).exists());
         let child = Command::new(env!("CARGO_BIN_EXE_neo-server"))
             .env("NEO_HOME", home.path())
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
