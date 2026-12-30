@@ -194,7 +194,7 @@ impl PgTarget {
 pub struct PgConn {
     client: Arc<tokio_postgres::Client>,
     rt: Arc<PgRuntime>,
-    target: PgTarget,
+    target: Arc<PgTarget>,
 }
 
 /// How long opening a closed connection again may take: the caller waits.
@@ -276,7 +276,7 @@ impl PgConn {
         Ok(PgConn {
             client: Arc::new(client),
             rt,
-            target: target.clone(),
+            target: Arc::new(target.clone()),
         })
     }
 
