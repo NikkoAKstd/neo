@@ -497,7 +497,10 @@ async fn rooms(users: usize, slots: usize) -> Value {
 /// `jobs` scheduled jobs start, then `users` people write: people pass first, and every job ends.
 async fn jobs(users: usize, slots: usize, jobs: usize) -> Value {
     let model = model(Duration::ZERO).await;
-    let srv = Server::start_with(&model.url, |c| c.tools.max_concurrent_turns = slots);
+    let srv = Server::start_with(&model.url, |c| {
+        c.tools.max_concurrent_turns = slots;
+        c.cron.enabled = true;
+    });
     let people = people(&srv, users).await;
     let auth = format!("Bearer {}", access_token(srv.addr).await);
     let auth = [("Authorization", auth)];
@@ -630,10 +633,7 @@ async fn postgres(url: &str, users: usize, slots: usize, cut: bool) -> Value {
         c.tools.max_concurrent_turns = slots;
         c.database.url_env = Some("NEO_DATABASE_URL".into());
     });
-    // Until it holds the lock of the active server, it answers 503.
-    while http(srv.addr, "GET", "/api/status", &[], None).await.0 == 503 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    srv.wait_active().await;
     let people = people(&srv, users).await;
     let watch = Watch::start(&srv);
     let (begun, before) = (Instant::now(), pg.transactions().await);

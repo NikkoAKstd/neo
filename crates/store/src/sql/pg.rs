@@ -194,7 +194,11 @@ impl PgTarget {
 pub struct PgConn {
     client: Arc<tokio_postgres::Client>,
     rt: Arc<PgRuntime>,
+    target: PgTarget,
 }
+
+/// How long opening a closed connection again may take: the caller waits.
+const REOPEN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Une ligne lue par le protocole simple : du texte ou NULL par colonne.
 pub struct PgRow(SimpleQueryRow);
@@ -272,7 +276,28 @@ impl PgConn {
         Ok(PgConn {
             client: Arc::new(client),
             rt,
+            target: target.clone(),
         })
+    }
+
+    /// Opens the connection again if it was closed (a restart, a failover or an idle limit of the database). When that
+    /// fails, it stays closed: the next query says so, and the one after tries again.
+    pub fn reopen_if_closed(&mut self) {
+        if !self.client.is_closed() {
+            return;
+        }
+        let target = self.target.clone();
+        let opened = self.rt.block(async move {
+            let open = async {
+                let client = target.connect().await?;
+                crate::ha::still_active(&client).await?;
+                Ok::<_, String>(client)
+            };
+            tokio::time::timeout(REOPEN_WAIT, open).await
+        });
+        if let Ok(Ok(client)) = opened {
+            self.client = Arc::new(client);
+        }
     }
 
     fn run(&self, text: String) -> Result<Vec<SimpleQueryMessage>> {
@@ -339,9 +364,5 @@ impl PgConn {
                     .and_then(|s| s.parse().ok())
             })
             .unwrap_or(0)
-    }
-
-    pub fn is_closed(&self) -> bool {
-        self.client.is_closed()
     }
 }

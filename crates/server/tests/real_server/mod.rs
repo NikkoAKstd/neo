@@ -41,6 +41,7 @@ impl Server {
         Server::start_with_env(llm_base_url, &[], tune)
     }
 
+    /// `NEO_TEST_SERVER_LOG=1` shows the journal of the server.
     pub fn start_with_env(
         llm_base_url: &str,
         env: &[(&str, &str)],
@@ -67,7 +68,10 @@ impl Server {
             .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(match std::env::var_os("NEO_TEST_SERVER_LOG") {
+                Some(_) => Stdio::inherit(),
+                None => Stdio::null(),
+            })
             .spawn()
             .expect("spawn neo-server");
         let mut srv = Server {
@@ -95,6 +99,24 @@ impl Server {
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!("neo-server did not start listening on {}", self.addr);
+    }
+
+    /// With PostgreSQL, the server first answers 503 as a standby, then closes its port and opens it again.
+    pub async fn wait_active(&self) {
+        for _ in 0..200 {
+            if let Ok(mut s) = TcpStream::connect(self.addr).await {
+                let ask =
+                    b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+                let mut answer = String::new();
+                let _ = s.write_all(ask).await;
+                let _ = s.read_to_string(&mut answer).await;
+                if answer.starts_with("HTTP/1.1 200") {
+                    return;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("neo-server did not become active");
     }
 
     pub fn pid(&self) -> u32 {
