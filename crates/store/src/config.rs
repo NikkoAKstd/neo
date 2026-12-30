@@ -1711,7 +1711,10 @@ pub const DEFAULT_MAX_ROUNDS: usize = 50;
 pub const MAX_ROUNDS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
 /// Default and bounds of `tools.max_concurrent_turns`: turns running at once, process-wide.
 pub const DEFAULT_MAX_CONCURRENT_TURNS: usize = 2;
-pub const MAX_CONCURRENT_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=8;
+pub const MAX_CONCURRENT_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=64;
+/// Default and bounds of `tools.max_waiting_turns`: turns accepted beyond those that run.
+pub const DEFAULT_MAX_WAITING_TURNS: usize = 100;
+pub const MAX_WAITING_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=1000;
 /// Default and bounds of `tools.max_turn_s`: the longest a turn may run, in seconds.
 pub const DEFAULT_MAX_TURN_S: u64 = 1800;
 pub const MAX_TURN_S_RANGE: std::ops::RangeInclusive<u64> = 60..=14_400;
@@ -1891,9 +1894,12 @@ pub struct ToolsSettings {
     /// Tool rounds (model replies whose calls are executed) per turn, 1..=200. Default 50. A sub-agent
     /// follows `delegation.max_rounds`.
     pub max_rounds: usize,
-    /// Turns running at once on the whole server, 1..=8 (default 2): the chat, the Kanban, the scheduled
+    /// Turns running at once on the whole server, 1..=64 (default 2): the chat, the Kanban, the scheduled
     /// jobs and the rooms share these slots, a person's message first.
     pub max_concurrent_turns: usize,
+    /// Messages that may wait for one of these slots, 1..=1000 (default 100). Beyond, a new message is refused at once,
+    /// and kept by nobody. Scheduled jobs and the other background turns have as much room of their own.
+    pub max_waiting_turns: usize,
     /// Longest a turn may run before it is cancelled with "turn exceeded the maximum duration",
     /// seconds (60..=14400). Default 1800 (30 min). Time waiting for an approval counts.
     pub max_turn_s: u64,
@@ -1969,6 +1975,7 @@ impl Default for ToolsSettings {
             approval_timeout_s: 300,
             max_rounds: DEFAULT_MAX_ROUNDS,
             max_concurrent_turns: DEFAULT_MAX_CONCURRENT_TURNS,
+            max_waiting_turns: DEFAULT_MAX_WAITING_TURNS,
             max_turn_s: DEFAULT_MAX_TURN_S,
             shell: ShellToolSettings::default(),
             allow: ToolsAllow::default(),
@@ -2172,7 +2179,10 @@ impl ToolsSettings {
             return bad("tools.max_rounds must be in 1..=200".into());
         }
         if !MAX_CONCURRENT_TURNS_RANGE.contains(&self.max_concurrent_turns) {
-            return bad("tools.max_concurrent_turns must be in 1..=8".into());
+            return bad("tools.max_concurrent_turns must be in 1..=64".into());
+        }
+        if !MAX_WAITING_TURNS_RANGE.contains(&self.max_waiting_turns) {
+            return bad("tools.max_waiting_turns must be in 1..=1000".into());
         }
         if !MAX_TURN_S_RANGE.contains(&self.max_turn_s) {
             return bad("tools.max_turn_s must be in 60..=14400".into());

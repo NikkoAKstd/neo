@@ -308,7 +308,10 @@ impl AppState {
             tokens: TokenService::new(store.clone()),
         });
         let shutdown = CancellationToken::new();
-        let (supervisor, supervisor_loop) = TurnSupervisor::new(shutdown.clone());
+        let (supervisor, supervisor_loop) = TurnSupervisor::with_room(
+            shutdown.clone(),
+            config.tools.max_concurrent_turns + config.tools.max_waiting_turns,
+        );
         // The models a session may use are read from the policies of the sessions.
         agent.bind_route_policy(Arc::new(ServerRoutes(
             interaction.policies(),

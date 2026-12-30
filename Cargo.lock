@@ -1969,6 +1969,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tokio-postgres",
  "tokio-rustls",
  "tokio-tungstenite 0.30.0",
  "tokio-util",

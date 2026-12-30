@@ -5,6 +5,7 @@ name: Nightly soak
 
 # Chaque nuit, et à la main. Il échoue au-delà des seuils de crates/server/tests/soak.rs : 15 Mio de croissance une fois
 # la mémoire stabilisée (vers le tour 5000 sur 8000), 100 Mio au repos, 150 Mio avec dix connexions.
+# Le test de charge (`load`) échoue si une mesure est nettement moins bonne que scripts/load/baseline.json.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -93,3 +94,47 @@ jobs:
         with:
           name: soak-results
           path: soak-out/
+
+  load:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: neo
+          POSTGRES_PASSWORD: neo
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U neo" --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Many people at once, against a simulated model
+        shell: bash
+        run: |
+          mkdir -p load-out
+          docker run --rm --network host -v "$PWD":/src -w /src \
+            -e CARGO_TARGET_DIR=/src/target-load \
+            -e NEO_LOAD_OUT=/src/load-out/results.jsonl \
+            -e NEO_LOAD_POSTGRES='postgres://neo:neo@127.0.0.1:5432/neo?sslmode=disable' \
+            rust:1.94.1 \
+            cargo test --release --locked -p neo-server --test load -- --ignored --nocapture \
+            2>&1 | tee load-out/log.txt
+
+      - name: Compare with the baseline
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Load results"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          node scripts/load/compare.mjs load-out/results.jsonl | tee -a load-out/comparison.md "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: load-results
+          path: load-out/

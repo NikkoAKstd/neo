@@ -33,6 +33,8 @@ planificateur `cron`, le répartiteur Kanban et les tâches de fond. Les autres 
   requête de contrôle toutes les 5 secondes, abandonnée après 5 secondes). S'il la perd, il s'arrête aussitôt avec le
   code de sortie **76** : il ne peut plus garantir d'être le seul actif. Le superviseur (systemd, Kubernetes) le relance,
   et il revient en standby.
+- **La perte des autres connexions** (limite d'inactivité, proxy, administrateur) : l'actif les rouvre à la requête
+  suivante, après avoir vérifié qu'il tient toujours le verrou. Une requête en cours quand sa connexion se ferme échoue.
 - **Côté PostgreSQL**, la connexion de verrou règle des keepalives TCP (30 s, puis 3 essais espacés de 10 s) : une
   machine qui disparaît sans fermer sa connexion (coupure réseau, panne) libère le verrou en une minute environ. L'ancien
   actif, lui, s'est déjà arrêté : il perd sa requête de contrôle au bout de 10 secondes au plus. Il n'y a donc jamais

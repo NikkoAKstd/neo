@@ -457,13 +457,11 @@ pub fn testing_on_postgres() -> bool {
 }
 
 fn checkout(inner: &Inner) -> MutexGuard<'_, Connection> {
-    for c in &inner.conns {
-        if let Ok(g) = c.try_lock() {
-            return g;
-        }
-    }
+    let free = inner.conns.iter().find_map(|c| c.try_lock().ok());
     // All busy: wait on the first. Waiters are woken as connections free up.
-    lock(&inner.conns[0])
+    let mut conn = free.unwrap_or_else(|| lock(&inner.conns[0]));
+    conn.reopen_if_closed();
+    conn
 }
 
 async fn run_blocking<T, F>(f: F) -> Result<T>
