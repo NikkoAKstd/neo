@@ -15,7 +15,7 @@ Les mêmes vérifications tournent sur votre poste et sur GitHub.
 | `reproducibility.yml` | chaque mois et à la main : construit deux fois le même commit et compare | GitHub |
 | `trials.yml` | après chaque version, appelé par `release.yml`, et à la main : [installe et utilise les fichiers publiés](real-conditions.md) | GitHub |
 | `connectors.yml` | chaque mercredi et à la main : [neo avec les vrais Slack, Teams et un vrai modèle](connector-tests.md), si des comptes de test sont réglés | GitHub |
-| `nightly.yml` | chaque nuit et à la main : endurance et mémoire | GitHub |
+| `nightly.yml` | chaque nuit et à la main : endurance, mémoire et charge | GitHub |
 | `docker.yml` | à la main (*Actions › Run workflow*) | GitHub |
 
 ## Vérifier en local

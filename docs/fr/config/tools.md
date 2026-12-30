@@ -13,7 +13,7 @@ Ce que l'agent peut lancer, et quand il doit demander. [Toutes les sections](../
 | `approval_timeout_s` | `u32` | `300` | Délai réponse carte (10..600) |
 | `max_rounds` | `usize` | `50` | Tours d'outils au plus par tour (1..200) |
 | `max_turn_s` | `u64` | `1800` | Durée maximale (protection, pas une contrainte) d'un tour (s) avant annulation (« turn exceeded the maximum duration »), 60..14400. Le temps passé à attendre une approbation compte. Pris en compte au redémarrage du serveur |
-| `max_concurrent_turns` | `usize` | `2` | Tours en même temps sur tout le serveur (1..64) : le chat, le Kanban, les tâches planifiées et les salons se partagent ces places, le message d'une personne d'abord. Pris en compte au redémarrage du serveur |
+| `max_concurrent_turns` | `usize` | `2` | Tours en même temps sur tout le serveur (1..64) : le chat, le Kanban, les tâches planifiées et les salons se partagent ces places, le message d'une personne d'abord. Pris en compte au redémarrage du serveur. Comment choisir : [capacité](../capacity.md). |
 | `max_waiting_turns` | `usize` | `100` | Messages qui peuvent attendre une de ces places (1..1000). Au-delà, un nouveau message est refusé aussitôt avec une explication, et rien n'est écrit. Les tâches planifiées et les autres tours de fond ont autant de place à eux. Pris en compte au redémarrage du serveur |
 | `shell.timeout_s` | `u32` | `60` | Timeout commande shell (1..300) |
 | `shell.compact_output` | `bool` | `true` | Raccourcit la sortie des commandes courantes (tests, compilation, git…) avant que le modèle la lise, avec rtk s'il est installé. Voir [compact-output.md](../administration/compact-output.md) |
