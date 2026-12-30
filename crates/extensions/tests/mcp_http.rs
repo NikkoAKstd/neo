@@ -367,10 +367,11 @@ async fn session_expiree_reinitialisee_une_fois() {
 
 #[tokio::test]
 async fn serveur_injoignable() {
-    // Port fermé : erreur sans URL ni en-tête.
+    // Un serveur qui raccroche aussitôt : erreur sans URL ni en-tête. Son port reste pris : libéré, le serveur d'un
+    // test voisin pourrait le recevoir.
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
-    drop(l);
+    std::thread::spawn(move || l.incoming().for_each(drop));
     let url = format!("http://{addr}/mcp?key={SECRET}");
     let e = McpClient::connect(Box::new(transport(&url)), T)
         .await
