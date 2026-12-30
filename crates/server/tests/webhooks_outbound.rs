@@ -272,9 +272,11 @@ async fn a_redirect_is_not_followed() {
 #[tokio::test]
 async fn a_dead_target_is_retried_then_abandoned_without_panic() {
     let home = tempfile::tempdir().unwrap();
+    // A target that hangs up on every connection. Its port stays held: once released, a test running
+    // beside this one could get it for its own server, and receive these deliveries.
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
-    drop(l);
+    std::thread::spawn(move || l.incoming().for_each(drop));
     let (w, lines) = hooks(
         cfg(target(addr, &["turn.failed"], "", false)),
         addr,
