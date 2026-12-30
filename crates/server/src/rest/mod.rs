@@ -275,6 +275,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/fs/roots", get(fs::roots))
         .route("/api/projects", get(projects::list))
         .route("/api/projects/{id}/documents", get(projects::documents))
+        .route("/api/projects/{id}/semantic", get(projects::semantic))
         .route(
             "/api/projects/starters",
             get(projects::starters).post(projects::create_starters),
@@ -344,7 +345,12 @@ pub fn routes() -> Router<AppState> {
             "/api/chat/accounts/{id}",
             axum::routing::post(chat::confirm).delete(chat::remove),
         )
-        .route("/api/semantic", get(semantic::status).post(semantic::pause))
+        .route(
+            "/api/semantic",
+            get(semantic::status)
+                .post(semantic::pause)
+                .delete(semantic::erase),
+        )
         .route("/api/api-keys", get(api_keys::list).post(api_keys::create))
         .route(
             "/api/api-keys/{id}",

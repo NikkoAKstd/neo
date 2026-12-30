@@ -1972,6 +1972,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tokio-util",
  "tower",
+ "unicode-normalization",
  "url",
  "webpki-roots",
  "zip",

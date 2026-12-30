@@ -643,7 +643,7 @@
       "title": "Réglages › Système : la recherche par le sens, avec un modèle local, et son index",
       "kind": "web",
       "theme": "dark",
-      "viewport": "1280x420"
+      "viewport": "1280x520"
     },
     "web/settings-voices": {
       "file": "web/settings-voices.png",
@@ -1651,7 +1651,7 @@
       "title": "En anglais. Réglages › Système : la recherche par le sens, avec un modèle local, et son index",
       "kind": "web",
       "theme": "dark",
-      "viewport": "1280x420"
+      "viewport": "1280x520"
     },
     "web/settings-voices-en": {
       "file": "web/settings-voices-en.png",
