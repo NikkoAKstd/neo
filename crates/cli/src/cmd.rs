@@ -668,6 +668,8 @@ fn config(action: ConfigAction, out: Sink) -> Result<u8> {
         }
         ConfigAction::Set { key, value } => {
             let v = parse_value(&value);
+            // Before the first launch the data folder does not exist: get.sh sets a key right after installing.
+            neo_store::create_private_dir_all(&home).map_err(cli_err)?;
             let r = config_edit::human_edit(&home, &key, &EditOp::Set(v)).map_err(edit_err)?;
             put(&out, &done_text(&key, &r, "set"));
         }

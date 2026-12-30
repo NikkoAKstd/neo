@@ -5,15 +5,19 @@
 #     curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | sudo bash -s -- --tailscale-login EMAIL
 #   Mise à jour, depuis la CLI :
 #     neo update            (--check pour voir seulement, --tag vX.Y.Z ou vX.Y.Z-rc.N pour une version précise)
+#   Poste Linux, la CLI sans le service : même commande sans sudo, avec `--cli` ; installe dans ~/.local, comme sur macOS,
+#   puis propose le démon d'outils isolés (sudo pour lui seul).
 #   macOS (Apple Silicon ou Intel) : même commande sans sudo ; installe `neo` et `neo-server` dans ~/.local.
 #
 # Usage : get.sh [--tag vX.Y.Z] [--repo proprietaire/depot] [--check] [--force] [--download-only]
-#                [--dir DOSSIER] [--prefix DOSSIER] [-- ARGUMENTS D'install.sh]
+#                [--cli [--tools | --no-tools]] [--dir DOSSIER] [--prefix DOSSIER] [-- ARGUMENTS D'install.sh]
 #   --check          dit s'il existe une version plus récente, n'installe rien
 #   --force          réinstalle même si la version est déjà la dernière
 #   --download-only  télécharge, vérifie, décompresse dans --dir (défaut ~/neo) et s'arrête
-#   --prefix         macOS : où installer (défaut ~/.local : bin/ et share/neo/web)
-#   après `--`       passé tel quel à install.sh (Linux), ex. --tailscale-login EMAIL
+#   --cli            Linux : la CLI et le serveur dans votre compte, sans service ni sudo
+#   --tools          avec --cli : installe aussi le démon d'outils isolés, sans le demander ; --no-tools : ne le propose pas
+#   --prefix         macOS et --cli : où installer (défaut ~/.local : bin/ et share/neo/web)
+#   après `--`       passé tel quel à install.sh (Linux ; avec --cli, au démon d'outils), ex. --tailscale-login EMAIL
 #
 # Dépôt privé : `gh auth login` ou GH_TOKEN (lecture du dépôt). Rien n'est écrit sur le disque.
 # Une installation Hermes-rust (≤ 0.61, l'ancien nom de neo) est reconnue et reprise : comptes, données et réglages
@@ -28,6 +32,8 @@ TAG=
 CHECK=0
 FORCE=0
 DOWNLOAD_ONLY=0
+CLI=0
+TOOLS=ask
 DIR=
 PREFIX=${NEO_PREFIX:-${HERMES_PREFIX:-$HOME/.local}}
 PASS=()
@@ -46,6 +52,9 @@ while [ $# -gt 0 ]; do
         --prefix) PREFIX=${2:?--prefix demande une valeur}; shift 2 ;;
         --check) CHECK=1; shift ;;
         --force) FORCE=1; shift ;;
+        --cli) CLI=1; shift ;;
+        --tools) TOOLS=yes; shift ;;
+        --no-tools) TOOLS=no; shift ;;
         --download-only) DOWNLOAD_ONLY=1; shift ;;
         --) shift; PASS=("$@"); break ;;
         -h | --help)
@@ -81,6 +90,23 @@ case "$(uname -s)-$(uname -m)" in
     *) [ "$CHECK" = 1 ] || die "plateforme non prise en charge : $(uname -s) $(uname -m) (Linux et macOS, x86_64 et arm64)" ;;
 esac
 OS=$(uname -s)
+
+UNIT_DIR=${NEO_UNIT_DIR:-/etc/systemd/system} # surchargé par scripts/test-get.sh seulement
+PERSON=$UNIT_DIR/neo-tools.socket.d/person.conf # le démon d'outils d'un poste (install.sh tools)
+SERVICE=0
+if [ -x /usr/local/bin/neo-server ] || [ -f "$UNIT_DIR/neo.service" ] ||
+    [ -x /usr/local/bin/hermes-server ] || [ -f "$UNIT_DIR/hermes-rust.service" ]; then SERVICE=1; fi
+# `neo update` sur un poste : la CLI seule se met à jour seule, elle n'installe pas le service.
+UPDATING=0
+if [ "$OS" = Linux ] && [ "$CLI" = 0 ] && [ "$SERVICE" = 0 ] && [ -n "${NEO_CURRENT_VERSION:-}" ] &&
+    { [ ${#PASS[@]} -eq 0 ] || [ -f "$PERSON" ]; } && [ -f "$PREFIX/bin/neo" ]; then CLI=1; UPDATING=1; fi
+[ "$TOOLS" = ask ] || [ "$CLI" = 1 ] || die "--tools et --no-tools vont avec --cli"
+if [ "$CLI" = 1 ]; then
+    [ "$OS" = Linux ] || { [ "$OS" = Darwin ] && [ "$TOOLS" != yes ]; } || die "--tools : Linux seulement"
+    [ "$TOOLS" != yes ] || [ "$SERVICE" = 0 ] || die "le service complet de neo est installé ici : il a déjà son démon d'outils"
+    # Les outils demandés sur une CLI à jour : on finit le travail.
+    [ "$TOOLS" != yes ] || FORCE=1
+fi
 
 sha256() {
     if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi
@@ -216,7 +242,48 @@ if [ "$DOWNLOAD_ONLY" = 1 ]; then
     exit 0
 fi
 
-if [ "$OS" = Darwin ]; then
+# Le démon d'outils d'un poste Linux : le seul morceau qui demande sudo. Il lance les commandes de l'agent sous un compte
+# à part, sans vue sur le vôtre. L'entrée est le terminal : sous `curl | bash`, l'entrée standard est ce script.
+install_tools() {
+    local as=(sudo) tty=/dev/null
+    [ "$(id -u)" -ne 0 ] || as=(env)
+    command -v "${as[0]}" >/dev/null 2>&1 || { echo "sudo est introuvable : outils isolés non installés"; return 1; }
+    if { : </dev/tty; } 2>/dev/null; then tty=/dev/tty; fi
+    (cd "$SRC" && "${as[@]}" ./install.sh tools --for-user "$(id -un)" ${PASS[@]+"${PASS[@]}"} <"$tty") || return 1
+    "$PREFIX/bin/neo" config set tools.enabled true </dev/null >/dev/null
+}
+offer_tools() {
+    local a= again="curl -fsSL https://github.com/$REPO/releases/latest/download/get.sh | bash -s -- --cli --tools"
+    [ "$SERVICE" = 0 ] || return 0
+    if [ -f "$PERSON" ] && [ "$TOOLS" != no ]; then
+        # Lancée par neo-server, la mise à jour n'a personne pour taper le mot de passe : le démon attendra.
+        if [ ! -t 0 ] && [ "$TOOLS" = ask ] && [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then
+            echo "Démon d'outils laissé tel quel (sudo demande un mot de passe). Le mettre à jour : neo update --force"
+            return 0
+        fi
+        info "Mise à jour du démon d'outils (sudo)"
+        TOOLS=yes
+    elif [ "$UPDATING" = 1 ] || [ "$TOOLS" = no ]; then
+        return 0
+    elif [ "$TOOLS" = ask ]; then
+        if [ -d /run/systemd/system ] && { : </dev/tty; } 2>/dev/null; then
+            printf '\nOutils isolés : sans eux, l'\''agent n'\''a ni fichiers ni commandes dans le terminal.\n' >/dev/tty
+            printf 'Un service à part les lance sous un autre compte, sans accès à vos fichiers (sudo, 2 Gio de disque).\n' >/dev/tty
+            printf 'Les installer ? [o/N] ' >/dev/tty
+            read -r a </dev/tty || a=
+        fi
+        case $a in o | O | oui | OUI | y | Y | yes) ;; *) echo "Outils isolés non installés. Plus tard : $again"; return 0 ;; esac
+    fi
+    if install_tools; then
+        echo "Outils isolés installés. Dans un éditeur, neo s'en sert aussi ; pour qu'il reste dans le dossier ouvert : neo acp --tools editor"
+    else
+        echo "Les outils isolés n'ont pas pu être installés ou mis à jour (voir plus haut). La CLI marche ; réessayer : $again" >&2
+        return 1
+    fi
+}
+
+if [ "$CLI" = 1 ] && [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then die "--cli installe dans votre compte : relancez sans sudo"; fi
+if [ "$OS" = Darwin ] || [ "$CLI" = 1 ]; then
     info "Installation dans $PREFIX"
     mkdir -p "$PREFIX/bin" "$PREFIX/share/neo"
     for b in neo neo-server; do
@@ -241,14 +308,22 @@ if [ "$OS" = Darwin ]; then
     fi
     echo "Installé : $("$PREFIX/bin/neo" version 2>/dev/null || echo neo)"
     case ":$PATH:" in *":$PREFIX/bin:"*) ;; *) echo "Ajoutez à votre PATH : export PATH=\"$PREFIX/bin:\$PATH\"" ;; esac
-    echo "Interface web : NEO_WEB_DIR=$PREFIX/share/neo/web neo-server (outils d'agent : Linux seulement)"
+    if [ "$OS" = Darwin ]; then
+        echo "Interface web : NEO_WEB_DIR=$PREFIX/share/neo/web neo-server (outils d'agent : Linux seulement)"
+        exit 0
+    fi
+    echo "Interface web : NEO_WEB_DIR=$PREFIX/share/neo/web neo-server"
+    first=0
+    [ -e "${NEO_HOME:-$HOME/.neo}/config.yaml" ] || first=1
+    offer_tools || exit 1
+    # Activer les outils écrit config.yaml, et `neo` ne propose sa configuration guidée que s'il n'existe pas.
+    [ "$first" = 0 ] || echo "Ensuite, régler le modèle : neo setup"
     exit 0
 fi
 
 # Linux : install.sh fait tout (idempotent). Installation déjà présente : `update`.
 # Hermes-rust aussi : install.sh update le reprend (deploy/migrate-from-hermes.sh).
-if [ -x /usr/local/bin/neo-server ] || [ -f /etc/systemd/system/neo.service ] ||
-    [ -x /usr/local/bin/hermes-server ] || [ -f /etc/systemd/system/hermes-rust.service ]; then
+if [ "$SERVICE" = 1 ]; then
     MODE=(update)
 else
     MODE=()

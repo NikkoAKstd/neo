@@ -18,9 +18,9 @@ Not sure? To try it in a few minutes: [local machine](local.md). For everyday us
 |---|---|---|---|---|
 | Web interface | yes | yes | yes | with Tailscale on the machine |
 | Terminal (`neo`) | yes | yes, through `kubectl exec` | yes, through `sbx exec` | yes |
-| Isolated agent tools (files, commands, code) | yes | optional | yes | no: in the editor, they run under your account |
+| Isolated agent tools (files, commands, code) | yes | optional | yes | optional on Linux, no on a Mac: in the editor, they run under your account |
 | Scheduled tasks, Kanban, rooms | yes | yes | yes | only while `neo-server` is running |
-| Updating | `neo update` | new image | new kit | Homebrew or `neo update` on a Mac, by hand on Linux |
+| Updating | `neo update` | new image | new kit | `neo update`, or Homebrew on a Mac |
 | Already tried in real conditions | yes, [at each version](../contributing/real-conditions.md) | the SSO variant: yes, [at each version](../contributing/real-conditions.md), without a real identity provider. The Tailscale variant: not yet | yes: with `sbx` on a Mac | on a Mac: yes, [at each version](../contributing/real-conditions.md) |
 
 *Isolated tools*: the agent's commands run in a separate program, under another user, with no access to your keys or to neo's data.
@@ -42,7 +42,7 @@ neo recognizes the mode by itself and tells the agent at the start of each conve
 | Kubernetes | its files are temporary, and the network is closed or limited |
 | Docker Sandboxes | your project folder is the real one; the rest goes away with the sandbox |
 | Local machine, in the editor | nothing is isolated: it acts on your real files, under your account |
-| Local machine, in the terminal | it has no files or commands: it gives you the one to run |
+| Local machine, in the terminal, without isolated tools | it has no files or commands: it gives you the one to run |
 
 It is also told whether it works for one person or for an [organization](../enterprise.md). A conversation already open keeps what it was told when it started.
 

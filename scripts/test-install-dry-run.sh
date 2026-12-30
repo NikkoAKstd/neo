@@ -69,6 +69,25 @@ check_not "--purge refusé sans uninstall" bash "$INSTALL" --purge
 OUT3=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" uninstall --purge --dry-run 2>&1)
 contains "plan de purge : confirmation PURGER" "$OUT3" 'PURGER'
 
+# ------------------------------------------------------------ Poste Linux
+if [ ! -f /etc/systemd/system/neo.service ]; then
+    W=$(NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" tools --dry-run --for-user alice 2>&1)
+    contains "poste : socket réservé au compte" "$W" 'neo-tools.socket.d/person.conf : SocketUser=alice'
+    contains "poste : démon installé" "$W" '/usr/local/bin/neo-toolrunner'
+    contains "poste : disque borné" "$W" 'loop,nodev,nosuid'
+    contains "poste : socket activé" "$W" 'systemctl enable --now neo-tools.socket'
+    for s in neo-server neo.service neo-mcp.s config.yaml 'Tailscale Serve' neo-provisioner; do
+        lacks "poste : rien de $s" "$W" "$s"
+    done
+    lacks "poste : aucun échec au plan" "$W" '[ÉCHEC]'
+    for u in root neo neo-tools 'a;b' ''; do
+        check_not "poste : compte « $u » refusé" env -u SUDO_USER NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" tools --dry-run --for-user "$u"
+    done
+    contains "poste : sans sudo, le compte vient de celui qui le lance" \
+        "$(SUDO_USER=bob NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" tools --dry-run 2>&1)" 'SocketUser=bob'
+fi
+check_not "--for-user refusé sans tools" env NEO_INSTALL_SKIP_PREFLIGHT=1 bash "$INSTALL" install --dry-run --yes --for-user alice
+
 # ------------------------------------------------------------ Démon MCP
 contains "unité neo-mcp.socket installée" "$OUT" '/etc/systemd/system/neo-mcp.socket'
 contains "unité neo-mcp.service installée" "$OUT" '/etc/systemd/system/neo-mcp.service'
@@ -327,18 +346,19 @@ printf 'deux' >"$RT/kit/rtk/rtk"
 check "rtk : nouvelle version posée, sans reste de l'ancienne" lib "$RTK_ENV; step_rtk; [ \"\$(cat '$RT/dst/rtk/rtk')\" = deux ] && [ ! -e '$RT/dst/rtk.prev' ] && [ ! -e '$RT/dst/rtk.new' ]"
 rm "$RT/kit/rtk/rtk"
 check "rtk : une archive sans rtk ne touche à rien" lib "$RTK_ENV; step_rtk; [ -x '$RT/dst/rtk/rtk' ] && [ \$BINS_CHANGED = 0 ]"
-check "rtk : install et update appellent step_rtk" bash -c "[ \$(grep -c '^            step_rtk\$' '$INSTALL') = 2 ]"
+check "rtk : install, update et tools appellent step_rtk" bash -c "[ \$(grep -c '^            step_rtk\$' '$INSTALL') = 3 ]"
 check "web : install et update appellent step_web" bash -c "[ \$(grep -c '^            step_web\$' '$INSTALL') = 2 ]"
 check "web : l'unité pointe vers le dossier installé" grep -q 'NEO_WEB_DIR=/usr/local/share/neo/web' "$ROOT/deploy/neo.service"
 check "web : le paquet embarque l'interface (SHA256SUMS compris)" bash -c "grep -q 'npm run build' '$ROOT/scripts/package-release.sh' && grep -q 'find web -type f' '$ROOT/scripts/package-release.sh'"
 
 # Lint : aucune exécution comme neo hors de NEO_EXEC (setsid -w runuser ...),
 # sinon le processus garde le terminal de root (TIOCSTI).
-bare=$(grep -nE 'runuser -u|[^a-z]su (-[a-z]* )?neo|sudo -u neo|setpriv' "$INSTALL" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -v 'NEO_EXEC=(setsid -w runuser -u neo --)' || true)
+bare=$(grep -nE 'runuser -u|runuser .*(-u|--user) |[^a-z]su (-[a-z]* )?neo|sudo -u neo|setpriv' "$INSTALL" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -v 'NEO_EXEC=(setsid -w runuser -u neo --)' || true)
 if [ -z "$bare" ]; then pass "lint : aucun runuser/su/sudo -u neo hors de NEO_EXEC"; else
     fail "lint : exécution comme neo sans setsid : $bare"
 fi
 grep -Fq 'NEO_EXEC=(setsid -w runuser -u neo --)' "$INSTALL" && pass "lint : NEO_EXEC passe par setsid -w" || fail "lint : NEO_EXEC sans setsid -w"
+grep -Fqx 'PERSON_EXEC=(setsid -w runuser)' "$INSTALL" && [ "$(grep -c 'runuser)' "$INSTALL")" = 1 ] && pass "lint : PERSON_EXEC passe par setsid -w" || fail "lint : PERSON_EXEC sans setsid -w"
 if grep -nE '(^|[^_A-Z])as_neo[^(]' "$INSTALL" | grep -vE ':[[:space:]]*#' | grep -q .; then pass "lint : as_neo utilisé"; else fail "lint : as_neo absent"; fi
 
 # Les clés de l'environnement ne sont pas héritées par les processus lancés.
@@ -745,6 +765,16 @@ contains "montage : le plan pose StateDirectoryMode=0711 avec des profils" "$PP"
 lacks "montage : démon unique, pas de drop-in StateDirectoryMode" "$SD" 'state-mode.conf'
 check "montage : l'unité d'origine reste en StateDirectoryMode=0700" grep -qx 'StateDirectoryMode=0700' "$ROOT/deploy/neo-tools.service"
 check "montage : la désinstallation retire le drop-in StateDirectoryMode" bash -c "grep -q 'rm -f -- \"\$STATE_MODE_DROPIN\"' '$INSTALL'"
+# Un poste déjà installé : le démon d'une personne ne passe pas à une autre, et le serveur le reprend.
+P=$WORK/person; mkdir -p "$P"; printf '[Socket]\nSocketUser=alice\nSocketGroup=alice\n' >"$P/person.conf"
+PV="DRY=1; UNIT_DIR='$P'; PERSON_DROPIN='$P/person.conf'"
+check "poste : reconnu" lib "$PV; workstation"
+check "poste : le compte en place est gardé" lib "$PV; SUDO_USER=bob; check_person; [ \"\$FOR_USER\" = alice ]"
+check_not "poste : un autre compte est refusé" lib "$PV; FOR_USER=bob; check_person"
+check "poste : update ne met à jour que le démon" lib "$PV; parse_args update; [ \"\$CMD\" = tools ]"
+touch "$P/neo.service"
+check_not "poste : service complet présent, refusé" lib "$PV; check_person"
+check_not "poste : service complet présent, ce n'est plus un poste" lib "$PV; workstation"
 PROV=$ROOT/deploy/neo-provision-profile.sh
 check "provisionneur : ouvre le point de montage avant de créer le dossier du profil" bash -c "awk '/^open_base\$/{o=NR} /install -d -m 0700 -o .*PROFILES/{d=NR} END{exit !(o && d && o<d)}' '$PROV'"
 check "provisionneur : n'assouplit que le 0700 strict, jamais un autre mode" grep -q '\[\[ "\$(stat -c %a "\$BASE")" == 700 \]\]' "$PROV"

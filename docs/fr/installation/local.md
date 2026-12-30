@@ -6,12 +6,12 @@ Vos conversations, vos réglages et vos clés sont dans un dossier de votre post
 
 **Ce que ce mode ne donne pas** :
 
-- **Pas d'outils isolés.** La conversation, la mémoire, les skills et le web marchent dans le terminal, mais l'agent n'y a ni fichiers ni commandes. Dans un éditeur, il en a, et ils tournent **sous votre compte** : lisez [ce qui vous protège](../editors.md#où-lagent-travaille).
+- **Pas d'outils isolés sur un Mac** ; sur Linux, ils sont [en option](#outils-isolés-sur-linux). Sans eux, la conversation, la mémoire, les skills et le web marchent dans le terminal, mais l'agent n'y a ni fichiers ni commandes. Dans un éditeur, il en a, et ils tournent **sous votre compte** : lisez [ce qui vous protège](../editors.md#où-lagent-travaille).
 - **Pas de tâches planifiées** tant que `neo-server` ne tourne pas.
 
 Le détail pour un Mac : [ce qui marche et ce qui ne marche pas](#sur-un-mac--ce-qui-marche-ce-qui-ne-marche-pas).
 
-Pour des outils isolés sur votre poste : [Docker Sandboxes](docker-sandboxes.md). Pour tout avoir en permanence : [serveur Linux](vps-linux.md).
+Pour des outils isolés sur un Mac ou Windows : [Docker Sandboxes](docker-sandboxes.md). Pour tout avoir en permanence : [serveur Linux](vps-linux.md).
 
 ## Ce qu'il vous faut
 
@@ -42,13 +42,20 @@ Le script vérifie l'archive, puis pose `neo` et `neo-server` dans `~/.local/bin
 
 ### Sur Linux
 
-Sans `--download-only`, le script installe le service complet du [mode serveur](vps-linux.md). Pour la CLI seule :
-
 ```bash
-curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | bash -s -- --download-only
-mkdir -p ~/.local/bin
-install -m 0755 ~/neo/bin/neo ~/.local/bin/neo
+curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | bash -s -- --cli
 ```
+
+Comme sur un Mac, `neo` et `neo-server` vont dans `~/.local/bin` et l'interface web dans `~/.local/share/neo/web`, sans `sudo`. Sans `--cli`, le script installe le service complet du [mode serveur](vps-linux.md).
+
+#### Outils isolés sur Linux
+
+Le script propose ensuite d'installer les outils isolés : l'agent a alors des fichiers, des commandes, `execute_code` et le mode Code dans le terminal aussi. `--tools` les installe sans demander, `--no-tools` ne les propose pas ; pour les ajouter plus tard, relancez la commande avec `--cli --tools`.
+
+- **Ce qu'il faut** : `sudo`, systemd, cgroup v2, un noyau 5.14 ou plus récent (Debian 12, Ubuntu 22.04 et suivants) et 2 Gio de disque.
+- **Ce qui est installé** : un service système, `neo-tools`, le même que sur un serveur. Il lance les commandes de l'agent sous un compte à part et démarre au premier usage. Seul votre compte peut lui parler : une seule personne par machine peut donc s'en servir.
+- **Ce que l'agent voit** : un espace de travail à lui, pas vos fichiers : votre dossier personnel lui est caché. Pour lui donner un dossier, ajoutez `-- --tools-root NOM:rw:/chemin` à la commande d'installation, puis suivez [les dossiers de l'hôte](../administration/host-folders.md#3-droits) à partir de l'étape 3.
+- **Dans un éditeur**, neo s'en sert aussi, et ne travaille donc plus dans le dossier ouvert. Pour qu'il y reste : [`neo acp --tools editor`](../editors.md#où-lagent-travaille).
 
 ### Depuis les sources
 
@@ -104,7 +111,7 @@ La conversation et les outils restent sur le serveur. Il faut Tailscale sur les 
 
    ```bash
    neo-server                                        # installé avec Homebrew
-   NEO_WEB_DIR=~/.local/share/neo/web neo-server     # installé avec le script, sur un Mac
+   NEO_WEB_DIR=~/.local/share/neo/web neo-server     # installé avec le script
    ```
 
 3. Publiez-le dans votre tailnet, jamais avec `funnel` :
@@ -113,8 +120,6 @@ La conversation et les outils restent sur le serveur. Il faut Tailscale sur les 
    tailscale serve --bg 9119
    tailscale serve status        # l'adresse à ouvrir
    ```
-
-Sur un Linux installé avec `--download-only`, les programmes sont dans `~/neo/bin` et l'interface dans `~/neo/web`.
 
 ## Sur un Mac : ce qui marche, ce qui ne marche pas
 
@@ -149,7 +154,7 @@ Dans l'autre sens, un neo installé sur un serveur peut se servir de l'écran de
 
 - **Mac, avec Homebrew** : `brew update && brew upgrade neo`. `neo update` ne fait rien ici, et le dit.
 - **Mac, avec le script** : `neo update --check`, puis `neo update`.
-- **Linux, CLI seule** : refaites l'installation. N'utilisez pas `neo update` : il installerait le service complet.
+- **Linux** : `neo update --check`, puis `neo update`. Il met aussi à jour les outils isolés si vous les avez, avec `sudo`. Depuis une version sans `--cli`, refaites une fois l'[installation](#sur-linux) : son `neo update` installerait le service complet.
 - **Depuis les sources** : `git pull`, puis recompilez.
 
 Sauvegardez avant avec `neo backup`.
@@ -157,8 +162,7 @@ Sauvegardez avant avec `neo backup`.
 ## Revenir en arrière
 
 - **Mac, avec Homebrew** : la formule ne garde que la dernière version. Désinstallez-la (`brew uninstall neo`), puis installez l'ancienne avec le script, en ajoutant `-s -- --tag vX.Y.Z` après `bash`.
-- **Mac, avec le script** : `neo update --tag vX.Y.Z`.
-- **Linux** : ajoutez `--tag vX.Y.Z` après `--download-only`.
+- **Mac ou Linux, avec le script** : `neo update --tag vX.Y.Z`.
 
 Une version plus ancienne refuse une base déjà convertie par une version plus récente. neo garde une copie d'avant chaque conversion dans `~/.neo/backups/upgrades/` : arrêtez neo, mettez de côté `neo.db`, `neo.db-wal` et `neo.db-shm`, et mettez la copie à la place de `neo.db`. Ou restaurez votre sauvegarde : `neo restore <archive> --force`.
 
@@ -167,8 +171,16 @@ Une version plus ancienne refuse une base déjà convertie par une version plus 
 Avec Homebrew : `brew uninstall neo`. Sinon, il n'y a pas de script, supprimez les fichiers :
 
 ```bash
-rm ~/.local/bin/neo ~/.local/bin/neo-server       # Linux, CLI seule : neo uniquement
-rm -r ~/.local/share/neo                          # l'interface web (Mac)
+rm ~/.local/bin/neo ~/.local/bin/neo-server
+rm -r ~/.local/share/neo                          # l'interface web
+```
+
+Les outils isolés d'un Linux se retirent d'abord, avec l'espace de travail de l'agent (`--purge` ; sans cette option, il reste) :
+
+```bash
+curl -fsSL https://github.com/NikkoAKstd/neo/releases/latest/download/get.sh | bash -s -- --download-only
+cd ~/neo && sudo ./install.sh uninstall --purge
+neo config set tools.enabled false                # seulement si vous gardez neo
 ```
 
 Vos données restent dans `~/.neo` ; supprimez ce dossier pour tout effacer, conversations et clés comprises.
