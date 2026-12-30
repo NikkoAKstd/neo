@@ -34,7 +34,7 @@ The endurance test (`nightly.yml`) runs every night: 8000 turns, then ten connec
 ## What is not tried
 
 - **Tailscale** and a real identity provider: they need an account. The identity they pass on is simulated from the machine itself.
-- **A real model**: the conversation, not the quality of the answers nor the API of each provider.
+- **A real model**: the conversation, not the quality of the answers nor the API of each provider. [Another test](connector-tests.md) does it, with a test account.
 - **Docker Sandboxes** (`sbx`), a phone, an Intel Mac: see the checks by hand below.
 
 ### Checks by hand
@@ -45,6 +45,7 @@ To do on the last release candidate, before a stable version. Write the date and
 |---|---|
 | [Docker Sandboxes](../installation/docker-sandboxes.md) on a Mac: creating the sandbox from the kit of the release, the web page, an approved command, the update of the kit | not written down yet |
 | The web interface on a phone, through Tailscale: a conversation, an approval, a notification | not written down yet |
+| [A message of a real person in Teams](connector-tests.md), answered and approved, with a public neo | not yet |
 | [The CLI](../fr/contributing/cli-checks.md) in a real terminal (in French) | not yet |
 
 ## Starting a trial

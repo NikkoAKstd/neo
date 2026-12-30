@@ -96,6 +96,7 @@ const GROUPS = [
     ["contributing/architecture", "Architecture", "Architecture"],
     ["contributing/ci-cd", "Checks and releases", "Vérifications et releases"],
     ["contributing/real-conditions", "Trials in real conditions", "Essais en conditions réelles"],
+    ["contributing/connector-tests", "Tests with Slack and Teams", "Tests avec Slack et Teams"],
     ["contributing/supply-chain", "Verifying a release", "Vérifier une version"],
     ["contributing/tenant-isolation", "Isolation between accounts", "Isolation entre comptes"],
     ["contributing/security-tests", "Security tests", "Tests de sécurité"],
