@@ -60,9 +60,9 @@ Il faut un **modèle d'embeddings**, qui transforme un texte en nombres comparab
      provider: local
      model: bge-m3
    ```
-3. Redémarrez neo. *Réglages › Système* montre l'index, et le met en pause.
+3. Redémarrez neo. *Réglages › Système* montre l'index, et le met en pause. Réglez d'abord `provider` et `model` en laissant `enabled: false` : le même panneau dit où irait le texte et ce qui serait exclu, avant que rien ne parte.
 
-![Réglages, Système : le modèle, ce qui est indexé et le bouton de pause](../assets/screenshots/web/semantic.png)
+![Réglages, Système : le modèle, ce qui est indexé, ce qui est exclu et le bouton de pause](../assets/screenshots/web/semantic.png)
 
 ### Avec un modèle sur une autre machine
 
@@ -79,12 +79,51 @@ semantic:
 
 Les secrets que neo connaît sont masqués avant l'envoi.
 
+### Ce qui ne doit pas partir
+
+Un administrateur dit ce qui reste hors de l'index. **Ce qui est exclu n'est jamais envoyé au modèle**, sur cette machine ou une autre, et n'a pas de vecteur. Les mots le trouvent encore : ils se cherchent sur la machine de neo.
+
+```yaml
+semantic:
+  local_only: true                                   # refuser tout modèle d'une autre machine
+  exclude: ["*.csv", "rh/", "@juridique/contrats"]   # fichiers, dossiers, dossiers de la machine
+  exclude_workspaces: ["compta"]                     # agents et espaces partagés
+  exclude_marked: ["Confidentiel"]                   # documents qui portent cette mention
+```
+
+- **`local_only`** refuse tout modèle qui n'est pas sur `localhost`, même celui que nomme `send_to`. Sans modèle local qui réponde, la recherche se fait par les mots : neo ne se tourne jamais de lui-même vers un autre fournisseur.
+- **`exclude`** nomme des fichiers et des dossiers à toute profondeur, sans tenir compte des majuscules ni des accents ; un dossier emporte tout ce qu'il contient. `*` s'arrête à un `/`, `**` non ; `@nom` est un [dossier de la machine](administration/host-folders.md) ; s'il est accessible sous deux noms, excluez les deux. Une règle qui ne pourrait jamais s'appliquer (`/srv/rh`, `!rh/ouvert.md`, une accolade non fermée) arrête neo au démarrage au lieu d'être ignorée.
+- **`exclude_workspaces`** nomme des agents, pour leur propre dossier, et des espaces partagés. Les dossiers de la machine cherchés depuis là sont exclus de cette recherche aussi, mais pas de celles des autres : nommez-les dans `exclude`.
+- **`exclude_marked`** lit le texte du document, sur la machine de neo, avant tout envoi. La mention compte partout dans ce que neo sait lire, même à l'intérieur d'un mot plus long. Une page scannée sans reconnaissance de caractères n'a pas de texte, donc pas de mention, mais rien n'en est envoyé non plus.
+
+Quand tout ce qu'une recherche pourrait comparer est exclu par `exclude` ou `exclude_workspaces`, la question ne part pas non plus.
+
+**Ce que cela ne fait pas.** Ces règles ne portent que sur la recherche par le sens. L'agent peut toujours lire un document exclu, et donne les passages qu'il trouve à son propre modèle : pour l'empêcher, retirez-lui le dossier. « Cette machine » est celle où mène l'adresse du modèle : une passerelle sur `localhost` qui transmet les textes à un service en ligne compte comme locale, et un modèle en ligne servi à travers Ollama aussi.
+
+### Ce qui est gardé, et comment l'enlever
+
+neo garde, dans sa base, une ligne par document : une empreinte de son emplacement et de sa version, le fournisseur et le nom du modèle, et pour chaque passage une empreinte et un vecteur. Ni le texte, ni le nom des fichiers. La liste des dossiers cherchés est gardée à côté.
+
+| Ce qui arrive | Ce que deviennent les vecteurs |
+|---|---|
+| Le document change | les passages changés sont renvoyés ; les anciens s'en vont |
+| Il est supprimé, déplacé ou renommé | ils s'en vont au passage suivant, dix minutes au plus ; à sa nouvelle place, il est réindexé |
+| Il est désormais exclu | aucune recherche ne s'en sert après le redémarrage ; ils s'en vont au premier passage |
+| `exclude_marked` change | chaque document est relu sur la machine de neo avant de servir ; ce qui reste n'est pas renvoyé |
+| Il n'est plus exclu | il est indexé au passage suivant |
+| Un autre modèle, ou un autre `document_prefix` | tous s'en vont, et l'index se refait |
+| *Effacer l'index* dans *Réglages › Système* | tous s'en vont aussitôt, et l'index est mis en pause ; une fois repris, il se refait à partir des recherches suivantes |
+| `enabled: false` | tous s'en vont au démarrage suivant |
+
+Un dossier qui ne répond pas (un disque non monté) garde ses vecteurs jusqu'à son retour, 30 jours au plus après sa dernière recherche. Ce que garde le fournisseur d'un modèle distant dépend de ses conditions : neo ne peut pas l'effacer.
+
 ### Ce qui se passe ensuite
 
 - **L'index se fait en arrière-plan**, dossier par dossier, à partir de la première recherche dans un dossier. Tant qu'un document n'y est pas, il est cherché par les mots, et le résultat le dit.
 - **Il suit vos fichiers** : toutes les dix minutes, et à chaque recherche qui rencontre un document nouveau. Seuls les passages changés sont renvoyés. Un document supprimé quitte l'index au passage suivant. De même pour les documents auxquels seul un compte ou une conversation supprimés menaient, et pour les dossiers où personne n'a cherché depuis 30 jours.
 - **Les droits d'abord** : une recherche ne compare que les documents que sa conversation peut lire.
 - **Le modèle est arrêté, lent ou changé ?** Les mots répondent, et le résultat dit que le sens n'a pas servi. Changer de modèle refait l'index.
+- **Chacun voit où vont ses documents** : la zone Documents d'un projet dit quelle machine reçoit le texte, combien de documents sont indexés et combien sont exclus. Une recherche dit combien elle en a exclu, sans les nommer.
 - **Les dépenses** apparaissent avec les autres, sous le nom du modèle suivi de « (search by meaning) ». L'index s'arrête à `max_tokens_per_day` et reprend le lendemain.
 - **Les sauvegardes** laissent l'index de côté, et le disent : neo le refait. Éteindre l'option l'efface au démarrage suivant.
 - Les conversations et la mémoire se cherchent toujours par les mots, comme les documents dans un terminal ou un éditeur qui travaille sur votre propre machine.

@@ -682,6 +682,10 @@ semantic:
   provider: ""                          # un nom de `providers`, du genre openai-compatible (Ollama…)
   model: ""                             # modèle d'embeddings, par exemple bge-m3
   send_to: ""                           # hors de cette machine, TOUT le texte des documents part : recopier l'hôte
+  local_only: false                     # true : refuser tout modèle d'une autre machine, même nommée ci-dessus
+  exclude: []                           # jamais indexés ni envoyés : "*.csv", "rh/", "@juridique/contrats"
+  exclude_workspaces: []                # noms d'agents et d'espaces partagés
+  exclude_marked: []                    # documents dont le texte porte cette mention : "Confidentiel"
   query_prefix: ""                      # "query: " pour e5
   document_prefix: ""                   # "passage: " pour e5
   max_tokens_per_day: 5000000           # l'index s'arrête là et reprend le lendemain ; 0 : sans limite

@@ -12,6 +12,11 @@
 //! The index is made in the background, folder by folder, with the rights of the session that searched there. One row
 //! per document: a stop loses at most one document. Each pass follows the documents that changed and drops those that
 //! are gone.
+//!
+//! What an administrator keeps out ([`rules`]) is taken off the listing, the one place both the searches and the index
+//! go through: nothing of it is read for the model, sent, or compared. It is still found by its words, which stay here.
+
+mod rules;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -26,8 +31,11 @@ use tokio_util::sync::CancellationToken;
 use neo_store::config::{Config, PROVIDER_KIND_OPENAI};
 use neo_store::semantic_config::SemanticSettings;
 use neo_store::{SemanticDoc, SemanticFolder, Spent, Store, StoreError};
-use neo_tools::client::ToolClient;
+use neo_tools::client::{ToolClient, WorkspaceRoute};
+use neo_tools::daemon::workspace::FsError;
 use neo_tools::wire::Limits;
+
+use rules::Rules;
 
 /// Bytes of one answer of the daemon.
 const ROOM: usize = 256 * 1024;
@@ -46,6 +54,8 @@ const ANSWER_MAX: usize = 32 * 1024 * 1024;
 const NEAR: usize = 30;
 /// Documents whose vectors are in memory at the same time during a search.
 const AT_ONCE: usize = 50;
+/// What searches the folders of the machine for a project: no conversation, and no workspace of its own.
+const MACHINE: &str = "fs-host";
 
 static CALLS: AtomicU64 = AtomicU64::new(0);
 
@@ -53,6 +63,9 @@ static CALLS: AtomicU64 = AtomicU64::new(0);
 #[async_trait::async_trait]
 pub trait Documents: Send + Sync {
     async fn ask(&self, session: &str, args: Value) -> Result<Value, String>;
+
+    /// The workspace `session` searches in. `None`: unknown.
+    async fn workspace(&self, session: &str) -> Option<WorkspaceRoute>;
 }
 
 #[async_trait::async_trait]
@@ -70,6 +83,10 @@ impl Documents for ToolClient {
             .map_err(|e| e.to_string())?;
         serde_json::from_str(&out.content).map_err(|_| "unreadable answer".to_owned())
     }
+
+    async fn workspace(&self, session: &str) -> Option<WorkspaceRoute> {
+        self.route_of(session).await.ok()
+    }
 }
 
 /// A document of a listing.
@@ -77,6 +94,16 @@ struct Listed {
     name: String,
     identity: String,
     place: String,
+}
+
+/// The documents of a folder, once the rules have been applied.
+#[derive(Default)]
+struct Listing {
+    kept: Vec<Listed>,
+    /// Never read for the model.
+    left_out: Vec<Listed>,
+    /// Places of `left_out` the index must hold nothing of, whoever searches there.
+    forbidden: Vec<String>,
 }
 
 /// Where the text goes.
@@ -94,6 +121,8 @@ struct Last {
     waiting: u64,
     budget: bool,
     problem: Option<String>,
+    /// Documents kept out for where they are.
+    left_out: u64,
 }
 
 #[derive(Default)]
@@ -101,10 +130,13 @@ struct State {
     last: Last,
     down_until: Option<Instant>,
     working: bool,
+    /// End of the last pass, seconds.
+    looked_at: Option<i64>,
 }
 
 pub struct Semantic {
     settings: SemanticSettings,
+    rules: Arc<Rules>,
     signature: String,
     config: Arc<Config>,
     home: PathBuf,
@@ -114,10 +146,12 @@ pub struct Semantic {
     http: reqwest::Client,
     state: Mutex<State>,
     wake: Notify,
+    /// Held to write vectors. The number changes when the index is erased: what was being read then is not written.
+    erased: tokio::sync::Mutex<u64>,
 }
 
-/// Where `settings` sends the text, or why it sends nothing.
-fn target(config: &Config, settings: &SemanticSettings) -> Result<Target, String> {
+/// Where the model of `settings` is, allowed or not.
+fn place(config: &Config, settings: &SemanticSettings) -> Result<Target, String> {
     let provider = config
         .effective_providers()
         .remove(&settings.provider)
@@ -133,15 +167,53 @@ fn target(config: &Config, settings: &SemanticSettings) -> Result<Target, String
         || bare
             .parse::<std::net::IpAddr>()
             .is_ok_and(|ip| ip.is_loopback());
-    if !local && !settings.send_to.trim().eq_ignore_ascii_case(&host) {
-        return Err(format!(
-            "the text of the documents would go to {host}: semantic.send_to must name it"
-        ));
-    }
     Ok(Target {
         url: format!("{base}/embeddings"),
         host,
         local,
+    })
+}
+
+/// Where `settings` sends the text, or why it sends nothing. There is no other model to fall back on.
+fn target(config: &Config, settings: &SemanticSettings) -> Result<Target, String> {
+    let t = place(config, settings)?;
+    let host = &t.host;
+    if !t.local && settings.local_only {
+        return Err(format!(
+            "{host} is not this machine, and semantic.local_only allows no other"
+        ));
+    }
+    if !t.local && !settings.send_to.trim().eq_ignore_ascii_case(host) {
+        return Err(format!(
+            "the text of the documents would go to {host}: semantic.send_to must name it"
+        ));
+    }
+    Ok(t)
+}
+
+/// What is kept out, as an administrator wrote it.
+fn scope(settings: &SemanticSettings) -> Value {
+    json!({
+        "local_only": settings.local_only,
+        "exclude": settings.exclude,
+        "exclude_workspaces": settings.exclude_workspaces,
+        "exclude_marked": settings.exclude_marked,
+    })
+}
+
+/// What the `semantic` of `config` would do once running: which model, where the text would go, what is kept out.
+/// Nothing is called.
+pub fn outlook(config: &Config) -> Value {
+    let settings = &config.semantic;
+    let place = place(config, settings).ok();
+    json!({
+        "enabled": settings.enabled,
+        "provider": settings.provider,
+        "model": settings.model,
+        "host": place.as_ref().map(|t| &t.host),
+        "local": place.as_ref().map(|t| t.local),
+        "problem": target(config, settings).err(),
+        "scope": scope(settings),
     })
 }
 
@@ -209,6 +281,7 @@ impl Semantic {
             let http = http.build().unwrap_or_default();
             Arc::new(Self {
                 signature: settings.signature(),
+                rules: Arc::new(Rules::new(&settings)),
                 settings,
                 config,
                 home,
@@ -218,6 +291,7 @@ impl Semantic {
                 http,
                 state: Mutex::default(),
                 wake: Notify::new(),
+                erased: tokio::sync::Mutex::default(),
             })
         })
     }
@@ -305,21 +379,39 @@ impl Semantic {
         Ok(out)
     }
 
-    async fn list(&self, session: &str, search: &Value) -> Result<Vec<Listed>, String> {
+    async fn list(&self, session: &str, search: &Value) -> Result<Listing, String> {
         let mut args = json!({"target": "documents", "pattern": "", "index": "list"});
         for k in ["path", "file_glob", "hroots"] {
             if let Some(v) = search.get(k) {
                 args[k] = v.clone();
             }
         }
-        let mut out = Vec::new();
+        // The folders of the machine do not belong to the workspace of a session: they go by their own name.
+        let (known, closed) = match self.rules.by_workspace() && session != MACHINE {
+            true => {
+                let route = self.documents.workspace(session).await;
+                let closed = self.rules.keeps_out_workspace(route.as_ref());
+                (route.is_some(), closed)
+            }
+            false => (true, false),
+        };
+        let mut out = Listing::default();
         loop {
             let got = self.documents.ask(session, args.clone()).await?;
             for row in got["documents"].as_array().into_iter().flatten() {
                 if let [Some(name), Some(identity), Some(place)] =
                     [0, 1, 2].map(|i| row[i].as_str().map(str::to_owned))
                 {
-                    out.push(Listed {
+                    let by_path = self.rules.keeps_out(&name);
+                    // A folder of the machine may be searched from elsewhere too.
+                    if by_path || (closed && known && !name.starts_with('@')) {
+                        out.forbidden.push(place.clone());
+                    }
+                    let to = match by_path || closed {
+                        true => &mut out.left_out,
+                        false => &mut out.kept,
+                    };
+                    to.push(Listed {
                         name,
                         identity,
                         place,
@@ -349,26 +441,52 @@ impl Semantic {
         if question.is_empty() {
             return Ok((Vec::new(), None));
         }
+        target(&self.config, &self.settings)?;
         if self.state().down_until.is_some_and(|t| t > Instant::now()) {
             return Err("its model did not answer a moment ago".into());
         }
         let asked = vec![format!("{}{question}", self.settings.query_prefix)];
         let wait = Duration::from_millis(self.settings.timeout_ms);
         let profile = self.profile_of(session).await;
-        let (listed, vector) = tokio::join!(
-            self.list(session, args),
-            self.vectors(asked, wait, &profile)
-        );
+        let unlisted = |_| "the documents could not be listed".to_owned();
+        let (listed, vector) = if self.rules.by_place() {
+            // Where everything is kept out, the question itself does not leave.
+            let listed = self.list(session, args).await.map_err(unlisted)?;
+            if listed.kept.is_empty() {
+                self.used(session, args).await;
+                let out = listed.left_out.len();
+                return Ok((Vec::new(), told(0, 0, out)));
+            }
+            (Ok(listed), self.vectors(asked, wait, &profile).await)
+        } else {
+            tokio::join!(
+                self.list(session, args),
+                self.vectors(asked, wait, &profile)
+            )
+        };
         self.state().down_until = vector.is_err().then(|| Instant::now() + REST);
-        let listed = listed.map_err(|_| "the documents could not be listed".to_owned())?;
+        let Listing {
+            kept: listed,
+            left_out,
+            ..
+        } = listed.map_err(unlisted)?;
         let vector = small(&vector?[0]);
         let vector: Vec<i8> = vector.into_iter().map(|b| b as i8).collect();
         let mut all: Vec<(f32, u64)> = Vec::new();
-        let (mut with, mut other) = (0, false);
+        let (mut with, mut other, mut out) = (0, false, left_out.len());
         for some in listed.chunks(AT_ONCE) {
             let ids = some.iter().map(|d| d.identity.clone()).collect();
-            let docs = self.store.semantic_docs(&self.signature, ids).await;
-            for d in docs.map_err(|_| "its index could not be read".to_owned())? {
+            let docs = self
+                .store
+                .semantic_docs(&self.signature, &self.rules.stamp, ids);
+            for d in docs
+                .await
+                .map_err(|_| "its index could not be read".to_owned())?
+            {
+                if d.marked {
+                    (with, out) = (with + 1, out + 1);
+                    continue;
+                }
                 if d.dims != vector.len() && !d.ids.is_empty() {
                     other = true;
                     continue;
@@ -380,23 +498,24 @@ impl Semantic {
             }
         }
         let missing = listed.len().saturating_sub(with);
-        let folder = SemanticFolder {
-            session: session.to_owned(),
-            path: args["path"].as_str().unwrap_or(".").to_owned(),
-            grants: args.get("hroots").map(Value::to_string),
-        };
-        let _ = self.store.semantic_folder_used(folder).await;
+        self.used(session, args).await;
         if other {
             self.another_model().await;
         }
         if missing > 0 {
             self.wake.notify_one();
         }
-        let said = (missing > 0).then(|| {
-            let of = listed.len();
-            format!("by words only for {missing} of {of} documents: not indexed by meaning yet")
-        });
-        Ok((stand_out(all), said))
+        Ok((stand_out(all), told(missing, listed.len(), out)))
+    }
+
+    /// The index follows the folder of this search from now on.
+    async fn used(&self, session: &str, args: &Value) {
+        let folder = SemanticFolder {
+            session: session.to_owned(),
+            path: args["path"].as_str().unwrap_or(".").to_owned(),
+            grants: args.get("hroots").map(Value::to_string),
+        };
+        let _ = self.store.semantic_folder_used(folder).await;
     }
 
     /// Another model answers under the same name: nothing of the former one can be compared.
@@ -429,14 +548,17 @@ impl Semantic {
         });
         let mut s = self.state();
         s.working = false;
+        s.looked_at = Some(crate::app::now_secs());
         s.last = last;
     }
 
     async fn pass_inner(&self) -> Result<Last, StoreError> {
         let mut last = Last::default();
+        let epoch = *self.erased.lock().await;
         let pass = self.store.semantic_pass().await?;
         let mut everywhere = true;
         let mut done: HashSet<String> = HashSet::new();
+        let mut left_out: HashSet<String> = HashSet::new();
         for f in self.store.semantic_folders().await? {
             let (session, path) = (f.session, f.path);
             let id = neo_store::SessionId(session.clone());
@@ -453,15 +575,25 @@ impl Semantic {
             if let Some(g) = f.grants.and_then(|g| serde_json::from_str(&g).ok()) {
                 folder["hroots"] = g;
             }
-            let Ok(listed) = self.list(&session, &folder).await else {
-                // The folder may only be out of reach for now: its vectors stay.
-                everywhere = false;
-                continue;
+            let listed = match self.list(&session, &folder).await {
+                Ok(l) => l,
+                Err(why) if self.is_gone(&session, &folder, &why).await => {
+                    self.store.semantic_folder_gone(&session, &path).await?;
+                    continue;
+                }
+                Err(_) => {
+                    // The folder may only be out of reach for now: its vectors stay.
+                    everywhere = false;
+                    continue;
+                }
             };
+            self.store.semantic_forget(listed.forbidden).await?;
+            left_out.extend(listed.left_out.into_iter().map(|d| d.identity));
+            let listed = listed.kept;
             let ids = listed.iter().map(|d| d.identity.clone()).collect();
             let known = self
                 .store
-                .semantic_known(&self.signature, ids, pass)
+                .semantic_known(&self.signature, &self.rules.stamp, ids, pass)
                 .await?;
             let profile = self.profile_of(&session).await;
             for d in listed {
@@ -472,7 +604,8 @@ impl Semantic {
                 if last.problem.is_some() || last.budget || self.store.semantic_paused().await? {
                     continue;
                 }
-                match self.index(&session, &folder, &d, &profile, pass).await {
+                let mark = Mark { pass, epoch };
+                match self.index(&session, &folder, &d, &profile, mark).await {
                     Ok(true) => last.waiting -= 1,
                     Ok(false) => {}
                     Err(Stop::Budget) => last.budget = true,
@@ -483,7 +616,23 @@ impl Semantic {
         if everywhere {
             self.store.semantic_sweep(pass).await?;
         }
+        last.left_out = left_out.len() as u64;
         Ok(last)
+    }
+
+    /// Whether a folder that could not be listed for `why` is no longer there, though what holds it answers.
+    async fn is_gone(&self, session: &str, folder: &Value, why: &str) -> bool {
+        let path = folder["path"].as_str().unwrap_or(".");
+        let top = match path.starts_with('@') {
+            true => path.split('/').next().unwrap_or(path),
+            false => ".",
+        };
+        if top == path || !why.contains(&FsError::NotFound.to_string()) {
+            return false;
+        }
+        let mut above = folder.clone();
+        above["path"] = top.into();
+        self.list(session, &above).await.is_ok()
     }
 
     /// The vectors of one document. `false`: not this time (still being read, just gone).
@@ -493,7 +642,7 @@ impl Semantic {
         folder: &Value,
         d: &Listed,
         profile: &str,
-        pass: i64,
+        mark: Mark,
     ) -> Result<bool, Stop> {
         let mut passages: Vec<(u64, String)> = Vec::new();
         let mut args = folder.clone();
@@ -521,6 +670,24 @@ impl Semantic {
                 _ => break,
             }
         }
+        let rules = self.rules.clone();
+        let looked = tokio::task::spawn_blocking(move || {
+            let marked = rules.marked(passages.iter().map(|p| p.1.as_str()));
+            (marked, passages)
+        });
+        let Ok((marked, passages)) = looked.await else {
+            return Ok(false);
+        };
+        if marked {
+            let nothing = SemanticDoc {
+                identity: d.identity.clone(),
+                dims: 1,
+                ids: Vec::new(),
+                vectors: Vec::new(),
+                marked: true,
+            };
+            return Ok(self.keep(&d.place, nothing, mark).await);
+        }
         // What did not change in the document keeps its vector.
         let former = self.store.semantic_at(&self.signature, &d.place).await;
         let mut have: HashMap<u64, Vec<u8>> = HashMap::new();
@@ -539,6 +706,9 @@ impl Semantic {
         );
         let mut rest = new.as_slice();
         while !rest.is_empty() {
+            if *self.erased.lock().await != mark.epoch {
+                return Ok(false);
+            }
             let name = self.settings.ledger_name();
             let max = self.settings.max_tokens_per_day;
             let used = self.store.ledger_tokens_today(&name).await.unwrap_or(0);
@@ -574,12 +744,57 @@ impl Semantic {
                 .iter()
                 .flat_map(|p| have[&p.0].iter().copied())
                 .collect(),
+            marked: false,
         };
-        let put = self
+        Ok(self.keep(&d.place, doc, mark).await)
+    }
+
+    /// Writes a document in the index, unless it was erased since `mark`.
+    async fn keep(&self, place: &str, doc: SemanticDoc, mark: Mark) -> bool {
+        let erased = self.erased.lock().await;
+        *erased == mark.epoch
+            && self
+                .store
+                .semantic_put(&self.signature, &self.rules.stamp, place, doc, mark.pass)
+                .await
+                .is_ok()
+    }
+
+    /// Drops every vector and every folder, and pauses the index: it is made again, once resumed, from the next searches.
+    pub async fn erase(&self) -> Result<(), StoreError> {
+        let mut erased = self.erased.lock().await;
+        self.store.semantic_pause(true).await?;
+        *erased += 1;
+        self.store.semantic_clear(None).await?;
+        drop(erased);
+        let mut s = self.state();
+        (s.last.waiting, s.last.left_out) = (0, 0);
+        Ok(())
+    }
+
+    /// For who may read the folder `path` through `session`: where its text goes, and how much of it is indexed.
+    pub async fn folder(&self, session: &str, path: &str) -> Result<Value, StoreError> {
+        let target = target(&self.config, &self.settings);
+        let mut v = json!({
+            "enabled": true,
+            "model": self.settings.model,
+            "host": target.as_ref().ok().map(|t| &t.host),
+            "local": target.as_ref().ok().map(|t| t.local),
+            "paused": self.store.semantic_paused().await?,
+        });
+        let Ok(listed) = self.list(session, &json!({"path": path})).await else {
+            return Ok(v);
+        };
+        let (kept, out) = (listed.kept.len(), listed.left_out.len());
+        let ids = listed.kept.into_iter().map(|d| d.identity).collect();
+        let count = self
             .store
-            .semantic_put(&self.signature, &d.place, doc, pass)
-            .await;
-        Ok(put.is_ok())
+            .semantic_count(&self.signature, &self.rules.stamp, ids);
+        let (indexed, marked) = count.await?;
+        v["documents"] = (kept + out).into();
+        v["indexed"] = indexed.into();
+        v["left_out"] = (out as u64 + marked).into();
+        Ok(v)
     }
 
     pub async fn pause(&self, paused: bool) -> Result<(), StoreError> {
@@ -592,17 +807,19 @@ impl Semantic {
 
     /// What the settings show.
     pub async fn status(&self) -> Result<Value, StoreError> {
-        let totals = self.store.semantic_totals(&self.signature).await?;
+        let rules = &self.rules.stamp;
+        let totals = self.store.semantic_totals(&self.signature, rules).await?;
         let name = self.settings.ledger_name();
         let target = target(&self.config, &self.settings);
-        let (last, working) = {
+        let (last, working, looked_at) = {
             let s = self.state();
-            (s.last.clone(), s.working)
+            (s.last.clone(), s.working, s.looked_at)
         };
         let problem = target.as_ref().err().cloned().or(last.problem);
         let target = target.ok();
         Ok(json!({
             "enabled": true,
+            "provider": self.settings.provider,
             "model": self.settings.model,
             "host": target.as_ref().map(|t| &t.host),
             "local": target.as_ref().map(|t| t.local),
@@ -612,12 +829,35 @@ impl Semantic {
             "passages": totals.passages,
             "bytes": totals.bytes,
             "waiting": last.waiting,
+            "left_out": last.left_out + totals.marked,
+            "looked_at": looked_at,
+            "scope": scope(&self.settings),
             "budget_reached": last.budget,
             "tokens_today": self.store.ledger_tokens_today(&name).await?,
             "max_tokens_per_day": self.settings.max_tokens_per_day,
             "problem": problem,
         }))
     }
+}
+
+/// The pass a document is read in, and the index it is for.
+#[derive(Clone, Copy)]
+struct Mark {
+    pass: i64,
+    epoch: u64,
+}
+
+/// What a search says of the documents it did not compare: counts, never a name.
+fn told(missing: usize, of: usize, out: usize) -> Option<String> {
+    let missing = (missing > 0).then(|| {
+        format!("by words only for {missing} of {of} documents: not indexed by meaning yet")
+    });
+    let out = (out > 0).then(|| {
+        let s = if out == 1 { "" } else { "s" };
+        format!("by words only for {out} document{s} the administrator keeps out of the search by meaning")
+    });
+    let all: Vec<String> = missing.into_iter().chain(out).collect();
+    (!all.is_empty()).then(|| all.join("; "))
 }
 
 /// Why the index stops until the next pass.

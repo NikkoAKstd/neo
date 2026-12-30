@@ -65,6 +65,10 @@ Off by default. [What it does, with a fully local example](../documents.md#searc
 | `provider` | `String` | `""` | A name of `providers`, of the kind `openai-compatible`; `<base_url>/embeddings` is called |
 | `model` | `String` | `""` | The embedding model, as the provider names it. Another one makes the index again |
 | `send_to` | `String` | `""` | The machine that may receive **all the text** of the documents: the host of the provider's `base_url`, written again. Not needed for `localhost`. Nothing leaves while it is another one |
+| `local_only` | `bool` | `false` | Refuses any model that is not on `localhost`, even the one `send_to` names |
+| `exclude` | `[String]` | `[]` | Files and folders never indexed nor sent, at any depth, whatever the capitals and accents: `"*.csv"`, `"hr/"`, `"@legal/contracts"`. [What each rule does](../documents.md#what-must-not-leave) |
+| `exclude_workspaces` | `[String]` | `[]` | Names of agents and shared workspaces: nothing searched there is indexed or sent |
+| `exclude_marked` | `[String]` | `[]` | A document whose text bears one of these mentions (3 characters at least) is neither indexed nor sent |
 | `query_prefix`, `document_prefix` | `String` | `""` | What some models want before a question and before a passage (`"query: "` and `"passage: "` for e5) |
 | `max_tokens_per_day` | `u64` | `5000000` | The index stops at this total, all calls counted, and goes on the next day (UTC). `0`: no limit |
 | `usd_per_million` | `f64` | `0` | Price of the model in dollars per million tokens, for the spending and the budgets |
