@@ -1026,6 +1026,10 @@ impl AppState {
             for t in local.tools() {
                 registry.register(t);
             }
+            if let Some(t) = local.script_tool(config.tools.code_state, config.tools.mcp_code_mode)
+            {
+                registry.register(t);
+            }
             // No worktrees there: they are made by the tool daemon.
             if local.delegates() {
                 subagents = Some(delegation_tools(

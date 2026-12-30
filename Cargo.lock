@@ -1817,6 +1817,7 @@ dependencies = [
  "flate2",
  "futures",
  "ignore",
+ "libc",
  "mimalloc",
  "neo-core",
  "neo-desktop",

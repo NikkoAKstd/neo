@@ -30,6 +30,8 @@ pub struct ChatOpts {
     /// Modèle demandé (`-m`), déjà validé.
     pub model: Option<String>,
     pub cwd: Option<String>,
+    /// Le dossier de cette machine où travaillent les outils locaux (`--tools local`), pour toutes les sessions.
+    pub folder: Option<PathBuf>,
     pub yolo: bool,
     /// Mode plan : outils de lecture seulement jusqu'à l'approbation d'un plan.
     pub plan: bool,
@@ -107,6 +109,7 @@ impl Chat {
         };
         chat.apply_yolo();
         chat.apply_plan();
+        chat.open_folder();
         Ok(chat)
     }
 
@@ -133,6 +136,7 @@ impl Chat {
         };
         chat.apply_yolo();
         chat.apply_plan();
+        chat.open_folder();
         chat
     }
 
@@ -221,6 +225,17 @@ impl Chat {
             .is_on(&self.session.id.0)
     }
 
+    /// Gives the folder of `--tools local` to the session.
+    fn open_folder(&self) {
+        let local = &self.engine.state.sessions.local_tools;
+        let (Some(local), Some(folder)) = (local, &self.opts.folder) else {
+            return;
+        };
+        if let Err(e) = local.open(&self.session.id.0, folder) {
+            self.note(&format!("neo: {e}"));
+        }
+    }
+
     fn apply_yolo(&self) {
         self.engine
             .state
@@ -258,6 +273,7 @@ impl Chat {
         self.session = session;
         self.apply_yolo();
         self.apply_plan();
+        self.open_folder();
     }
 
     pub async fn new_session(&mut self) -> Result<()> {
@@ -328,6 +344,10 @@ impl Chat {
                 continue;
             }
             end = self.render(&report, true, cancel.clone()).await?;
+        }
+        // Stopped before any of them had something to report.
+        if cancel.is_cancelled() && matches!(end, TurnEnd::Completed { .. }) {
+            end = TurnEnd::Interrupted;
         }
         Ok(end)
     }
@@ -758,6 +778,7 @@ pub(crate) async fn watch_ctrl_c(cancel: CancellationToken) {
     cancel.cancel();
     if tokio::signal::ctrl_c().await.is_ok() {
         eprintln!("neo: second interrupt, exiting");
+        neo_tools::local::proc::stop_all();
         std::process::exit(130);
     }
 }

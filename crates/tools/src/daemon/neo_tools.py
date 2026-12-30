@@ -103,6 +103,19 @@ def _call(tool, args):
         raise ToolError(str(msg.get("error", "the tool call failed")))
 
 
+def _finish():
+    """Says the script is over, and waits for the answer (only where neo asks for it)."""
+    if not _lock.acquire(timeout=1):
+        return
+    try:
+        _sock.sendall(b'{"end": true}\n')
+        _rfile.readline()
+    except OSError:
+        pass
+    finally:
+        _lock.release()
+
+
 def _args(**kw):
     return {k: v for k, v in kw.items() if v is not None}
 

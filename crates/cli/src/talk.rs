@@ -359,9 +359,11 @@ async fn saved(chat: &Chat) -> Option<Vec<Saved>> {
         }
         Ok(Some(rows)) => Some(rows),
         Ok(None) => {
-            chat.note(
-                "the files are not saved before the agent writes them: turn on tools.enabled and tools.checkpoints.enabled",
-            );
+            chat.note(if layer.local_tools.is_some() {
+                "neo saves no copy of the files of this folder: look with !git diff"
+            } else {
+                "the files are not saved before the agent writes them: turn on tools.enabled and tools.checkpoints.enabled"
+            });
             None
         }
         Err(e) => {
@@ -619,7 +621,12 @@ pub async fn status(chat: &Chat, fan_out: bool) -> Result<()> {
         ("folder", folder),
         (
             "tools",
-            if layer.tools.is_some() { "on" } else { "off" }.to_owned(),
+            match (&layer.tools, &layer.local_tools) {
+                (Some(_), _) => "on",
+                (None, Some(_)) => "on this machine, not isolated",
+                (None, None) => "off",
+            }
+            .to_owned(),
         ),
         ("data", chat.engine.home.display().to_string()),
     ];

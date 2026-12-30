@@ -2087,6 +2087,13 @@
       "theme": "dark",
       "viewport": "100x46 caractères"
     },
+    "cli/local": {
+      "file": "cli/local.png",
+      "title": "CLI : neo --tools local, l'agent dans un dossier de la machine ; une carte pour chaque changement et chaque commande",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x40 caractères"
+    },
     "cli/remote": {
       "file": "cli/remote.png",
       "title": "CLI : neo --server, la même conversation tenue par un neo qui tourne ailleurs",
@@ -2212,6 +2219,13 @@
       "kind": "cli",
       "theme": "dark",
       "viewport": "100x46 caractères"
+    },
+    "cli/local-en": {
+      "file": "cli/local-en.png",
+      "title": "En anglais. CLI : neo --tools local, l'agent dans un dossier de la machine ; une carte pour chaque changement et chaque commande",
+      "kind": "cli",
+      "theme": "dark",
+      "viewport": "100x40 caractères"
     },
     "cli/remote-en": {
       "file": "cli/remote-en.png",

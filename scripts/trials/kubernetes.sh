@@ -162,8 +162,12 @@ PODS
     echo "$n autres pods refusés, et la suppression d'un pod voisin"
 }
 proxy_asks() { # sans connexion, oauth2-proxy montre sa page et ne laisse pas passer
+    # Le journal du pod terminé, pas `run --rm -i` : s'il finit avant qu'on s'y attache, la réponse sort deux fois.
     local code
-    code=$(k run ask --rm -i --quiet --restart=Never --image=curlimages/curl:8.11.1 -- -s -o /dev/null -w '%{http_code}' -H 'Host: neo.example.com' http://neo/api/sessions | tail -1)
+    k run ask --quiet --restart=Never --image=curlimages/curl:8.11.1 -- -s -o /dev/null -w '%{http_code}' -H 'Host: neo.example.com' http://neo/api/sessions
+    k wait pod/ask --for=jsonpath='{.status.phase}'=Succeeded --timeout=120s
+    code=$(k logs ask)
+    k delete pod ask --wait=false
     case $code in 302 | 401 | 403) echo "refusé sans connexion : HTTP $code" ;; *) echo "HTTP $code"; return 1 ;; esac
 }
 uninstall() {

@@ -94,11 +94,12 @@ pub const CPU_POLL_MS: u64 = 250;
 const PYTHON_DIRS: [&str; 3] = ["/usr/local/bin", "/usr/bin", "/bin"];
 
 /// The `-c` program: reads the module and the script from descriptor 3 (see
-/// the module documentation), then runs the script.
+/// the module documentation), or from the one given as an argument, then runs the script.
 pub const BOOTSTRAP: &str = r#"import sys
 def _boot():
     import json, linecache, socket, types
-    s = socket.socket(fileno=3)
+    s = socket.socket(fileno=int(sys.argv[1]) if len(sys.argv) > 1 else 3)
+    del sys.argv[1:]
     r = s.makefile("rb")
     init = json.loads(r.readline())
     m = types.ModuleType("neo_tools")
@@ -111,14 +112,14 @@ def _boot():
     if init.get("state_key"):
         st = types.ModuleType("_neo_state")
         exec(compile(init["state_module"], "<neo_state>", "exec"), st.__dict__)
-    return compile(src, "<execute_code>", "exec"), init, st
-_code, _init, _st = _boot()
+    return compile(src, "<execute_code>", "exec"), init, st, m
+_code, _init, _st, _tools = _boot()
 del _boot
 _g = {"__name__": "__main__", "__builtins__": __builtins__}
 if _st:
     import os
     _key = bytes.fromhex(_init["state_key"])
-    _home = os.environ["HOME"]
+    _home = _init.get("state_dir") or os.environ["HOME"]
     def _say(m):
         print(m, file=sys.stderr)
     if _init.get("reset"):
@@ -133,6 +134,8 @@ try:
 finally:
     if _st:
         _st.save(_g, _home, _key, _init["script"], _prev, _say)
+    if _init.get("say_end"):
+        _tools._finish()
 "#;
 
 const NO_CGROUP: &str = "execute_code is unavailable: the tool daemon has no usable delegated \
@@ -186,7 +189,7 @@ pub struct CodeRunner {
 }
 
 /// 32 random bytes as hex, from the system.
-fn random_key() -> Option<String> {
+pub(crate) fn random_key() -> Option<String> {
     use std::io::Read;
     let mut b = [0u8; 32];
     std::fs::File::open("/dev/urandom")
@@ -360,13 +363,23 @@ impl CodeRunner {
 /// The first line on the channel: the module and the script, and (state kept between calls) the
 /// seal key, whether to forget first, and the state helper.
 fn init_line(code: &str, state: Option<(String, bool)>) -> Vec<u8> {
+    line_of(&init(code, state))
+}
+
+/// What [`BOOTSTRAP`] reads first. Outside the daemon, `state_dir` says where the state is kept (else `HOME`)
+/// and `say_end` asks the script for [`END`] when it is over.
+pub(crate) fn init(code: &str, state: Option<(String, bool)>) -> Value {
     let mut v = json!({"module": MODULE_SOURCE, "script": code});
     if let Some((key, reset)) = state {
         v["state_key"] = json!(key);
         v["reset"] = json!(reset);
         v["state_module"] = json!(STATE_SOURCE);
     }
-    let mut b = serde_json::to_vec(&v).unwrap_or_default();
+    v
+}
+
+pub(crate) fn line_of(v: &Value) -> Vec<u8> {
+    let mut b = serde_json::to_vec(v).unwrap_or_default();
     b.push(b'\n');
     b
 }
@@ -383,14 +396,34 @@ fn reply(id: Option<u64>, r: Result<String, String>) -> Vec<u8> {
         Ok(content) => json!({"id": id, "ok": true, "content": content}),
         Err(error) => json!({"id": id, "ok": false, "error": error}),
     };
-    let mut b = serde_json::to_vec(&v).unwrap_or_default();
-    b.push(b'\n');
-    b
+    line_of(&v)
+}
+
+/// The script is over and waits for an answer before it leaves: what it started is still under it.
+pub(crate) const END: &[u8] = br#"{"end": true}"#;
+
+/// Where the tool calls of a script go: the server, or the agent of this process.
+#[async_trait::async_trait]
+pub(crate) trait Relay: Send + Sync {
+    async fn request(&self, tool: &str, args: Value) -> Result<String, String>;
+    /// The script said [`END`].
+    fn ending(&self) {}
+}
+
+#[async_trait::async_trait]
+impl Relay for CallbackPort {
+    async fn request(&self, tool: &str, args: Value) -> Result<String, String> {
+        CallbackPort::request(self, tool, args).await
+    }
 }
 
 /// Answers one request of the script: refused here (malformed, tool not
 /// allowed, cap reached) or relayed to the server as a callback.
-async fn answer(line: &[u8], port: &CallbackPort, calls: &AtomicUsize) -> Vec<u8> {
+async fn answer(line: &[u8], port: &impl Relay, calls: &AtomicUsize) -> Vec<u8> {
+    if line == END {
+        port.ending();
+        return reply(None, Ok(String::new()));
+    }
     let Ok(req) = serde_json::from_slice::<ScriptReq>(line) else {
         return reply(None, Err("bad_request".to_string()));
     };
@@ -412,8 +445,13 @@ async fn answer(line: &[u8], port: &CallbackPort, calls: &AtomicUsize) -> Vec<u8
 /// Serves the script's channel: sends the init line, then answers requests
 /// one at a time until the script closes its end (or a frame is too long).
 /// `calls` counts the requests relayed to the server.
-async fn bridge<R, W>(rd: R, mut wr: W, init: Vec<u8>, port: &CallbackPort, calls: &AtomicUsize)
-where
+pub(crate) async fn bridge<R, W>(
+    rd: R,
+    mut wr: W,
+    init: Vec<u8>,
+    port: &impl Relay,
+    calls: &AtomicUsize,
+) where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {

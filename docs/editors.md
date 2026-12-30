@@ -40,19 +40,22 @@ Only neo's entry is added or replaced: your comments and the rest of the file ke
 | `neo acp --tools …` | Files and commands |
 |---|---|
 | `auto` (default) | the tools daemon if it is enabled (`tools.enabled`), otherwise `editor` |
-| `editor` | the folder open in the editor, on your machine: works on a Mac, without a daemon |
+| `editor` (or `local`) | the folder open in the editor, on your machine: works on a Mac, without a daemon |
 | `sandbox` | the tools daemon only; an error if it is not enabled |
 | `none` | nothing: conversation only |
 
-In `editor` mode, the agent has `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` and `shell_exec`, plus `web_search` (if a [provider](config/web-and-screen.md#web--web-tools) is set), `web_fetch` (one card per site), sub-agents and [Matrix mode](web/sub-agents.md#matrix-mode), skills, memory and the to-do list. It has no `execute_code`: it needs the daemon.
+In `editor` mode, the agent has `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` and `shell_exec`, plus `web_search` (if a [provider](config/web-and-screen.md#web--web-tools) is set), `web_fetch` (one card per site), sub-agents and [Matrix mode](web/sub-agents.md#matrix-mode), skills, memory and the to-do list. If the machine has a `python3`, it also has `execute_code`, for scripts that call these tools.
+
+The terminal can work the same way, in the current folder: [`neo --tools local`](cli.md#tools-on-your-machine---tools-local).
 
 Sub-agents work **in the same folder**, at the same time. One that is about to write over a file another has just changed is refused and reads it again first, but neo does not separate their work: give them distinct files, or keep your project under Git. Their commands ask for your approval like the agent's.
 
 **This mode isolates nothing.** A command you approve runs under your account, with your files and your network. What protects you:
 
-- the same approval policy as everywhere (`approvals.*`, floor included): by default, a card for each write and each command;
+- the same approval policy as everywhere (`approvals.*`, floor included): by default, a card for each write, each command and each script; the tools a script calls ask in their turn, but what it does by itself (a file it opens, a program it starts) does not ask again: read it before you approve;
 - the file tools do not leave the open folder, symbolic links followed, and refuse credential files (`.env`, keys, `.git/config`…);
-- commands receive neither the model keys nor the `NEO_*` variables when neo starts them. In the editor's terminal, they have the editor's environment.
+- commands and scripts receive neither the model keys nor the `NEO_*` variables when neo starts them. In the editor's terminal, they have the editor's environment. A command can still read the files your account can read, `~/.neo/.env` included;
+- a script is stopped after 5 minutes of its own work, and what it started with it.
 
 ## What the editor shows
 

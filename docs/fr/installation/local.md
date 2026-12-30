@@ -6,7 +6,7 @@ Vos conversations, vos réglages et vos clés sont dans un dossier de votre post
 
 **Ce que ce mode ne donne pas** :
 
-- **Pas d'outils isolés sur un Mac** ; sur Linux, ils sont [en option](#outils-isolés-sur-linux). Sans eux, la conversation, la mémoire, les skills et le web marchent dans le terminal, mais l'agent n'y a ni fichiers ni commandes. Dans un éditeur, il en a, et ils tournent **sous votre compte** : lisez [ce qui vous protège](../editors.md#où-lagent-travaille).
+- **Pas d'outils isolés sur un Mac** ; sur Linux, ils sont [en option](#outils-isolés-sur-linux). Sans eux, l'agent a des fichiers et des commandes dans un éditeur, et dans le terminal si vous le demandez avec [`neo --tools local`](../cli.md#outils-sur-votre-machine---tools-local) ; ils tournent **sous votre compte** : lisez [ce qui vous protège](../editors.md#où-lagent-travaille).
 - **Pas de tâches planifiées** tant que `neo-server` ne tourne pas.
 
 Le détail pour un Mac : [ce qui marche et ce qui ne marche pas](#sur-un-mac--ce-qui-marche-ce-qui-ne-marche-pas).
@@ -80,6 +80,7 @@ Cet assistant demande le fournisseur, la clé et le modèle par défaut. La clé
 neo doctor                  # dossier, configuration, base, clé du modèle
 neo -q "bonjour" -Q         # une question, la réponse seule
 neo                         # la conversation interactive ; /help liste les commandes
+neo --tools local           # la même, en travaillant dans le dossier courant, sans isolation
 ```
 
 ## Dans votre éditeur
@@ -125,15 +126,16 @@ La conversation et les outils restent sur le serveur. Il faut Tailscale sur les 
 
 Les outils isolés de neo demandent un noyau Linux. Sur un Mac, ce que l'agent peut faire dépend donc de l'endroit d'où vous lui parlez :
 
-| | Terminal (`neo`) et interface web | Éditeur (`neo acp`, VS Code) |
+| | Terminal (`neo`) et interface web | Éditeur (`neo acp`, VS Code), ou terminal avec `neo --tools local` |
 |---|---|---|
 | Conversation, mémoire, skills, serveurs MCP distants (HTTP) | oui | oui |
-| Lire et modifier des fichiers, lancer des commandes | non | oui, dans le dossier ouvert, **sous votre compte, sans isolement** |
+| Lire et modifier des fichiers, lancer des commandes | non | oui, dans le dossier, **sous votre compte, sans isolation** |
 | Recherche web | oui, une fois un [fournisseur](../config/web-and-screen.md#web--outils-web) réglé | oui, une fois un fournisseur réglé |
 | Lire une page web (`web_fetch`) | oui, une carte par site | oui, une carte par site |
 | Artefacts, liste de tâches de l'agent | non | oui |
-| Sous-agents, mode Matrix | non | oui, dans le dossier ouvert |
-| Navigateur, `execute_code`, mode Code | non | non |
+| Sous-agents, mode Matrix | non | oui, dans le dossier |
+| `execute_code` | non | oui, avec un `python3` (outils de développement d'Apple ou Homebrew), sans isolation |
+| Navigateur, mode Code | non | non |
 | Serveurs MCP locaux (`command`) | non | non |
 
 Pour chercher sur le web sans clé, mettez `web.search.provider: duckduckgo` dans `~/.neo/config.yaml` ; les autres fournisseurs en demandent une.
@@ -147,6 +149,14 @@ Le serveur a aussi ses limites :
 - **Une mise à jour lancée depuis l'interface web arrête le serveur** : relancez-le. Avec Homebrew, l'interface vous renvoie à `brew upgrade neo`.
 
 Dans l'autre sens, un neo installé sur un serveur peut se servir de l'écran de votre Mac, à titre expérimental : [prêter son ordinateur](../computer-use.md#votre-propre-ordinateur).
+
+**Pourquoi neo ne confine pas ces commandes sur un Mac.** Sur Linux, une commande peut être enfermée avec ce que le noyau offre à tout programme. macOS n'a pas d'équivalent sur lequel neo puisse compter :
+
+- `sandbox-exec` existe toujours, mais Apple le déclare obsolète dans son propre manuel et ne documente pas ses règles : une mise à jour de macOS pourrait les relâcher sans que rien ne le montre. Homebrew et l'outil de compilation de Swift s'en servent déjà, et un bac à sable ne peut pas être lancé dans un autre : dessous, `brew install` ou `swift build` peuvent échouer.
+- L'App Sandbox est fait pour des applications signées qui déclarent leurs besoins à l'avance, pas pour des commandes quelconques.
+- Surveiller les accès d'un programme (Endpoint Security) demande une autorisation qu'Apple accorde au cas par cas.
+
+Reste une machine virtuelle, et c'est ce que donne Docker Sandboxes. neo préfère dire que rien n'est isolé plutôt que promettre une protection qu'il ne peut pas garantir.
 
 **Pour lever ces limites sans quitter votre Mac** : [Docker Sandboxes](docker-sandboxes.md), où neo tourne dans une petite machine virtuelle Linux, avec ses outils isolés et une page web sans Tailscale. Ou gardez neo sur un [serveur Linux](vps-linux.md) et parlez-lui avec [`neo --server`](#piloter-un-neo-installé-ailleurs).
 
