@@ -39,6 +39,10 @@ impl Documents for Daemon {
         let text = self.run(args, 256 * 1024)?;
         serde_json::from_str(&text).map_err(|e| e.to_string())
     }
+
+    async fn workspace(&self, _session: &str) -> Option<neo_tools::client::WorkspaceRoute> {
+        None
+    }
 }
 
 /// `VmHWM` or `VmRSS` of this process, in MiB.

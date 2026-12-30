@@ -6,12 +6,13 @@ import { DOCUMENTS_DIR, isPdf, isSearchable, openPdf } from "@/lib/documents";
 import { joinPath, listDir, makeDir, type Entry } from "@/lib/files";
 import { tr } from "@/lib/i18n";
 import { errorText } from "@/lib/rpc";
+import { projectSemantic, type SemanticFolder } from "@/lib/settings";
 import { Icon } from "./Icon";
 import { useFileOps } from "./useFileOps";
 import { Info } from "./Info";
 
 /** Les documents déposés dans un projet (son sous-dossier `documents`), que ses conversations cherchent et citent. */
-export function ProjectDocuments({ files, readOnly }: { files: string; readOnly: boolean }) {
+export function ProjectDocuments({ project, files, readOnly }: { project: string; files: string; readOnly: boolean }) {
   const dir = joinPath(files, DOCUMENTS_DIR);
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [err, setErr] = useState("");
@@ -34,6 +35,14 @@ export function ProjectDocuments({ files, readOnly }: { files: string; readOnly:
     setNote("");
     load();
   }, [load]);
+
+  // Où part le texte de ces documents, et ce qui en est indexé : la personne qui les dépose doit pouvoir le savoir.
+  const [sense, setSense] = useState<SemanticFolder | null>(null);
+  useEffect(() => {
+    let mine = true;
+    projectSemantic(project).then((s) => mine && setSense(s), () => mine && setSense(null));
+    return () => void (mine = false);
+  }, [project, entries]);
 
   const ops = useFileOps({
     dir,
@@ -97,6 +106,19 @@ export function ProjectDocuments({ files, readOnly }: { files: string; readOnly:
             </li>
           ))}
         </ul>
+      )}
+      {sense?.enabled && (
+        <p className="muted small">
+          {[
+            sense.host
+              ? sense.local
+                ? tr("Recherche par le sens : le texte reste sur la machine de neo")
+                : tr("Recherche par le sens : le texte est envoyé à {0}", sense.host)
+              : tr("Recherche par le sens : arrêtée, rien n'est envoyé"),
+            sense.documents !== undefined && tr("{0} indexés sur {1}", sense.indexed ?? 0, sense.documents),
+            !!sense.left_out && tr("{0} exclus", sense.left_out),
+          ].filter(Boolean).join(" · ")}
+        </p>
       )}
       {ops.hidden}
     </section>

@@ -67,6 +67,10 @@ REST : `GET /api/memory/consolidation`, `POST /api/memory/consolidation/run`, `P
 | `provider` | `String` | `""` | Un nom de `providers`, du genre `openai-compatible` ; `<base_url>/embeddings` est appelé |
 | `model` | `String` | `""` | Le modèle d'embeddings, tel que le nomme le fournisseur. Un autre refait l'index |
 | `send_to` | `String` | `""` | La machine qui peut recevoir **tout le texte** des documents : l'hôte du `base_url` du fournisseur, recopié. Inutile pour `localhost`. Rien ne part tant que c'en est une autre |
+| `local_only` | `bool` | `false` | Refuse tout modèle qui n'est pas sur `localhost`, même celui que nomme `send_to` |
+| `exclude` | `[String]` | `[]` | Fichiers et dossiers jamais indexés ni envoyés, à toute profondeur, sans tenir compte des majuscules ni des accents : `"*.csv"`, `"rh/"`, `"@juridique/contrats"`. [Ce que fait chaque règle](../documents.md#ce-qui-ne-doit-pas-partir) |
+| `exclude_workspaces` | `[String]` | `[]` | Noms d'agents et d'espaces partagés : rien de ce qui y est cherché n'est indexé ni envoyé |
+| `exclude_marked` | `[String]` | `[]` | Un document dont le texte porte l'une de ces mentions (3 caractères au moins) n'est ni indexé ni envoyé |
 | `query_prefix`, `document_prefix` | `String` | `""` | Ce que certains modèles veulent devant une question et devant un passage (`"query: "` et `"passage: "` pour e5) |
 | `max_tokens_per_day` | `u64` | `5000000` | L'index s'arrête à ce total, tous appels comptés, et reprend le lendemain (UTC). `0` : sans limite |
 | `usd_per_million` | `f64` | `0` | Prix du modèle en dollars par million de jetons, pour les dépenses et les budgets |
