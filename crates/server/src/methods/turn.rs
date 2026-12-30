@@ -795,7 +795,7 @@ pub async fn run(spec: TurnSpec) {
     // turn was stopped: then it is dropped, like what was queued behind it.
     let unread = steer.finish();
     if !unread.is_empty() && !cancel.is_cancelled() {
-        super::queue::enqueue(&layer, &session.stored_id, &unread.join("\n\n"), false);
+        super::queue::enqueue_accepted(&layer, &session.stored_id, &unread.join("\n\n"));
     }
 
     let end = match returned {

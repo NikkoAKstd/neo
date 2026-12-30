@@ -36,6 +36,8 @@ struct Slot {
     /// Texte en attente ; `None` : la tâche d'écoulement va se terminer.
     text: Option<String>,
     hidden: bool,
+    /// Text already accepted that does not fit in `text`: played next, as a turn of its own.
+    later: Option<String>,
     /// Size of the text the task has taken and may put back ([`PromptQueue::restore`]).
     taken: usize,
 }
@@ -87,11 +89,32 @@ impl PromptQueue {
                     Slot {
                         text: Some(text.to_owned()),
                         hidden,
-                        taken: 0,
+                        ..Slot::default()
                     },
                 );
                 true
             }
+        })
+    }
+
+    /// Like [`PromptQueue::push`], for a text the user was already told is accepted: never refused. Its size is bounded
+    /// where it was accepted (`neo_core::ephemeral`: 8 messages of 16 KiB per turn).
+    fn push_accepted(&self, stored: &str, text: &str) -> bool {
+        self.push(stored, text, false).unwrap_or_else(|Full| {
+            let mut g = self.lock();
+            // The task may have taken the text, or ended, since the refusal.
+            let ended = !g.contains_key(stored);
+            let slot = g.entry(stored.to_owned()).or_default();
+            if slot.text.is_none() {
+                slot.text = Some(text.to_owned());
+                slot.hidden = false;
+                return ended;
+            }
+            slot.later = Some(match slot.later.take() {
+                Some(l) => format!("{l}{JOIN}{text}"),
+                None => text.to_owned(),
+            });
+            false
         })
     }
 
@@ -103,6 +126,7 @@ impl PromptQueue {
         match slot.text.take() {
             Some(t) => {
                 slot.taken = t.len();
+                slot.text = slot.later.take();
                 Some((t, slot.hidden))
             }
             None => {
@@ -118,7 +142,14 @@ impl PromptQueue {
         let slot = g.entry(stored.to_owned()).or_default();
         slot.taken = 0;
         slot.text = Some(match slot.text.take() {
-            Some(later) => format!("{text}{JOIN}{later}"),
+            Some(next) if text.len() + JOIN.len() + next.len() > MAX_MESSAGE_BYTES => {
+                slot.later = Some(match slot.later.take() {
+                    Some(l) => format!("{next}{JOIN}{l}"),
+                    None => next,
+                });
+                text
+            }
+            Some(next) => format!("{text}{JOIN}{next}"),
             None => text,
         });
         slot.hidden = hidden;
@@ -134,6 +165,7 @@ impl PromptQueue {
     pub fn clear(&self, stored: &str) {
         if let Some(slot) = self.lock().get_mut(stored) {
             slot.text = None;
+            slot.later = None;
             slot.taken = 0;
         }
     }
@@ -152,6 +184,13 @@ pub(super) fn enqueue(
         tokio::spawn(drain(layer, stored));
     }
     Ok(())
+}
+
+/// [`enqueue`] for a text already accepted (a correction the turn ended too soon to read).
+pub(super) fn enqueue_accepted(layer: &Arc<SessionLayer>, stored: &str, text: &str) {
+    if layer.prompt_queue.push_accepted(stored, text) {
+        tokio::spawn(drain(layer.clone(), stored.to_owned()));
+    }
 }
 
 /// Joue le texte en attente dès que la session est libre.
@@ -243,6 +282,21 @@ mod tests {
         q.push("s", "two", false).unwrap();
         q.forget("s");
         assert_eq!(q.push("s", "three", false), Ok(true));
+    }
+
+    #[test]
+    fn a_text_already_accepted_is_never_lost() {
+        let q = PromptQueue::default();
+        let full = "x".repeat(MAX_MESSAGE_BYTES);
+        q.push("s", &full, false).unwrap();
+        assert!(!q.push_accepted("s", "a correction"));
+        let (text, hidden) = q.take("s").unwrap();
+        assert_eq!(text, full);
+        // Put back because the conversation is busy: still in order, still two turns.
+        q.restore("s", text, hidden);
+        assert_eq!(q.take("s"), Some((full, false)));
+        assert_eq!(q.take("s"), Some(("a correction".to_owned(), false)));
+        assert_eq!(q.take("s"), None);
     }
 
     #[test]

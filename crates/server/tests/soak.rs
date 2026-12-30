@@ -16,10 +16,11 @@
 
 mod real_server;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use neo_testkit::{FakeLlm, Scripted};
-use serde_json::json;
 
 use real_server::*;
 
