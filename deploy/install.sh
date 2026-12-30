@@ -1489,6 +1489,12 @@ tools_mnt_mode() {
     fi
 }
 
+# `check` ne connaît pas les options de l'installation. Un compte par agent et aucun agent encore créé : le
+# mode est 0711 et $PROFILES_DIR est vide ; le drop-in posé à l'installation dit que ce 0711 est voulu.
+tools_mnt_mode_ok() { # « propriétaire mode » relevé
+    [ "$1" = "neo-tools $(tools_mnt_mode)" ] || { [ "$1" = "neo-tools 711" ] && [ -f "$STATE_MODE_DROPIN" ]; }
+}
+
 fix_tools_mnt_perms() {
     [ "$DRY" != 1 ] || return 0
     refuse_unsafe_dir "$TOOLS_MNT"
@@ -3127,10 +3133,11 @@ postchecks() {
     else
         bad "$TOOLS_MNT n'est PAS monté : neo-tools.service refuse de démarrer (ExecStartPre=mountpoint) alors que le socket reste joignable, d'où « the tool daemon did not answer in time ». Voir : findmnt $TOOLS_MNT ; grep neo-tools /etc/fstab ; sudo mount $TOOLS_MNT"
     fi
-    local want_mode
+    local want_mode found
     want_mode=$(tools_mnt_mode)
-    if [ "$(stat -c '%U %a' "$TOOLS_MNT" 2>/dev/null)" = "neo-tools $want_mode" ]; then
-        ok "$TOOLS_MNT : neo-tools 0$want_mode"
+    found=$(stat -c '%U %a' "$TOOLS_MNT" 2>/dev/null)
+    if tools_mnt_mode_ok "$found"; then
+        ok "$TOOLS_MNT : neo-tools 0${found##* }"
     else
         bad "$TOOLS_MNT : propriétaire ou mode inattendu (attendu neo-tools 0$want_mode$([ "$want_mode" = 711 ] && echo ' : des démons par profil existent, leurs utilisateurs doivent traverser ce dossier'))"
     fi
