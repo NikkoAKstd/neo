@@ -1,4 +1,4 @@
-//! The plain host: files of the disk, commands under `/bin/sh` in a process group of their own.
+//! The plain host: files of the disk, commands under `/bin/sh` in a session of their own.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -6,6 +6,7 @@ use std::process::Stdio;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::sync::mpsc;
 
+use super::proc::{own_session, Family, LOOK_EVERY};
 use super::{Exit, Host, Ran, ReadError, Run};
 
 #[derive(Debug, Clone, Default)]
@@ -16,14 +17,36 @@ pub struct Disk {
     pub confine: Option<std::sync::Arc<crate::sandbox::Sandbox>>,
 }
 
-/// Kills the group of a command when the call ends, whatever the way: also when its future is dropped.
-struct Group(i32);
+/// Stops a command when its call ends, whatever the way: also when its future is dropped.
+struct Running {
+    family: std::sync::Arc<Family>,
+    /// Its session, and the group it leads.
+    group: Option<i32>,
+    /// The command ended by itself: only its group goes with it. A program it detached on purpose stays, as
+    /// from a terminal.
+    ended: bool,
+}
 
-impl Drop for Group {
+impl Drop for Running {
     fn drop(&mut self) {
-        // SAFETY: a plain system call on the group created for this child.
-        unsafe {
-            libc::killpg(self.0, libc::SIGKILL);
+        if !self.ended {
+            self.family.stop_now();
+        }
+        if let Some(group) = self.group {
+            // SAFETY: a plain system call on the group created for this child.
+            unsafe {
+                libc::killpg(group, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+/// Takes from `command` the settings of neo (`NEO_*`) and the variables of `hidden`.
+pub(super) fn without_keys(command: &mut std::process::Command, hidden: &[String]) {
+    for (name, _) in std::env::vars_os() {
+        let shown = name.to_string_lossy();
+        if shown.starts_with("NEO_") || hidden.iter().any(|h| *h == shown) {
+            command.env_remove(&name);
         }
     }
 }
@@ -126,12 +149,7 @@ impl Host for Disk {
 
     async fn run(&self, run: Run<'_>) -> Result<Ran, String> {
         let mut command = tokio::process::Command::new("/bin/sh");
-        for (name, _) in std::env::vars_os() {
-            let shown = name.to_string_lossy();
-            if shown.starts_with("NEO_") || self.hidden.iter().any(|h| *h == shown) {
-                command.env_remove(&name);
-            }
-        }
+        without_keys(command.as_std_mut(), &self.hidden);
         command
             .arg("-c")
             .arg(run.command)
@@ -139,8 +157,9 @@ impl Host for Disk {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .process_group(0)
             .kill_on_drop(true);
+        own_session(command.as_std_mut());
+        let family = Family::mark(command.as_std_mut());
         if let Some(sandbox) = &self.confine {
             // Refused rather than run unconfined.
             sandbox.apply(command.as_std_mut())?;
@@ -148,7 +167,14 @@ impl Host for Disk {
         let mut child = command
             .spawn()
             .map_err(|e| format!("the command could not start: {e}"))?;
-        let mut group = child.id().map(|id| Group(id as i32));
+        family.started(child.id());
+        let mut running = Some(Running {
+            family: family.clone(),
+            group: child.id().map(|id| id as i32),
+            ended: false,
+        });
+        let mut look = tokio::time::interval(LOOK_EVERY);
+        look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let (tx, mut rx) = mpsc::channel::<Vec<u8>>(16);
         if let Some(o) = child.stdout.take() {
             tokio::spawn(pump(o, tx.clone()));
@@ -169,6 +195,7 @@ impl Host for Disk {
                 biased;
                 () = run.cancel.cancelled() => break Exit::Cancelled,
                 () = &mut deadline => break Exit::TimedOut,
+                _ = look.tick() => family.look(),
                 chunk = rx.recv(), if open => match chunk {
                     Some(c) => {
                         out.push(&c);
@@ -186,11 +213,16 @@ impl Host for Disk {
                         }
                     });
                     // What it left behind goes with it, so its pipes close.
-                    drop(group.take());
+                    if let Some(mut r) = running.take() {
+                        r.ended = true;
+                    }
                 }
             }
         };
-        drop(group);
+        if matches!(exit, Exit::Cancelled | Exit::TimedOut) {
+            family.stop().await;
+        }
+        drop(running);
         while let Ok(c) = rx.try_recv() {
             out.push(&c);
         }

@@ -1448,6 +1448,17 @@ export const CLI_SHOTS = [
     ],
   },
   {
+    id: "cli/local",
+    title: "CLI : neo --tools local, l'agent dans un dossier de la machine ; une carte pour chaque changement et chaque commande",
+    cols: 100, rows: 40, open: true,
+    cmd: ["{bin}", "--tools", "local"],
+    steps: [
+      { expect: PROMPT, send: "Change le message d'accueil du programme\r" },
+      { expect: "(default) >", pause: 0.5, send: "o\r" },
+      { expect: "(default) >", fresh: true, pause: 0.5 },
+    ],
+  },
+  {
     id: "cli/remote",
     title: "CLI : neo --server, la même conversation tenue par un neo qui tourne ailleurs",
     cols: 100, rows: 46, remote: true,

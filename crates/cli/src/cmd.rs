@@ -12,10 +12,9 @@ use neo_store::{
 
 use crate::acp::install;
 use crate::args::{
-    AcpAction, AcpArgs, AcpTools, ChatArgs, Cli, Command, ConfigAction, McpAction, SessionsAction,
-    SkillsAction,
+    AcpAction, AcpArgs, AcpTools, ChatArgs, ChatTools, Cli, Command, ConfigAction, McpAction,
+    SessionsAction, SkillsAction,
 };
-use neo_tools::local::{disk::Disk, Local};
 use tokio_util::sync::CancellationToken;
 
 use crate::chat::{Chat, ChatOpts, TurnEnd};
@@ -190,36 +189,13 @@ async fn acp(args: AcpArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Re
         return crate::setup::run(&home, term, err).await;
     }
     let config = Engine::load_config(&home)?;
-    let keys = config.providers.values().flat_map(|p| {
-        let more = p.api_key_envs.iter().cloned();
-        std::iter::once(p.api_key_env.clone()).chain(more)
-    });
-    let hidden = keys.chain([config.llm.api_key_env.clone()]).collect();
-    let client = crate::acp::Client::new(
-        crate::render::stdout_sink(),
-        Disk {
-            hidden,
-            confine: None,
-        },
-    );
-    let editor = || {
-        let local = Local::new(
-            client.clone(),
-            config.tools.shell.timeout_s,
-            neo_server::app::file_policy(&config),
-        );
-        local.allow_delegation();
-        Tools::Local(local)
-    };
+    let client = crate::acp::Client::new(crate::render::stdout_sink(), crate::local::disk(&config));
+    let editor = || Tools::Local(crate::local::tools(&config, client.clone()));
     let tools = match args.tools {
         AcpTools::Auto if config.tools.enabled => Tools::Daemon,
         AcpTools::Auto | AcpTools::Editor => editor(),
         AcpTools::Sandbox if config.tools.enabled => Tools::Daemon,
-        AcpTools::Sandbox => {
-            return Err(CliError(
-                "no sandbox is set up here (tools.enabled in config.yaml)".into(),
-            ))
-        }
+        AcpTools::Sandbox => return Err(crate::local::no_sandbox()),
         AcpTools::None => Tools::Off,
     };
     let engine = Arc::new(Engine::with_tools(config, &home, term.clone(), tools).await?);
@@ -372,6 +348,7 @@ pub fn chat_opts(args: &ChatArgs) -> ChatOpts {
         profile: args.profile.clone(),
         model: args.model.clone(),
         cwd: args.cwd.clone(),
+        folder: None,
         yolo: args.yolo,
         plan: args.plan,
         max_turns: args.max_turns,
@@ -404,6 +381,11 @@ pub(crate) fn query(args: &ChatArgs) -> Result<Option<String>> {
 
 async fn chat(args: ChatArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Result<u8> {
     if let Some(server) = &args.server {
+        if args.tools != ChatTools::Auto {
+            return Err(CliError(
+                "--tools does not go with --server: the tools are those of that server".into(),
+            ));
+        }
         return Box::pin(crate::remote::run(server, &args, term, out, err)).await;
     }
     let home = home_dir()?;
@@ -415,7 +397,16 @@ async fn chat(args: ChatArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> 
     {
         crate::setup::offer(&home, term.clone(), err.clone()).await?;
     }
-    let (engine, first_launch) = Engine::open(&home, term.clone()).await?;
+    let first_launch = !home.join(CONFIG_FILE).try_exists().map_err(cli_err)?;
+    let config = Engine::load_config(&home)?;
+    let tools = match args.tools {
+        ChatTools::Auto => Tools::Daemon,
+        ChatTools::Sandbox if config.tools.enabled => Tools::Daemon,
+        ChatTools::Sandbox => return Err(crate::local::no_sandbox()),
+        ChatTools::Local => Tools::Local(crate::local::terminal(&config)),
+        ChatTools::None => Tools::Off,
+    };
+    let engine = Engine::with_tools(config, &home, term.clone(), tools).await?;
     if first_launch && !args.quiet {
         put(
             &err,
@@ -439,7 +430,12 @@ pub async fn run_chat(
     out: Sink,
     err: Sink,
 ) -> Result<u8> {
-    let opts = chat_opts(args);
+    let mut opts = chat_opts(args);
+    if engine.state.sessions.local_tools.is_some() {
+        let folder = crate::local::folder(args.cwd.as_deref())?;
+        opts.cwd = Some(folder.to_string_lossy().into_owned());
+        opts.folder = Some(folder);
+    }
     let query = query(args)?;
     if args.retry {
         if args.resume.is_none() && !args.continue_last {
@@ -469,6 +465,9 @@ pub async fn run_chat(
     } else {
         Chat::start(engine.clone(), term, out, err.clone(), opts).await?
     };
+    if !chat.opts.quiet && query.is_some() {
+        crate::local::warn(&chat);
+    }
     if (args.resume.is_some() || args.continue_last) && !args.quiet {
         if let Some(runs) = engine.state.sessions.runs.get() {
             if let Some(line) = crate::turns::notice(runs, &chat.id().0).await {

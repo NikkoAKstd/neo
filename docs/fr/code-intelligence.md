@@ -27,7 +27,7 @@ L'agent ne peut pas l'activer lui-même : tout ce qui est sous `tools.` est prot
 
 | | index syntaxique | serveur de langage |
 |---|---|---|
-| où | partout : interface web, messageries, CLI, éditeur | éditeur seulement (`neo acp` avec ses outils sur votre machine) |
+| où | partout : interface web, messageries, CLI, éditeur | là où les outils tournent sur votre machine seulement (`neo acp`, `neo --tools local`) |
 | langages | Rust, Python, JavaScript, TypeScript, Go, Java, C, C++, C#, Ruby, PHP | Rust (rust-analyzer) |
 | compare | des noms | ce que les noms désignent |
 | diagnostics | erreurs de syntaxe | ce que rust-analyzer trouve sans compiler, un fichier à la fois |
@@ -78,8 +78,8 @@ neo réduit aussi ce qu'il exécute :
 - les endroits hors du dossier (bibliothèque standard, dépendances) sont comptés, pas montrés.
 
 Installez-le avec `rustup component add rust-analyzer`. Il sert là où les outils tournent sur votre machine et non dans
-le démon d'outils : `neo acp` dans un éditeur (`--tools editor`, ou quand `tools.enabled` est coupé). Le démon, qui
-sert l'interface web, les messageries et la CLI, n'a que l'index syntaxique.
+le démon d'outils : `neo acp` dans un éditeur (`--tools editor`, ou quand `tools.enabled` est coupé), et
+`neo --tools local` dans le terminal. Le démon, qui sert l'interface web, les messageries et la CLI, n'a que l'index syntaxique.
 
 Scripts de build et macros coupés, une partie du code généré lui est inconnue, et il peut lister moins d'usages qu'il
 n'y en a : quand cela compte, recoupez `references` avec l'index ou une recherche.

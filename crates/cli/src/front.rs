@@ -10,21 +10,78 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use neo_core::{ApprovalDecision, ApprovalSpec, Question, TurnInteraction};
+use neo_tools::local::{Change, Local};
 use tokio_util::sync::CancellationToken;
 
 use crate::term::{Input, Terminal};
 use crate::ui::Style;
 use crate::util::{one_line, truncate};
 
+/// Lines of a command and of a diff on a card; `v` shows the rest.
+const COMMAND_LINES: usize = 12;
+const COMMAND_WIDTH: usize = 200;
+const DIFF_LINES: usize = 40;
+
 pub struct TerminalFront {
     term: Arc<dyn Terminal>,
     timeout: Duration,
+    /// Les outils locaux, pour montrer le diff d'une écriture avant de l'approuver.
+    local: Option<Arc<Local>>,
+    /// Une carte à la fois : avec des sous-agents, la réponse irait sinon à une autre que celle qu'on lit.
+    one: tokio::sync::Mutex<()>,
 }
 
 impl TerminalFront {
     /// `timeout` : attente maximale d'une réponse (`tools.approval_timeout_s`).
     pub fn new(term: Arc<dyn Terminal>, timeout: Duration) -> TerminalFront {
-        TerminalFront { term, timeout }
+        TerminalFront {
+            term,
+            timeout,
+            local: None,
+            one: Default::default(),
+        }
+    }
+
+    pub fn with_local(mut self, local: Option<Arc<Local>>) -> TerminalFront {
+        self.local = local;
+        self
+    }
+
+    /// Ce que l'écriture de la carte changerait.
+    async fn change(&self, session: &str, spec: &ApprovalSpec) -> Option<Change> {
+        self.local.as_ref()?.preview(session, spec).await
+    }
+
+    /// Pose la question de la carte, qui montre le reste quand on le demande (`v`).
+    async fn asked(&self, spec: &ApprovalSpec, diff: Option<&str>) -> ApprovalDecision {
+        let st = Style::new(crate::ui::color_wanted());
+        let cut = is_cut(spec, diff);
+        self.term.say(&approval_card(spec));
+        if let Some(d) = diff {
+            self.term.say(&crate::code::paint_diff(st, d, DIFF_LINES));
+        }
+        if !self.term.interactive() {
+            self.term.say(
+                "   denied: input is not a terminal (use --yolo, or `approvals` in config.yaml)\n",
+            );
+            return ApprovalDecision::Deny;
+        }
+        if cut {
+            self.term.say("   cut here: v shows all of it\n");
+        }
+        let prompt = approval_prompt(spec, cut);
+        loop {
+            match self.term.read_line(&prompt, false).await {
+                Input::Line(l) if cut && matches!(l.trim(), "v" | "V" | "view") => {
+                    self.term.say(&match diff {
+                        Some(d) => crate::code::paint_diff(st, d, usize::MAX),
+                        None => whole(spec),
+                    });
+                }
+                Input::Line(l) => return parse_decision(&l, spec),
+                Input::Interrupted | Input::Eof => return ApprovalDecision::Deny,
+            }
+        }
     }
 }
 
@@ -48,10 +105,10 @@ pub fn approval_card_styled(spec: &ApprovalSpec, st: Style) -> String {
     if !spec.description.trim().is_empty() {
         lines.extend(wrap(&one_line(&spec.description), crate::ui::WIDTH - 4));
     }
-    for line in spec.command.lines().take(12) {
-        lines.push(format!("$ {}", truncate(line, 200)));
+    for line in spec.command.lines().take(COMMAND_LINES) {
+        lines.push(format!("$ {}", truncate(line, COMMAND_WIDTH)));
     }
-    if spec.command.lines().count() > 12 {
+    if spec.command.lines().count() > COMMAND_LINES {
         lines.push("…".to_owned());
     }
     format!(
@@ -75,13 +132,44 @@ pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-fn approval_prompt(spec: &ApprovalSpec) -> String {
+/// La carte ne montre-t-elle pas tout ?
+fn is_cut(spec: &ApprovalSpec, diff: Option<&str>) -> bool {
+    match diff {
+        Some(d) => d.lines().count() > DIFF_LINES,
+        None => {
+            spec.command.lines().count() > COMMAND_LINES
+                || (spec.command.lines()).any(|l| l.chars().count() > COMMAND_WIDTH)
+        }
+    }
+}
+
+/// La commande ou le script en entier.
+fn whole(spec: &ApprovalSpec) -> String {
+    let lines = spec.command.lines().map(crate::code::clean);
+    lines.map(|l| format!("{l}\n")).collect()
+}
+
+/// Le diff d'une écriture, comme `git diff` ; un fichier trop long pour être comparé est montré en entier.
+fn diff_of(c: &Change) -> String {
+    let name = c.path.file_name().unwrap_or_default().to_string_lossy();
+    let old = c.old.as_deref().unwrap_or("");
+    match neo_tools::daemon::edit::unified_diff(&name, old, &c.new) {
+        // Without its first two lines: the card names the file.
+        Ok(d) => d.lines().skip(2).map(|l| format!("{l}\n")).collect(),
+        Err(_) => format!("the whole new text of {name}:\n{}", c.new),
+    }
+}
+
+fn approval_prompt(spec: &ApprovalSpec, cut: bool) -> String {
     let mut p = String::from("   [o]nce");
     if spec.allow_session {
         p.push_str(" / [s]ession");
     }
     if spec.allow_permanent {
         p.push_str(" / [a]lways");
+    }
+    if cut {
+        p.push_str(" / [v]iew all");
     }
     p.push_str(" / [d]eny (default) > ");
     p
@@ -91,32 +179,32 @@ fn approval_prompt(spec: &ApprovalSpec) -> String {
 impl TurnInteraction for TerminalFront {
     async fn approve(
         &self,
-        _session: &str,
+        session: &str,
         spec: &ApprovalSpec,
         cancel: &CancellationToken,
     ) -> ApprovalDecision {
+        let _one = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return ApprovalDecision::Deny,
+            one = self.one.lock() => one,
+        };
         // La carte prend la place de la ligne d'attente (le prochain événement la ramène).
         let _hold = crate::status::hold();
-        self.term.say(&approval_card(spec));
-        if !self.term.interactive() {
-            self.term.say(
-                "   denied: input is not a terminal (use --yolo, or `approvals` in config.yaml)\n",
-            );
-            return ApprovalDecision::Deny;
-        }
-        let prompt = approval_prompt(spec);
-        tokio::select! {
+        // Vu au moment de demander : un autre agent a pu changer le fichier pendant l'attente.
+        let diff = self.change(session, spec).await.map(|c| diff_of(&c));
+        let decision = tokio::select! {
             biased;
             _ = cancel.cancelled() => ApprovalDecision::Deny,
             _ = tokio::time::sleep(self.timeout) => {
                 self.term.say("   no answer in time: denied\n");
                 ApprovalDecision::Expired
             }
-            input = self.term.read_line(&prompt, false) => match input {
-                Input::Line(l) => parse_decision(&l, spec),
-                Input::Interrupted | Input::Eof => ApprovalDecision::Deny,
-            },
+            d = self.asked(spec, diff.as_deref()) => d,
+        };
+        if let (Some(l), ApprovalDecision::Deny) = (&self.local, &decision) {
+            l.refused(session, spec);
         }
+        decision
     }
 
     async fn clarify(
@@ -128,6 +216,11 @@ impl TurnInteraction for TerminalFront {
         if !self.term.interactive() {
             return Err("the attached client cannot answer questions".into());
         }
+        let _one = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err("the turn was interrupted".into()),
+            one = self.one.lock() => one,
+        };
         let _hold = crate::status::hold();
         let mut answers = Vec::with_capacity(questions.len());
         for q in &questions {

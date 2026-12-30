@@ -29,6 +29,7 @@ pub mod front;
 pub mod fx;
 pub mod input;
 pub mod json_out;
+pub mod local;
 pub mod markdown;
 pub mod mcp_serve;
 pub mod models;
