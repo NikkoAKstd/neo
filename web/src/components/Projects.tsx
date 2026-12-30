@@ -733,7 +733,7 @@ export function Projects() {
                 </span>
               </div>
             )}
-            {projectFiles(current) && <ProjectDocuments key={current.id} files={projectFiles(current)!} readOnly={!!current.read_only} />}
+            {projectFiles(current) && <ProjectDocuments key={current.id} project={current.id} files={projectFiles(current)!} readOnly={!!current.read_only} />}
             <h2 className="section-title">{tr("Conversations")}</h2>
             <ul className="rows">
               {!sessions && <li className="muted pad">{tr("Chargement…")}</li>}

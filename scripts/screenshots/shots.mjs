@@ -253,6 +253,8 @@ const fakeSemantic = (context) =>
         enabled: true, model: "bge-m3", host: "127.0.0.1", local: true, paused: false, working: true,
         documents: 412, passages: 3187, bytes: 3_290_000, waiting: 36, budget_reached: false,
         tokens_today: 418_000, max_tokens_per_day: 5_000_000, problem: null,
+        provider: "local", left_out: 9, looked_at: Math.floor(Date.now() / 1000) - 120,
+        scope: { local_only: true, exclude: ["*.csv", "@archives/2019"], exclude_workspaces: [], exclude_marked: ["Confidentiel"] },
       },
     }));
 
@@ -1067,7 +1069,7 @@ export const WEB_SHOTS = [
   } },
   { id: "web/api-keys", title: "Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre", path: "/settings/", viewport: { width: 1280, height: 1000 }, before: ({ context }) => fakeApiKeys(context), prepare: ({ page }) => newApiKey(page), settleMs: 600 },
   { id: "web/chat-accounts", title: "Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié", path: "/settings/", viewport: { width: 1280, height: 620 }, before: ({ context }) => fakeChatAccounts(context), prepare: ({ page }) => chatPanel(page), settleMs: 600 },
-  { id: "web/semantic", title: "Réglages › Système : la recherche par le sens, avec un modèle local, et son index", path: "/settings/", viewport: { width: 1280, height: 420 }, before: ({ context }) => fakeSemantic(context), prepare: ({ page }) => semanticPanel(page), settleMs: 600 },
+  { id: "web/semantic", title: "Réglages › Système : la recherche par le sens, avec un modèle local, et son index", path: "/settings/", viewport: { width: 1280, height: 520 }, before: ({ context }) => fakeSemantic(context), prepare: ({ page }) => semanticPanel(page), settleMs: 600 },
   { id: "web/settings-voices", title: "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement", path: "/settings/", viewport: { width: 1280, height: 900 }, before: ({ context }) => context.route("**/api/voices", (route) => route.fulfill({ json: { available: true, models: ["fish-audio/s2.1-pro", "heygen/heygen-voice-1"], voices: [{ id: "voice_demo", name: "ma voix", model: "fish-audio/s2.1-pro", created_at: 1790000000 }] } })), prepare: async ({ page }) => {
     await more(page);
     await page.getByRole("region", { name: "Voix" }).evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });

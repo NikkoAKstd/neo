@@ -5,6 +5,7 @@
 import { readFile } from "node:fs/promises";
 
 const DEMO = {
+  "Confidentiel": "Confidential",
   "site-vitrine": "showcase-site",
   "comptabilite": "accounting",
   "approfondi: answers": "deep: answers",
