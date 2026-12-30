@@ -1,6 +1,8 @@
 //! Slack and Teams, against servers that speak like theirs.
 #![cfg(unix)]
 
+#[path = "support/microsoft.rs"]
+mod microsoft;
 mod support;
 
 use std::sync::{Arc, Mutex};
@@ -13,14 +15,14 @@ use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::{Json, Router};
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use http_body_util::BodyExt;
+use microsoft::{public_key, token};
 use neo_store::chat_config::ChatChannel;
 use neo_store::config::Config;
-use neo_store::{ChatAccount, ChatThread};
+use neo_store::ChatThread;
 use neo_testkit::Scripted;
-use ring::signature::{KeyPair, RsaKeyPair, RSA_PKCS1_SHA256};
 use serde_json::{json, Value};
 use support::*;
 use tokio::sync::broadcast;
@@ -229,23 +231,6 @@ async fn slack(routes: Vec<(&str, Vec<Scripted>)>) -> (Srv, FakeSlack) {
     (srv, slack)
 }
 
-/// Links an account the short way (the long one has its own test).
-async fn link(srv: &Srv, platform: &str, team: &str, account: &str, login: &str) {
-    let who = ChatAccount {
-        platform: platform.into(),
-        team: team.into(),
-        account: account.into(),
-        name: "Someone".into(),
-    };
-    let store = &srv.state.store;
-    let hash = format!("{login}{account}");
-    store.chat_code_new(login, &hash, 60_000).await.unwrap();
-    store.chat_code_claim(&hash, &who).await.unwrap().unwrap();
-    let (_, waiting) = store.chat_links(login).await.unwrap();
-    let done = store.chat_link_confirm(login, &waiting[0].id).await;
-    assert!(done.unwrap().is_some());
-}
-
 async fn person(srv: &Srv, login: &str, method: &str, uri: &str) -> (StatusCode, Value) {
     let token = srv.state.auth.tokens.issue(login, now()).await.unwrap();
     let req = Request::builder()
@@ -277,23 +262,6 @@ async fn session_of(srv: &Srv, platform: &str, team: &str, channel: &str, thread
         .unwrap()
         .expect("a conversation")
         .0
-}
-
-fn ran(srv: &Srv, tool: &str) -> usize {
-    let all = srv.daemon.execs();
-    all.iter().filter(|(_, t, _)| t == tool).count()
-}
-
-fn writes_a_file() -> Vec<Scripted> {
-    vec![
-        tool_call("t1", "write_file", write("a.txt")),
-        text("Finished."),
-    ]
-}
-
-fn can_write(srv: &Srv) {
-    let mut scripted = srv.daemon.runner.scripted.lock().unwrap();
-    scripted.insert("write_file".into(), (true, "written".into()));
 }
 
 // ------------------------------------------------------------------ Slack
@@ -637,13 +605,6 @@ const APP: &str = "11111111-2222-3333-4444-555555555555";
 const TENANT: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const PERSON: &str = "99999999-0000-0000-0000-000000000001";
 
-/// Made for the tests, by `openssl genpkey`: opens nothing.
-fn signing_key() -> RsaKeyPair {
-    let pem = include_str!("fixtures/teams_test_key.pem");
-    let b: String = pem.lines().filter(|l| !l.starts_with("--")).collect();
-    RsaKeyPair::from_pkcs8(&STANDARD.decode(b).unwrap()).unwrap()
-}
-
 #[derive(Clone, Default)]
 struct FakeTeams {
     calls: Arc<Mutex<Vec<(String, String, Value)>>>,
@@ -652,16 +613,9 @@ struct FakeTeams {
 async fn microsoft(State(s): State<FakeTeams>, method: Method, req: Request<Body>) -> Response {
     let path = req.uri().path().to_owned();
     if path == "/keys" {
-        let key = signing_key();
-        let public = key.public_key();
-        let (n, e) = {
-            let c = ring::rsa::PublicKeyComponents::<Vec<u8>>::from(public);
-            (URL_SAFE_NO_PAD.encode(c.n), URL_SAFE_NO_PAD.encode(c.e))
-        };
-        return Json(json!({"keys": [
-            {"kty": "RSA", "kid": "k1", "n": n, "e": e, "endorsements": ["msteams"]},
-            {"kty": "RSA", "kid": "other", "n": n, "e": e, "endorsements": ["webchat"]},
-        ]}))
+        return Json(
+            json!({"keys": [public_key("k1", "msteams"), public_key("other", "webchat")]}),
+        )
         .into_response();
     }
     let auth = req.headers().get("authorization").cloned();
@@ -713,17 +667,6 @@ async fn teams(routes: Vec<(&str, Vec<Scripted>)>) -> Teams {
     .await;
     link(&srv, "teams", TENANT, PERSON, LOGIN).await;
     Teams { srv, fake, base }
-}
-
-fn token(head: Value, claims: Value) -> String {
-    let part = |v: Value| URL_SAFE_NO_PAD.encode(v.to_string());
-    let signed = format!("{}.{}", part(head), part(claims));
-    let key = signing_key();
-    let mut sig = vec![0; key.public().modulus_len()];
-    let random = ring::rand::SystemRandom::new();
-    key.sign(&RSA_PKCS1_SHA256, &random, signed.as_bytes(), &mut sig)
-        .unwrap();
-    format!("{signed}.{}", URL_SAFE_NO_PAD.encode(sig))
 }
 
 impl Teams {

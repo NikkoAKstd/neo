@@ -34,7 +34,7 @@ Le test d'endurance (`nightly.yml`) tourne chaque nuit : 8000 tours, puis dix co
 ## Ce qui n'est pas essayé
 
 - **Tailscale** et un vrai fournisseur d'identité : il faut un compte. L'identité qu'ils transmettent est simulée depuis la machine elle-même.
-- **Un vrai modèle** : la conversation est essayée, pas la qualité des réponses ni l'API de chaque provider.
+- **Un vrai modèle** : la conversation est essayée, pas la qualité des réponses ni l'API de chaque provider. [Un autre test](connector-tests.md) le fait, avec un compte de test.
 - **Docker Sandboxes** (`sbx`), un téléphone, un Mac Intel : voir les vérifications à la main ci-dessous.
 
 ### Vérifications à la main
@@ -45,6 +45,7 @@ Le test d'endurance (`nightly.yml`) tourne chaque nuit : 8000 tours, puis dix co
 |---|---|
 | [Docker Sandboxes](../installation/docker-sandboxes.md) sur un Mac : création du bac à sable depuis le kit de la release, page web, commande approuvée, mise à jour du kit | pas encore noté |
 | L'interface web sur un téléphone, par Tailscale : une conversation, une approbation, une notification | pas encore noté |
+| [Un message d'une vraie personne dans Teams](connector-tests.md), avec réponse et approbation, sur un neo public | pas encore |
 | [La CLI](cli-checks.md) dans un vrai terminal | pas encore |
 
 ## Lancer un essai

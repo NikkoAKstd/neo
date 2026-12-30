@@ -30,4 +30,4 @@ Code : `crates/server/src/chat/` (`mod.rs` : identité, fils, cartes, limites ; 
 - Un membre d'un canal ouvert lit ce que l'agent répond, y compris ce que l'agent a lu dans ses documents. La consigne de prudence donnée au modèle n'est pas une garantie : seul le choix de l'agent en est une.
 - Qui prend le compte Slack ou Teams d'une personne parle en son nom et répond à ses cartes, jusqu'au retrait du lien.
 - Un message n'est traité qu'au plus une fois : si neo s'arrête au mauvais moment, le fil est prévenu, et la personne renvoie.
-- Rien n'a encore été essayé contre les vrais services.
+- Rien n'a encore été essayé contre les vrais services. [Les tests pour le faire](../connector-tests.md) sont prêts et attendent des comptes de test.
