@@ -631,7 +631,7 @@ async fn persist_failure_after_reserve_returns_the_capacity() {
          BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
     )
     .unwrap();
-    for id in 2..2 + 2 * SPAWN_QUEUE as i64 {
+    for id in 2..2 + 2 * DEFAULT_ACCEPTED as i64 {
         let r = call(
             &mut c,
             id,
@@ -643,7 +643,7 @@ async fn persist_failure_after_reserve_returns_the_capacity() {
     }
     // More failures than slots, yet every slot is still free.
     let held = exhaust(&srv.state.sessions.supervisor);
-    assert_eq!(held.len(), SPAWN_QUEUE);
+    assert_eq!(held.len(), DEFAULT_ACCEPTED);
 }
 
 #[tokio::test]
@@ -700,7 +700,7 @@ async fn a_task_sent_after_the_loop_ended_is_dropped_not_parked() {
     while !sup.is_running() {
         tokio::task::yield_now().await;
     }
-    let permit = sup.reserve().expect("the loop runs");
+    let permit = sup.reserve(Priority::Interactive).expect("the loop runs");
     shutdown.cancel();
     handle.await.unwrap();
     let dropped = Arc::new(AtomicBool::new(false));
