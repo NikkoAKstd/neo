@@ -15,6 +15,7 @@ Connecting the agent to other services. [All the sections](../config.md).
 | `call_timeout_s` | `u32` | `120` | Time limit of a tool call (5..600) |
 | `memory_max_mb` | `u32` | `128` | Maximum RAM per stdio server (64..256) |
 | `allow_launchers` | `bool` | `false` | Allows `npx`, `uvx`, etc. (hygiene, not a boundary) |
+| `require_isolation` | `bool` | `false` | `true` = a stdio server starts only if the kernel keeps it [fully apart from the others](../administration/mcp-servers.md#8-isolation-between-servers) (Linux 6.12) |
 | `npm_packages` | `[string]` | `[]` | npm packages allowed through `npx -y <package>@x.y.z` (strict `x.y.z` version, nothing else) without `allow_launchers`; filled from Settings › MCP (`POST /api/mcp/npm-install`). The MCP daemon does not see this list: it accepts this exact form, the list is enforced by the server |
 | `max_schema_bytes_per_session` | `u32` | `24576` | How much the MCP tool schemas sent at each turn can weigh per session (4096..65536). Servers are served in alphabetical order; **a server that no longer fits is loaded on demand**: its tools are not sent, the agent finds them with `tool_search` and calls them with `tool_call` (same approvals). Raising it avoids this detour but costs tokens at each turn. Only affects new conversations |
 
@@ -61,6 +62,8 @@ mcp_servers:
 | `tools.ask` | `Vec<String>` | no | Tools that show a card at each call, whatever `require_approval` says; « always » is not offered |
 | `tools.allow` | `Vec<String>` | no | Tools called without a card (`exclude`, then `ask`, win; ignored for a plugin) |
 | `network` | `bool` | no | stdio only: `false` = started without any network, or not at all (default `true`) |
+| `files.read` | `Vec<String>` | no | stdio only: the only [folders](../administration/mcp-servers.md#folders-of-a-server) it reads besides its own and those of the system (absent = what the service account can read) |
+| `files.write` | `Vec<String>` | no | stdio only: folders it also writes to, where the service may write (never for a plugin) |
 
 Which rule wins, and what happens when a right is taken back: [rights of MCP servers and tools](../administration/mcp-permissions.md).
 

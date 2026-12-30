@@ -116,7 +116,7 @@ The server holds the secrets. The actions driven by the model run elsewhere, und
 |---|---|---|---|
 | `neo.service` | `neo` | conversations, models, approvals | model keys, `.env`, vault |
 | `neo-tools.service` | `neo-tools` | files, `shell_exec`, `execute_code`, web | none (allow-listed environment) |
-| `neo-mcp.service` | `neo-mcp` | stdio MCP servers, one cgroup each | those of the configured MCP servers |
+| `neo-mcp.service` | `neo-mcp` | stdio MCP servers, one cgroup and one Landlock domain each | those of the configured MCP servers |
 | `neo-engine.service` (optional) | `neo-engine` | external harnesses (Claude Code, Codex…) | their own credentials |
 
 Layered defenses:
@@ -124,7 +124,7 @@ Layered defenses:
 - **files**: `openat2` forbids leaving the workspace; `InaccessiblePaths=` hides the server's data;
 - **network**: `IPAddressDeny=` cuts off the loopback, private networks and the tailnet; `tools.network` narrows each command further;
 - **resources**: one cgroup per call, with bounded memory, processes and duration;
-- **processes**: `ProtectProc=invisible` and `ProcSubset=pid` hide the other services;
+- **processes**: `ProtectProc=` and `ProcSubset=pid` hide the other services;
 - **secrets**: written `${NAME}` in the configuration, resolved by the server, masked in the answers.
 
 Threats, evidence and remaining risks: [threat models](../fr/contributing/security/README.md) (in French). Checking a real machine: `sudo scripts/verify-isolation.sh` (33 criteria, [how to use it](../administration/verify-isolation.md)).

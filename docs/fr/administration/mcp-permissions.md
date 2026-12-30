@@ -12,14 +12,15 @@ Ce qu'un serveur MCP et ses outils peuvent faire est écrit dans la configuratio
 |---|---|---|
 | Exister | aucun serveur | `mcp.enabled`, `mcp_servers.<nom>` |
 | Lancer un programme | refusé pour `npx`, `uvx`… | `command`, [lanceurs](mcp-servers.md#3-installer-un-serveur-stdio) |
-| Fichiers (stdio) | son propre dossier, `/var/lib/neo-mcp/servers/<nom>` | ne s'élargit pas |
+| Fichiers (stdio) | son propre dossier, `/var/lib/neo-mcp/servers/<nom>` | [`files`](mcp-servers.md#les-dossiers-dun-serveur) : dossiers à lire, dossiers à écrire |
+| Les autres serveurs stdio | hors d'atteinte, [autant que le noyau le permet](mcp-servers.md#8-isolation-entre-serveurs) | `mcp.require_isolation: true` refuse un noyau plus faible |
 | Réseau (stdio) | Internet, pas votre réseau privé | `network: false` le coupe entièrement |
 | Secrets | aucun | `env`, `headers` : `${NOM}`, un par un |
 | Poser une question à la personne | non | `elicitation` |
 | Appeler le modèle | non | `sampling`, avec une carte à chaque fois |
 | Temps, mémoire, taille des réponses | 120 s, 128 Mo, 50 Ko | `timeout_s`, `mcp.call_timeout_s`, `mcp.memory_max_mb` |
 
-Un serveur déclaré par un **plugin** reçoit moins : toujours une carte par appel, pas d'OAuth, pas de question, pas de sampling, et aucun outil dispensé de carte.
+Un serveur déclaré par un **plugin** reçoit moins : toujours une carte par appel, pas d'OAuth, pas de question, pas de sampling, aucun dossier où écrire, et aucun outil dispensé de carte.
 
 ## Ce que reçoit un outil
 
@@ -36,6 +37,8 @@ mcp_servers:
   notes:
     command: /usr/local/bin/notes-mcp
     network: false            # rien à joindre, pas même la machine
+    files:
+      read: [/srv/docs]       # les dossiers du système et celui-ci, rien d'autre
     tools:
       exclude: [wipe]         # personne
       ask: [delete_note]      # une carte à chaque fois
@@ -75,12 +78,12 @@ Sans cela, le serveur n'est **pas lancé**, et dit pourquoi ; il ne tourne jamai
 
 ## Ce qui n'est pas couvert
 
-- Les serveurs stdio partagent **un seul compte** : ils peuvent lire le dossier et les secrets les uns des autres. Ne mettez pas un serveur douteux à côté d'un serveur qui détient un jeton précieux.
-- Les fichiers ne s'accordent pas dossier par dossier : un serveur qui a besoin d'un dossier de la machine demande une modification du service.
+- **Sur un vieux noyau**, les serveurs stdio sont moins séparés qu'annoncé ici : **Droits effectifs** le montre à la ligne *Isolation*, et [ce tableau](mcp-servers.md#8-isolation-entre-serveurs) dit ce qui manque. Sans isolation, ne mettez pas un serveur douteux à côté d'un serveur qui détient un jeton précieux.
+- Le réseau ne s'accorde pas hôte par hôte : un serveur a Internet, ou rien.
 - Un serveur distant fait ce qu'il veut de ce qu'on lui envoie. neo décide des appels qui partent, pas de ce qui s'y passe.
 
 ## Les serveurs que vous avez déjà
 
-Rien ne change pour eux : `network` vaut `true`, `ask` et `allow` sont vides, `require_approval` garde sa valeur. Une chose est plus stricte : éteindre un outil ou un serveur vaut maintenant aussi pour les conversations ouvertes.
+Rien ne change pour eux : `network` vaut `true`, `files`, `ask` et `allow` sont vides, `require_approval` garde sa valeur. Deux choses sont plus strictes : éteindre un outil ou un serveur vaut aussi pour les conversations ouvertes, et un serveur stdio n'écrit plus hors de son propre dossier, [`/tmp` compris](mcp-servers.md#après-la-mise-à-jour).
 
 Pour resserrer sans rien casser : lisez **Droits effectifs**, passez en `ask` les outils qui écrivent ou suppriment, en `allow` ceux qui ne font que lire, remettez `require_approval: true` sur le serveur, puis essayez `network: false` sur les programmes qui n'en ont pas besoin, et **Tester**.

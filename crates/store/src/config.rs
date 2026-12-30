@@ -3355,6 +3355,9 @@ pub struct McpSettings {
     pub memory_max_mb: u64,
     /// Autorise npx, uvx, etc. comme `command`.
     pub allow_launchers: bool,
+    /// Refuse de lancer un serveur stdio que le noyau ne sépare pas entièrement des autres (Linux 6.12 ou plus).
+    /// Faux : il est lancé avec ce que le noyau permet, et l'interface dit quoi.
+    pub require_isolation: bool,
     /// Paquets npm que l'administrateur autorise à lancer par `npx -y <paquet>@x.y.z` sans `allow_launchers` (en plus de
     /// ceux que Neo connaît). Ajoutés depuis la WebUI (« Ajouter un serveur npm »), un par un.
     pub npm_packages: Vec<String>,
@@ -3504,6 +3507,7 @@ impl Default for McpSettings {
             call_timeout_s: 120,
             memory_max_mb: 128,
             allow_launchers: false,
+            require_isolation: false,
             npm_packages: Vec::new(),
             max_schema_bytes_per_session: 24576,
             socket: PathBuf::from("/run/neo/mcp.sock"),
@@ -3613,6 +3617,46 @@ fn yes(b: &bool) -> bool {
     *b
 }
 
+/// Les fichiers d'un serveur stdio en plus de son propre dossier, où il écrit toujours. Le dossier d'un autre
+/// serveur n'est jamais accordé (le démon MCP le refuse).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpServerFiles {
+    /// Absent : ce que le compte du service peut lire. Une liste : les dossiers du système et ceux-là seulement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read: Option<Vec<String>>,
+    /// Aussi en écriture, là où le service lui-même peut écrire.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub write: Vec<String>,
+}
+
+impl McpServerFiles {
+    pub fn is_default(&self) -> bool {
+        self.read.is_none() && self.write.is_empty()
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        for (key, list) in [("read", self.read.as_ref()), ("write", Some(&self.write))] {
+            let Some(list) = list else { continue };
+            if list.len() > 16 {
+                return Err(format!("MCP files.{key}: at most 16 folders"));
+            }
+            let ok = |p: &String| {
+                Path::new(p).is_absolute()
+                    && p.len() <= 1024
+                    && !p.chars().any(char::is_control)
+                    && !p.split('/').any(|part| part == "..")
+            };
+            if let Some(p) = list.iter().find(|p| !ok(p)) {
+                return Err(format!(
+                    "MCP files.{key}: {p:?} must be an absolute path without .."
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Une entrée de `mcp_servers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -3640,6 +3684,9 @@ pub struct McpServerEntry {
     /// Faux : le programme (stdio) est lancé sans aucun réseau.
     #[serde(skip_serializing_if = "yes")]
     pub network: bool,
+    /// Les fichiers du programme (stdio).
+    #[serde(skip_serializing_if = "McpServerFiles::is_default")]
+    pub files: McpServerFiles,
 }
 
 impl Default for McpServerEntry {
@@ -3659,6 +3706,7 @@ impl Default for McpServerEntry {
             elicitation: false,
             sampling: false,
             network: true,
+            files: McpServerFiles::default(),
         }
     }
 }
@@ -3815,6 +3863,10 @@ pub fn validate_mcp_server(
     if !e.network && e.url.is_some() {
         return Err("network: false is only for stdio servers (command)".into());
     }
+    if !e.files.is_default() && e.url.is_some() {
+        return Err("files is only for stdio servers (command)".into());
+    }
+    e.files.validate()?;
     if let Some(url) = &e.url {
         if !url.starts_with("https://") {
             return Err("MCP url must use https".into());

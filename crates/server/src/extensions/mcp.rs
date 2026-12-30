@@ -30,8 +30,8 @@ use neo_extensions::mcp::{
 use neo_store::config::{read_secret, resolve_refs, validate_mcp_server, Config, McpServerEntry};
 use neo_store::profiles::ProfileRegistry;
 use neo_store::{effective_enabled, ExtKind, Store, StoreError};
-use neo_tools::mcp_client::{ExitInfo, McpDaemonClient, McpStdioHandle};
-use neo_tools::wire::McpLimits;
+use neo_tools::mcp_client::{ExitInfo, McpDaemonClient, McpPolicy, McpStdioHandle};
+use neo_tools::wire::{McpFiles, McpIsolation, McpLimits};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::time::Duration;
@@ -71,6 +71,9 @@ fn canonical_entry(e: &McpServerEntry) -> Value {
     }
     if !e.network {
         v["network"] = json!(false);
+    }
+    if !e.files.is_default() {
+        v["files"] = json!(e.files);
     }
     v
 }
@@ -154,6 +157,8 @@ pub fn server_def(
         ask: e.tools.ask.clone(),
         allow: e.tools.allow.clone(),
         network: e.network,
+        files_read: e.files.read.clone(),
+        files_write: e.files.write.clone(),
         config_hash: config_hash(&canonical_entry(e)),
         error: error.map(|m| redact(&m, &secrets)),
         secrets,
@@ -272,10 +277,18 @@ pub fn masked(raw: &str) -> String {
 /// Ce qu'un processus stdio a laissé en mourant : sa fin de stderr, déjà expurgée et coupée.
 type ExitNotes = Arc<Mutex<HashMap<String, String>>>;
 
+/// Ce qui sépare les serveurs stdio les uns des autres sur cette machine, tel que le démon l'a dit au dernier
+/// lancement. `None` : aucun lancement encore.
+type IsolationSeen = Arc<Mutex<Option<McpIsolation>>>;
+
 /// Ouvre un serveur stdio par le démon MCP.
 pub struct StdioLauncher {
     daemon: Option<Arc<McpDaemonClient>>,
     limits: McpLimits,
+    /// `mcp.require_isolation`.
+    require_isolation: bool,
+    /// Rempli à chaque lancement.
+    isolation: IsolationSeen,
     exits: ExitNotes,
     log: SharedLog,
 }
@@ -299,10 +312,21 @@ impl McpLauncher for StdioLauncher {
                         args,
                         env,
                         self.limits,
-                        def.network,
+                        &McpPolicy {
+                            network: def.network,
+                            files: McpFiles {
+                                read: def.files_read.clone(),
+                                write: def.files_write.clone(),
+                            },
+                            require_isolation: self.require_isolation,
+                        },
                     )
                     .await
                     .map_err(|code| start_error(&code))?;
+                let level = handle.isolation();
+                if lock(&self.isolation).replace(level) != Some(level) {
+                    self.note_isolation(level);
+                }
                 Ok(Box::new(StdioTransport {
                     name: def.name.clone(),
                     handle,
@@ -315,6 +339,23 @@ impl McpLauncher for StdioLauncher {
             McpTransportKind::Http { .. } => {
                 Err(McpError::Unavailable("not a stdio server".into()))
             }
+        }
+    }
+}
+
+impl StdioLauncher {
+    fn note_isolation(&self, level: McpIsolation) {
+        let log = self.log.read().unwrap_or_else(|p| p.into_inner());
+        match level {
+            McpIsolation::Full => log.info("mcp: stdio servers are isolated from each other"),
+            McpIsolation::Partial => log.warn(
+                "mcp: stdio servers cannot read each other's files and secrets, but can signal \
+                 each other (needs Linux 6.12)",
+            ),
+            McpIsolation::Shared => log.warn(
+                "mcp: stdio servers are NOT isolated from each other: one can read the files and \
+                 secrets of the others (the MCP daemon found no Landlock, or is older than this server)",
+            ),
         }
     }
 }
@@ -354,6 +395,16 @@ fn start_error(code: &str) -> McpError {
         "mcp_network_refused" => McpError::Unavailable(
             "network: false cannot be applied here, so the server was not started (see \
              docs/administration/mcp-servers.md, network)"
+                .into(),
+        ),
+        "mcp_isolation_refused" => McpError::Unavailable(
+            "this machine cannot isolate the server as asked (mcp.require_isolation or files), so it \
+             was not started (see docs/administration/mcp-servers.md, isolation)"
+                .into(),
+        ),
+        "mcp_files_refused" => McpError::Unavailable(
+            "files: a folder does not exist or can never be granted, so the server was not started \
+             (the log of neo-mcp names it)"
                 .into(),
         ),
         // Codes du démon (`mcp_not_absolute`, `mcp_not_executable`, `mcp_launcher`, …) : des
@@ -800,6 +851,7 @@ pub struct McpService {
     /// A profile absent here has no declaration: it gets the global servers.
     profile_mcp: RwLock<BTreeMap<String, ProfileMcp>>,
     exits: ExitNotes,
+    isolation: IsolationSeen,
     reload_lock: tokio::sync::Mutex<()>,
     /// Sérialise le chargement de l'état d'activation et les bascules.
     toggle_lock: tokio::sync::Mutex<()>,
@@ -897,6 +949,7 @@ impl McpService {
         let enablement = Arc::new(StoreEnablement::default());
         enablement.set_defaults(&defs);
         let exits: ExitNotes = Arc::default();
+        let isolation: IsolationSeen = Arc::default();
         let log: SharedLog = Arc::new(RwLock::new(Logger::stderr()));
         let oauth = m.enabled.then(|| {
             Arc::new(OAuthManager::new(
@@ -949,6 +1002,8 @@ impl McpService {
                             memory_max_bytes: m.memory_max_mb * 1024 * 1024,
                             tasks_max: MCP_TASKS_MAX,
                         },
+                        require_isolation: m.require_isolation,
+                        isolation: isolation.clone(),
                         exits: exits.clone(),
                         log: log.clone(),
                     },
@@ -981,6 +1036,7 @@ impl McpService {
             }),
             profile_mcp: RwLock::new(BTreeMap::new()),
             exits,
+            isolation,
             reload_lock: tokio::sync::Mutex::new(()),
             toggle_lock: tokio::sync::Mutex::new(()),
             log,
@@ -1341,6 +1397,10 @@ impl McpService {
             "runs": if stdio { "local" } else { "remote" },
             "network": !stdio || d.network,
             "files": if stdio { "own_folder" } else { "none" },
+            "files_read": d.files_read,
+            "files_write": d.files_write,
+            // `full`, `partial`, `shared` ; nul : serveur distant, ou aucun lancement encore.
+            "isolation": lock(&self.isolation).filter(|_| stdio).map(McpIsolation::as_str),
             "approval": if d.require_approval { "ask" } else { "allow" },
             "credentials": credentials,
             "oauth": d.oauth,

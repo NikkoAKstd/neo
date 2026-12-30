@@ -183,7 +183,7 @@ Too many tools? They are then loaded on demand: the agent looks for them when it
 
 - An MCP server sees what the agent sends it. Only connect those you trust.
 - Secrets are written `${NAME}`, with the value in `.env`. Never in clear in `config.yaml`, nor in `args`.
-- stdio servers share the same account and can read each other's secrets.
+- On a recent Linux kernel, a stdio server reaches neither the files nor the secrets of another one: [isolation between servers](administration/mcp-servers.md#8-isolation-between-servers).
 - `npx`, `uvx` and the other launchers are refused by default, because they download code at each start.
 
 ## 3. Memory

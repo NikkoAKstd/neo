@@ -183,7 +183,7 @@ Trop d'outils ? Ils sont alors chargés à la demande : l'agent les cherche quan
 
 - Un serveur MCP voit ce que l'agent lui envoie. Ne branchez que ceux en qui vous avez confiance.
 - Les secrets s'écrivent `${NOM}`, avec la valeur dans `.env`. Jamais en clair dans `config.yaml`, ni dans `args`.
-- Les serveurs stdio partagent le même compte et peuvent lire les secrets les uns des autres.
+- Sur un noyau Linux récent, un serveur stdio n'atteint ni les fichiers ni les secrets d'un autre : [isolation entre serveurs](administration/mcp-servers.md#8-isolation-entre-serveurs).
 - `npx`, `uvx` et les autres lanceurs sont refusés par défaut, car ils téléchargent du code à chaque démarrage.
 
 ## 3. Mémoire

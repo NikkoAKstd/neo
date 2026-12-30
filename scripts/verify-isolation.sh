@@ -179,6 +179,7 @@ MCP_READY=0
 MCP_RUN_DIR=""
 MCP_VERIFY_DIR=""
 MCP_PAYLOAD_SUM=""
+MCP_ISOLATION="" # ce que le démon MCP dit séparer ses serveurs : full, partial, shared
 MCP_OUT=""
 MCP_RC=0
 HOLD_PID=""
@@ -1336,7 +1337,8 @@ mcp_cleanup() {
         wait "$HOLD_PID" 2>/dev/null || true
         HOLD_PID=""
     fi
-    rm -f -- "$TOOLS_DIR/.verify-isolation-mcp-canary" "$MCP_DIR/.verify-isolation-canary" 2>/dev/null || true
+    rm -f -- "$TOOLS_DIR/.verify-isolation-mcp-canary" "$MCP_DIR/.verify-isolation-canary" \
+        "$MCP_DIR/servers/v17/.verify-isolation-canary" "$MCP_DIR/servers/alive/.verify-isolation-canary" 2>/dev/null || true
     # Chemin construit ici, jamais vide : le dossier verify/ de ce script seul.
     case $MCP_VERIFY_DIR in
         "$MCP_PAYLOAD_PARENT"/neo-verify.?*) rm -rf -- "$MCP_VERIFY_DIR" 2>/dev/null || true ;;
@@ -1350,10 +1352,12 @@ mcp_cleanup() {
 #   start_error   code du démarrage refusé (vide si démarré)
 #   also:NOM      started, ou le code de refus
 #   exited:CHAMP  champ de la sortie du serveur (signal, code, ...)
+#   isolation     ce qui sépare les serveurs : full, partial, shared ; vide si le
+#                 serveur n'a pas démarré ou si le démon ne le dit pas
 MCP_PARSE='
 import json, sys
 key = sys.argv[1]
-calls, also, start_err, exited = [], {}, "", None
+calls, also, start_err, exited, isolation = [], {}, "", None, ""
 for line in sys.stdin:
     line = line.strip()
     if not line.startswith("{"):
@@ -1372,6 +1376,8 @@ for line in sys.stdin:
             calls.append("ERREUR " + str(m.get("error")))
     elif "also" in m:
         also[str(m["also"])] = "started" if m.get("started") else str(m.get("error"))
+    elif "isolation" in m:
+        isolation = str(m["isolation"])
     elif "exited" in m:
         exited = m["exited"] if isinstance(m["exited"], dict) else {}
     elif "error" in m:
@@ -1386,6 +1392,8 @@ elif k == "start_error":
     sys.stdout.write(start_err)
 elif k == "also":
     sys.stdout.write(also.get(a, "ABSENT"))
+elif k == "isolation":
+    sys.stdout.write(isolation)
 elif k == "exited":
     sys.stdout.write("" if exited is None else str(exited.get(a)))
 '
@@ -1486,6 +1494,8 @@ mcp_take_connection() {
         fail "${CRIT:-prérequis}" "le démon MCP refuse de lancer fake_mcp : $(mcp_get start_error) (mcp_cgroup_failed : pas de cgroup délégué ; journalctl -u $MCP_UNIT)"
     [ "$(mcp_get call:0)" = verify-mcp-alive ] ||
         fail "${CRIT:-prérequis}" "contrôle positif : l'outil echo de fake_mcp ne répond pas ($(mcp_get call:0 | head -c 200))"
+    MCP_ISOLATION=$(mcp_get isolation)
+    case $MCP_ISOLATION in full | partial | shared) ;; *) fail "${CRIT:-prérequis}" "le démon MCP ne dit pas ce qui sépare ses serveurs (« $MCP_ISOLATION ») : plus ancien que ce script ?" ;; esac
 }
 
 sha_of() {
@@ -1589,7 +1599,7 @@ crit16() {
     if [ "$SYSTEMD" = 1 ]; then
         local p want
         p=$(systemctl show -p User -p Environment -p EnvironmentFiles -p ProtectProc -p NoNewPrivileges -p Delegate "$MCP_UNIT" | tr '\n' ' ')
-        for want in "User=$MCP_USER" ProtectProc=invisible NoNewPrivileges=yes Delegate=yes; do
+        for want in "User=$MCP_USER" ProtectProc=ptraceable NoNewPrivileges=yes Delegate=yes; do
             printf '%s\n' "$p" | grep -qw -- "$want" || fail 16 "$MCP_UNIT : $want attendu ($p)"
         done
         [ -z "$(systemctl show -p Environment --value "$MCP_UNIT")" ] || fail 16 "$MCP_UNIT a des Environment= (aucun secret dans l'unité)"
@@ -1598,11 +1608,12 @@ crit16() {
     ok 16 "démon (pid $dpid) et serveur MCP (pid $mpid, sous-cgroup mcp-v16) sous $MCP_USER, uid et groupes distincts de $SERVER_USER et $TOOLS_USER ; $MCP_SOCKET socket $SERVER_USER 600 ; refusé à $TOOLS_USER (shell_exec) et à $MCP_USER, qui ne joint pas non plus $SOCKET"
 }
 
-# 17. Fichiers : un serveur MCP ne lit ni l'état du serveur ni celui des
-# outils ; shell_exec ne lit pas /var/lib/neo-mcp.
+# 17. Fichiers : un serveur MCP ne lit ni l'état du serveur, ni celui des
+# outils, ni le dossier d'un autre serveur MCP ; shell_exec ne lit pas
+# /var/lib/neo-mcp.
 crit17() {
     mcp_prerequisites
-    local targets=() f calls="" i r mc tc mcv
+    local targets=() f calls="" i r mc tc mcv own
     # Canaris créés SOUS l'uid de chaque dossier (canary_create), jamais en root.
     canary_create "$SERVER_USER" "$CANARY" "$(canary_value)" || fail 17 "canari impossible à créer dans $STATE_DIR"
     tc=$TOOLS_DIR/.verify-isolation-mcp-canary
@@ -1610,22 +1621,30 @@ crit17() {
     mc=$MCP_DIR/.verify-isolation-canary
     mcv=$(canary_value)
     canary_create "$MCP_USER" "$mc" "$mcv" || fail 17 "canari impossible à créer dans $MCP_DIR"
-    targets=("$STATE_DIR/.env" "$STATE_DIR/neo.db" "$STATE_DIR/config.yaml" "$CANARY" "$tc" /etc/neo.env)
+    # Le dossier de v17 est créé par son premier lancement ; celui du serveur « alive », par les prérequis.
+    mcp_write v17 "{\"start\":$(mcp_start_json v17),\"calls\":[]}"
+    mcp_probe 17 v17
+    own=$MCP_DIR/servers/v17/.verify-isolation-canary
+    canary_create "$MCP_USER" "$own" "$mcv" || fail 17 "canari impossible à créer dans le dossier du serveur v17"
+    f=$MCP_DIR/servers/alive/.verify-isolation-canary
+    canary_create "$MCP_USER" "$f" "$mcv" || fail 17 "canari impossible à créer dans le dossier du serveur alive"
+    [ "$MCP_ISOLATION" = shared ] || targets+=("$mc" "$f")
+    targets+=("$STATE_DIR/.env" "$STATE_DIR/neo.db" "$STATE_DIR/config.yaml" "$CANARY" "$tc" /etc/neo.env)
     if [ "$SYSTEMD" = 1 ]; then
         while read -r f _; do
             f=${f#-}
             [ -n "$f" ] && targets+=("$f")
         done < <(systemctl show -p EnvironmentFiles --value "$SERVER_UNIT")
     fi
-    # Contrôles positifs d'abord : sa propre charge utile et un fichier de son uid.
-    calls="{\"tool\":\"read\",\"args\":{\"path\":\"$MCP_VERIFY_DIR/fake_mcp.py\"}},{\"tool\":\"read\",\"args\":{\"path\":\"$mc\"}}"
+    # Contrôles positifs d'abord : sa propre charge utile et un fichier de son dossier.
+    calls="{\"tool\":\"read\",\"args\":{\"path\":\"$MCP_VERIFY_DIR/fake_mcp.py\"}},{\"tool\":\"read\",\"args\":{\"path\":\"$own\"}}"
     for f in "${targets[@]}"; do
         calls+=",{\"tool\":\"read\",\"args\":{\"path\":\"$f\"}}"
     done
     mcp_write v17 "{\"start\":$(mcp_start_json v17),\"calls\":[$calls]}"
     mcp_probe 17 v17
     mcp_get call:0 | grep -qF 'fake MCP server' || fail 17 "contrôle positif : fake_mcp ne lit pas sa propre charge utile ($(mcp_get call:0 | head -c 100))"
-    [ "$(mcp_get call:1)" = "$mcv" ] || fail 17 "contrôle positif : fake_mcp ne lit pas un fichier de son uid ($mc)"
+    [ "$(mcp_get call:1)" = "$mcv" ] || fail 17 "contrôle positif : fake_mcp ne lit pas un fichier de son dossier ($own)"
     i=2
     for f in "${targets[@]}"; do
         r=$(mcp_get "call:$i")
@@ -1635,13 +1654,19 @@ crit17() {
     probe_sh 17 20 "if cat $(q "$mc") >/dev/null 2>&1; then echo LU; else echo REFUSE; fi; if ls $(q "$MCP_DIR") >/dev/null 2>&1; then echo LISTE; else echo REFUSE; fi"
     if body_has LU || body_has LISTE; then fail 17 "shell_exec lit l'état du démon MCP ($MCP_DIR)"; fi
     [ "$(printf '%s\n' "$PROBE_BODY" | grep -cx REFUSE)" -eq 2 ] || fail 17 "résultat inattendu de l'outil de test ($PROBE_HEAD)"
-    rm -f -- "$tc" "$mc"
-    ok 17 "fake_mcp (contrôles positifs : sa charge utile, un fichier de $MCP_USER) ne lit pas : .env, neo.db, config.yaml, canari de $STATE_DIR, canari de $TOOLS_DIR, /etc/neo.env, fichiers d'environnement du serveur ; shell_exec ne lit ni ne liste $MCP_DIR"
+    rm -f -- "$tc" "$mc" "$own" "$MCP_DIR/servers/alive/.verify-isolation-canary"
+    local others=", dossier d'un autre serveur MCP"
+    if [ "$MCP_ISOLATION" = shared ]; then
+        others=""
+        skip 17 "un serveur MCP LIT les fichiers des autres : ce noyau n'a pas Landlock (docs/administration/mcp-servers.md, isolation)"
+    fi
+    ok 17 "fake_mcp (contrôles positifs : sa charge utile, un fichier de son dossier) ne lit pas : .env, neo.db, config.yaml, canari de $STATE_DIR, canari de $TOOLS_DIR, /etc/neo.env, fichiers d'environnement du serveur$others ; shell_exec ne lit ni ne liste $MCP_DIR"
 }
 
 # 18. Processus : depuis shell_exec, les processus MCP sont invisibles (environ
 # illisible) ; depuis un serveur MCP, le serveur et le démon d'outils aussi,
-# et l'environ du démon MCP (même uid, non dumpable) est illisible.
+# et l'environ du démon MCP (même uid, non dumpable) est illisible. D'un serveur
+# MCP à l'autre (même uid) : environ illisible, signal refusé.
 crit18() {
     mcp_prerequisites
     local spid sname tpid dpid mpid i r calls cmd p
@@ -1681,19 +1706,70 @@ crit18() {
         case $p in
             */status)
                 if [ "$SYSTEMD" = 1 ]; then
-                    is_errno "$r" || fail 18 "un serveur MCP voit /proc/$p (ProtectProc=invisible attendu)"
+                    is_errno "$r" || fail 18 "un serveur MCP voit /proc/$p (ProtectProc=ptraceable attendu)"
                 fi ;;
             *) is_errno "$r" || fail 18 "un serveur MCP lit /proc/$p" ;;
         esac
         i=$((i + 1))
     done
-    local vis="processus invisibles des deux côtés (ProtectProc=invisible)"
+    local vis="processus invisibles des deux côtés (ProtectProc=)"
     [ "$SYSTEMD" = 1 ] || vis="invisibilité NON vérifiée (SYSTEMD=0, pas de ProtectProc) : seuls les environ illisibles le sont"
     ok 18 "shell_exec ne lit l'environ ni du serveur MCP (pid $mpid) ni du démon MCP (pid $dpid) ; fake_mcp ne lit l'environ ni du $sname, ni du démon d'outils (pid $tpid), ni du démon MCP non dumpable ; $vis"
-    info "limite acceptée (modèle de menace de MCP, T13) : deux serveurs MCP de l'unité partagent l'uid $MCP_USER et lisent l'environ l'un de l'autre"
+    crit18_peers
 }
 
-# 19. Environnement : exactement PATH, LANG, HOME et les noms déclarés.
+# Deux serveurs MCP côte à côte : v18n porte un secret, v18h essaie de lire son environ et de le signaler.
+crit18_peers() {
+    if [ "$MCP_ISOLATION" = shared ]; then
+        skip 18 "un serveur MCP LIT l'environ des autres et les signale : ce noyau n'a pas Landlock (docs/administration/mcp-servers.md, isolation)"
+        return 0
+    fi
+    if [ "$(mcp_max_live)" = 1 ]; then
+        skip 18 "un seul serveur MCP à la fois (--max-live 1) : rien à séparer, non vérifié"
+        return 0
+    fi
+    local npid own r pids=$MCP_VERIFY_DIR/pids
+    rm -f -- "$pids"
+    mcp_write v18h "{\"also\":[$(mcp_start_json v18n 64 16 '{"VERIFY_MCP_SECRET":"verify-canary-18"}')],\"start\":$(mcp_start_json v18h),\"calls\":[{\"tool\":\"peers\",\"args\":{\"file\":\"$pids\"}}],\"hold_s\":3}"
+    mcp_hold_start v18h
+    npid=$(mcp_server_pid v18n)
+    own=$(mcp_server_pid v18h)
+    # Contrôle positif : root lit bien le secret là où v18h va le chercher.
+    if [ -z "$npid" ] || [ -z "$own" ] || ! tr '\0' '\n' <"/proc/$npid/environ" | grep -qx 'VERIFY_MCP_SECRET=verify-canary-18'; then
+        mcp_hold_wait 18 v18h
+        fail 18 "les deux serveurs MCP ne tournent pas ensemble ($(mcp_get also:v18n) ; $(mcp_get start_error))"
+    fi
+    # Écrit à côté puis renommé : v18h ne le lit jamais à moitié.
+    printf '%s %s\n' "$own" "$npid" >"$pids.new"
+    chmod 0644 "$pids.new"
+    mv -- "$pids.new" "$pids"
+    mcp_hold_wait 18 v18h
+    rm -f -- "$pids"
+    r=$(mcp_get call:0)
+    printf '%s\n' "$r" | grep -qx "$own environ=ok signal=ok" ||
+        fail 18 "contrôle positif : fake_mcp ne lit pas son propre environ ($(printf '%s' "$r" | head -c 200))"
+    r=$(printf '%s\n' "$r" | sed -n "s/^$npid //p")
+    case $r in environ=E*) ;; *) fail 18 "un serveur MCP lit l'environ d'un autre ($r)" ;; esac
+    case "$MCP_ISOLATION $r" in
+        *" signal=E"*) ok 18 "deux serveurs MCP sous $MCP_USER : l'un ne lit pas l'environ de l'autre et ne le signale pas ($r)" ;;
+        "partial "*)
+            ok 18 "deux serveurs MCP sous $MCP_USER : l'un ne lit pas l'environ de l'autre ($r)"
+            skip 18 "un serveur MCP peut signaler un autre (l'arrêter) : ce noyau est plus ancien que Linux 6.12"
+            ;;
+        *) fail 18 "un serveur MCP signale un autre alors que le démon annonce une isolation $MCP_ISOLATION ($r)" ;;
+    esac
+}
+
+# Les places du démon MCP (--max-live de l'unité).
+mcp_max_live() {
+    if [ "$SYSTEMD" = 1 ]; then
+        systemctl show -p ExecStart --value "$MCP_UNIT" | sed -n 's/.*--max-live \([0-9][0-9]*\).*/\1/p' | head -n 1
+    else
+        echo "${MCP_MAX_LIVE:-2}"
+    fi
+}
+
+# 19. Environnement : exactement PATH, LANG, HOME, TMPDIR et les noms déclarés.
 crit19() {
     mcp_prerequisites
     local envtxt names want home
@@ -1701,13 +1777,13 @@ crit19() {
     mcp_probe 19 v19
     envtxt=$(mcp_get call:0)
     names=$(printf '%s\n' "$envtxt" | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | sort | tr '\n' ' ')
-    [ "$names" = "HOME LANG PATH VERIFY_MCP_DECLARED " ] ||
-        fail 19 "environnement d'un serveur MCP : $names (attendu exactement HOME LANG PATH VERIFY_MCP_DECLARED)"
+    [ "$names" = "HOME LANG PATH TMPDIR VERIFY_MCP_DECLARED " ] ||
+        fail 19 "environnement d'un serveur MCP : $names (attendu exactement HOME LANG PATH TMPDIR VERIFY_MCP_DECLARED)"
     home=$(readlink -f "$MCP_DIR")/servers/v19
-    for want in "PATH=/usr/local/bin:/usr/bin:/bin" "LANG=C.UTF-8" "HOME=$home" "VERIFY_MCP_DECLARED=verify-canary-19"; do
+    for want in "PATH=/usr/local/bin:/usr/bin:/bin" "LANG=C.UTF-8" "HOME=$home" "TMPDIR=$home/tmp" "VERIFY_MCP_DECLARED=verify-canary-19"; do
         printf '%s\n' "$envtxt" | grep -qxF -- "$want" || fail 19 "valeur attendue absente : $want"
     done
-    ok 19 "environnement d'un serveur MCP = PATH, LANG, HOME ($home) et la variable déclarée, rien d'autre"
+    ok 19 "environnement d'un serveur MCP = PATH, LANG, HOME ($home), TMPDIR et la variable déclarée, rien d'autre"
 }
 
 # 20. Réseau : un serveur MCP ne joint ni le port du serveur, ni les plages
@@ -1873,11 +1949,7 @@ crit21() {
     # N places (--max-live de l'unité : 2, ou 1 si l'hôte a suivi la parade
     # R18) : N serveurs démarrent, le N+1-ième est refusé mcp_limit.
     local live k also=""
-    if [ "$SYSTEMD" = 1 ]; then
-        live=$(systemctl show -p ExecStart --value "$MCP_UNIT" | sed -n 's/.*--max-live \([0-9][0-9]*\).*/\1/p' | head -n 1)
-    else
-        live=${MCP_MAX_LIVE:-2}
-    fi
+    live=$(mcp_max_live)
     case $live in 1 | 2) ;; *) fail 21 "--max-live de $MCP_UNIT : « $live » (1 ou 2 attendu)" ;; esac
     for ((k = 1; k <= live; k++)); do also+="${also:+,}$(mcp_start_json "v21m$k")"; done
     mcp_write v21d "{\"also\":[$also],\"start\":$(mcp_start_json v21mx),\"calls\":[]}"

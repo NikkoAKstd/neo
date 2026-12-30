@@ -12,8 +12,8 @@ use neo_tools::daemon::mcp::{serve_mcp, Confinement, McpDaemon, McpOptions};
 use neo_tools::daemon::server::{serve, CallCtx, ExecCall, ServerCaps, ToolRunner};
 use neo_tools::daemon::Output;
 use neo_tools::wire::{
-    encode, FrameError, McpLimits, Request, Response, MAX_FRAME, MCP_MAX_MESSAGE_BYTES,
-    MCP_STDERR_TAIL,
+    encode, FrameError, McpFiles, McpIsolation, McpLimits, Request, Response, MAX_FRAME,
+    MCP_MAX_MESSAGE_BYTES, MCP_STDERR_TAIL,
 };
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -36,6 +36,8 @@ fn start_req() -> Request {
         env: BTreeMap::from([("API_KEY".to_string(), "s3cret".to_string())]),
         limits: limits(),
         network: true,
+        files: McpFiles::default(),
+        require_isolation: false,
     }
 }
 
@@ -85,6 +87,7 @@ fn every_mcp_response_round_trips_with_its_op() {
             Response::McpStarted {
                 server: "a".into(),
                 seq: 5,
+                isolation: Some(McpIsolation::Full),
             },
             "mcp_started",
         ),

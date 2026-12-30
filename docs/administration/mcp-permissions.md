@@ -12,14 +12,15 @@ What an MCP server and its tools may do is written in the configuration, never i
 |---|---|---|
 | Exist | no server | `mcp.enabled`, `mcp_servers.<name>` |
 | Run a program | refused for `npx`, `uvx`… | `command`, [launchers](mcp-servers.md#3-installing-a-stdio-server) |
-| Files (stdio) | its own folder, `/var/lib/neo-mcp/servers/<name>` | cannot be widened |
+| Files (stdio) | its own folder, `/var/lib/neo-mcp/servers/<name>` | [`files`](mcp-servers.md#folders-of-a-server): folders to read, folders to write |
+| Other stdio servers | out of reach, [as far as the kernel allows](mcp-servers.md#8-isolation-between-servers) | `mcp.require_isolation: true` refuses a weaker kernel |
 | Network (stdio) | the Internet, not your private network | `network: false` cuts it entirely |
 | Secrets | none | `env`, `headers`: `${NAME}`, one by one |
 | Ask the person a question | no | `elicitation` |
 | Call the model | no | `sampling`, with a card each time |
 | Time, memory, size of replies | 120 s, 128 MB, 50 KB | `timeout_s`, `mcp.call_timeout_s`, `mcp.memory_max_mb` |
 
-A server declared by a **plugin** gets less: a card per call always, no OAuth, no question, no sampling, and no tool exempted from the card.
+A server declared by a **plugin** gets less: a card per call always, no OAuth, no question, no sampling, no folder to write, and no tool exempted from the card.
 
 ## What a tool gets
 
@@ -36,6 +37,8 @@ mcp_servers:
   notes:
     command: /usr/local/bin/notes-mcp
     network: false            # nothing to reach, not even the machine itself
+    files:
+      read: [/srv/docs]       # the system folders and this one, nothing else
     tools:
       exclude: [wipe]         # nobody
       ask: [delete_note]      # a card each time
@@ -75,12 +78,12 @@ Without it the server is **not started**, and says why; it never runs with the n
 
 ## What is not covered
 
-- stdio servers share **one account**: they can read each other's folder and secrets. Do not put a doubtful server next to one that holds a precious token.
-- Files cannot be granted folder by folder: a server that needs a folder of the machine needs a change of the service.
+- **On an old kernel**, stdio servers are less apart than said here: **Effective grants** shows it on the line *Isolation*, and [this table](mcp-servers.md#8-isolation-between-servers) says what is missing. Without isolation, do not put a doubtful server next to one that holds a precious token.
+- The network is not granted host by host: a server has the Internet, or nothing.
 - A remote server does what it wants with what it is sent. neo decides which calls leave, not what happens there.
 
 ## Servers you already have
 
-Nothing changes for them: `network` is `true`, `ask` and `allow` are empty, `require_approval` keeps its value. One thing is stricter: turning off a tool or a server now also applies to open conversations.
+Nothing changes for them: `network` is `true`, `files`, `ask` and `allow` are empty, `require_approval` keeps its value. Two things are stricter: turning off a tool or a server also applies to open conversations, and a stdio server no longer writes outside its own folder, [`/tmp` included](mcp-servers.md#after-the-update).
 
 To tighten without breaking anything: read **Effective grants**, move the tools that write or delete to `ask`, put the ones that only read in `allow`, set `require_approval: true` back on the server, then try `network: false` on programs that have no need of it, and **Test**.

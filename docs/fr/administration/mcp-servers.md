@@ -55,7 +55,7 @@ command -v <commande>       # le chemin à mettre dans `command`
 - **un paquet npm à version fixe** (`npx -y paquet@1.2.3`), ajouté par *Réglages › MCP › Ajouter un serveur npm* ;
 - **tous les lanceurs**, si vous acceptez le risque : `sudo ./install.sh install --mcp-allow-launchers` **et** `mcp.allow_launchers: true`.
 
-Ce que voit un serveur stdio : `PATH`, `LANG`, `HOME` (`/var/lib/neo-mcp/servers/<nom>`) et ses propres `env`. Il ne voit ni les données de neo, ni les espaces de travail, ni votre réseau privé.
+Ce que voit un serveur stdio : `PATH`, `LANG`, `HOME` (`/var/lib/neo-mcp/servers/<nom>`), `TMPDIR` (`$HOME/tmp`) et ses propres `env`. Il ne voit ni les données de neo, ni les espaces de travail, ni votre réseau privé, ni [les autres serveurs](#8-isolation-entre-serveurs).
 
 Deux limites peuvent gêner certains programmes : `/proc/cpuinfo` et `/proc/meminfo` sont masqués (sous Node, `os.cpus()` est vide), et `os.networkInterfaces()` échoue.
 
@@ -93,9 +93,59 @@ sudo scripts/diagnose-vps.sh                         # section « Démon MCP »
 
 Puis, dans l'interface : testez le serveur (la liste de ses outils s'affiche), activez-le, ouvrez une nouvelle conversation et demandez une action. Une carte d'approbation doit apparaître.
 
-## 8. Risques à connaître
+## 8. Isolation entre serveurs
 
-- **Les serveurs stdio partagent le même compte** et peuvent lire les secrets les uns des autres. Ne mettez pas côte à côte un serveur douteux et un serveur qui détient un jeton précieux.
+Chaque serveur stdio tourne dans une frontière à lui, posée par le noyau (Landlock) avant sa première instruction. Elle ne demande ni réglage, ni privilège de plus. Ce qu'elle retient dépend du noyau, et neo dit ce qu'il a obtenu :
+
+| Niveau | Noyau | Ce qu'un autre serveur peut lui faire |
+|---|---|---|
+| `full` | Linux 6.12 ou plus (x86-64, ARM64) | rien de ce qui suit |
+| `partial` | Linux 5.13 à 6.11, ou un autre processeur | l'arrêter ou lui envoyer un signal ; pas lire ses fichiers, ses secrets ni sa mémoire |
+| `shared` | pas de Landlock | lire ses fichiers, ses secrets et sa mémoire, l'arrêter |
+
+Le niveau s'affiche dans **Réglages › MCP › Droits effectifs**, dans le champ `isolation` de `GET /api/mcp/servers` et dans le journal du service (`journalctl -u neo-mcp`). `uname -r` donne votre noyau ; `cat /sys/kernel/security/lsm` doit contenir `landlock`.
+
+En `full` ou en `partial`, un serveur :
+
+- ne lit et n'écrit que **son propre dossier**, et lit ailleurs ce que le compte du service peut lire (le système, son programme), jamais le dossier d'un autre serveur ;
+- ne peut lire ni l'environnement, ni la mémoire, ni les fichiers ouverts d'un autre serveur ;
+- ne peut ni sortir de ses limites de mémoire, de processeur et de processus, ni changer celles d'un autre.
+
+**Pour refuser un niveau plus faible**, mettez `mcp.require_isolation: true` : un serveur stdio ne démarre alors qu'en `full`. Par défaut, il démarre avec ce que le noyau donne.
+
+### Les dossiers d'un serveur
+
+```yaml
+mcp_servers:
+  notes:
+    command: /usr/local/bin/notes-mcp
+    files:
+      read: [/srv/docs]       # les dossiers du système et celui-ci, rien d'autre
+      write: [/srv/notes]     # lecture et écriture
+```
+
+- `read` absent : tout ce que le compte du service peut lire. `read: []` : les dossiers du système seulement (`/usr`, `/etc`, `/opt`…). Si le programme est ailleurs, ajoutez son dossier.
+- `write` : le service lui-même doit aussi pouvoir y écrire : `sudo systemctl edit neo-mcp`, puis `ReadWritePaths=/srv/notes` sous `[Service]`, et donnez le dossier à `neo-mcp`. Deux serveurs qui reçoivent le même dossier le partagent.
+- Un dossier qui n'existe pas, ou qui ne s'accorde jamais (celui d'un autre serveur, `/proc`, les cgroups), empêche le démarrage ; le journal de `neo-mcp` le nomme.
+- Sans Landlock, un serveur qui a `files` n'est **pas lancé**.
+
+### Après la mise à jour
+
+`/tmp` était commun à tous les serveurs : ils peuvent encore le lire, plus y écrire. Les programmes qui suivent `TMPDIR` (presque tous) utilisent leur propre dossier. Pour celui qui tient à `/tmp`, mettez `files: { write: [/tmp] }`. Les fichiers qu'un serveur laisse dans son `tmp` ne sont pas effacés à sa place.
+
+Là où `/proc` montre tous les processus (systemd avant 247, conteneur à vous), un programme lancé **par** un serveur ne peut pas lire son propre `/proc/self`.
+
+Sous Linux 5.13 à 5.18, un programme ne peut pas déplacer un fichier d'un dossier à un autre en le renommant ; la plupart le copient alors.
+
+### Ce que la frontière ne fait pas
+
+- Les serveurs gardent le même compte (`neo-mcp`). La frontière est celle du noyau : une faille du noyau, ou root sur la machine, ouvre tout.
+- Un serveur qui ouvre un socket Unix dans un dossier peut être joint par un autre qui en connaît le chemin.
+- Un serveur peut changer les droits ou les dates d'un fichier du compte qu'il ne peut ni lire ni écrire.
+- Le réseau est le même pour tous : ouvert sur Internet, ou coupé par [`network: false`](mcp-permissions.md#network-false).
+
+## 9. Risques à connaître
+
 - L'accès au serveur neo leur est fermé par le seul pare-feu du service.
 - L'interdiction des lanceurs est une bonne habitude, pas une barrière : un interpréteur (`python3`, `node`) peut la contourner.
 - Leur dossier, `/var/lib/neo-mcp`, n'a pas de taille maximale.

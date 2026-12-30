@@ -62,6 +62,10 @@ pub struct McpServerDef {
     pub allow: Vec<String>,
     /// Faux : un serveur stdio est lancé sans aucun réseau.
     pub network: bool,
+    /// Fichiers d'un serveur stdio en plus de son dossier : dossiers lisibles (absent : ce que lit le compte du
+    /// service) et dossiers aussi en écriture.
+    pub files_read: Option<Vec<String>>,
+    pub files_write: Vec<String>,
     /// [`config_hash`] de la définition **non résolue**.
     pub config_hash: String,
     /// Valeurs résolues des secrets : toute erreur ou sortie en est expurgée.
@@ -126,11 +130,12 @@ impl McpServerDef {
     }
 
     /// Une définition venue d'un plugin : l'approbation par appel est forcée et le serveur ne
-    /// peut ni utiliser OAuth, ni élicitation, ni sampling (seul l'humain, dans son propre
+    /// peut ni écrire hors de son dossier, ni utiliser OAuth, ni élicitation, ni sampling (seul l'humain, dans son propre
     /// `mcp_servers`, le déclare).
     pub fn restricted_to_plugin(mut self) -> Self {
         self.require_approval = true;
         self.allow.clear();
+        self.files_write.clear();
         self.oauth = false;
         self.elicitation = false;
         self.sampling = false;
@@ -151,6 +156,8 @@ impl fmt::Debug for McpServerDef {
             .field("ask", &self.ask)
             .field("allow", &self.allow)
             .field("network", &self.network)
+            .field("files_read", &self.files_read)
+            .field("files_write", &self.files_write)
             .field("config_hash", &self.config_hash)
             .field("secrets", &self.secrets.len())
             .field("oauth", &self.oauth)

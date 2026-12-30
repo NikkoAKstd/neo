@@ -163,6 +163,11 @@ export type McpGrants = {
   source: string;
   runs: "local" | "remote";
   network: boolean;
+  /** Un serveur local : les dossiers en plus du sien ; `files_read` nul ou absent = ce que lit le compte du service. */
+  files_read?: string[] | null;
+  files_write?: string[];
+  /** Ce qui sépare un serveur local des autres, tel que mesuré à son lancement ; nul : distant, ou jamais lancé. */
+  isolation?: "full" | "partial" | "shared" | null;
   approval: "ask" | "allow";
   credentials: string[];
   oauth: boolean;

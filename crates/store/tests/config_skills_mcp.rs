@@ -26,7 +26,7 @@ fn defaults_exacts() {
     assert!(m.memory_enabled && m.user_profile_enabled && !m.write_approval);
     assert_eq!((m.memory_char_limit, m.user_char_limit), (8000, 4000));
     let p = &c.mcp;
-    assert!(!p.enabled && !p.allow_launchers);
+    assert!(!p.enabled && !p.allow_launchers && !p.require_isolation);
     assert_eq!(p.max_live, 2);
     assert_eq!(
         (p.idle_timeout_s, p.acquire_timeout_s, p.init_timeout_s),
@@ -37,7 +37,7 @@ fn defaults_exacts() {
     assert_eq!(p.socket.to_str(), Some("/run/neo/mcp.sock"));
     assert!(c.mcp_servers.is_empty());
     let e = McpServerEntry::default();
-    assert!(e.enabled && e.require_approval);
+    assert!(e.enabled && e.require_approval && e.files.is_default());
     assert!(e.url.is_none() && e.command.is_none() && e.timeout_s.is_none() && e.auth.is_none());
 }
 
@@ -248,6 +248,51 @@ fn regles_de_validate_mcp_server() {
     assert!(validate_mcp_server("x", &e, false).is_err());
     e.timeout_s = Some(600);
     validate_mcp_server("x", &e, false).unwrap();
+}
+
+#[test]
+fn the_files_of_a_stdio_server_are_plain_absolute_folders() {
+    let with = |yaml: &str| {
+        load_yaml(&format!(
+            "mcp_servers:\n  a:\n    command: /usr/bin/foo\n    files: {yaml}\n"
+        ))
+        .map(|c| c.mcp_servers["a"].clone())
+    };
+    let e = with("{read: [/srv/docs], write: [/srv/out]}").unwrap();
+    validate_mcp_server("a", &e, false).unwrap();
+    assert_eq!(e.files.read, Some(vec!["/srv/docs".to_owned()]));
+    assert_eq!(e.files.write, ["/srv/out"]);
+    // An empty list is a choice (the system folders only), not the absence of one: it survives a save.
+    let e = with("{read: []}").unwrap();
+    assert_eq!(e.files.read, Some(vec![]));
+    let again = serde_json::to_value(&e).unwrap();
+    assert_eq!(again["files"], serde_json::json!({"read": []}));
+    // Nothing said, nothing written.
+    let plain = serde_json::to_value(stdio()).unwrap();
+    assert!(plain.get("files").is_none(), "{plain}");
+
+    for bad in ["srv", "", "/srv/../etc", "/srv/\n"] {
+        for key in ["read", "write"] {
+            let mut e = stdio();
+            let list = vec![bad.to_owned()];
+            match key {
+                "read" => e.files.read = Some(list),
+                _ => e.files.write = list,
+            }
+            let m = err("a", &e, false);
+            assert!(m.contains(&format!("files.{key}")), "{bad:?}: {m}");
+        }
+    }
+    let mut e = stdio();
+    e.files.write = vec!["/srv/a".into(); 17];
+    assert!(err("a", &e, false).contains("at most 16"));
+    let mut e = http();
+    e.files.read = Some(vec![]);
+    assert_eq!(
+        err("a", &e, false),
+        "files is only for stdio servers (command)"
+    );
+    assert!(with("{execute: [/srv]}").is_err());
 }
 
 #[test]

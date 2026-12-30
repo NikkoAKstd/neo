@@ -121,10 +121,10 @@ fn toolchains(
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
-    use std::fs::OpenOptions;
+pub(crate) mod linux {
+    use std::fs::{File, OpenOptions};
     use std::io;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::process::CommandExt;
     use std::path::Path;
@@ -138,7 +138,8 @@ mod linux {
     const READ_DIR: u64 = 1 << 3;
     const TRUNCATE: u64 = 1 << 14;
     const IOCTL_DEV: u64 = 1 << 15;
-    const READ: u64 = EXECUTE | READ_FILE | READ_DIR;
+    /// To read, list and run.
+    pub(crate) const READ: u64 = EXECUTE | READ_FILE | READ_DIR;
     /// The rights that make sense on a file, not on a folder.
     const ON_A_FILE: u64 = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV;
     const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1 << 0;
@@ -160,7 +161,7 @@ mod linux {
     }
 
     /// The version of Landlock of this kernel; 0: none.
-    fn abi() -> i64 {
+    pub(crate) fn abi() -> i64 {
         // SAFETY: a query, no pointer is read.
         let v = unsafe {
             libc::syscall(
@@ -173,19 +174,23 @@ mod linux {
         v.max(0) as i64
     }
 
-    fn ruleset(sandbox: &Sandbox) -> Result<OwnedFd, String> {
-        let abi = abi();
-        if abi < 1 {
-            return Err("this kernel has no Landlock".into());
-        }
-        let handled = match abi {
+    /// Every access to files this version of Landlock knows: what is not granted afterwards is refused.
+    pub(crate) fn all_rights(abi: i64) -> u64 {
+        match abi {
             1 => (1 << 13) - 1,
             2 => (1 << 14) - 1,
             3 | 4 => (1 << 15) - 1,
             _ => (1 << 16) - 1,
-        };
+        }
+    }
+
+    /// Rules that grant nothing yet; from version 6, no signal and no abstract socket out of the domain.
+    pub(crate) fn empty_ruleset(abi: i64) -> Result<OwnedFd, String> {
+        if abi < 1 {
+            return Err("this kernel has no Landlock".into());
+        }
         let attr = RulesetAttr {
-            handled_access_fs: handled,
+            handled_access_fs: all_rights(abi),
             handled_access_net: 0,
             scoped: if abi >= 6 {
                 SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL
@@ -206,45 +211,73 @@ mod linux {
             return Err(format!("Landlock: {}", io::Error::last_os_error()));
         }
         // SAFETY: a new descriptor that nothing else owns.
-        let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-        for path in &sandbox.read {
-            add(&fd, path, READ & handled)?;
-        }
-        for path in &sandbox.write {
-            add(&fd, path, handled)?;
-        }
+        Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
+    }
+
+    fn ruleset(sandbox: &Sandbox) -> Result<OwnedFd, String> {
+        let abi = abi();
+        let fd = empty_ruleset(abi)?;
+        let grant = |paths: &[std::path::PathBuf], rights: u64| {
+            for path in paths {
+                if let Ok(at) = open_path(path) {
+                    allow(&fd, &at, rights).map_err(|e| format!("{}: {e}", path.display()))?;
+                }
+            }
+            Ok::<(), String>(())
+        };
+        grant(&sandbox.read, READ)?;
+        grant(&sandbox.write, all_rights(abi))?;
         Ok(fd)
     }
 
-    fn add(ruleset: &OwnedFd, path: &Path, rights: u64) -> Result<(), String> {
-        let Ok(at) = OpenOptions::new()
+    /// A reference to `path` (links followed), whatever its permissions.
+    pub(crate) fn open_path(path: &Path) -> io::Result<File> {
+        OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_PATH | libc::O_CLOEXEC)
             .open(path)
-        else {
-            return Ok(());
-        };
+    }
+
+    /// Grants `rights` on `at` and all it holds.
+    pub(crate) fn allow(ruleset: &OwnedFd, at: &File, rights: u64) -> Result<(), String> {
         let folder = at.metadata().is_ok_and(|m| m.is_dir());
+        let rights = if folder { rights } else { rights & ON_A_FILE };
+        // SAFETY: both descriptors are open.
+        unsafe { allow_raw(ruleset.as_raw_fd(), at.as_raw_fd(), rights) }
+            .map_err(|e| format!("Landlock: {e}"))
+    }
+
+    /// Only a system call: usable between fork and exec.
+    ///
+    /// # Safety
+    /// Both descriptors must be open.
+    pub(crate) unsafe fn allow_raw(ruleset: RawFd, at: RawFd, rights: u64) -> io::Result<()> {
         let rule = PathBeneathAttr {
-            allowed_access: if folder { rights } else { rights & ON_A_FILE },
-            parent_fd: at.as_raw_fd(),
+            allowed_access: rights,
+            parent_fd: at,
         };
-        // SAFETY: `rule` is valid, both descriptors are open.
-        let done = unsafe {
-            libc::syscall(
-                libc::SYS_landlock_add_rule,
-                ruleset.as_raw_fd(),
-                RULE_PATH_BENEATH,
-                &rule as *const PathBeneathAttr,
-                0u32,
-            )
-        };
+        let done = libc::syscall(
+            libc::SYS_landlock_add_rule,
+            ruleset,
+            RULE_PATH_BENEATH,
+            &rule as *const PathBeneathAttr,
+            0u32,
+        );
         if done != 0 {
-            return Err(format!(
-                "Landlock: {}: {}",
-                path.display(),
-                io::Error::last_os_error()
-            ));
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    /// This process, and all it starts, for good. Only system calls: usable between fork and exec.
+    ///
+    /// # Safety
+    /// `ruleset` must be an open ruleset.
+    pub(crate) unsafe fn enter(ruleset: RawFd) -> io::Result<()> {
+        if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
+            || libc::syscall(libc::SYS_landlock_restrict_self, ruleset, 0u32) != 0
+        {
+            return Err(io::Error::last_os_error());
         }
         Ok(())
     }
@@ -268,15 +301,8 @@ mod linux {
             write_file(c"/proc/self/uid_map", &uid_map)?;
             write_file(c"/proc/self/gid_map", &gid_map)?;
             lo_up()?;
-            // SAFETY: integer arguments; `rules` is an open ruleset.
-            unsafe {
-                if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0
-                    || libc::syscall(libc::SYS_landlock_restrict_self, rules.as_raw_fd(), 0u32) != 0
-                {
-                    return Err(io::Error::last_os_error());
-                }
-            }
-            Ok(())
+            // SAFETY: `rules` is an open ruleset.
+            unsafe { enter(rules.as_raw_fd()) }
         };
         // SAFETY: the closure only makes system calls on data made before the fork.
         unsafe { command.pre_exec(confine) };

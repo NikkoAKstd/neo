@@ -91,7 +91,7 @@ has_line() { grep -qxF -- "$2" "$1"; }
 for l in 'ExecStart=/usr/local/bin/neo-toolrunner --mcp --socket /run/neo/mcp.sock --mcp-state /var/lib/neo-mcp --max-live 2' \
     'User=neo-mcp' 'Group=neo-mcp' 'StateDirectory=neo-mcp' 'StateDirectoryMode=0700' 'Delegate=yes' \
     'KillMode=control-group' 'MemoryHigh=256M' 'MemoryMax=288M' 'MemorySwapMax=0' 'TasksMax=160' 'CPUQuota=100%' \
-    'ProtectProc=invisible' 'ProcSubset=pid' 'ProtectSystem=strict' 'ReadWritePaths=/var/lib/neo-mcp' \
+    'ProtectProc=ptraceable' 'ProcSubset=pid' 'ProtectSystem=strict' 'ReadWritePaths=/var/lib/neo-mcp' \
     'ProtectHome=yes' 'PrivateDevices=yes' 'NoNewPrivileges=yes' 'CapabilityBoundingSet=' 'AmbientCapabilities=' \
     'Requires=neo-mcp.socket' 'RestrictNamespaces=yes' 'RestrictSUIDSGID=yes'; do
     check "unité MCP : $l" has_line "$MU" "$l"
