@@ -104,8 +104,9 @@ fn a_server_that_loses_the_shared_folder_hands_over_to_the_other() {
     let Ok(admin) = std::env::var("NEO_TEST_POSTGRES_URL") else {
         return;
     };
-    let store = neo_store::Store::open_postgres(&admin).unwrap();
     let name = format!("neo_shared_folder_{}", std::process::id());
+    // In a schema of its own: tables left in `public` would be seen by the other tests.
+    let store = neo_store::Store::open_postgres_in(&admin, Some(&name)).unwrap();
     store
         .exec_for_tests(&format!("CREATE DATABASE {name}"), &[])
         .unwrap();
