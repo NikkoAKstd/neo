@@ -385,6 +385,9 @@ pub enum DbAction {
     /// Copy the SQLite database of the data folder into the empty PostgreSQL database named by
     /// `database.url_env` (stop the server first; the SQLite file is left untouched).
     CopyToPostgres,
+    /// The folders of the tools' disk that belong to another agent than `neo`, one per line (`agent NAME`,
+    /// `folder NAME KEY`): what the installer reads when it gives each agent its own tool daemon.
+    AgentFolders,
 }
 
 #[derive(Debug, Subcommand)]

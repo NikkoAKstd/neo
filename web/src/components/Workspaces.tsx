@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -54,7 +55,7 @@ function Access({
         {rows.map((r) => (
           <li key={r.profile}>
             <span className="row-main">
-              {r.profile}{" "}
+              {agentName(r.profile)}{" "}
               <span className="muted small">
                 {r.origin === "owner" && tr("propriétaire")}
                 {r.origin === "invited" && `${MODE_LABEL[r.mode!]} · ${tr("invité")}`}

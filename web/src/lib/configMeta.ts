@@ -198,6 +198,7 @@ export const META: Record<string, Meta> = {
   "tools.process.pty": e(["Terminal interactif (PTY)", "Interactive terminal (PTY)"], ["Donne aux processus un vrai terminal, utile pour les programmes interactifs.", "Gives processes a real terminal, useful for interactive programs."]),
   "tools.profile_socket": e(["Un démon d'outils par agent", "One tools daemon per agent"], ["Chemin absolu contenant {profile} (par exemple /run/neo-tools/{profile}.sock). Vide : un seul démon pour tous.", "Absolute path containing {profile} (for example /run/neo-tools/{profile}.sock). Empty: a single daemon for all."], { ph: ["(un seul démon)", "(single daemon)"] }),
   "tools.provisioner_socket": e(["Service de provisionnement", "Provisioning service"], ["Avec un démon par agent : crée celui d'un agent à son premier appel d'outil et l'arrête à sa suppression.", "With one daemon per agent: creates an agent's on its first tool call and stops it when the agent is deleted."], { ph: ["(aucun)", "(none)"] }),
+  "tools.share_socket": e(["Dossier de partage", "Share folder"], ["Service neo-share, sous votre compte : les dossiers de ~/neo-share que vous prêtez aux agents (Réglages › Partage).", "The neo-share service, under your account: the folders of ~/neo-share you lend to agents (Settings › Sharing)."], { ph: ["(aucun)", "(none)"] }),
   "tools.root_profiles": e(["Agents exécutés en root (développement)", "Agents run as root (development)"], ["Développement seulement : agents dont le shell et les fichiers tournent en root sur l'hôte.", "Development only: agents whose shell and files run as root on the host."], { kind: "list", ph: ["nom d'agent", "agent name"] }),
   "tools.root_socket": e(["Socket du démon root (développement)", "Root daemon socket (development)"], ["Développement seulement.", "Development only."], { ph: ["(aucun)", "(none)"] }),
   "tools.roots": e(["Dossiers de l'hôte accessibles", "Accessible host folders"], ["Dossiers que les outils adressent par @nom/… Vide : rien de l'hôte n'est exposé. Le démon d'outils lit sa propre liste et décide.", "Folders the tools address as @name/… Empty: nothing of the host is exposed. The tools daemon reads its own list and decides."], { kind: "list", ph: ["/chemin/absolu", "/absolute/path"] }),
@@ -575,7 +576,7 @@ const SEQUENCE: readonly string[] = [
 ];
 const SEQ = new Map(SEQUENCE.map((k, i) => [k, i]));
 /** L'infrastructure (sockets, ancien provider) : en queue de son groupe, jamais devant ce qu'on règle d'habitude. */
-const LAST: ReadonlySet<string> = new Set(["tools.socket", "tools.profile_socket", "tools.provisioner_socket", "tools.root_socket", "tools.root_profiles", "mcp.socket", "tools.mcp_code_mode", "llm.base_url", "llm.api_key_env", "llm.model"]);
+const LAST: ReadonlySet<string> = new Set(["tools.socket", "tools.profile_socket", "tools.provisioner_socket", "tools.share_socket", "tools.root_socket", "tools.root_profiles", "mcp.socket", "tools.mcp_code_mode", "llm.base_url", "llm.api_key_env", "llm.model"]);
 
 export const orderOf = (key: string): number => {
   const at = ORDER.get(key);

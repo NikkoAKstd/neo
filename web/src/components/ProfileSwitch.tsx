@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { tr } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -109,12 +110,12 @@ export function ProfileSwitch({ current, profiles, disabled, pending, onPick }: 
   return (
     <Switch
       kind={tr("Agent")}
-      label={name}
+      label={agentName(name, profiles.find((p) => p.name === name)?.display_name)}
       dot={name}
       title={pending ? tr("Agent de la prochaine conversation") : tr("Agent de cette conversation")}
       note={pending ? tr("Agent de la conversation :") : tr("Ouvrir une nouvelle conversation dans :")}
       disabled={disabled}
-      items={profiles.map((p) => ({ key: p.name, label: p.display_name || p.name, detail: p.model, dot: p.name, current: p.name === name }))}
+      items={profiles.map((p) => ({ key: p.name, label: agentName(p.name, p.display_name), detail: p.model, dot: p.name, current: p.name === name }))}
       onPick={onPick}
     />
   );

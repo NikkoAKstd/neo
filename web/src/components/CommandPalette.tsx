@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { FAN_NAME } from "@/lib/fanOut";
 import { tr } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
@@ -209,7 +210,7 @@ export function CommandPalette({ modes }: { modes: ModeLink[] }) {
     if (profileList.length > 1) {
       for (const p of profileList) {
         if (p.name === (st.profile ?? "default")) continue;
-        out.push({ id: `profile:${p.name}`, label: tr("Nouvelle conversation dans l'agent {0}", p.name), hint: tr("bot agent"), group: tr("Actions"), icon: "user", run: () => (router.push("/"), conv.startDraft({ profile: p.name })) });
+        out.push({ id: `profile:${p.name}`, label: tr("Nouvelle conversation dans l'agent {0}", agentName(p.name, p.display_name)), hint: tr("bot agent"), group: tr("Actions"), icon: "user", run: () => (router.push("/"), conv.startDraft({ profile: p.name })) });
       }
     }
     out.push({ id: "shortcuts", label: tr("Raccourcis clavier"), hint: tr("aide touches ?"), group: tr("Actions"), icon: "menu", run: () => void setTimeout(() => window.dispatchEvent(new Event(SHORTCUTS_EVENT)), 30) });

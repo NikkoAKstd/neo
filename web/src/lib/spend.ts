@@ -1,3 +1,4 @@
+import { agentName } from "@/lib/agentName";
 import { intlLocale, tr } from "@/lib/i18n";
 // Le widget Dépenses : les dollars dépensés par jour, par modèle ou par profil, d'après `GET /api/analytics/cost`
 // (le registre quotidien du serveur × les prix déclarés des modèles). Pures, testées dans spend.test.ts.
@@ -25,7 +26,7 @@ export type SpendLine = { key: string; label: string; usd: number };
 /** Les lignes à tracer : par jour dans l'ordre du temps, sinon les plus coûteuses d'abord (10 au plus). */
 export function spendLines(c: Cost, view: SpendView): SpendLine[] {
   if (view === "days") return c.daily.map((d) => ({ key: d.day, label: d.day.slice(5), usd: d.usd }));
-  const rows = view === "models" ? c.by_model.map((m) => ({ key: m.model, label: m.model, usd: m.usd })) : c.by_profile.map((p) => ({ key: p.profile, label: p.profile, usd: p.usd }));
+  const rows = view === "models" ? c.by_model.map((m) => ({ key: m.model, label: m.model, usd: m.usd })) : c.by_profile.map((p) => ({ key: p.profile, label: agentName(p.profile), usd: p.usd }));
   return rows.sort((a, b) => b.usd - a.usd || a.label.localeCompare(b.label)).slice(0, 10);
 }
 

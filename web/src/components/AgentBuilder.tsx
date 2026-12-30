@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { toolsetLabel } from "@/lib/serverText";
 import { askConfirm } from "./Dialogs";
 import { tr } from "@/lib/i18n";
@@ -75,7 +76,7 @@ export function AgentBuilder() {
       <header className="ab-bar">
         <h1 className="page-title">{tr("Éditeur d'agent")}</h1>
         <select className="input" aria-label={tr("Agent")} value={name} onChange={(e) => { const to = e.target.value; leave(() => setName(to)); }}>
-          {list.map((p) => <option key={p.name} value={p.name}>{p.display_name || p.name}</option>)}
+          {list.map((p) => <option key={p.name} value={p.name}>{agentName(p.name, p.display_name)}</option>)}
         </select>
         <div className="seg" role="tablist">
           {(["canvas", "source", "test"] as const).map((m) => (
@@ -218,7 +219,7 @@ function Canvas({ b, sel, setSel, onDone, onFail }: Common & { sel: Sel; setSel:
         <div className="ab-col mid">
           <button data-node="agent" {...drag("agent")} className={`ab-node hub${sel === "agent" ? " on" : ""}`} aria-pressed={sel === "agent"} onClick={() => setSel("agent")}>
             <AgentAvatar name={b.name} size={40} />
-            <span><b>{b.display_name || b.name}</b><small>{b.description || tr("Identité et personnalité")}</small></span>
+            <span><b>{agentName(b.name, b.display_name)}</b><small>{b.description || tr("Identité et personnalité")}</small></span>
           </button>
         </div>
         <div className="ab-col">
@@ -684,7 +685,7 @@ function TestInner({ b }: { b: Builder }) {
   return (
     <div className="ab-test panel">
       <div className="row between">
-        <div className="card-title">{tr("Tester {0}", b.display_name || b.name)} <Info about={tr("Tester {0}", b.display_name || b.name)}>{tr("Une vraie conversation avec l'agent tel qu'il est enregistré (enregistrez d'abord vos changements) : ses outils, ses cartes d'approbation et ses sous-agents agissent pour de bon. Elle apparaît ensuite dans l'historique.")}</Info></div>
+        <div className="card-title">{tr("Tester {0}", agentName(b.name, b.display_name))} <Info about={tr("Tester {0}", agentName(b.name, b.display_name))}>{tr("Une vraie conversation avec l'agent tel qu'il est enregistré (enregistrez d'abord vos changements) : ses outils, ses cartes d'approbation et ses sous-agents agissent pour de bon. Elle apparaît ensuite dans l'historique.")}</Info></div>
         <button type="button" className="btn" onClick={() => conv.startDraft({ profile: b.name })}>{tr("Nouveau test")}</button>
       </div>
       <p className="muted small">{tr("Une vraie conversation : ses outils agissent pour de bon.")}</p>

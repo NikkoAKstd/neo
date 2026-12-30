@@ -1,6 +1,7 @@
 "use client";
 
 import { askConfirm } from "../Dialogs";
+import { agentName } from "@/lib/agentName";
 import { tr, trn } from "@/lib/i18n";
 import { Menu } from "../Menu";
 import Link from "next/link";
@@ -49,12 +50,12 @@ export function ProfilesTab() {
           {(list.data ?? []).map((p) => (
             <Fragment key={p.name}>
             <li>
-              <button type="button" data-tour="avatar" className="avatar-btn" title={tr("Changer le personnage de {0}", p.display_name || p.name)} aria-label={tr("Changer le personnage de {0}", p.display_name || p.name)} onClick={() => setEditing(editing === p.name ? "" : p.name)}>
+              <button type="button" data-tour="avatar" className="avatar-btn" title={tr("Changer le personnage de {0}", agentName(p.name, p.display_name))} aria-label={tr("Changer le personnage de {0}", agentName(p.name, p.display_name))} onClick={() => setEditing(editing === p.name ? "" : p.name)}>
                 <AgentAvatar name={p.name} size={44} />
               </button>
               <div className="row-main static">
                 <span>
-                  <b>{p.display_name || p.name}</b> {p.is_default && <span className="pill">{tr("par défaut")}</span>}
+                  <b>{agentName(p.name, p.display_name)}</b> {p.is_default && <span className="pill">{tr("par défaut")}</span>}
                 </span>
                 <span className="muted small">
                   {p.model ?? "—"} · {tr("{0} skill(s)", p.skill_count ?? 0)}{mcp(p.name) ? ` · ${mcp(p.name)}` : ""}
@@ -70,14 +71,14 @@ export function ProfilesTab() {
               </Link>
               {!p.is_default && (
                 <Menu
-                  label={tr("Actions de l'agent {0}", p.display_name || p.name)}
+                  label={tr("Actions de l'agent {0}", agentName(p.name, p.display_name))}
                   items={[
                     {
                       label: tr("Supprimer l'agent"),
                       icon: "trash",
                       danger: true,
                       onSelect: () =>
-                        void askConfirm({ title: tr("Supprimer l'agent « {0} » ?", p.display_name || p.name), help: tr("Toutes ses conversations, sa mémoire et ses réglages sont effacés avec lui, définitivement."), ok: tr("Supprimer l'agent"), danger: true }).then(
+                        void askConfirm({ title: tr("Supprimer l'agent « {0} » ?", agentName(p.name, p.display_name)), help: tr("Toutes ses conversations, sa mémoire et ses réglages sont effacés avec lui, définitivement."), ok: tr("Supprimer l'agent"), danger: true }).then(
                           (ok) => void (ok && deleteProfile(p.name).then(list.reload).catch((e) => setErr(errorText(e)))),
                         ),
                     },

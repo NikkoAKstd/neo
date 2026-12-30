@@ -172,7 +172,7 @@ async fn say_delegates_waits_for_the_report_and_prints_oracles_answer() {
         .await
         .unwrap();
     assert!(status.contains("agent oracle"), "{status}");
-    assert!(status.contains("works in default"), "{status}");
+    assert!(status.contains("works in neo"), "{status}");
 
     // `say`: Oracle delegates, the command waits, delivers the report and prints the answer to it.
     let (code, out) = e

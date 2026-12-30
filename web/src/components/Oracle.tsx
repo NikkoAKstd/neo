@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { nbsp, tr } from "@/lib/i18n";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -258,10 +259,10 @@ function AgentSelect({ label, help, value, offer, agents, onChange }: { label: s
       <span className="label-row"><label htmlFor={id}>{label}</label><Info about={label}>{help}</Info></span>
       <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)}>
         {missing.map((n) => (
-          <option key={n} value={n}>{n}</option>
+          <option key={n} value={n}>{agentName(n)}</option>
         ))}
         {agents.map((a) => (
-          <option key={a.name} value={a.name}>{a.display_name || a.name}</option>
+          <option key={a.name} value={a.name}>{agentName(a.name, a.display_name)}</option>
         ))}
       </select>
     </div>
@@ -420,9 +421,9 @@ export function Oracle() {
             <div className="chat-sub">
               <span>{status.running ? tr("répond…") : tr("à votre écoute")}</span>
               <span className="sep">·</span>
-              <span>{tr("agent")}{" "}{status.settings.profile}</span>
+              <span>{tr("agent")}{" "}{agentName(status.settings.profile)}</span>
               <span className="sep">·</span>
-              <span>{tr("travaille dans")}{" "}{status.settings.work_profile}</span>
+              <span>{tr("travaille dans")}{" "}{agentName(status.settings.work_profile)}</span>
               {waiting > 0 && (
                 <>
                   <span className="sep">·</span>

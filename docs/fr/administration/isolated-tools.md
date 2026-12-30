@@ -87,6 +87,29 @@ sudo chown neo-tools: /var/lib/neo-tools && sudo chmod 0700 /var/lib/neo-tools
 
 **Le montage échoue ?** Certains serveurs sont eux-mêmes des conteneurs (LXC, OpenVZ) et n'ont pas de périphérique *loop*. Montez alors une petite partition ou un volume dédié au même endroit, avec la même ligne dans `/etc/fstab`. Sinon : `sudo modprobe loop`, puis `sudo dmesg | tail`.
 
+### Les dossiers des agents sous /home
+
+Par défaut, les agents travaillent dans `/var/lib/neo-tools`. Ils peuvent avoir à la place un dossier personnel, comme un utilisateur humain :
+
+```bash
+sudo apt-get install bindfs
+sudo ./install.sh update --agent-homes VOTRE_UTILISATEUR
+sudo systemctl restart neo-tools
+```
+
+| Dossier | Agent |
+|---|---|
+| `/home/neo` | l'agent `neo` (celui par défaut, compte `neo-tools`) |
+| `/home/neo-p-NOM` | l'agent `NOM`, quand il a son propre démon ([§ 6](#6-un-compte-par-agent)) |
+
+- Les fichiers restent sur le disque des outils : rien n'est copié ni déplacé, et la limite de taille reste.
+- Chaque démon ne voit que son propre dossier de `/home`.
+- `VOTRE_UTILISATEUR` lit ces dossiers, **en lecture seule** : c'est une vue `bindfs`, qui ne change aucun droit sur les fichiers. Pour modifier un fichier, copiez-le, ou passez par `sudo` sous `/var/lib/neo-tools`.
+- Un dossier de `/home` qui existe déjà et n'est pas vide est refusé.
+- `sudo ./install.sh update --no-agent-homes` revient en arrière ; aucun fichier n'est supprimé.
+
+Les mises à jour conservent le réglage.
+
 ## 3. DNS des outils
 
 Les outils accèdent à Internet, mais pas à votre réseau privé. Le service refuse :
@@ -157,25 +180,35 @@ sudo scripts/verify-isolation.sh        # depuis ~/neo
 - « execute_code is unavailable » : installez `python3`, puis `sudo systemctl restart neo-tools`.
 - Échec au démarrage sur `TemporaryFileSystem=/dev/shm` : votre version de systemd refuse cette ligne. Dans `sudo systemctl edit neo-tools`, sous `[Service]`, remettez `TemporaryFileSystem=` à vide puis recopiez la ligne d'origine sans `/dev/shm`, et ajoutez `InaccessiblePaths=/dev/shm`. Relancez ensuite la vérification.
 
-## 6. Un démon d'outils par profil
+## 6. Un compte par agent
 
-Par défaut, tous les profils partagent un seul démon. Vous pouvez donner à chacun le sien, sous son propre compte Linux : un profil ne lit alors plus les fichiers d'un autre.
+Sur un serveur Linux, chaque agent a son propre démon d'outils, sous son propre compte Linux (`neo-p-<nom>`) : le noyau empêche un agent de lire les fichiers d'un autre. L'agent `neo` (profil `default`) garde le compte `neo-tools`. Un nouvel agent reçoit son compte à sa première utilisation d'un outil.
+
+**Mise à jour d'une installation à démon unique.** `install.sh update` fait le changement une fois, neo arrêté un instant :
+
+- il crée un compte pour chaque agent existant ;
+- il déplace les dossiers de chacun (son espace, les espaces partagés dont il est propriétaire, ses sessions de code) de `/var/lib/neo-tools/workspaces` vers `/var/lib/neo-tools/profiles/<nom>` ; rien n'est supprimé ;
+- il ajoute `tools.profile_socket` et `tools.provisioner_socket` à `config.yaml` (copie gardée : `config.yaml.bak-accounts`).
+
+Le démon unique reste, avec un avertissement, si le nom d'un agent dépasse 20 caractères ou si `config.yaml` écrit `tools:` sur une seule ligne.
 
 ```bash
-sudo ./install.sh update --provision-profile recherche   # crée le démon du profil « recherche »
-sudo ./install.sh update --auto-provision                # ou : à la demande, au premier appel d'outil
+sudo ./install.sh update --single-tools-daemon   # garder un seul démon (installation pas encore séparée)
 sudo neo-provision-profile --list
-sudo neo-provision-profile --remove recherche            # retire le compte ET ses fichiers
+sudo neo-provision-profile --remove recherche    # retire le compte ET ses fichiers
 ```
 
-L'installateur affiche les lignes à ajouter à `config.yaml`. Nom du profil : lettres minuscules, chiffres, `_` et `-`, 20 caractères au plus. Le profil `default` garde le démon commun.
+**Ce que cela coûte.**
 
-`--auto-provision` active un service root qui crée ces comptes pour le serveur ; ses garde-fous et son risque restant sont dans le [modèle de menace](../contributing/security/threat-model-provisioner.md).
+- Chaque démon actif a ses propres plafonds (400 Mo de mémoire au plus) et ne s'arrête pas quand il est inactif.
+- Le nom d'un agent est limité à 20 caractères, et 32 agents au plus peuvent avoir un compte.
+- Un dossier de l'hôte ouvert avec `--tools-root` ne l'est qu'à `neo-tools`. Pour l'ouvrir à un agent : `sudo setfacl -R -m u:neo-p-<nom>:rwX <dossier>` et `sudo setfacl -R -d -m u:neo-p-<nom>:rwX <dossier>`, puis un drop-in de `neo-tools@.service` comme pour `neo-tools`.
+- Un service root (`neo-provisioner`) crée les comptes à la demande du serveur ; ses garde-fous et son risque restant sont dans le [modèle de menace](../contributing/security/threat-model-provisioner.md).
 
 ## 7. Risques à connaître
 
 - **Internet reste ouvert par défaut.** Ce qu'un outil peut lire peut partir vers un site public, y compris dans l'adresse d'une page lue par `web_fetch`, qui ne demande pas d'accord. Pour limiter les commandes : [Réseau et paquets](network-and-packages.md).
-- **Une commande que vous approuvez a les droits du démon.** Sans démon par profil, une commande hostile peut lire les espaces des autres profils ou arrêter le démon. Les plafonds du service protègent le serveur neo.
+- **Une commande que vous approuvez a les droits du démon.** Avec un démon unique (`--single-tools-daemon`, ou une installation pas encore séparée), une commande hostile peut lire les espaces des autres profils ou arrêter le démon. Les plafonds du service protègent le serveur neo.
 - **Une autorisation permanente vaut aussi pour les tâches planifiées**, donc sans personne devant l'écran. Ne mettez dans `tools.allow.always` que des actions exactes que vous acceptez dans ce cas.
 - **Le fournisseur de recherche voit vos requêtes.**
 

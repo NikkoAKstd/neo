@@ -137,6 +137,9 @@ const WS_ADMIN: &[&str] = &[
     "profiles.create",
     "profiles.set_asset",
     "reload.mcp",
+    // Les dossiers de la personne prêtés aux agents.
+    "share.list",
+    "share.set",
     "skills.reload",
     "mcp.servers.test",
     // Sessions qui partent sans personne, avec l'accès GitHub de celui qui les règle.

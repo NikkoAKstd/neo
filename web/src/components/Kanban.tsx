@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { useNavParams, useUrlSelection } from "@/lib/urlSelection";
 import { colon, tr } from "@/lib/i18n";
 import { DocView } from "./Doc";
@@ -73,7 +74,7 @@ function NewTask({ board, profiles, onDone }: { board: string; profiles: Profile
           <option value="">{tr("(aucun)")}</option>
           {profiles.map((p) => (
             <option key={p.name} value={p.name}>
-              {p.display_name || p.name}
+              {agentName(p.name, p.display_name)}
             </option>
           ))}
         </select>
@@ -164,7 +165,7 @@ function Drawer({ id, rev, board, titles, profiles, onClose, onChanged }: { id: 
             <option value="">{tr("(aucun)")}</option>
             {profiles.map((p) => (
               <option key={p.name} value={p.name}>
-                {p.display_name || p.name}
+                {agentName(p.name, p.display_name)}
               </option>
             ))}
           </select>
@@ -293,7 +294,7 @@ function Drawer({ id, rev, board, titles, profiles, onClose, onChanged }: { id: 
           <ul className="folders">
             {d.runs.map((r) => (
               <li key={r.id} className="small">
-                {r.profile} — {r.status}
+                {agentName(r.profile)} — {r.status}
                 {r.outcome ? ` (${r.outcome})` : ""} {r.summary ?? r.error ?? ""}
               </li>
             ))}
@@ -606,7 +607,7 @@ export function Kanban() {
                   <option value="">{tr("Assigner à…")}</option>
                   {profiles.map((p) => (
                     <option key={p.name} value={p.name}>
-                      {p.display_name || p.name}
+                      {agentName(p.name, p.display_name)}
                     </option>
                   ))}
                 </select>

@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { tr, trn } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { consolidations, decideConsolidation, entriesOf, entryDiff, fileOfTarget, memoryProvider, readMemory, readSoul, runConsolidation, writeMemory, writeSoul, type Consolidation, type MemoryFile } from "@/lib/memory";
@@ -174,7 +175,7 @@ export function MemoryPage() {
             }}>
             {(profiles.length ? profiles : [{ name: "default" } as ProfileInfo]).map((p) => (
               <option key={p.name} value={p.name}>
-                {p.display_name || p.name}
+                {agentName(p.name, p.display_name)}
               </option>
             ))}
           </select>

@@ -47,6 +47,21 @@ export async function fakeFan(context, run) {
   });
 }
 
+/** La démo n'a pas de service de partage : on répond à sa place (deux dossiers, des droits différents). */
+async function fakeShares(context) {
+  const result = { enabled: true, path: "/home/camille/neo-share", folders: [{ name: "site-vitrine", agents: { default: "rw", coder: "ro" } }, { name: "comptabilite", agents: {} }] };
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => ws.send(m));
+    ws.onMessage((m) => {
+      let req;
+      try { req = JSON.parse(String(m)); } catch { return server.send(m); }
+      if (req.method !== "share.list") return server.send(m);
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }));
+    });
+  });
+}
+
 export const VIEWPORT = { width: 1280, height: 800 };
 /** Facteur de pixels : 1 garde les images légères (le dépôt les versionne) ; 2 pour une netteté « rétine ». */
 export const SCALE = 1;
@@ -1057,6 +1072,10 @@ export const WEB_SHOTS = [
     await more(page);
     await page.getByRole("region", { name: "Voix" }).evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
     await page.waitForTimeout(400);
+  } },
+  { id: "web/settings-sharing", title: "Réglages › Partage : les dossiers de ~/neo-share, et les agents à qui chacun est ouvert", path: "/settings/", viewport: { width: 1280, height: 760 }, before: ({ context }) => fakeShares(context), prepare: async ({ page }) => {
+    await page.getByRole("tab", { name: /^(Partage|Sharing)$/ }).click();
+    await page.waitForSelector("text=@share/site-vitrine, text=@share/showcase-site").catch(() => page.waitForSelector('code:has-text("@share/")'));
   } },
   { id: "web/settings-appearance", title: "Réglages › Apparence : langue, thème, densité, largeur du texte et raisonnement du modèle", path: "/settings/", viewport: { width: 1280, height: 760 }, prepare: async ({ page }) => {
     await page.getByRole("tab", { name: "Apparence" }).click();

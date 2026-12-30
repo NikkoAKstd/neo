@@ -33,7 +33,7 @@ use crate::engine::home_dir;
 use crate::render::{put, Sink};
 use crate::{cli_err, CliError, Result};
 
-const DB_FILE: &str = "neo.db";
+pub(crate) const DB_FILE: &str = "neo.db";
 /// La même dans une sauvegarde d'avant le renommage : la base est renommée au premier lancement qui suit
 /// (`neo_store::legacy`).
 const OLD_DB_FILE: &str = "hermes.db";

@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { tr } from "@/lib/i18n";
 import { ago } from "@/lib/sessions";
 import { rulePlace } from "@/lib/approval";
@@ -27,7 +28,7 @@ export function ApprovalRules() {
             <div className="row-main static">
               <code>{x.command}</code>
               <span className="muted small">
-                {[x.profile, rulePlace(x.place), x.used_at ? tr("servie {0} fois, {1}", x.used, ago(x.used_at)) : tr("pas encore servie")].filter(Boolean).join(" · ")}
+                {[x.profile && agentName(x.profile), rulePlace(x.place), x.used_at ? tr("servie {0} fois, {1}", x.used, ago(x.used_at)) : tr("pas encore servie")].filter(Boolean).join(" · ")}
               </span>
             </div>
             <button type="button" className="icon-btn" aria-label={tr("Retirer {0}", x.command)} title={tr("Retirer {0}", x.command)} onClick={() => void remove(x.id)}>

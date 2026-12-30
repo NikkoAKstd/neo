@@ -87,6 +87,29 @@ sudo chown neo-tools: /var/lib/neo-tools && sudo chmod 0700 /var/lib/neo-tools
 
 **The mount fails?** Some servers are themselves containers (LXC, OpenVZ) and have no *loop* device. In that case, mount a small partition or a dedicated volume in the same place, with the same line in `/etc/fstab`. Otherwise: `sudo modprobe loop`, then `sudo dmesg | tail`.
 
+### The agents' folders under /home
+
+By default the agents work in `/var/lib/neo-tools`. They can have a home folder like a human user instead:
+
+```bash
+sudo apt-get install bindfs
+sudo ./install.sh update --agent-homes YOUR_USER
+sudo systemctl restart neo-tools
+```
+
+| Folder | Agent |
+|---|---|
+| `/home/neo` | the agent `neo` (the default one, `neo-tools` account) |
+| `/home/neo-p-NAME` | the agent `NAME`, when it has its own daemon ([§ 6](#6-one-account-per-agent)) |
+
+- The files stay on the tools' disk: nothing is copied or moved, and the size limit still applies.
+- Each daemon sees only its own folder of `/home`.
+- `YOUR_USER` reads these folders, **read-only**: it is a `bindfs` view, which changes no right on the files. To change a file, copy it, or use `sudo` under `/var/lib/neo-tools`.
+- A folder of `/home` that already exists and is not empty is refused.
+- `sudo ./install.sh update --no-agent-homes` goes back; no file is deleted.
+
+Updates keep the setting.
+
 ## 3. DNS for the tools
 
 The tools can reach the Internet, but not your private network. The service refuses:
@@ -157,25 +180,35 @@ sudo scripts/verify-isolation.sh        # from ~/neo
 - "execute_code is unavailable": install `python3`, then `sudo systemctl restart neo-tools`.
 - Failure at startup on `TemporaryFileSystem=/dev/shm`: your version of systemd refuses this line. In `sudo systemctl edit neo-tools`, under `[Service]`, reset `TemporaryFileSystem=` to empty, copy the original line without `/dev/shm`, and add `InaccessiblePaths=/dev/shm`. Then run the check again.
 
-## 6. One tools daemon per profile
+## 6. One account per agent
 
-By default, all profiles share a single daemon. You can give each its own, under its own Linux account: a profile then no longer reads another's files.
+On a Linux server, each agent has its own tools daemon under its own Linux account (`neo-p-<name>`): the kernel keeps one agent from reading another's files. The `neo` agent (profile `default`) keeps the `neo-tools` account. A new agent gets its account on its first use of a tool.
+
+**Updating an installation that had a single daemon.** `install.sh update` does the change once, with neo stopped for a moment:
+
+- it creates an account for each existing agent;
+- it moves each agent's folders (its workspace, the shared workspaces it owns, its code sessions) from `/var/lib/neo-tools/workspaces` to `/var/lib/neo-tools/profiles/<name>`; nothing is deleted;
+- it adds `tools.profile_socket` and `tools.provisioner_socket` to `config.yaml` (copy kept as `config.yaml.bak-accounts`).
+
+The single daemon stays, with a warning, if an agent's name is longer than 20 characters or `config.yaml` writes `tools:` on one line.
 
 ```bash
-sudo ./install.sh update --provision-profile research    # creates the daemon of the "research" profile
-sudo ./install.sh update --auto-provision                # or: on demand, at the first tool call
+sudo ./install.sh update --single-tools-daemon   # keep one daemon for all agents (installation not yet split)
 sudo neo-provision-profile --list
-sudo neo-provision-profile --remove research             # removes the account AND its files
+sudo neo-provision-profile --remove research     # removes the account AND its files
 ```
 
-The installer prints the lines to add to `config.yaml`. Profile name: lowercase letters, digits, `_` and `-`, 20 characters at most. The `default` profile keeps the shared daemon.
+**What it costs.**
 
-`--auto-provision` enables a root service that creates these accounts for the server; its safeguards and its remaining risk are in the [threat model](../fr/contributing/security/threat-model-provisioner.md) (in French).
+- Each active daemon has its own limits (400 MB of memory at most) and does not stop when idle.
+- Agent names are limited to 20 characters, and at most 32 agents can have an account.
+- A host folder opened with `--tools-root` is open to `neo-tools` only. To open it to an agent: `sudo setfacl -R -m u:neo-p-<name>:rwX <folder>` and `sudo setfacl -R -d -m u:neo-p-<name>:rwX <folder>`, then add a drop-in for `neo-tools@.service` as for `neo-tools`.
+- A root service (`neo-provisioner`) creates the accounts when the server asks; its safeguards and its remaining risk are in the [threat model](../fr/contributing/security/threat-model-provisioner.md) (in French).
 
 ## 7. Risks to know about
 
 - **The Internet stays open by default.** What a tool can read can leave for a public site, including in the address of a page read by `web_fetch`, which does not ask for approval. To limit the commands: [Network and packages](network-and-packages.md).
-- **A command you approve has the daemon's rights.** Without one daemon per profile, a hostile command can read the other profiles' workspaces or stop the daemon. The service's limits protect the neo server.
+- **A command you approve has the daemon's rights.** With a single daemon (`--single-tools-daemon`, or an installation not yet split), a hostile command can read the other profiles' workspaces or stop the daemon. The service's limits protect the neo server.
 - **A permanent authorization also applies to scheduled tasks**, so with nobody in front of the screen. Only put in `tools.allow.always` the exact actions you accept in that case.
 - **The search provider sees your queries.**
 

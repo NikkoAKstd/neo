@@ -338,6 +338,7 @@ tools:
   socket: /run/neo/tools.sock   # socket Unix du démon (absolu)
   profile_socket: null                  # un démon PAR PROFIL : socket d'un profil, avec {profile}, ex. /run/neo-tools/{profile}.sock (docs/fr/contributing/notes/workspaces.md) ; null = le démon unique ci-dessus
   provisioner_socket: null              # service de provisionnement (root) : avec profile_socket, un profil sans démon est provisionné à son premier appel d'outil et son démon est arrêté à sa suppression ; ex. /run/neo-provisioner/provision.sock
+  share_socket: null                    # dossier de partage (~/neo-share d'une personne, service neo-share sous son compte) : écrit par install.sh --share-folder ; ex. /run/neo-share/share.sock
   root_socket: null                     # DÉVELOPPEMENT SEULEMENT : socket du démon d'outils ROOT (/run/neo-tools-root/root.sock), docs/fr/contributing/security/root-tools.md
   root_profiles: []                     # profils dont shell et fichiers tournent sous ROOT sur l'hôte (ex. [default]) ; vide = aucun, comme en production
   approval_timeout_s: 300               # attente d'une carte d'approbation, 10..=600

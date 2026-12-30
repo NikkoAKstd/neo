@@ -1,3 +1,4 @@
+import { agentName } from "@/lib/agentName";
 import { tr } from "@/lib/i18n";
 // Salons de bots (« Group Chat ») : plusieurs profils qui se répondent par @handle
 // (voir crates/server/src/methods/groups.rs et rooms.rs). Pas d'événement poussé : on relit le journal.
@@ -225,7 +226,7 @@ export function linesOf(events: RoomEvent[]): Line[] {
 
 /** Handle proposé pour un profil : son nom, réduit aux caractères admis. */
 export function handleFor(profile: string): string {
-  const h = profile.toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "");
+  const h = agentName(profile).toLowerCase().replace(/[^a-z0-9._-]/g, "-").replace(/^[^a-z0-9]+/, "");
   return h || "bot";
 }
 

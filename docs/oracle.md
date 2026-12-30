@@ -15,7 +15,7 @@ Two agents are set separately (the page's gear):
 | Setting | Default | What it decides |
 |---|---|---|
 | **Oracle's agent** (`profile`) | `oracle` | its conversation, the brief, the night pass: personality, model, memory |
-| **Work agent** (`work_profile`) | `default` | the projects and sessions Oracle consults, resumes and opens, with that agent's rights |
+| **Work agent** (`work_profile`) | `neo` | the projects and sessions Oracle consults, resumes and opens, with that agent's rights |
 
 Oracle never bypasses the safety floor or an agent's rights.
 
