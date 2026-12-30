@@ -15,9 +15,7 @@
 //! What stays: a server that knows the path of a Unix socket made by another can connect to it, and it
 //! can change the mode or the dates of files it can neither read nor write.
 
-use std::path::{Path, PathBuf};
-
-use crate::wire::{McpFiles, McpIsolation};
+use crate::wire::McpIsolation;
 
 /// The version of Landlock of this kernel; 0: none, or not Linux.
 pub(super) fn landlock_version() -> i64 {
@@ -40,73 +38,73 @@ pub(super) fn level(landlock: i64) -> McpIsolation {
     }
 }
 
-/// What a server is started with.
-pub(super) struct Wanted<'a> {
-    /// The daemon's state directory (canonical): never granted, but for `home`.
-    pub state_dir: &'a Path,
-    pub home: &'a Path,
-    pub program: &'a Path,
-    pub cgroup: Option<&'a Path>,
-    pub files: &'a McpFiles,
-}
-
-/// Where the kernel shows all processes, and all cgroups: only a part of each is granted.
-const PROC: &str = "/proc";
-const CGROUPS: &str = "/sys/fs/cgroup";
-/// Terminals of the same uid.
-const TERMINALS: &str = "/dev/pts";
-
-/// Never granted, nor a folder that holds one of them.
-fn reserved(state_dir: &Path) -> [&Path; 4] {
-    [
-        state_dir,
-        Path::new(PROC),
-        Path::new(CGROUPS),
-        Path::new(TERMINALS),
-    ]
-}
-
-/// Whether `path` (resolved) can be granted: neither in a reserved folder, nor above one.
-fn grantable(path: &Path, reserved: &[&Path]) -> bool {
-    !reserved
-        .iter()
-        .any(|r| path.starts_with(r) || r.starts_with(path))
-}
-
-/// The largest folders and files that hold none of `reserved`, links left out (what they lead to is
-/// found under its own name).
-fn all_but(reserved: &[&Path]) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut open = vec![PathBuf::from("/")];
-    while let Some(dir) = open.pop() {
-        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-            if e.file_type().is_ok_and(|t| t.is_symlink()) {
-                continue;
-            }
-            let path = e.path();
-            if grantable(&path, reserved) {
-                out.push(path);
-            } else if !reserved.contains(&path.as_path()) {
-                open.push(path);
-            }
-        }
-    }
-    out
-}
-
 #[cfg(target_os = "linux")]
-pub(super) use linux::prepare;
+pub(super) use linux::{prepare, Wanted};
 
 #[cfg(target_os = "linux")]
 mod linux {
     use std::io;
     use std::os::fd::{AsRawFd, OwnedFd};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    use super::{all_but, grantable, reserved, Wanted, CGROUPS, PROC};
     use crate::sandbox::linux::{
         all_rights, allow, allow_raw, empty_ruleset, enter, open_path, READ,
     };
+    use crate::wire::McpFiles;
+
+    /// What a server is started with.
+    pub struct Wanted<'a> {
+        /// The daemon's state directory (canonical): never granted, but for `home`.
+        pub state_dir: &'a Path,
+        pub home: &'a Path,
+        pub program: &'a Path,
+        pub cgroup: Option<&'a Path>,
+        pub files: &'a McpFiles,
+    }
+
+    /// Where the kernel shows all processes, and all cgroups: only a part of each is granted.
+    const PROC: &str = "/proc";
+    const CGROUPS: &str = "/sys/fs/cgroup";
+    /// Terminals of the same uid.
+    const TERMINALS: &str = "/dev/pts";
+
+    /// Never granted, nor a folder that holds one of them.
+    fn reserved(state_dir: &Path) -> [&Path; 4] {
+        [
+            state_dir,
+            Path::new(PROC),
+            Path::new(CGROUPS),
+            Path::new(TERMINALS),
+        ]
+    }
+
+    /// Whether `path` (resolved) can be granted: neither in a reserved folder, nor above one.
+    fn grantable(path: &Path, reserved: &[&Path]) -> bool {
+        !reserved
+            .iter()
+            .any(|r| path.starts_with(r) || r.starts_with(path))
+    }
+
+    /// The largest folders and files that hold none of `reserved`, links left out (what they lead to is
+    /// found under its own name).
+    fn all_but(reserved: &[&Path]) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        let mut open = vec![PathBuf::from("/")];
+        while let Some(dir) = open.pop() {
+            for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                if e.file_type().is_ok_and(|t| t.is_symlink()) {
+                    continue;
+                }
+                let path = e.path();
+                if grantable(&path, reserved) {
+                    out.push(path);
+                } else if !reserved.contains(&path.as_path()) {
+                    open.push(path);
+                }
+            }
+        }
+        out
+    }
 
     /// Read only, when the policy names its folders: what programs need to run.
     const SYSTEM: [&str; 10] = [
@@ -246,7 +244,7 @@ mod linux {
         std::fs::read_to_string("/proc/self/mountinfo").is_ok_and(|m| hides_the_others(&m))
     }
 
-    pub(super) fn hides_the_others(mountinfo: &str) -> bool {
+    fn hides_the_others(mountinfo: &str) -> bool {
         // The last mount on `/proc` is the one that is seen.
         mountinfo
             .lines()
@@ -341,6 +339,72 @@ mod linux {
     fn filter_calls() -> io::Result<()> {
         Ok(())
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_reserved_folder_what_it_holds_and_what_holds_it_are_never_granted() {
+            let r = reserved(Path::new("/var/lib/neo-mcp"));
+            for never in [
+                "/",
+                "/var",
+                "/var/lib",
+                "/var/lib/neo-mcp",
+                "/var/lib/neo-mcp/servers/other",
+                "/proc",
+                "/proc/1",
+                "/sys",
+                "/sys/fs/cgroup/x",
+                "/dev",
+            ] {
+                assert!(!grantable(Path::new(never), &r), "{never}");
+            }
+            for may in [
+                "/srv",
+                "/var/lib/neo-mcp-data",
+                "/dev/shm",
+                "/tmp",
+                "/sys/class",
+            ] {
+                assert!(grantable(Path::new(may), &r), "{may}");
+            }
+        }
+
+        #[test]
+        fn the_default_reading_goes_around_the_reserved_folders() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = std::fs::canonicalize(dir.path()).unwrap();
+            let state = root.join("state");
+            for d in ["state/servers", "beside"] {
+                std::fs::create_dir_all(root.join(d)).unwrap();
+            }
+            std::os::unix::fs::symlink(&state, root.join("link")).unwrap();
+            let r = reserved(&state);
+            let all = all_but(&r);
+            assert!(all.contains(&root.join("beside")));
+            assert!(!all.contains(&root.join("link")));
+            assert!(all.iter().all(|p| grantable(p, &r)));
+            assert!(all.iter().any(|p| p == Path::new("/usr")));
+        }
+
+        #[test]
+        fn a_proc_that_hides_the_other_domains_is_recognised() {
+            let line = |o: &str| format!("36 25 0:21 / /proc rw,nosuid - proc proc {o}\n");
+            assert!(hides_the_others(&line("rw,hidepid=ptraceable")));
+            assert!(hides_the_others(&line("rw,hidepid=4,subset=pid")));
+            assert!(!hides_the_others(&line("rw,hidepid=invisible")));
+            assert!(!hides_the_others(&line("rw")));
+            // The mount on top decides.
+            assert!(!hides_the_others(&format!(
+                "{}{}",
+                line("rw,hidepid=4"),
+                line("rw")
+            )));
+            assert!(!hides_the_others(""));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -357,68 +421,5 @@ mod tests {
             assert_eq!(level(6), McpIsolation::Full);
             assert_eq!(level(99), McpIsolation::Full);
         }
-    }
-
-    #[test]
-    fn a_reserved_folder_what_it_holds_and_what_holds_it_are_never_granted() {
-        let r = reserved(Path::new("/var/lib/neo-mcp"));
-        for never in [
-            "/",
-            "/var",
-            "/var/lib",
-            "/var/lib/neo-mcp",
-            "/var/lib/neo-mcp/servers/other",
-            "/proc",
-            "/proc/1",
-            "/sys",
-            "/sys/fs/cgroup/x",
-            "/dev",
-        ] {
-            assert!(!grantable(Path::new(never), &r), "{never}");
-        }
-        for may in [
-            "/srv",
-            "/var/lib/neo-mcp-data",
-            "/dev/shm",
-            "/tmp",
-            "/sys/class",
-        ] {
-            assert!(grantable(Path::new(may), &r), "{may}");
-        }
-    }
-
-    #[test]
-    fn the_default_reading_goes_around_the_reserved_folders() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
-        let state = root.join("state");
-        for d in ["state/servers", "beside"] {
-            std::fs::create_dir_all(root.join(d)).unwrap();
-        }
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&state, root.join("link")).unwrap();
-        let r = reserved(&state);
-        let all = all_but(&r);
-        assert!(all.contains(&root.join("beside")));
-        assert!(!all.contains(&root.join("link")));
-        assert!(all.iter().all(|p| grantable(p, &r)));
-        assert!(all.iter().any(|p| p == Path::new("/usr")));
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn a_proc_that_hides_the_other_domains_is_recognised() {
-        let line = |o: &str| format!("36 25 0:21 / /proc rw,nosuid - proc proc {o}\n");
-        assert!(linux::hides_the_others(&line("rw,hidepid=ptraceable")));
-        assert!(linux::hides_the_others(&line("rw,hidepid=4,subset=pid")));
-        assert!(!linux::hides_the_others(&line("rw,hidepid=invisible")));
-        assert!(!linux::hides_the_others(&line("rw")));
-        // The mount on top decides.
-        assert!(!linux::hides_the_others(&format!(
-            "{}{}",
-            line("rw,hidepid=4"),
-            line("rw")
-        )));
-        assert!(!linux::hides_the_others(""));
     }
 }
