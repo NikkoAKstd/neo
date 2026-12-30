@@ -277,14 +277,18 @@ const fakeWorkflow = () => async ({ context }) => {
   const task = (id, needs, status, extra = {}) => ({ id, needs, status, attempts: status === "pending" ? 0 : 1, verified: false, error: null, ...extra });
   await context.routeWebSocket(/\/api\/ws/, (ws) => {
     const server = ws.connectToServer();
-    const asked = new Set();
+    const asked = new Set(), passages = new Set();
     ws.onMessage((m) => {
-      try { const q = JSON.parse(String(m)); if (q.method === "workflow.list") asked.add(q.id); } catch { /* pas du JSON */ }
+      try { const q = JSON.parse(String(m)); if (q.method === "workflow.list") asked.add(q.id); if (q.method === "trace.timeline") passages.add(q.id); } catch { /* pas du JSON */ }
       server.send(m);
     });
     server.onMessage((m) => {
       let r;
       try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (passages.delete(r.id)) return ws.send(JSON.stringify({ jsonrpc: r.jsonrpc, id: r.id, result: { timeline: { segments: [
+        { kind: "workflow", work_id: "demo", start_us: Date.parse("2026-03-02T09:12:00Z") * 1000, duration_us: null, status: "interrupted", after_restart: false, before: null },
+        { kind: "workflow", work_id: "demo", start_us: Date.parse("2026-03-02T09:31:00Z") * 1000, duration_us: 95e6, status: "interrupted", after_restart: true, before: { state: "linked" } },
+      ] } } }));
       if (!asked.delete(r.id)) return ws.send(m);
       ws.send(JSON.stringify({ jsonrpc: r.jsonrpc, id: r.id, result: { runs: [
         { run_id: "demo", title: "Préparer la version 2.0", status: "interrupted", seconds: 214, tokens: 48200, note: null, tasks: [
@@ -897,7 +901,10 @@ export const WEB_SHOTS = [
       await page.waitForSelector(".changes-list .diff");
     }, settleMs: 600 },
   { id: "web/chat-interrupted", title: "Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire", path: "/", waitFor: ".run-recovery", before: fakeInterrupted(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
-  { id: "web/chat-workflow", title: "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre", path: "/", waitFor: ".card.workflow", before: fakeWorkflow(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/chat-workflow", title: "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre", path: "/", waitFor: ".card.workflow", before: fakeWorkflow(), prepare: async ({ page }) => {
+      await openSession("Test instable (verrou)", "course")({ page });
+      await page.locator(".workflow-passages summary").click();
+    }, settleMs: 700 },
   { id: "web/chat-subagents", title: "Chat : suivre un sous-agent dans le volet, ses outils avec leurs arguments et leur sortie", path: "/", waitFor: ".sub-bar", before: fakeSubagents(), prepare: async ({ page }) => {
       await openSession("Test instable (verrou)", "course")({ page });
       await page.locator(".sub-bar .btn").click();

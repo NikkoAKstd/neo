@@ -59,6 +59,7 @@ use crate::methods::{
     start_cron_turn, Background, BackgroundTurn, KanbanParked, ParkClock, ParkingInteraction,
     SessionLayer, Terminal,
 };
+use crate::tracing::Why;
 
 /// Error of a run interrupted by a restart.
 pub const INTERRUPTED_BY_RESTART: &str = "interrompu par redémarrage";
@@ -665,6 +666,23 @@ impl KanbanDispatcher {
         )
     }
 
+    /// Where a worker comes from, for its trace: the attempt before it, else the call that created the
+    /// task. A task a person made, taken for the first time, comes from nowhere.
+    async fn origin(&self, task: &KanbanTask) -> Why {
+        let id = format!("kanban:{}", task.id);
+        let by_agent = task
+            .created_by
+            .as_deref()
+            .is_some_and(|by| by == "orchestrator" || by.starts_with("worker:"));
+        let known = by_agent || matches!(self.store.segment_last(None, &id).await, Ok(Some(_)));
+        let mut why = match known {
+            true => Why::after("task", id.clone()).since(task.created_at),
+            false => Why::of("task"),
+        };
+        why.work = Some(id);
+        why
+    }
+
     /// Runs the task. A worker runs on `routing.kanban` (or `routing.default`), which is not always
     /// the model the person chats with with this profile: when the provider refuses THAT model's key
     /// (HTTP 403) and the task did not pin a model itself, the run is retried once on the profile's
@@ -749,7 +767,7 @@ impl KanbanDispatcher {
             max_duration: Some(max + TURN_GRACE),
             tap: None,
         };
-        match start_cron_turn(layer, &stored, &prompt, turn).await {
+        match start_cron_turn(layer, &stored, &prompt, turn, self.origin(task).await).await {
             Background::Started => {}
             // The server stopped between the claim and the start: not the task's fault.
             Background::Busy | Background::Gone if self.shutdown.is_cancelled() => {

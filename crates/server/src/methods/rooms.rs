@@ -73,6 +73,7 @@ use super::approvals::{ParkClock, Reply, ServerInteraction};
 use super::prompt::{start_cron_turn, Background};
 use super::turn::BackgroundTurn;
 use super::{SessionLayer, Terminal};
+use crate::tracing::Why;
 
 /// Longueur d'une réponse de membre gardée dans le journal.
 const MAX_REPLY_BYTES: usize = 64 * 1024;
@@ -1409,7 +1410,7 @@ async fn play(
     if layer.rooms.stop_epoch(&room.room_id) != epoch {
         return (Outcome::Stopped, latest);
     }
-    match start_cron_turn(layer, &sid, &prompt, turn).await {
+    match start_cron_turn(layer, &sid, &prompt, turn, Why::of("room")).await {
         Background::Started => {}
         Background::Busy | Background::Gone => return failed("The server is busy. Try again."),
     }

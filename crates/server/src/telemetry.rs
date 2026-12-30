@@ -72,6 +72,7 @@ pub fn document(service: &str, spans: &[(String, Span)]) -> Value {
             if let Some(p) = &span.parent_id {
                 out["parentSpanId"] = json!(p);
             }
+            link(&mut out);
             out
         })
         .collect();
@@ -108,10 +109,30 @@ pub fn document_of_rows(service: &str, rows: &[neo_store::SpanRow]) -> Value {
             if let Some(p) = &r.parent_id {
                 out["parentSpanId"] = json!(p);
             }
+            link(&mut out);
             out
         })
         .collect();
     envelope(service, spans)
+}
+
+/// Le lien OTLP d'un span vers celui dont il reprend le travail, dans une autre trace, d'après ses attributs.
+fn link(out: &mut Value) {
+    let named = |key: &str| {
+        out["attributes"]
+            .as_array()?
+            .iter()
+            .find(|a| a["key"] == key)?["value"]["stringValue"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    if let (Some(trace), Some(span)) = (
+        named(crate::tracing::LINK_TRACE),
+        named(crate::tracing::LINK_SPAN),
+    ) {
+        out["links"] = json!([{"traceId": trace, "spanId": span}]);
+    }
 }
 
 fn envelope(service: &str, spans: Vec<Value>) -> Value {
@@ -198,6 +219,30 @@ impl Telemetry {
 mod tests {
     use super::*;
     use neo_core::trace::SpanKind;
+
+    #[test]
+    fn what_a_span_goes_on_with_is_a_link_not_its_parent() {
+        use crate::tracing::{LINK_SPAN, LINK_TRACE};
+        let span = Span {
+            trace_id: "cd".repeat(16),
+            span_id: "2".repeat(16),
+            parent_id: None,
+            kind: SpanKind::Workflow,
+            name: "workflow".into(),
+            start_ns: 1,
+            end_ns: 2,
+            status: SpanStatus::Ok,
+            attrs: vec![
+                (LINK_TRACE, Attr::Text("ab".repeat(16))),
+                (LINK_SPAN, Attr::Text("1".repeat(16))),
+            ],
+        };
+        let d = document("svc", &[("s1".to_owned(), span)]);
+        let sent = &d["resourceSpans"][0]["scopeSpans"][0]["spans"][0];
+        let link = json!([{"traceId": "ab".repeat(16), "spanId": "1".repeat(16)}]);
+        assert_eq!(sent["links"], link, "{d}");
+        assert!(sent.get("parentSpanId").is_none());
+    }
 
     #[test]
     fn spans_keep_their_tree_and_their_status() {

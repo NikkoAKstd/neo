@@ -35,15 +35,15 @@ impl Subagents {
                         client.update(&parent, update);
                     }
                 }
-                LocalEvent::Report { parent, text } => {
+                LocalEvent::Report { parent, text, of } => {
                     let to = lock(&all.routes).get(&parent).cloned();
-                    let report = LocalEvent::Report { parent, text };
+                    let report = LocalEvent::Report { parent, text, of };
                     let unread = match to {
                         Some(to) => to.send(report).err().map(|e| e.0),
                         None => Some(report),
                     };
                     // Une conversation fermée : elle lira le rapport quand on la rouvrira.
-                    if let Some(LocalEvent::Report { parent, text }) = unread {
+                    if let Some(LocalEvent::Report { parent, text, .. }) = unread {
                         let store = store.clone();
                         here.spawn(async move {
                             let _ = append(&store, &SessionId(parent), text, true).await;

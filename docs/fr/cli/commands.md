@@ -36,6 +36,7 @@ Un résumé suit, et rien n'est écrit avant votre confirmation. Sur un terminal
 | `neo sessions list [-n N] [--all]` | sessions récentes, à l'heure de la machine (runs cron et travaux du tableau exclus, comme dans la WebUI ; `--all` : archivées comprises) |
 | `neo sessions show <ID> [-n N]` | derniers messages d'une session |
 | `neo sessions trace <ID> [TRACE] [--otlp]` | les [traces](../tracing.md) d'une session, ou l'une d'elles en arbre |
+| `neo sessions trace <ID> --timeline <TRAVAIL> [--otlp]` | tout ce qu'un run, un workflow, un run Matrix ou un sous-agent a traversé, [redémarrages compris](../tracing.md#un-travail-plus-long-que-sa-trace) |
 | `neo sessions runs <ID>` | les derniers tours et leurs appels ; lequel a été [coupé](../runs.md) |
 | `neo sessions reconcile <ID> <APPEL> --done` \| `--not-done` | dit si un appel au résultat inconnu a eu un effet |
 | `neo sessions resume <ID>` \| `abandon <ID>` | reprend le tour coupé, ou l'abandonne |

@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::prompt::{start_turn_without_client, Background};
 use super::SessionLayer;
+use crate::tracing::Why;
 
 /// Séparateur entre deux messages mis en file pour le même tour.
 const JOIN: &str = "\n\n";
@@ -142,7 +143,9 @@ async fn drain(layer: Arc<SessionLayer>, stored: String) {
         let Some((text, hidden)) = layer.prompt_queue.take(&stored) else {
             return;
         };
-        match start_turn_without_client(&layer, &stored, &text, hidden, None).await {
+        match start_turn_without_client(&layer, &stored, &text, hidden, None, Why::of("queued"))
+            .await
+        {
             // Le tour suivant (ou la fin) se décide à l'itération suivante.
             Background::Started => {}
             Background::Gone => {

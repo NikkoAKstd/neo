@@ -75,6 +75,8 @@ mod subagent_tasks;
 mod todos;
 mod workflow_runs;
 pub use workflow_runs::WorkflowRow;
+mod trace_segments;
+pub use trace_segments::SegmentRow;
 mod trace_spans;
 pub use trace_spans::{SpanRow, TraceSummary};
 mod upstream_import;

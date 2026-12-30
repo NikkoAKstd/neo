@@ -1534,6 +1534,8 @@ impl Tool for CronJobTool {
                     )
                     .await
                     .map_err(serr)?;
+                let work = format!("cron:{}", job.id);
+                crate::tracing::handed_over(&self.store, &caller.session, &work).await;
                 if !options.is_empty() {
                     self.store
                         .set_cron_options(&job.id, options)

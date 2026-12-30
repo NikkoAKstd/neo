@@ -40,6 +40,7 @@ use crate::methods::{
     interrupt_turn, start_cron_turn, Background, BackgroundTurn, ParkClock, ParkedState,
     ParkingInteraction, ServerInteraction, Terminal,
 };
+use crate::tracing::Why;
 
 /// How long a code can be sent, then confirmed.
 pub const CODE_TTL: Duration = Duration::from_secs(600);
@@ -810,7 +811,7 @@ async fn run_turn(
             max_duration: None,
             tap: None,
         };
-        match start_cron_turn(layer, session, prompt, turn).await {
+        match start_cron_turn(layer, session, prompt, turn, Why::of("chat")).await {
             Background::Started => return ended.await.ok(),
             Background::Gone => return None,
             Background::Busy if since.elapsed() > MAX_BUSY => return None,
