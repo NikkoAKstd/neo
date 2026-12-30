@@ -79,7 +79,8 @@ def _defs_of(source, g):
             first = min([node.lineno] + [d.lineno for d in node.decorator_list])
             out[node.name] = "\n".join(lines[first - 1 : node.end_lineno])
         elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            text = "\n".join(lines[node.lineno - 1 : node.end_lineno])
+            # The statement alone: what follows it on its line (`import a; go()`) is not to run again.
+            text = ast.get_source_segment(source, node)
             out["import:" + text] = text
     return out
 
