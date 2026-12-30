@@ -36,8 +36,9 @@ export function regressions(results, baseline) {
       const limit = Math.round(before * factor + margin);
       if (!(after <= limit)) bad.push(`${key(was)}: ${path} ${after}, baseline ${before}, limit ${limit}`);
     }
-    // Cut connections and overload fail on purpose, by an amount that varies.
-    if (was.failed === 0 && r.failed > 0) bad.push(`${key(was)}: ${r.failed} turns failed`);
+    // These two fail on purpose, by an amount that varies.
+    const onPurpose = ["postgres_cuts", "overload"].includes(r.scenario);
+    if (!onPurpose && r.failed > was.failed) bad.push(`${key(was)}: ${r.failed} turns failed`);
   }
   return bad;
 }
@@ -62,7 +63,7 @@ if (process.argv[1]?.endsWith("compare.mjs")) {
     process.exit(2);
   }
   const results = parse(readFileSync(file, "utf8"));
-  console.log(table(results));
+  console.log(`${results[0]?.machine ?? "unknown machine"}\n\n${table(results)}`);
   if (args.includes("--save")) {
     writeFileSync(BASELINE, `[\n${results.map((r) => `  ${JSON.stringify(r)}`).join(",\n")}\n]\n`);
   } else {

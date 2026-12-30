@@ -130,10 +130,8 @@ jobs:
           {
             echo "## Load results"
             echo
-            echo "$(nproc) CPUs ($(lscpu | sed -n 's/^Model name: *//p')), $(free -g | awk '/^Mem/{print $2}') GiB"
-            echo
           } >> "$GITHUB_STEP_SUMMARY"
-          node scripts/load/compare.mjs load-out/results.jsonl | tee load-out/comparison.md >> "$GITHUB_STEP_SUMMARY"
+          node scripts/load/compare.mjs load-out/results.jsonl | tee -a load-out/comparison.md "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         if: always()

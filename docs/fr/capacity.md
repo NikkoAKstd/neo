@@ -6,7 +6,7 @@ Un seul serveur neo répond à tout le monde : conversations, salons, tâches pl
 
 Un tour (un message et sa réponse) occupe une **place** jusqu'à la fin de la réponse, outils et accords compris. `tools.max_concurrent_turns` fixe le nombre de places : 2 par défaut, 64 au plus.
 
-Quand les places sont prises, les messages attendent. L'attente se calcule par une division : avec 8 places et des réponses de 20 secondes, le serveur termine 24 réponses par minute, quel que soit son processeur. **neo est rarement la limite** : dans les mesures ci-dessous, il reste sous un cœur et 150 Mio.
+Quand les places sont prises, les messages attendent. L'attente se calcule par une division : avec 8 places et des réponses de 20 secondes, le serveur termine 24 réponses par minute, quel que soit son processeur. **neo est rarement la limite** : dans les mesures ci-dessous, il reste bien en dessous d'un cœur et de 150 Mio.
 
 Pour un serveur que plusieurs personnes partagent, augmentez d'abord les places :
 
@@ -40,9 +40,10 @@ Un message accepté n'est pas abandonné : si le serveur est plein ou manque de 
 
 ## Mesures
 
-Toutes les personnes écrivent au même moment, puis de nouveau dès que la réponse est là : bien plus que dans la réalité. Le modèle est simulé, avec environ 0,2 seconde par réponse, pour mesurer neo lui-même. **Avec un vrai modèle, les réponses durent plus longtemps, et l'attente aussi.**
+Toutes les personnes écrivent au même moment, puis de nouveau dès que la réponse est là : bien plus que dans la réalité. Le modèle est simulé, avec environ un quart de seconde par réponse, pour mesurer neo lui-même. **Avec un vrai modèle, les réponses durent plus longtemps, et l'attente aussi.**
 
-@TABLES@
+<!-- measures -->
+<!-- /measures -->
 
 ## Limites connues
 

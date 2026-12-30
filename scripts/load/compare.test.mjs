@@ -21,6 +21,11 @@ test("a longer wait, more memory, failures and a missing scenario are", () => {
   assert.match(regressions([run({ queued_ms: undefined })], [run()])[0], /queued_ms.p95 undefined/);
 });
 
+test("failures made on purpose are not a regression", () => {
+  const cut = (failed) => run({ scenario: "postgres_cuts", failed });
+  assert.deepEqual(regressions([cut(2)], [cut(0)]), []);
+});
+
 test("results are read line by line and shown as a table", () => {
   const text = `${JSON.stringify(run())}\n\n`;
   assert.match(table(parse(text)), /\| chat \| 10 \| 2 \| 0 \| 900 \/ 1000 \/ 1000 \|/);

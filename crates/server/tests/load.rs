@@ -283,6 +283,23 @@ fn cpu_s(pid: u32) -> f64 {
     ticks.filter_map(|n| n.parse::<f64>().ok()).sum::<f64>() / 100.0
 }
 
+/// The machine of the measures (Linux): processors and memory.
+fn machine() -> String {
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+    let field = |text: &str, name: &str| {
+        let line = text.lines().find(|l| l.starts_with(name));
+        let value = line.and_then(|l| l.split_once(':'));
+        value.map_or("unknown".to_owned(), |(_, v)| v.trim().to_owned())
+    };
+    let kb: f64 = field(&read("/proc/meminfo"), "MemTotal")
+        .trim_end_matches(" kB")
+        .parse()
+        .unwrap_or(0.0);
+    let cpus = std::thread::available_parallelism().map_or(0, |n| n.get());
+    let model = field(&read("/proc/cpuinfo"), "model name");
+    format!("{cpus} × {model}, {:.0} GiB", kb / 1024.0 / 1024.0)
+}
+
 /// What the process wrote to disk so far, in bytes (Linux): the load of SQLite.
 fn written(pid: u32) -> u64 {
     let io = std::fs::read_to_string(format!("/proc/{pid}/io")).unwrap_or_default();
@@ -682,7 +699,7 @@ async fn under_load() {
     let only = std::env::var("NEO_LOAD_ONLY").unwrap_or_default();
     let wanted = |name: &str| only.is_empty() || only.split(',').any(|o| o.trim() == name);
     let mut keep = |name: &str, r: Value| {
-        let r = merge(json!({"scenario": name}), r);
+        let r = merge(json!({"scenario": name, "machine": machine()}), r);
         println!("LOAD {r}");
         if let Some(f) = &mut out {
             writeln!(f, "{r}").unwrap();
