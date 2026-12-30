@@ -4,7 +4,7 @@ Parlez à vos agents là où votre équipe parle déjà : un message direct, ou 
 
 Les deux sont fermés par défaut. Un administrateur relie neo à Slack ou à Teams une fois ; ensuite, chaque personne lie son compte.
 
-> **Pas encore essayé sur un vrai espace de travail.** Les échanges avec Slack et Microsoft sont testés contre des serveurs qui imitent les leurs. Les deux fichiers d'application ci-dessous n'ont pas encore été importés ; celui de Teams suit le format publié par Microsoft.
+> **Pas encore essayé sur un vrai espace de travail.** Les échanges avec Slack et Microsoft sont testés contre des [imitations strictes des leurs](contributing/connector-tests.md). Les deux fichiers d'application ci-dessous n'ont pas encore été importés ; celui de Teams suit le format publié par Microsoft.
 
 ## Lier votre compte
 

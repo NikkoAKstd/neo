@@ -97,13 +97,19 @@ jobs:
             --test sandbox --test netns_isolation --test neo_tools_module --test execute_code --test execute_code_state \
             --test process_tool
           cargo test -p neo-cli --test e2e a_benchmark
-      # `/v1` avec les clients officiels d'OpenAI, installés aux versions et empreintes figées (scripts/openai-clients).
-      - name: Clients OpenAI officiels contre l'API de neo
+      # Slack, Teams et les programmes qui appellent `/v1` (installés aux versions et empreintes figées), contre des
+      # doublures : aucun compte. Les vrais services : connectors.yml.
+      - name: Connecteurs et clients de l'API, par fournisseur
+        env:
+          NEO_CONNECTORS_REPORT: ${{ runner.temp }}/connectors
         run: |
           npm ci --ignore-scripts --prefix scripts/openai-clients
-          python3 -m venv "$RUNNER_TEMP/openai"
-          "$RUNNER_TEMP/openai/bin/pip" install -q --require-hashes -r scripts/openai-clients/requirements.txt
-          PATH="$RUNNER_TEMP/openai/bin:$PATH" cargo test -p neo-server --test openai_clients -- --ignored
+          python3 -m venv "$RUNNER_TEMP/clients"
+          "$RUNNER_TEMP/clients/bin/pip" install -q --require-hashes -r scripts/openai-clients/requirements.txt
+          rc=0
+          PATH="$RUNNER_TEMP/clients/bin:$PATH" node scripts/connectors.mjs --mocked --contract || rc=$?
+          node scripts/connectors.mjs --table "$NEO_CONNECTORS_REPORT" >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
 
   # Les frontières de sécurité, une menace par test (docs/contributing/security-tests.md) : à part, pour qu'un échec se
   # voie pour ce qu'il est. Ceux qui demandent des espaces de noms : job `test` et security.yml.
@@ -247,7 +253,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-      - run: node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs
+      - run: node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs scripts/connectors.test.mjs
       - run: node scripts/check-npm.mjs
 
   audit:

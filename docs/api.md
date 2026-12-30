@@ -60,7 +60,7 @@ const answer = await client.chat.completions.create({
 console.log(answer.choices[0].message.content);
 ```
 
-These two official clients are run against neo on every change.
+These two official clients are run against neo on every change, as are the AI SDK of Vercel and `llm`.
 
 ## Programs tried
 
@@ -133,7 +133,7 @@ At most 32 MB per call, 2,000 messages and 8 images in the last one. The images 
 | `500` | the turn failed: it may already have acted | not by itself |
 | `503` | server overloaded | yes, after `Retry-After` |
 
-The official clients follow these rules by themselves (`x-should-retry`). In a stream, an error that comes after the beginning of the answer is sent as an `error` event.
+The official clients follow these rules by themselves (`x-should-retry`). Others do not: the **AI SDK** of Vercel sends a failed turn again, up to twice. Give it `maxRetries: 0`, or the agent may act several times. In a stream, an error that comes after the beginning of the answer is sent as an `error` event.
 
 ## Making the address reachable
 

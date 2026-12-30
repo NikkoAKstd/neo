@@ -1,0 +1,111 @@
+name: Connectors
+
+# neo avec les vrais services : Slack, Teams, et un vrai modèle derrière son API (docs/contributing/connector-tests.md).
+# Chaque mercredi et à la main, jamais sur une pull request : les comptes d'essai sont dans l'environnement
+# `connectors-live`. Sans eux, la partie réelle est sautée, et le tableau le dit. Les tests simulés et de contrat tournent
+# aussi à chaque pull request (ci.yml, job `test`).
+on:
+  schedule:
+    - cron: "23 5 * * 3"
+  workflow_dispatch:
+    inputs:
+      revoke:
+        description: "Slack : révoquer le jeton à la fin (l'application sera à réinstaller)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# Slack partage les événements entre les connexions d'une même application : jamais deux essais à la fois.
+concurrency:
+  group: connectors-live
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  NEO_CONNECTORS_REPORT: ${{ github.workspace }}/connectors-report
+
+jobs:
+  provider:
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [slack, teams, programs]
+    name: ${{ matrix.provider }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: connectors-live
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Clients de l'API
+        if: matrix.provider == 'programs'
+        run: |
+          npm ci --ignore-scripts --prefix scripts/openai-clients
+          python3 -m venv "$RUNNER_TEMP/clients"
+          "$RUNNER_TEMP/clients/bin/pip" install -q --require-hashes -r scripts/openai-clients/requirements.txt
+          echo "$RUNNER_TEMP/clients/bin" >> "$GITHUB_PATH"
+      - name: Simulé et contrat
+        run: node scripts/connectors.mjs ${{ matrix.provider }} --mocked --contract
+      # Chaque fournisseur ne reçoit que ses propres comptes.
+      - name: Vrai Slack
+        if: "!cancelled() && matrix.provider == 'slack'"
+        env:
+          NEO_LIVE_SLACK_TEAM: ${{ vars.NEO_LIVE_SLACK_TEAM }}
+          NEO_LIVE_SLACK_PERSON: ${{ vars.NEO_LIVE_SLACK_PERSON }}
+          NEO_LIVE_SLACK_CHANNEL: ${{ vars.NEO_LIVE_SLACK_CHANNEL }}
+          NEO_LIVE_SLACK_APP_TOKEN: ${{ secrets.NEO_LIVE_SLACK_APP_TOKEN }}
+          NEO_LIVE_SLACK_BOT_TOKEN: ${{ secrets.NEO_LIVE_SLACK_BOT_TOKEN }}
+          NEO_LIVE_SLACK_REVOKE: ${{ inputs.revoke && '1' || '' }}
+        run: node scripts/connectors.mjs slack --live
+      - name: Vrai Teams
+        if: "!cancelled() && matrix.provider == 'teams'"
+        env:
+          NEO_LIVE_TEAMS_APP_ID: ${{ vars.NEO_LIVE_TEAMS_APP_ID }}
+          NEO_LIVE_TEAMS_TENANT: ${{ vars.NEO_LIVE_TEAMS_TENANT }}
+          NEO_LIVE_TEAMS_TEAM: ${{ vars.NEO_LIVE_TEAMS_TEAM }}
+          NEO_LIVE_TEAMS_CHANNEL: ${{ vars.NEO_LIVE_TEAMS_CHANNEL }}
+          NEO_LIVE_TEAMS_PERSON: ${{ vars.NEO_LIVE_TEAMS_PERSON }}
+          NEO_LIVE_TEAMS_SECRET: ${{ secrets.NEO_LIVE_TEAMS_SECRET }}
+        run: node scripts/connectors.mjs teams --live
+      - name: Vrai modèle
+        if: "!cancelled() && matrix.provider == 'programs'"
+        env:
+          NEO_LIVE_MODEL_URL: ${{ vars.NEO_LIVE_MODEL_URL }}
+          NEO_LIVE_MODEL_NAME: ${{ vars.NEO_LIVE_MODEL_NAME }}
+          NEO_LIVE_MODEL_KEY: ${{ secrets.NEO_LIVE_MODEL_KEY }}
+        run: node scripts/connectors.mjs programs --live
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: connectors-${{ matrix.provider }}
+          path: ${{ env.NEO_CONNECTORS_REPORT }}
+          retention-days: 30
+
+  result:
+    name: result
+    if: always() && (github.event_name == 'workflow_dispatch' || !github.event.repository.private)
+    needs: provider
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          path: connectors-report
+      - run: node scripts/connectors.mjs --table connectors-report | tee -a "$GITHUB_STEP_SUMMARY"
