@@ -202,11 +202,13 @@ async fn acp(args: AcpArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Re
         },
     );
     let editor = || {
-        Tools::Local(Local::new(
+        let local = Local::new(
             client.clone(),
             config.tools.shell.timeout_s,
             neo_server::app::file_policy(&config),
-        ))
+        );
+        local.allow_delegation();
+        Tools::Local(local)
     };
     let tools = match args.tools {
         AcpTools::Auto if config.tools.enabled => Tools::Daemon,

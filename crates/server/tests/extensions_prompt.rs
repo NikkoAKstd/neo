@@ -119,7 +119,7 @@ async fn a_new_session_gets_index_then_memory_and_the_tools_without_daemon() {
     assert!(prompt.contains("deploys on friday") && prompt.contains("prefers tea"));
     // The memory block comes AFTER the skills index.
     assert!(skills < avail && avail < mem, "{prompt}");
-    assert_eq!(tools, ["skills_list", "skill_view", "memory"]);
+    assert_eq!(tools, ["web_fetch", "skills_list", "skill_view", "memory"]);
 }
 
 #[tokio::test]
@@ -158,7 +158,7 @@ async fn activation_and_memory_writes_mid_session_only_reach_the_next_session() 
     let (prompt2, tools2) = stored(&srv.state.store, &second).await;
     assert!(!prompt2.contains("## Skills") && !prompt2.contains("demo"));
     assert!(prompt2.contains("brand new fact") && !prompt2.contains("project uses rust"));
-    assert_eq!(tools2, ["memory"]);
+    assert_eq!(tools2, ["web_fetch", "memory"]);
 
     // And re-enabling reaches the third one.
     srv.state
@@ -169,7 +169,7 @@ async fn activation_and_memory_writes_mid_session_only_reach_the_next_session() 
     let (_, third) = create(&mut c).await;
     let (prompt3, tools3) = stored(&srv.state.store, &third).await;
     assert!(prompt3.contains("<available_skills>"));
-    assert_eq!(tools3, ["skills_list", "skill_view", "memory"]);
+    assert_eq!(tools3, ["web_fetch", "skills_list", "skill_view", "memory"]);
 }
 
 #[tokio::test]
@@ -180,7 +180,7 @@ async fn skills_disabled_in_config_means_no_index_and_no_skill_tools() {
     let (prompt, tools) = stored(&srv.state.store, &id).await;
     assert!(!prompt.contains("## Skills") && !prompt.contains("<available_skills>"));
     assert!(prompt.contains("prefers tea"));
-    assert_eq!(tools, ["memory"]);
+    assert_eq!(tools, ["web_fetch", "memory"]);
 }
 
 #[tokio::test]
@@ -193,7 +193,7 @@ async fn a_skill_disabled_by_config_is_neither_indexed_nor_offered() {
     let (_, id) = create(&mut c).await;
     let (prompt, tools) = stored(&srv.state.store, &id).await;
     assert!(!prompt.contains("## Skills"));
-    assert_eq!(tools, ["memory"]);
+    assert_eq!(tools, ["web_fetch", "memory"]);
 }
 
 #[tokio::test]
@@ -208,7 +208,7 @@ async fn both_memory_targets_off_means_no_block_and_no_memory_tool() {
     let (prompt, tools) = stored(&srv.state.store, &id).await;
     assert!(!prompt.contains("project uses rust") && !prompt.contains("prefers tea"));
     assert!(prompt.contains("<available_skills>"));
-    assert_eq!(tools, ["skills_list", "skill_view"]);
+    assert_eq!(tools, ["web_fetch", "skills_list", "skill_view"]);
 }
 
 #[tokio::test]
@@ -227,7 +227,7 @@ async fn nothing_to_add_leaves_the_base_prompt_untouched() {
         "{prompt}"
     );
     // No skill: no skill tools; the memory tool is still offered (it can write).
-    assert_eq!(tools, ["memory"]);
+    assert_eq!(tools, ["web_fetch", "memory"]);
 }
 
 #[tokio::test]
@@ -238,9 +238,11 @@ async fn an_organization_is_told_apart_from_a_person() {
     .await;
     let mut c = connect(&srv).await;
     let (_, id) = create(&mut c).await;
-    let (prompt, _) = stored(&srv.state.store, &id).await;
+    let (prompt, tools) = stored(&srv.state.store, &id).await;
     assert!(prompt.contains("You work for an organization"), "{prompt}");
     assert!(!prompt.contains("personal agent"));
+    // Its server does not start reading pages with the tools off.
+    assert_eq!(tools, ["memory"]);
 }
 
 #[tokio::test]
@@ -277,7 +279,7 @@ async fn a_cron_run_has_the_memory_block_and_skills_but_not_the_memory_tool() {
     };
     let (prompt, tools) = stored(&srv.state.store, &sid).await;
     assert!(prompt.contains("<available_skills>") && prompt.contains("prefers tea"));
-    assert_eq!(tools, ["skills_list", "skill_view"]);
+    assert_eq!(tools, ["web_fetch", "skills_list", "skill_view"]);
     assert!(prompt.starts_with(BASE) && !prompt.contains(STARTED));
 }
 

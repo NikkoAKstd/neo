@@ -4,7 +4,12 @@ Web search and pages, the agent's browser, its screen. [All the sections](../con
 
 ## `web` — Web tools
 
-There is no general switch: `web_fetch` is offered as soon as `tools.enabled` is `true`.
+There is no general switch:
+
+- `web_search` is offered as soon as a provider can be used, with or without the tools daemon: the server makes the request;
+- `web_fetch` is offered when `tools.enabled` is `true`. Without the daemon, it is also offered on a **person's own computer** (terminal, editor, `neo-server` on your machine), where neo reads the page itself with the same rules: public addresses only, redirections included. A server, a container, a cluster or an organization's deployment whose tools are off does not get it, because an address can carry data out without a card.
+
+`policy.allow` and `policy.deny` apply to both.
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|

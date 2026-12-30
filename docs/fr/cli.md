@@ -82,7 +82,7 @@ Seul ce qui est offert par la carte est accepté (`s`, `a` seulement si la polit
 
 ## Outils
 
-Les outils (`shell_exec`, fichiers, web, `execute_code`) viennent du démon `neo-toolrunner` : `tools.enabled: true` et le démon joignable, comme pour le serveur ([isolation](administration/isolated-tools.md), [installation](installation/vps-linux.md)). Le démon sert le serveur et la CLI en même temps (quatre connexions au plus, quatre appels à la fois en tout) ; en quittant, la CLI n'arrête que les processus qu'elle a lancés. Sans démon, la CLI discute sans outils (skills et mémoire marchent quand même). Les outils sont figés à la création de la session.
+Les outils (`shell_exec`, fichiers, web, `execute_code`) viennent du démon `neo-toolrunner` : `tools.enabled: true` et le démon joignable, comme pour le serveur ([isolation](administration/isolated-tools.md), [installation](installation/vps-linux.md)). Le démon sert le serveur et la CLI en même temps (quatre connexions au plus, quatre appels à la fois en tout) ; en quittant, la CLI n'arrête que les processus qu'elle a lancés. Sans démon, la CLI n'a ni fichiers ni commandes ; les skills, la mémoire, `web_search` (une fois un [fournisseur](config/web-and-screen.md#web--outils-web) réglé) et, sur votre propre ordinateur, `web_fetch` marchent quand même. Les outils sont figés à la création de la session.
 
 `search_files` cherche aussi dans les PDF, documents Office et notes du dossier, et l'agent cite la page : [Interroger vos documents](documents.md).
 

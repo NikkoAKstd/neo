@@ -6,7 +6,7 @@ Vos conversations, vos réglages et vos clés sont dans un dossier de votre post
 
 **Ce que ce mode ne donne pas** :
 
-- **Pas d'outils isolés.** La conversation, la mémoire et les skills marchent dans le terminal, mais l'agent n'y a ni fichiers ni commandes. Dans un éditeur, il en a, et ils tournent **sous votre compte** : lisez [ce qui vous protège](../editors.md#où-lagent-travaille).
+- **Pas d'outils isolés.** La conversation, la mémoire, les skills et le web marchent dans le terminal, mais l'agent n'y a ni fichiers ni commandes. Dans un éditeur, il en a, et ils tournent **sous votre compte** : lisez [ce qui vous protège](../editors.md#où-lagent-travaille).
 - **Pas de tâches planifiées** tant que `neo-server` ne tourne pas.
 
 Le détail pour un Mac : [ce qui marche et ce qui ne marche pas](#sur-un-mac--ce-qui-marche-ce-qui-ne-marche-pas).
@@ -124,13 +124,16 @@ Les outils isolés de neo demandent un noyau Linux. Sur un Mac, ce que l'agent p
 |---|---|---|
 | Conversation, mémoire, skills, serveurs MCP distants (HTTP) | oui | oui |
 | Lire et modifier des fichiers, lancer des commandes | non | oui, dans le dossier ouvert, **sous votre compte, sans isolement** |
-| Recherche web | non | oui, avec une clé de recherche |
+| Recherche web | oui, une fois un [fournisseur](../config/web-and-screen.md#web--outils-web) réglé | oui, une fois un fournisseur réglé |
+| Lire une page web (`web_fetch`) | oui | oui |
 | Artefacts, liste de tâches de l'agent | non | oui |
-| Lire une page web (`web_fetch`), navigateur, `execute_code` | non | non |
-| Sous-agents, mode Matrix, mode Code | non | non |
+| Sous-agents, mode Matrix | non | oui, dans le dossier ouvert |
+| Navigateur, `execute_code`, mode Code | non | non |
 | Serveurs MCP locaux (`command`) | non | non |
 
-Ne mettez pas `tools.enabled: true` sur un Mac : le démon d'outils n'y existe pas, et l'agent n'aurait pas plus d'outils.
+Pour chercher sur le web sans clé, mettez `web.search.provider: duckduckgo` dans `~/.neo/config.yaml` ; les autres fournisseurs en demandent une.
+
+Ne mettez pas `tools.enabled: true` sur un Mac : le démon d'outils n'y existe pas, et l'agent perdrait les outils de ce tableau en l'attendant.
 
 Le serveur a aussi ses limites :
 

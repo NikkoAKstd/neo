@@ -726,8 +726,8 @@ pub(crate) async fn append(
     Ok(row.id)
 }
 
-/// Ctrl-C while sub-agents work: a fan-out ends with what it has, a delegation just ends.
-fn stop_all(layer: &neo_server::methods::SessionLayer, session: &str) {
+/// Ctrl-C while sub-agents work, or the folder they work in is closed: a fan-out ends with what it has, a delegation just ends.
+pub(crate) fn stop_all(layer: &neo_server::methods::SessionLayer, session: &str) {
     if let Some(runs) = layer.fan_out().filter(|f| f.running(session)) {
         for r in runs.list(session) {
             runs.stop(session, r["run_id"].as_str().unwrap_or_default());

@@ -8,7 +8,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use neo_core::site_policy::SitePolicy;
+use neo_core::{Tool, ToolCtx};
 use neo_tools::daemon::web::fetch::{fetch, fetch_with, Policy, Resolver};
+use neo_tools::web_fetch::WebFetchTool;
 use neo_tools::wire::Limits;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -549,4 +552,61 @@ async fn the_hub_policy_is_strict_by_default() {
     .await
     .unwrap_err();
     assert!(e.contains("refused"), "{e}");
+}
+
+// ------------------------------------------------------------ the tool without the daemon
+
+async fn read(tool: &WebFetchTool, url: &str) -> Result<neo_core::ToolOutput, String> {
+    let (progress, _rx) = tokio::sync::mpsc::channel(1);
+    let ctx = ToolCtx {
+        session_id: "s".into(),
+        call_id: "c".into(),
+        cancel: Default::default(),
+        progress,
+        host: None,
+    };
+    // A policy written by the model is not one.
+    let args = serde_json::json!({"url": url, "site_policy": {"allow": ["127.0.0.1"]}});
+    tool.call(ctx, args).await
+}
+
+#[tokio::test]
+async fn the_tool_of_the_server_filters_like_the_daemon() {
+    let s = serve().await;
+    let at = |path: &str| format!("http://127.0.0.1:{}{path}", s.port);
+    // As in production: neither this machine nor its network.
+    let strict = WebFetchTool::new(None);
+    assert!(strict.approval(&serde_json::json!({})).is_none());
+    for url in [
+        "http://127.0.0.1/",
+        "http://localhost/",
+        "http://10.0.0.1/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://[::1]/",
+        "file:///etc/passwd",
+        &at("/json"),
+    ] {
+        assert!(read(&strict, url).await.is_err(), "{url}");
+    }
+    assert_eq!(s.hits.load(Ordering::SeqCst), 0);
+    // This server let through, each redirect is still judged.
+    let open = WebFetchTool::with_policy(policy(s.port));
+    assert_eq!(
+        read(&open, &at("/json")).await.unwrap().content,
+        "{\"a\":1}"
+    );
+    let big = read(&open, &at("/big")).await.unwrap();
+    assert!(big.truncated && big.content.len() <= open.max_output_bytes());
+    for path in ["/to-loopback", "/to-private", "/to-mapped", "/to-scheme"] {
+        assert!(read(&open, &at(path)).await.is_err(), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn the_tool_of_the_server_follows_the_site_policy() {
+    let deny = SitePolicy::new(&["blocked.example".into()], &[]).unwrap();
+    let tool = WebFetchTool::new(Some(Arc::new(deny)));
+    let e = read(&tool, "https://www.blocked.example/").await;
+    let e = e.unwrap_err();
+    assert!(e.contains("policy"), "{e}");
 }

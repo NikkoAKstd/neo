@@ -4,7 +4,12 @@ La recherche et les pages web, le navigateur de l'agent, son écran. [Toutes les
 
 ## `web` — Outils web
 
-Il n'y a pas d'interrupteur général : `web_fetch` est offert dès que `tools.enabled` vaut `true`.
+Il n'y a pas d'interrupteur général :
+
+- `web_search` est offert dès qu'un fournisseur est utilisable, avec ou sans le démon d'outils : c'est le serveur qui fait la requête ;
+- `web_fetch` est offert quand `tools.enabled` vaut `true`. Sans le démon, il l'est aussi sur **l'ordinateur d'une personne** (terminal, éditeur, `neo-server` sur votre poste), où neo lit la page lui-même avec les mêmes règles : adresses publiques seulement, redirections comprises. Un serveur, un conteneur, un cluster ou le déploiement d'une organisation dont les outils sont coupés ne l'a pas, parce qu'une adresse peut faire sortir des données sans carte.
+
+`policy.allow` et `policy.deny` s'appliquent aux deux.
 
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|

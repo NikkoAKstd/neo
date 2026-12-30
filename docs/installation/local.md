@@ -6,7 +6,7 @@ Your conversations, settings and keys live in one folder on your machine, `~/.ne
 
 **What this mode does not give you**:
 
-- **No isolated tools.** Conversation, memory and skills work in the terminal, but there the agent has no files and no commands. In an editor it has both, and they run **under your account**: read [what protects you](../editors.md#where-the-agent-works).
+- **No isolated tools.** Conversation, memory, skills and the web work in the terminal, but there the agent has no files and no commands. In an editor it has both, and they run **under your account**: read [what protects you](../editors.md#where-the-agent-works).
 - **No scheduled tasks** unless `neo-server` is running.
 
 The details for a Mac: [what works and what does not](#on-a-mac-what-works-and-what-does-not).
@@ -124,13 +124,16 @@ neo's isolated tools need a Linux kernel. On a Mac, what the agent can do theref
 |---|---|---|
 | Conversation, memory, skills, remote MCP servers (HTTP) | yes | yes |
 | Reading and changing files, running commands | no | yes, in the open folder, **under your account, without isolation** |
-| Web search | no | yes, with a search key |
+| Web search | yes, once a [provider](../config/web-and-screen.md#web--web-tools) is set | yes, once a provider is set |
+| Reading a web page (`web_fetch`) | yes | yes |
 | Artifacts, the agent's to-do list | no | yes |
-| Reading a web page (`web_fetch`), browser, `execute_code` | no | no |
-| Sub-agents, Matrix mode, Code mode | no | no |
+| Sub-agents, Matrix mode | no | yes, in the open folder |
+| Browser, `execute_code`, Code mode | no | no |
 | Local MCP servers (`command`) | no | no |
 
-Do not set `tools.enabled: true` on a Mac: the tools daemon does not exist there, and the agent would not get any more tools.
+For web search without a key, set `web.search.provider: duckduckgo` in `~/.neo/config.yaml`; the other providers need one.
+
+Do not set `tools.enabled: true` on a Mac: the tools daemon does not exist there, and the agent would lose the tools of this table while waiting for it.
 
 The server has limits too:
 
