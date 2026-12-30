@@ -253,7 +253,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-      - run: node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs scripts/connectors.test.mjs
+      - run: node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs scripts/connectors.test.mjs scripts/load/compare.test.mjs
       - run: node scripts/check-npm.mjs
 
   audit:

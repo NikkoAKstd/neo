@@ -68,7 +68,7 @@ fn the_limits_of_turns_sub_agents_and_rate_limits_are_settings() {
     assert_eq!(cfg.fallback.rate_limit_retries, 5);
     assert_eq!(cfg.fallback.rate_limit_max_wait_secs, 120);
     for (section, key, bad) in [
-        ("tools", "max_concurrent_turns", "9"),
+        ("tools", "max_concurrent_turns", "65"),
         ("tools", "max_waiting_turns", "0"),
         ("delegation", "llm_concurrency", "0"),
         ("delegation", "explore_rounds", "201"),

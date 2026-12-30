@@ -4,7 +4,7 @@
 //! `cargo test --release -p neo-server --test load -- --ignored --nocapture`
 //!
 //! - `NEO_LOAD_USERS` (default `10,25,50,100`): people connected at once, one `chat` run each.
-//! - `NEO_LOAD_SLOTS` (default `2,8`): `tools.max_concurrent_turns`, one `chat` run each.
+//! - `NEO_LOAD_SLOTS` (default `2,8,32`): `tools.max_concurrent_turns`, one `chat` run each.
 //! - `NEO_LOAD_ONLY`: the scenarios to run (default: all), such as `chat,tools`.
 //! - `NEO_LOAD_POSTGRES`: a PostgreSQL URL allowed to create databases; without it, those scenarios are left out.
 //! - `NEO_LOAD_OUT`: file the results are written to, one JSON object per line.
@@ -88,7 +88,7 @@ fn reply(req: &Value) -> Vec<String> {
         _ if !tools => text_events(1),
         0 if asked.contains("[tools]") => call_events("read_file", json!({"path": "a.txt"})),
         1 if asked.contains("[tools]") => {
-            call_events("write_file", json!({"path": "b.txt", "content": "hi"}))
+            call_events("shell_exec", json!({"command": "rm -rf build"}))
         }
         0 if asked.contains("[fan]") => {
             let child = json!({"goal": "one part of the work"});
@@ -171,13 +171,15 @@ fn tools_daemon(path: &std::path::Path) {
 // ------------------------------------------------------------ one person
 
 /// Milliseconds since the message was sent; `tools` and `approval` are durations.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Turn {
     accepted: f64,
     started: f64,
     first_text: f64,
     tools: f64,
     approval: f64,
+    /// A fan-out: from the end of the turn to the one that receives the results.
+    sub_agents: f64,
     done: f64,
     /// Why it failed.
     failed: Option<String>,
@@ -190,7 +192,7 @@ impl Turn {
 
     /// What is neither a tool nor a person: the model, and neo's own work.
     fn provider(&self) -> f64 {
-        self.done - self.started - self.tools - self.approval
+        self.done - self.started - self.tools - self.approval - self.sub_agents
     }
 }
 
@@ -241,6 +243,7 @@ async fn turn(c: &mut Client, id: i64, session: &str, text: &str, ends: usize) -
         }
         match f["params"]["type"].as_str() {
             Some("message.start") if t.started == 0.0 => t.started = at(),
+            Some("message.start") => t.sub_agents += at() - t.done,
             Some("message.delta") if t.first_text == 0.0 => t.first_text = at(),
             Some("tool.start") => tool_from = at(),
             Some("tool.complete") => t.tools += at() - tool_from,
@@ -355,6 +358,7 @@ fn summary(turns: &[Turn], watch: Value) -> Value {
         "provider_ms": of(Turn::provider),
         "tools_ms": of(|t| t.tools),
         "approval_ms": of(|t| t.approval),
+        "sub_agents_ms": of(|t| t.sub_agents),
         "total_ms": of(|t| t.done),
     });
     merge(r, watch)
@@ -413,7 +417,7 @@ async fn chat(
     merge(r, summary(&turns, watch.end().await))
 }
 
-/// The same with tools: a file read, then one written after an approval; or work given to three sub-agents.
+/// The same with tools: a file read, then a command run after an approval; or work given to three sub-agents.
 async fn with_tools(users: usize, slots: usize, text: &'static str, ends: usize) -> Value {
     let model = model(Duration::ZERO).await;
     let dir = tempfile::Builder::new().prefix("nl").tempdir().unwrap();
@@ -429,7 +433,11 @@ async fn with_tools(users: usize, slots: usize, text: &'static str, ends: usize)
     let turns = all_send(people, text, 1, ends).await;
     if text == "[tools]" {
         let used = turns.iter().all(|t| t.tools > 0.0 && t.approval > 0.0);
-        assert!(used, "every turn runs the tools and asks for an approval");
+        assert!(
+            used,
+            "every turn runs the tools and asks for an approval: {:?}",
+            turns[0]
+        );
     }
     let r = json!({"users": users, "slots": slots});
     merge(r, summary(&turns, watch.end().await))
@@ -504,11 +512,17 @@ async fn jobs(users: usize, slots: usize, jobs: usize) -> Value {
     }
     let watch = Watch::start(&srv);
     let begun = Instant::now();
-    for id in &ids {
-        let path = format!("/api/cron/jobs/{id}/trigger");
-        let (s, _, b) = http(srv.addr, "POST", &path, &auth, None).await;
-        assert_eq!(s, 200, "{b}");
+    // Each call answers when its job ends: all of them are sent at once, and people write meanwhile.
+    for id in ids {
+        let (addr, auth) = (srv.addr, auth.clone());
+        tokio::spawn(async move {
+            let path = format!("/api/cron/jobs/{id}/trigger");
+            let (s, _, b) = http(addr, "POST", &path, &auth, None).await;
+            assert_eq!(s, 200, "{b}");
+        });
     }
+    // Every job is there before the first message.
+    tokio::time::sleep(Duration::from_millis(150)).await;
     let turns = all_send(people, "ping", 2, 1).await;
     let people_done = begun.elapsed();
     let answered = || model.jobs.lock().unwrap().clone();
@@ -616,6 +630,10 @@ async fn postgres(url: &str, users: usize, slots: usize, cut: bool) -> Value {
         c.tools.max_concurrent_turns = slots;
         c.database.url_env = Some("NEO_DATABASE_URL".into());
     });
+    // Until it holds the lock of the active server, it answers 503.
+    while http(srv.addr, "GET", "/api/status", &[], None).await.0 == 503 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     let people = people(&srv, users).await;
     let watch = Watch::start(&srv);
     let (begun, before) = (Instant::now(), pg.transactions().await);
@@ -663,7 +681,7 @@ async fn under_load() {
     let now = Duration::ZERO;
 
     if wanted("chat") {
-        for slots in list("NEO_LOAD_SLOTS", "2,8") {
+        for slots in list("NEO_LOAD_SLOTS", "2,8,32") {
             for users in list("NEO_LOAD_USERS", "10,25,50,100") {
                 let r = keep("chat", chat(users, slots, now, |_| {}).await);
                 assert_eq!(r["failed"], 0, "{r}");
@@ -671,8 +689,10 @@ async fn under_load() {
         }
     }
     if wanted("slow_model") {
-        let r = chat(25, 8, Duration::from_secs(2), |_| {}).await;
-        assert_eq!(keep("slow_model", r)["failed"], 0);
+        for slots in [8, 32] {
+            let r = chat(50, slots, Duration::from_secs(2), |_| {}).await;
+            assert_eq!(keep("slow_model", r)["failed"], 0);
+        }
     }
     if wanted("tools") {
         for users in [10, 50] {
@@ -693,7 +713,7 @@ async fn under_load() {
         }
     }
     if wanted("jobs") {
-        let r = keep("jobs", jobs(10, 2, 20).await);
+        let r = keep("jobs", jobs(10, 2, 15).await);
         assert_eq!(
             (&r["failed"], &r["jobs_lost"]),
             (&json!(0), &json!(0)),

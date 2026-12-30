@@ -1711,7 +1711,7 @@ pub const DEFAULT_MAX_ROUNDS: usize = 50;
 pub const MAX_ROUNDS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
 /// Default and bounds of `tools.max_concurrent_turns`: turns running at once, process-wide.
 pub const DEFAULT_MAX_CONCURRENT_TURNS: usize = 2;
-pub const MAX_CONCURRENT_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=8;
+pub const MAX_CONCURRENT_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=64;
 /// Default and bounds of `tools.max_waiting_turns`: turns accepted beyond those that run.
 pub const DEFAULT_MAX_WAITING_TURNS: usize = 100;
 pub const MAX_WAITING_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=1000;
@@ -1894,7 +1894,7 @@ pub struct ToolsSettings {
     /// Tool rounds (model replies whose calls are executed) per turn, 1..=200. Default 50. A sub-agent
     /// follows `delegation.max_rounds`.
     pub max_rounds: usize,
-    /// Turns running at once on the whole server, 1..=8 (default 2): the chat, the Kanban, the scheduled
+    /// Turns running at once on the whole server, 1..=64 (default 2): the chat, the Kanban, the scheduled
     /// jobs and the rooms share these slots, a person's message first.
     pub max_concurrent_turns: usize,
     /// Messages that may wait for one of these slots, 1..=1000 (default 100). Beyond, a new message is refused at once,
@@ -2179,7 +2179,7 @@ impl ToolsSettings {
             return bad("tools.max_rounds must be in 1..=200".into());
         }
         if !MAX_CONCURRENT_TURNS_RANGE.contains(&self.max_concurrent_turns) {
-            return bad("tools.max_concurrent_turns must be in 1..=8".into());
+            return bad("tools.max_concurrent_turns must be in 1..=64".into());
         }
         if !MAX_WAITING_TURNS_RANGE.contains(&self.max_waiting_turns) {
             return bad("tools.max_waiting_turns must be in 1..=1000".into());
