@@ -124,6 +124,7 @@ impl Tool for ExploreTool {
             max_rounds: None,
             timeout: None,
             budget: None,
+            follows: None,
         };
         let launched = self
             .registry

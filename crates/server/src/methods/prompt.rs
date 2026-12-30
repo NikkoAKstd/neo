@@ -23,6 +23,7 @@ use super::registry::BeginError;
 use super::turn::{self, TurnSpec};
 use super::{invalid_params, params_object, session_not_found, store_error, SessionLayer};
 use crate::stats::OVERLOADED_MESSAGE;
+use crate::tracing::Why;
 use crate::ws::{Ctx, SpawnError};
 
 fn validate_text(p: &serde_json::Map<String, Value>) -> Result<String, RpcError> {
@@ -177,6 +178,7 @@ pub(super) async fn submit(
         guard,
         response_sent: Box::pin(ctx.response_sent()),
         background: None,
+        why: Why::default(),
     };
     // Owned by the server's supervisor: survives the connection. Infallible:
     // the slot was reserved above.
@@ -211,8 +213,13 @@ pub(crate) enum Background {
 /// `user` row (the user did not type it), the way `prompt.submit` does
 /// (same guard, same supervisor, same frames to the attached connections;
 /// no response to wait for).
-async fn start_hidden_turn(layer: &Arc<SessionLayer>, stored: &str, text: &str) -> Background {
-    start_turn_without_client(layer, stored, text, true, None).await
+async fn start_hidden_turn(
+    layer: &Arc<SessionLayer>,
+    stored: &str,
+    text: &str,
+    why: Why,
+) -> Background {
+    start_turn_without_client(layer, stored, text, true, None, why).await
 }
 
 /// Starts the turn of a cron run: like a hidden turn, but its prompt row is
@@ -223,8 +230,9 @@ pub(crate) async fn start_cron_turn(
     stored: &str,
     text: &str,
     background: super::turn::BackgroundTurn,
+    why: Why,
 ) -> Background {
-    start_turn_without_client(layer, stored, text, false, Some(background)).await
+    start_turn_without_client(layer, stored, text, false, Some(background), why).await
 }
 
 /// Starts a turn of `stored` whose prompt row is VISIBLE (Oracle's reports, brief and night pass): no
@@ -234,7 +242,7 @@ pub(crate) async fn start_visible_turn(
     stored: &str,
     text: &str,
 ) -> Background {
-    start_turn_without_client(layer, stored, text, false, None).await
+    start_turn_without_client(layer, stored, text, false, None, Why::of("follow_up")).await
 }
 
 pub(super) async fn start_turn_without_client(
@@ -243,8 +251,10 @@ pub(super) async fn start_turn_without_client(
     text: &str,
     hidden: bool,
     background: Option<super::turn::BackgroundTurn>,
+    why: Why,
 ) -> Background {
-    start_turn(layer, stored, text, hidden, background, Box::pin(async {})).await
+    let now = Box::pin(async {});
+    start_turn(layer, stored, text, hidden, background, why, now).await
 }
 
 /// [`start_turn_without_client`], the turn waiting for `response_sent` before its first event.
@@ -254,6 +264,7 @@ pub(super) async fn start_turn(
     text: &str,
     hidden: bool,
     background: Option<super::turn::BackgroundTurn>,
+    why: Why,
     response_sent: futures::future::BoxFuture<'static, ()>,
 ) -> Background {
     if layer.watchdog.over_limit() {
@@ -307,6 +318,7 @@ pub(super) async fn start_turn(
         guard,
         response_sent,
         background,
+        why,
     };
     permit.send(Box::pin(turn::run(spec)));
     Background::Started
@@ -322,6 +334,7 @@ pub async fn deliver_to_parent(
     layer: Arc<SessionLayer>,
     stored: String,
     text: String,
+    why: Why,
     wait: std::time::Duration,
     cancel: tokio_util::sync::CancellationToken,
 ) -> bool {
@@ -341,7 +354,7 @@ pub async fn deliver_to_parent(
         // Neither loses the results: a server that starts, or that is short of memory for a moment.
         let ready = layer.supervisor.is_running() && !layer.watchdog.over_limit();
         let started = match ready {
-            true => start_hidden_turn(&layer, &stored, &text).await,
+            true => start_hidden_turn(&layer, &stored, &text, why.clone()).await,
             false => Background::Busy,
         };
         match started {

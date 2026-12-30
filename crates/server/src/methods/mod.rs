@@ -1919,6 +1919,7 @@ pub fn register(d: &mut Dispatcher, layer: Arc<SessionLayer>) {
     d.register("run.abandon", handler(&layer, runs::abandon));
     d.register("trace.list", handler(&layer, traces::list));
     d.register("trace.get", handler(&layer, traces::get));
+    d.register("trace.timeline", handler(&layer, traces::timeline));
     d.register("code.status", handler(&layer, code::status));
     d.register("code.repos", handler(&layer, code::repos));
     d.register("code.branches", handler(&layer, code::branches));

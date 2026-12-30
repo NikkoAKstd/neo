@@ -372,6 +372,9 @@ impl AppState {
             let _ = sessions.runs.set(runs);
         }
         if let Some(tracing) = journal.tracing {
+            if let Some(sub) = &subagents {
+                sub.bind_tracing(tracing.clone());
+            }
             let _ = sessions.tracing.set(tracing);
         }
         if let Some(sub) = &subagents {
@@ -1261,7 +1264,7 @@ impl Journal {
         let runs = crate::runs::Runs::new(store.clone(), Logger::stderr());
         runs.in_folder(&config.data_dir);
         let export = crate::telemetry::Telemetry::start(config, config.data_dir.clone());
-        let tracing = crate::tracing::Tracing::new(store.clone(), config, export);
+        let tracing = crate::tracing::Tracing::new(store.clone(), config, export, runs.owners());
         let mut agent = agent.with_run_journal(runs.clone());
         if let Some(t) = &tracing {
             agent = agent.with_trace_source(t.clone());

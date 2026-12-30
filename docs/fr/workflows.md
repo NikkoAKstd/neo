@@ -104,7 +104,10 @@ En terminal :
 ```
 neo sessions workflows <ID>
 neo sessions resume <ID> --workflow <RUN>
+neo sessions trace <ID> --timeline <RUN>
 ```
+
+La dernière montre chaque passage de l'exécution et [les redémarrages entre eux](tracing.md#un-travail-plus-long-que-sa-trace).
 
 ## Droits
 

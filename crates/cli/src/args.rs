@@ -578,8 +578,12 @@ pub enum SessionsAction {
         /// A trace (its id or the first characters of it); without it, the list of traces.
         trace: Option<String>,
         /// The trace as an OTLP/JSON document, ready to post to a collector.
-        #[arg(long, requires = "trace")]
+        #[arg(long)]
         otlp: bool,
+        /// Everything a piece of work went through, restarts included: a trace, a run, a workflow, a Matrix run
+        /// or a sub-agent (its id). With `--otlp`, every trace of it in one document.
+        #[arg(long, value_name = "ID", conflicts_with = "trace")]
+        timeline: Option<String>,
     },
     /// The last turns of a session and their tool calls; which one was cut off and waits.
     Runs { session: String },

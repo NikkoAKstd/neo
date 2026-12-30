@@ -476,6 +476,10 @@ select.input { appearance: none; padding-right: 30px; background-image: var(--ch
 .workflow-task { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .workflow-task.running code { color: var(--accent); }
 .workflow-task.failed .muted:first-of-type { color: var(--warn); font-weight: 600; }
+.workflow-passages summary { cursor: pointer; color: var(--muted); }
+.workflow-passages ol { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.workflow-passages li { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.workflow-passages li p { flex-basis: 100%; margin: 0; }
 .workflow-error { flex-basis: 100%; color: var(--warn); overflow-wrap: anywhere; }
 .clarify-q { display: grid; gap: 8px; }
 

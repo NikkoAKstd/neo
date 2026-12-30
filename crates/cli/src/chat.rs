@@ -11,6 +11,7 @@ use neo_extensions::skills::preprocess::SlashCommand;
 use neo_server::methods::{auto_title, slash};
 use neo_server::runs::{RunContext, RunEnd};
 use neo_server::subagents::LocalEvent;
+use neo_server::tracing::Why;
 use neo_store::{NewMessage, Role, SessionId, SessionRecord};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -81,6 +82,8 @@ pub struct Chat {
     pub retryable: bool,
     /// What the sub-agents of the session send while no turn runs, once [`Chat::listen`] asked for it.
     reports: Option<mpsc::UnboundedReceiver<LocalEvent>>,
+    /// The work that the report the next turn reads is about.
+    reported: Option<String>,
 }
 
 impl Chat {
@@ -104,6 +107,7 @@ impl Chat {
             stopped_by: None,
             retryable: false,
             reports: None,
+            reported: None,
         };
         chat.apply_yolo();
         chat.apply_plan();
@@ -130,6 +134,7 @@ impl Chat {
             stopped_by: None,
             retryable: false,
             reports: None,
+            reported: None,
         };
         chat.apply_yolo();
         chat.apply_plan();
@@ -414,9 +419,12 @@ impl Chat {
             };
             match event {
                 LocalEvent::Run { run, .. } => watch(Waiting::Run(&run)),
-                LocalEvent::Report { parent, text } if parent == sid => return Some(text),
+                LocalEvent::Report { parent, text, of } if parent == sid => {
+                    self.reported = of;
+                    return Some(text);
+                }
                 // Another session (left meanwhile): it will find it when it is resumed.
-                LocalEvent::Report { parent, text } => {
+                LocalEvent::Report { parent, text, .. } => {
                     let _ = append(&layer.store, &SessionId(parent), text, true).await;
                 }
             }
@@ -624,7 +632,17 @@ impl Chat {
         }
         // Traced as on the server, under the id of its run.
         let tracing = layer.tracing.get();
-        let root = tracing.and_then(|t| t.begin_turn(&rec.id.0, run_id.as_deref()));
+        let reported = self.reported.take().filter(|_| hidden);
+        let why = match (journal.and_then(|r| r.resumed_from(&rec.id.0)), reported) {
+            (Some(run), _) => Why::after("resume", run),
+            (None, Some(work)) => Why::after("report", work),
+            (None, None) if hidden => Why::of("follow_up"),
+            (None, None) => Why::default(),
+        };
+        let root = match tracing {
+            Some(t) => t.begin_turn(&rec.id.0, run_id.as_deref(), &why).await,
+            None => None,
+        };
 
         let (tx, mut rx) = mpsc::channel::<AgentEvent>(EVENT_BUFFER);
         let interaction = layer.interaction.clone();

@@ -586,6 +586,8 @@ impl KanbanTool {
                     })
                     .await
                     .map_err(serr)?;
+                let work = format!("kanban:{}", t.id);
+                crate::tracing::handed_over(st, &ctx.session_id, &work).await;
                 self.hub.nudge();
                 ok(json!({"ok": true, "task_id": t.id, "status": t.status}))
             }

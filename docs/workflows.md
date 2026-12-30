@@ -104,7 +104,10 @@ In a terminal:
 ```
 neo sessions workflows <ID>
 neo sessions resume <ID> --workflow <RUN>
+neo sessions trace <ID> --timeline <RUN>
 ```
+
+The last one shows every pass of the run and [the restarts between them](tracing.md#work-that-outlives-its-trace).
 
 ## Permissions
 

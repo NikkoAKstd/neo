@@ -33,6 +33,39 @@ export function readWorkflow(v: unknown): Workflow | null {
   };
 }
 
+/** Un passage du graphe : ce qu'un même processus de neo en a fait, tel que `trace.timeline` le rend. */
+export type Passage = { start: number; seconds: number | null; status: string; restarted: boolean; lost: string | null };
+
+/** Les passages du graphe `run`, dans l'ordre ; vide : aucune trace n'en est connue. */
+export function readPassages(v: unknown, run: string): Passage[] {
+  const all = obj(v).segments;
+  if (!Array.isArray(all)) return [];
+  return all
+    .map(obj)
+    .filter((s) => s.kind === "workflow" && s.work_id === run)
+    .map((s) => {
+      const before = str(obj(s.before).state);
+      return {
+        start: num(s.start_us) / 1000,
+        seconds: typeof s.duration_us === "number" ? s.duration_us / 1e6 : null,
+        status: str(s.status),
+        restarted: s.after_restart === true,
+        lost: before && before !== "linked" ? before : null,
+      };
+    });
+}
+
+export function passageLabel(status: string): string {
+  switch (status) {
+    case "ok":
+      return tr("terminé");
+    case "error":
+      return tr("en échec");
+    default:
+      return workflowStatusLabel(status);
+  }
+}
+
 /** Les tâches par étage : chacune après tout ce qu'elle attend. */
 export function stages(tasks: WorkflowTask[]): WorkflowTask[][] {
   const byId = new Map(tasks.map((t) => [t.id, t]));

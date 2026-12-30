@@ -227,7 +227,15 @@ async fn background(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Resul
         max_duration: None,
         tap: None,
     };
-    match start_cron_turn(&layer, &task_id, &text, turn).await {
+    match start_cron_turn(
+        &layer,
+        &task_id,
+        &text,
+        turn,
+        crate::tracing::Why::of("side"),
+    )
+    .await
+    {
         Background::Started => {}
         Background::Busy | Background::Gone => return Err(too_many()),
     }

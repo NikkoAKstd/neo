@@ -43,6 +43,7 @@ pub use registry::{
 };
 
 use crate::methods::SessionLayer;
+use crate::tracing::Why;
 
 /// Recorded `note` of a dispatch, adapted (no transcript files here).
 const DISPATCH_NOTE: &str = "The subagents are running in parallel in the background; \
@@ -313,7 +314,7 @@ impl Tool for DelegateTaskTool {
                     }
                     let d = self
                         .registry
-                        .spawn_resumed(&ctx.session_id, spec, prior, follow_up)
+                        .spawn_resumed(&ctx.session_id, spec, id, prior, follow_up)
                         .await
                         .map_err(|e| e.to_string())?;
                     return Ok(continued(id, &d, true));
@@ -558,9 +559,15 @@ impl DelegationSink for ParentDelivery {
         }
     }
 
-    fn workflow_finished(&self, parent: String, text: String, delivery: DeliveryTicket) {
+    fn workflow_finished(
+        &self,
+        parent: String,
+        run: String,
+        text: String,
+        delivery: DeliveryTicket,
+    ) {
         if let Some(layer) = self.layer.upgrade() {
-            deliver(layer, parent, Owed::Nothing, text, delivery);
+            deliver(layer, parent, Owed::Workflow(run), text, delivery);
         }
     }
 
@@ -604,16 +611,32 @@ pub enum LocalEvent {
     /// The state of a fan-out run of `parent` (the payload of `fan_out.update`).
     Run { parent: String, run: Value },
     /// Results to hand to the model of `parent` as a hidden message.
-    Report { parent: String, text: String },
+    Report {
+        parent: String,
+        text: String,
+        /// The durable id of the work reported (a sub-agent, a run), for the trace of the turn.
+        of: Option<String>,
+    },
 }
 
 /// What a restarted server would report again until the conversation has it.
 enum Owed {
-    Nothing,
+    /// The report of a workflow: nothing, its result stays with it.
+    Workflow(String),
     /// A fan-out run.
     Run(String),
     /// The tasks of a delegation.
     Tasks(Vec<String>),
+}
+
+impl Owed {
+    /// The durable id of the work the report is about (the first of a delegation).
+    fn work(&self) -> Option<String> {
+        match self {
+            Owed::Workflow(id) | Owed::Run(id) => Some(id.clone()),
+            Owed::Tasks(tasks) => tasks.first().cloned(),
+        }
+    }
 }
 
 /// Starts the parent turn that reads `text`, once the session is idle.
@@ -632,15 +655,22 @@ fn deliver(
     if layer.local_send(|| LocalEvent::Report {
         parent: parent.clone(),
         text: text.clone(),
+        of: owed.work(),
     }) {
         return done(&layer, &parent);
     }
     let cancel = ticket.cancel.clone();
+    let why = Why {
+        cause: "report",
+        follows: owed.work(),
+        ..Why::default()
+    };
     tokio::spawn(async move {
         let settled = crate::methods::deliver_to_parent(
             layer.clone(),
             parent.clone(),
             text,
+            why,
             DELIVERY_WAIT,
             cancel,
         )

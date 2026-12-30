@@ -163,6 +163,7 @@ pub(super) async fn resume(
         &prompt,
         true,
         None,
+        crate::tracing::Why::after("resume", &id),
         Box::pin(ctx.response_sent()),
     )
     .await;
