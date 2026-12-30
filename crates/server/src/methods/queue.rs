@@ -15,6 +15,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use neo_store::MAX_MESSAGE_BYTES;
+
 use super::prompt::{start_turn_without_client, Background};
 use super::SessionLayer;
 use crate::tracing::Why;
@@ -25,11 +27,17 @@ const JOIN: &str = "\n\n";
 /// Attente maximale entre deux essais quand un signal de fin de tour est manqué.
 const RETRY: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Too much text already waits in this conversation.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Full;
+
 #[derive(Debug, Default)]
 struct Slot {
     /// Texte en attente ; `None` : la tâche d'écoulement va se terminer.
     text: Option<String>,
     hidden: bool,
+    /// Size of the text the task has taken and may put back ([`PromptQueue::restore`]).
+    taken: usize,
 }
 
 /// Les messages en attente, par session stockée. Une entrée existe tant qu'une tâche d'écoulement
@@ -50,11 +58,17 @@ impl PromptQueue {
     }
 
     /// Ajoute `text` à l'emplacement de la session. `true` : il faut lancer la tâche d'écoulement
-    /// (aucune ne tourne pour cette session).
-    fn push(&self, stored: &str, text: &str, hidden: bool) -> bool {
+    /// (aucune ne tourne pour cette session). [`Full`] : le tour qui jouera ces messages dépasserait la taille
+    /// d'un message ; rien n'est ajouté.
+    fn push(&self, stored: &str, text: &str, hidden: bool) -> Result<bool, Full> {
         let mut g = self.lock();
-        match g.get_mut(stored) {
+        Ok(match g.get_mut(stored) {
             Some(slot) => {
+                let held = |n: usize| if n == 0 { 0 } else { n + JOIN.len() };
+                let waiting = slot.text.as_ref().map_or(0, String::len);
+                if held(slot.taken) + held(waiting) + text.len() > MAX_MESSAGE_BYTES {
+                    return Err(Full);
+                }
                 match slot.text.as_mut() {
                     Some(t) => {
                         t.push_str(JOIN);
@@ -73,11 +87,12 @@ impl PromptQueue {
                     Slot {
                         text: Some(text.to_owned()),
                         hidden,
+                        taken: 0,
                     },
                 );
                 true
             }
-        }
+        })
     }
 
     /// Prend le texte à jouer. Sans texte, l'entrée disparaît (la tâche se termine) : un `push`
@@ -86,7 +101,10 @@ impl PromptQueue {
         let mut g = self.lock();
         let slot = g.get_mut(stored)?;
         match slot.text.take() {
-            Some(t) => Some((t, slot.hidden)),
+            Some(t) => {
+                slot.taken = t.len();
+                Some((t, slot.hidden))
+            }
             None => {
                 g.remove(stored);
                 None
@@ -98,6 +116,7 @@ impl PromptQueue {
     fn restore(&self, stored: &str, text: String, hidden: bool) {
         let mut g = self.lock();
         let slot = g.entry(stored.to_owned()).or_default();
+        slot.taken = 0;
         slot.text = Some(match slot.text.take() {
             Some(later) => format!("{text}{JOIN}{later}"),
             None => text,
@@ -115,17 +134,24 @@ impl PromptQueue {
     pub fn clear(&self, stored: &str) {
         if let Some(slot) = self.lock().get_mut(stored) {
             slot.text = None;
+            slot.taken = 0;
         }
     }
 }
 
 /// Met `text` en file pour la session et lance la tâche d'écoulement si besoin.
-pub(super) fn enqueue(layer: &Arc<SessionLayer>, stored: &str, text: &str, hidden: bool) {
-    if layer.prompt_queue.push(stored, text, hidden) {
+pub(super) fn enqueue(
+    layer: &Arc<SessionLayer>,
+    stored: &str,
+    text: &str,
+    hidden: bool,
+) -> Result<(), Full> {
+    if layer.prompt_queue.push(stored, text, hidden)? {
         let layer = layer.clone();
         let stored = stored.to_owned();
         tokio::spawn(drain(layer, stored));
     }
+    Ok(())
 }
 
 /// Joue le texte en attente dès que la session est libre.
@@ -177,20 +203,22 @@ mod tests {
     #[test]
     fn messages_join_in_one_slot_and_only_the_first_starts_a_task() {
         let q = PromptQueue::default();
-        assert!(
+        assert_eq!(
             q.push("s", "one", false),
+            Ok(true),
             "first push starts the drain task"
         );
-        assert!(!q.push("s", "two", false));
+        assert_eq!(q.push("s", "two", false), Ok(false));
         assert_eq!(q.pending("s").as_deref(), Some("one\n\ntwo"));
         assert_eq!(q.take("s"), Some(("one\n\ntwo".to_owned(), false)));
         assert_eq!(q.pending("s"), None);
         // Slot present but empty: the task is still alive, a push does not start a second one.
-        assert!(!q.push("s", "three", false));
+        assert_eq!(q.push("s", "three", false), Ok(false));
         assert_eq!(q.take("s"), Some(("three".to_owned(), false)));
         assert_eq!(q.take("s"), None, "empty slot ends the task");
-        assert!(
+        assert_eq!(
             q.push("s", "four", false),
+            Ok(true),
             "after that a push starts a new task"
         );
     }
@@ -198,9 +226,9 @@ mod tests {
     #[test]
     fn restore_keeps_the_unplayed_text_first() {
         let q = PromptQueue::default();
-        assert!(q.push("s", "one", false));
+        assert_eq!(q.push("s", "one", false), Ok(true));
         let (text, hidden) = q.take("s").unwrap();
-        assert!(!q.push("s", "two", false));
+        assert_eq!(q.push("s", "two", false), Ok(false));
         q.restore("s", text, hidden);
         assert_eq!(q.pending("s").as_deref(), Some("one\n\ntwo"));
     }
@@ -208,12 +236,29 @@ mod tests {
     #[test]
     fn clear_drops_the_text_and_forget_drops_the_slot() {
         let q = PromptQueue::default();
-        q.push("s", "one", false);
+        q.push("s", "one", false).unwrap();
         q.clear("s");
         assert_eq!(q.pending("s"), None);
         assert_eq!(q.take("s"), None);
-        q.push("s", "two", false);
+        q.push("s", "two", false).unwrap();
         q.forget("s");
-        assert!(q.push("s", "three", false));
+        assert_eq!(q.push("s", "three", false), Ok(true));
+    }
+
+    #[test]
+    fn what_waits_never_exceeds_one_message() {
+        let q = PromptQueue::default();
+        let half = "x".repeat(MAX_MESSAGE_BYTES / 2);
+        assert_eq!(q.push("s", &half, false), Ok(true));
+        assert_eq!(q.push("s", &half, false), Err(Full));
+        assert_eq!(q.push("s", "small", false), Ok(false));
+        // What the task holds counts too: it comes back when the conversation is still busy.
+        let (text, hidden) = q.take("s").unwrap();
+        assert_eq!(q.push("s", &half, false), Err(Full));
+        q.restore("s", text, hidden);
+        // Once played, there is room again.
+        q.take("s").unwrap();
+        assert_eq!(q.take("s"), None);
+        assert_eq!(q.push("s", &half, false), Ok(true));
     }
 }

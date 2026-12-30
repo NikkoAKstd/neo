@@ -101,7 +101,7 @@ pub(super) async fn submit(
     // already waiting (order is kept), the text waits in the session's slot and runs after it.
     let queued = p.get("queued") == Some(&Value::Bool(true));
     if queued && layer.prompt_queue.pending(&session.stored_id).is_some() {
-        return Ok(enqueue_prompt(&layer, &ctx, &session, &text, hidden));
+        return enqueue_prompt(&layer, &ctx, &session, &text, hidden);
     }
     let guard = match layer.registry.begin_turn(
         &session.runtime_id,
@@ -110,7 +110,7 @@ pub(super) async fn submit(
     ) {
         Ok(g) => g,
         Err(BeginError::Busy) if queued => {
-            return Ok(enqueue_prompt(&layer, &ctx, &session, &text, hidden));
+            return enqueue_prompt(&layer, &ctx, &session, &text, hidden);
         }
         Err(BeginError::Busy) => return Err(RpcError::new(codes::SESSION_BUSY, "session busy")),
         Err(BeginError::Unknown) => return Err(session_not_found()),
@@ -194,10 +194,15 @@ fn enqueue_prompt(
     session: &super::registry::SessionRef,
     text: &str,
     hidden: bool,
-) -> Value {
+) -> Result<Value, RpcError> {
+    super::queue::enqueue(layer, &session.stored_id, text, hidden).map_err(|_| {
+        RpcError::new(
+            codes::OVERLOADED,
+            "too much text already waits in this conversation: send it once the current answer ends",
+        )
+    })?;
     session.sinks.attach(ctx.emitter());
-    super::queue::enqueue(layer, &session.stored_id, text, hidden);
-    json!({"status": "queued"})
+    Ok(json!({"status": "queued"}))
 }
 
 /// How starting a turn without a client went.

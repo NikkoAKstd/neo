@@ -91,7 +91,9 @@ async fn redirect(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<
         return Ok(json!({"status": "rejected", "text": text}));
     }
     // Le texte attend AVANT l'arrêt : le tour suivant le joue dès que celui-ci a fini.
-    super::queue::enqueue(&layer, &s.stored_id, &text, false);
+    if super::queue::enqueue(&layer, &s.stored_id, &text, false).is_err() {
+        return Ok(json!({"status": "rejected", "text": text}));
+    }
     super::session::interrupt_turn(&layer, &s);
     Ok(json!({"status": "redirected", "text": text}))
 }
