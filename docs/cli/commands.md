@@ -77,6 +77,7 @@ A summary follows, and nothing is written before you confirm. On a terminal the 
 | `neo restore ARCHIVE [--force]` | restores into the data folder (empty, or set aside as `<folder>.avant-restauration-<date>` with `--force`); each entry is judged (no `..`, link or special file) and compared with the manifest of the archive; a failure changes nothing |
 | `neo restore ARCHIVE --check` | says whether the archive can be restored: tried in a temporary folder, the data folder is not touched ([Disaster recovery](../recovery.md)) |
 | `neo db copy-to-postgres` | copies the data folder's SQLite database into the empty PostgreSQL database of `database.url_env` (server stopped; see [`high-availability.md`](../high-availability.md)) |
+| `neo db use-this-folder` | binds the PostgreSQL database to this data folder, after either was restored or moved (servers stopped; see [`high-availability.md`](../high-availability.md#the-folder-and-the-database-go-together)) |
 | `neo import-home PATH [--dry-run] [--sessions] [-p PROFILE]` | carries over from hermes-agent's `~/.hermes` the skills (scanned, without overwriting) and the memory (if it is empty here); `--sessions`: conversations too, put in the profile of `-p`; neither cron nor secrets |
 
 ## Plugins and Studio

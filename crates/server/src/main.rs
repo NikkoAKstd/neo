@@ -205,7 +205,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let leadership = match &db_url {
         Some(url) => {
             log.info("database: PostgreSQL (high availability: one active server at a time)");
-            Some(neo_server::ha::wait_for_leadership(url, config.server.listen, &log).await?)
+            let l = neo_server::ha::wait_for_leadership(url, config.server.listen, &log).await?;
+            neo_server::ha::watch_folder(home.clone(), log.clone());
+            Some(l)
         }
         None => None,
     };

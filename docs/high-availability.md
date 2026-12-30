@@ -42,6 +42,61 @@ On Kubernetes, add the period of the readiness probe (5 s) before traffic reache
 - The availability of **PostgreSQL** is up to you: replication and failover of the database (Patroni, managed offer) are outside neo's scope. A server that loses the database stops (code 76) and waits for it to come back.
 - **The data folder stays shared**: `config.yaml`, `.env`, profiles, skills, the vault and memories still live there. All servers must see the same one (a ReadWriteMany volume on Kubernetes, NFS or equivalent elsewhere). Only conversations, the Kanban board, `cron`, the audit log and accounts move to PostgreSQL.
 
+## Where everything is stored
+
+What must survive a failure is in one of two places: PostgreSQL, or the shared data folder. Each is a single point of failure for the servers that use it: their replication and backups are yours.
+
+| Data | Where | Consistency | Confidential | Recovery |
+|---|---|---|---|---|
+| Conversations, workflows and their traces, Kanban, `cron`, audit log, accounts, artifacts, index of the search by meaning | PostgreSQL | transactions, written by the active server only | yes | your PostgreSQL backups |
+| `config.yaml`, profiles, agents, skills, memories | data folder | each file is replaced as a whole; one writer | yes | `neo backup`, or a snapshot |
+| `.env`, vault (`vault.enc`), `mcp-tokens/`, `hooks.key` | data folder, readable by neo only | the same | **secret** (the vault is encrypted) | `neo backup --with-secrets` |
+| The key of the vault | **outside** the folder, on each server | does not change | **secret** | a copy by you |
+| Sent images (`images/`), attachments of the Kanban (`kanban/attachments/`), voices, Studio | data folder | each file is written once, its reference is in the database | yes | `neo backup`, or a snapshot |
+| Plugins, marketplaces, `cron` scripts, push notification keys | data folder | one writer | yes | `neo backup`, or a snapshot |
+| `cache/`, temporary folders | data folder | none needed | – | made again |
+| Workspaces of the tools | the tool daemon's disk | that of the disk | yes | a copy by you |
+
+The database and the folder are not written in one transaction. Restore both **from the same day**: an image added after the older copy would be missing, the rest works.
+
+neo does not use object storage (S3 and the like). These files are small, written by one server at a time and rely on the atomic rename of a file system, which object storage does not offer.
+
+### Supported storage for the folder
+
+| Storage | Supported |
+|---|---|
+| NFSv4, EFS, Azure Files over NFS, Filestore, CephFS (ReadWriteMany) | yes. It must provide atomic rename, Unix owners and modes (the vault is refused if others can read it), and reads that see the last closed write. For NFS, keep the `hard` option and the default `sync` export: with `async`, the NFS server can lose what it acknowledged |
+| A disk attached to one machine at a time (ReadWriteOnce) | only if both servers run on that machine |
+| SMB/CIFS, S3 mounted as a folder (s3fs, gcsfuse…) | no: modes or atomic rename are missing |
+| Two copies kept in sync (rsync, Syncthing) | no: a failover would lose or mix changes |
+
+The failures below are tested with local folders that disappear and come back, not with each of these products.
+
+### When the shared folder fails
+
+| What happens | What neo does |
+|---|---|
+| The folder is empty, not mounted, or that of another database, at startup | it refuses to start, says why and writes nothing in it |
+| The folder disappears or is replaced while neo runs | after 3 failed looks one second apart, the active server stops (code 76) and frees the lock: a server that still sees the folder takes over |
+| The folder no longer answers (network storage blocked) | the same, each look being abandoned after 5 seconds: about 25 seconds in all |
+| It fails for every server | none is active until it is back; the supervisor keeps starting them again |
+| The disk is full or read-only | the write is refused with an error and the previous file stays whole; the server keeps running |
+| The vault has disappeared | no secret is saved, and those already known are still masked in outputs |
+
+A change neo has confirmed in `config.yaml`, a profile, an agent or the vault is on the storage, folder entry included. What is being written at the time of the failure is not confirmed.
+
+### The folder and the database go together
+
+The first server that uses a PostgreSQL database with a data folder gives both the same id (the `.neo-folder` file and the `data_folder` table). An existing installation gets it at its first start after the update: **check that the volume is mounted that day**, because the folder present then is the one that is kept.
+
+A server refuses to start when they do not match. If they do go together, for example after restoring an archive older than this id, bind them once, servers stopped:
+
+```sh
+neo db use-this-folder
+```
+
+To go back to an earlier version of neo, restore the copy of PostgreSQL made before the update: like every update of the schema, this one makes older versions refuse the database.
+
 ## Configuration
 
 In `config.yaml` (a section of the configuration floor, see [`config.md`](config.md)):

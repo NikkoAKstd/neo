@@ -7,6 +7,8 @@
 //! sur-le-champ (le superviseur le relance, en standby).
 
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -26,7 +28,7 @@ pub const DATABASE_URL_ENV: &str = "NEO_DATABASE_URL";
 /// environment names a PostgreSQL database, it is the second: going on would write a default configuration and
 /// serve an empty SQLite database next to the real one.
 pub fn refuse_a_folder_that_is_not_there(
-    home: &std::path::Path,
+    home: &Path,
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<(), String> {
     if env(DATABASE_URL_ENV).is_none_or(|v| v.trim().is_empty()) {
@@ -92,6 +94,65 @@ pub async fn wait_for_leadership(
     let l = leadership?;
     log.info("ha: this server is now the active one");
     Ok(l)
+}
+
+/// How long one look at the shared folder may take.
+const FOLDER_WAIT: Duration = Duration::from_secs(5);
+/// The pause between two looks while all is well.
+const FOLDER_EVERY: Duration = Duration::from_secs(5);
+/// How many looks in a row must fail before the folder is given up.
+const FOLDER_FAILURES: u32 = 3;
+
+/// One look at the shared folder: its mark, if it has one yet. Done on a thread of its own, because a network file
+/// system that does not answer blocks its caller without an error.
+fn look(home: &Path, wait: Duration) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let dir = home.to_path_buf();
+    std::thread::Builder::new()
+        .name("shared-folder".into())
+        .spawn(move || {
+            let seen = match dir.join(neo_store::config::CONFIG_FILE).metadata() {
+                Ok(_) => neo_store::folder::read(&dir),
+                Err(e) => Err(e),
+            };
+            let _ = tx.send(seen);
+        })
+        .map_err(|e| e.to_string())?;
+    match rx.recv_timeout(wait) {
+        Ok(seen) => seen.map_err(|e| e.to_string()),
+        Err(_) => Err(format!("no answer in {} s", wait.as_secs())),
+    }
+}
+
+/// Watches the shared folder of the active server, from the moment it holds the lock: a folder that is gone, silent or
+/// replaced by another one ends the process at once, which frees the lock for a server that can reach it. It does not
+/// use the async runtime, which calls blocked on the folder could hold.
+pub fn watch_folder(home: PathBuf, log: Logger) {
+    std::thread::spawn(move || {
+        let (mut mark, mut failures) = (None, 0);
+        loop {
+            let why = match look(&home, FOLDER_WAIT) {
+                Ok(seen) if mark.is_none() || seen == mark => {
+                    mark = seen;
+                    failures = 0;
+                    std::thread::sleep(FOLDER_EVERY);
+                    continue;
+                }
+                Ok(_) => "it is not the same folder any more".to_owned(),
+                Err(e) => e,
+            };
+            failures += 1;
+            log.warn(&format!(
+                "ha: the shared data folder {} is unavailable ({why}), {failures}/{FOLDER_FAILURES}",
+                home.display()
+            ));
+            if failures >= FOLDER_FAILURES {
+                log.warn("ha: giving up the active role; exiting");
+                std::process::exit(i32::from(LOST_LEADERSHIP_EXIT));
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
 }
 
 /// Surveille le verrou ; s'il n'est plus sûr, le processus s'arrête aussitôt (pas d'arrêt en

@@ -13,7 +13,8 @@ use crate::{Result, Store, StoreError};
 /// The file that carries the id of the folder.
 pub const FOLDER_FILE: &str = ".neo-folder";
 
-fn read(dir: &Path) -> io::Result<Option<String>> {
+/// The mark of `dir`, if it has one.
+pub fn read(dir: &Path) -> io::Result<Option<String>> {
     match std::fs::read_to_string(dir.join(FOLDER_FILE)) {
         Ok(t) => Ok(Some(t.trim().to_owned())),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
