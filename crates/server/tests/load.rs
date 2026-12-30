@@ -372,6 +372,9 @@ async fn people(srv: &Server, users: usize) -> People {
     let mut all = Vec::new();
     for _ in 0..users {
         let mut c = connect(srv.addr).await;
+        // This client answers approval cards.
+        let p = json!({"server_requests": true});
+        call(&mut c, 2, "client.capabilities", p).await;
         let session = create_session(&mut c, 1).await;
         all.push((c, session));
     }
@@ -516,9 +519,10 @@ async fn jobs(users: usize, slots: usize, jobs: usize) -> Value {
     let watch = Watch::start(&srv);
     let begun = Instant::now();
     // Each call answers when its job ends: all of them are sent at once, and people write meanwhile.
+    let mut started = tokio::task::JoinSet::new();
     for id in ids {
         let (addr, auth) = (srv.addr, auth.clone());
-        tokio::spawn(async move {
+        started.spawn(async move {
             let path = format!("/api/cron/jobs/{id}/trigger");
             let (s, _, b) = http(addr, "POST", &path, &auth, None).await;
             assert_eq!(s, 200, "{b}");
@@ -532,6 +536,7 @@ async fn jobs(users: usize, slots: usize, jobs: usize) -> Value {
     while answered().len() < jobs && begun.elapsed() < Duration::from_secs(120) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    started.join_all().await;
     let answered: Vec<f64> = answered().iter().map(|t| ms(*t - begun)).collect();
     let before = answered.iter().filter(|t| **t < ms(people_done)).count();
     let r = json!({"users": users, "slots": slots, "jobs": jobs, "jobs_lost": jobs - answered.len(),
@@ -658,7 +663,13 @@ async fn postgres(url: &str, users: usize, slots: usize, cut: bool) -> Value {
     drop(srv);
     let drop_it = format!("DROP DATABASE {} WITH (FORCE)", pg.name);
     pg.admin.batch_execute(&drop_it).await.unwrap();
-    merge(r, summary(&turns, merge(watch, json!({"wall_s": wall}))))
+    merge(
+        r,
+        summary(
+            &turns,
+            merge(watch, json!({"wall_s": (wall * 10.0).round() / 10.0})),
+        ),
+    )
 }
 
 // ------------------------------------------------------------
