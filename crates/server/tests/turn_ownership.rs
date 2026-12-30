@@ -3,7 +3,7 @@
 //! and their frames go to the attached sinks.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -13,6 +13,7 @@ use neo_server::methods::inflight::{Inflight, MAX_INFLIGHT_BYTES};
 use neo_server::methods::sinks::{SinkSet, MAX_SINKS_PER_SESSION};
 use neo_server::methods::supervisor::{TurnSupervisor, MAX_TURN_DURATION};
 use neo_server::methods::TURN_TIMEOUT_MESSAGE;
+use neo_server::stats::Watchdog;
 use neo_server::ws::dispatch::{ConnState, Ctx, Emitter};
 use neo_server::{router, serve, AppState};
 use neo_store::config::Config;
@@ -227,6 +228,21 @@ async fn start(script: Vec<Scripted>, delay: Duration) -> Srv {
 
 /// `drive` false leaves the supervisor loop untaken (a forgotten loop).
 async fn start_driven(script: Vec<Scripted>, delay: Duration, drive: bool) -> Srv {
+    start_watched(
+        script,
+        delay,
+        drive,
+        Watchdog::with_reader(1, Arc::new(|| None)),
+    )
+    .await
+}
+
+async fn start_watched(
+    script: Vec<Scripted>,
+    delay: Duration,
+    drive: bool,
+    memory: Watchdog,
+) -> Srv {
     let fake = FakeLlm::start_with_delay(script, delay);
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("neo.db")).unwrap();
@@ -234,7 +250,7 @@ async fn start_driven(script: Vec<Scripted>, delay: Duration, drive: bool) -> Sr
     cfg.llm.base_url = format!("{}/v1", fake.base_url);
     cfg.llm.model = "fake-model".into();
     cfg.auth.allowed_logins = vec![LOGIN.into()];
-    let state = AppState::build(store, Arc::new(cfg), dir.path());
+    let state = AppState::build_with_watchdog(store, Arc::new(cfg), dir.path(), memory);
     let supervisor = if drive {
         let sloop = state
             .take_supervisor_loop()
@@ -526,20 +542,6 @@ fn exhaust(sup: &TurnSupervisor) -> Vec<SpawnPermit> {
     }
 }
 
-/// [`exhaust`], and keeps taking the room the running turn gives back when it ends.
-fn exhaust_but(sup: &Arc<TurnSupervisor>) -> tokio_util::sync::DropGuard {
-    let stop = CancellationToken::new();
-    let (over, sup) = (stop.clone(), sup.clone());
-    let mut held = exhaust(&sup);
-    tokio::spawn(async move {
-        while !over.is_cancelled() {
-            held.extend(sup.reserve(Priority::Interactive).ok());
-            tokio::task::yield_now().await;
-        }
-    });
-    stop.drop_guard()
-}
-
 async fn user_rows(srv: &Srv, stored: &str) -> usize {
     srv.state
         .store
@@ -714,15 +716,18 @@ async fn a_task_sent_after_the_loop_ended_is_dropped_not_parked() {
     );
 }
 
-/// A message neo said it had queued is played once there is room, not dropped because the server was full when its
-/// turn came.
+/// A message neo said it had queued is played later, not dropped, when the server cannot take it at the moment its
+/// turn comes (here: short of memory; a full server goes the same way).
 #[tokio::test]
-async fn a_queued_message_survives_a_full_server() {
-    let srv = start(
-        vec![text(&["one ", "two ", "three "]), text(&["later "])],
-        Duration::from_millis(200),
-    )
-    .await;
+async fn a_queued_message_survives_a_server_that_cannot_take_it_yet() {
+    let used = Arc::new(AtomicU64::new(0));
+    let memory = {
+        let used = used.clone();
+        let read = move || Some(used.load(Ordering::SeqCst));
+        Watchdog::with_reader_ttl(100, Arc::new(read), Duration::ZERO)
+    };
+    let script = vec![text(&["one ", "two ", "three "]), text(&["later "])];
+    let srv = start_watched(script, Duration::from_millis(200), true, memory).await;
     let mut c = connect(&srv).await;
     let r = call(&mut c, 1, "session.create", json!({"cols": 96})).await;
     let rt = r["result"]["session_id"].as_str().unwrap().to_owned();
@@ -736,15 +741,14 @@ async fn a_queued_message_survives_a_full_server() {
     let r = call(&mut c, 3, "prompt.submit", submit("second")).await;
     assert_eq!(r["result"]["status"], "queued", "{r}");
 
-    let held = exhaust_but(&srv.state.sessions.supervisor);
+    used.store(1000, Ordering::SeqCst);
     read_until(&mut c, |f| {
         is_event(f, "session.info") && f["params"]["payload"]["running"] == false
     })
     .await;
-    // Its turn came while the server was full.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(user_rows(&srv, &stored).await, 1);
-    drop(held);
+    used.store(0, Ordering::SeqCst);
     read_until(&mut c, |f| is_event(f, "message.complete")).await;
     assert_eq!(user_rows(&srv, &stored).await, 2);
 }
