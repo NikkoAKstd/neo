@@ -1037,7 +1037,8 @@ fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut f = o.open(&tmp)?;
         f.write_all(bytes)?;
         f.sync_all()?;
-        fs::rename(&tmp, path)
+        fs::rename(&tmp, path)?;
+        crate::config::sync_dir(path.parent().unwrap_or_else(|| Path::new(".")))
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);

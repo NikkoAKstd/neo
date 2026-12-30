@@ -101,6 +101,10 @@ impl Secrets {
             if at.elapsed() < KNOWN_TTL {
                 return v.clone();
             }
+            // The data folder is not there: its `.env` would read as empty, and nothing would be masked any more.
+            if !self.home.join(neo_store::config::CONFIG_FILE).exists() {
+                return v.clone();
+            }
         }
         let mut fresh = known_secret_values(&self.config, &self.home);
         // The commands of a code session hold the secrets of their environment: whoever writes the command

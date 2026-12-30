@@ -64,6 +64,61 @@ Un tour en cours au moment de la panne est perdu (comme lors d'un redémarrage) 
   vivent toujours. Tous les serveurs doivent voir le même (volume ReadWriteMany sur Kubernetes, NFS ou équivalent
   ailleurs). Seules les conversations, le Kanban, le `cron`, l'audit et les comptes passent dans PostgreSQL.
 
+## Où tout est rangé
+
+Ce qui doit survivre à une panne est à l'un de ces deux endroits : PostgreSQL, ou le dossier de données partagé. Chacun est un point de défaillance unique pour les serveurs qui l'utilisent : leur réplication et leurs sauvegardes sont les vôtres.
+
+| Données | Où | Cohérence | Confidentiel | Récupération |
+|---|---|---|---|---|
+| Conversations, workflows et leurs traces, Kanban, `cron`, audit, comptes, artefacts, index de la recherche par le sens | PostgreSQL | transactions, écrites par le seul serveur actif | oui | vos sauvegardes PostgreSQL |
+| `config.yaml`, profils, agents, skills, mémoires | dossier de données | chaque fichier est remplacé en entier ; un seul écrivain | oui | `neo backup`, ou un instantané |
+| `.env`, coffre (`vault.enc`), `mcp-tokens/`, `hooks.key` | dossier de données, lisibles par neo seul | la même | **secret** (le coffre est chiffré) | `neo backup --with-secrets` |
+| La clé du coffre | **hors** du dossier, sur chaque serveur | ne change pas | **secret** | une copie par vous |
+| Images envoyées (`images/`), pièces jointes du Kanban (`kanban/attachments/`), voix, Studio | dossier de données | chaque fichier est écrit une fois, sa référence est dans la base | oui | `neo backup`, ou un instantané |
+| Plugins, places de marché, scripts `cron`, clés des notifications push | dossier de données | un seul écrivain | oui | `neo backup`, ou un instantané |
+| `cache/`, dossiers temporaires | dossier de données | aucune nécessaire | – | refaits |
+| Espaces de travail des outils | le disque du démon d'outils | celle du disque | oui | une copie par vous |
+
+La base et le dossier ne sont pas écrits dans une même transaction. Restaurez les deux **du même jour** : une image ajoutée après la copie la plus ancienne manquerait, le reste fonctionne.
+
+neo n'utilise pas de stockage objet (S3 et équivalents). Ces fichiers sont petits, écrits par un serveur à la fois, et s'appuient sur le renommage atomique d'un système de fichiers, que le stockage objet n'offre pas.
+
+### Stockages pris en charge pour le dossier
+
+| Stockage | Pris en charge |
+|---|---|
+| NFSv4, EFS, Azure Files en NFS, Filestore, CephFS (ReadWriteMany) | oui. Il doit fournir le renommage atomique, les propriétaires et modes Unix (le coffre est refusé si d'autres peuvent le lire), et des lectures qui voient la dernière écriture refermée. En NFS, gardez l'option `hard` et l'export `sync` par défaut : avec `async`, le serveur NFS peut perdre ce qu'il a confirmé |
+| Un disque attaché à une machine à la fois (ReadWriteOnce) | seulement si les deux serveurs tournent sur cette machine |
+| SMB/CIFS, S3 monté comme un dossier (s3fs, gcsfuse…) | non : les modes ou le renommage atomique manquent |
+| Deux copies synchronisées (rsync, Syncthing) | non : une bascule perdrait ou mélangerait des changements |
+
+Les pannes ci-dessous sont testées avec des dossiers locaux qui disparaissent et reviennent, pas avec chacun de ces produits.
+
+### Quand le dossier partagé tombe en panne
+
+| Ce qui arrive | Ce que fait neo |
+|---|---|
+| Le dossier est vide, non monté, ou celui d'une autre base, au démarrage | il refuse de démarrer, dit pourquoi et n'y écrit rien |
+| Le dossier disparaît ou est remplacé pendant que neo tourne | après 3 contrôles ratés à une seconde d'intervalle, le serveur actif s'arrête (code 76) et rend le verrou : un serveur qui voit encore le dossier prend la main |
+| Le dossier ne répond plus (stockage réseau bloqué) | la même chose, chaque contrôle étant abandonné après 5 secondes : environ 25 secondes en tout |
+| Il est en panne pour tous les serveurs | aucun n'est actif jusqu'à son retour ; le superviseur continue de les relancer |
+| Le disque est plein ou en lecture seule | l'écriture est refusée avec une erreur et l'ancien fichier reste entier ; le serveur continue |
+| Le coffre a disparu | aucun secret n'est enregistré, et ceux déjà connus restent masqués dans les sorties |
+
+Un changement que neo a confirmé dans `config.yaml`, un profil, un agent ou le coffre est sur le stockage, entrée du dossier comprise. Ce qui est en cours d'écriture au moment de la panne n'est pas confirmé.
+
+### Le dossier et la base vont ensemble
+
+Le premier serveur qui utilise une base PostgreSQL avec un dossier de données donne aux deux le même identifiant (le fichier `.neo-folder` et la table `data_folder`). Une installation existante le reçoit à son premier démarrage après la mise à jour : **vérifiez que le volume est monté ce jour-là**, car c'est le dossier présent à ce moment qui est retenu.
+
+Un serveur refuse de démarrer quand ils ne correspondent pas. S'ils vont bien ensemble, par exemple après la restauration d'une archive plus ancienne que cet identifiant, liez-les une fois, serveurs arrêtés :
+
+```sh
+neo db use-this-folder
+```
+
+Pour revenir à une version antérieure de neo, restaurez la copie de PostgreSQL faite avant la mise à jour : comme toute évolution du schéma, celle-ci fait refuser la base aux versions plus anciennes.
+
 ## Configuration
 
 Dans `config.yaml` (section du plancher de config, voir [`config.md`](config.md)) :

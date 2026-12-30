@@ -77,6 +77,9 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             action: crate::args::DbAction::CopyToPostgres,
         }) => crate::backup::copy_to_postgres(out).await,
         Some(Command::Db {
+            action: crate::args::DbAction::UseThisFolder,
+        }) => crate::backup::use_this_folder(out).await,
+        Some(Command::Db {
             action: crate::args::DbAction::AgentFolders,
         }) => crate::agent_folders::run(&home_dir()?, out).await,
         Some(Command::Acp(args)) => acp(args, term, out, err).await,

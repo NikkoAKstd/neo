@@ -4893,6 +4893,33 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomic_unlocked(path, bytes, Some(0o600), || Ok(()))
 }
 
+/// Makes a rename in `dir` durable: without it, a machine that stops can bring the previous file back after the write
+/// was acknowledged. A file system that cannot sync a directory is not an error.
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        match fs::File::open(dir)?.sync_all() {
+            Err(e)
+                if !matches!(
+                    e.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+                ) =>
+            {
+                return Err(e)
+            }
+            _ => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
 /// Caller must hold the write lock.
 pub(crate) fn write_atomic_unlocked(
     path: &Path,
@@ -4923,7 +4950,8 @@ pub(crate) fn write_atomic_unlocked(
         f.sync_all()?;
         drop(f);
         before_rename()?;
-        fs::rename(&tmp, path)
+        fs::rename(&tmp, path)?;
+        sync_dir(dir)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);
