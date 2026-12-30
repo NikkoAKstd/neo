@@ -228,6 +228,10 @@ async fn a_secret_printed_by_a_tool_reaches_no_record() {
         let r = call(&mut c, 71, "trace.get", p).await;
         assert!(r["result"].is_object(), "{r}");
         places.push(("trace.get".into(), r.to_string()));
+        let p = json!({"session_id": stored, "id": t["trace_id"]});
+        let r = call(&mut c, 72, "trace.timeline", p).await;
+        assert!(r["result"]["timeline"].is_object(), "{r}");
+        places.push(("trace.timeline".into(), r.to_string()));
     }
     assert!(places.iter().any(|(p, _)| p == "trace.get"));
     for (place, body) in &places {

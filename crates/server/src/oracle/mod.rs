@@ -1198,7 +1198,15 @@ impl Oracle {
             max_duration: None,
             tap: None,
         };
-        match start_cron_turn(layer, &session, &text, turn).await {
+        match start_cron_turn(
+            layer,
+            &session,
+            &text,
+            turn,
+            crate::tracing::Why::of("oracle"),
+        )
+        .await
+        {
             Background::Started => {}
             Background::Busy => {
                 let _ = self

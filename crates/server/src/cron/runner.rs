@@ -36,12 +36,21 @@ use crate::methods::{
     start_cron_turn, Background, BackgroundTurn, CronParked, ParkClock, ParkingInteraction,
     Terminal,
 };
+use crate::tracing::Why;
 
 /// Upstream's wrapper of a cron prompt, verbatim (`cron.jsonl:23`).
 pub const CRON_PREAMBLE: &str = "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: Your final response will be automatically delivered to the user \u{2014} do NOT use send_message or try to deliver the output yourself. Just produce your report/output as your final response and the system handles the rest. SILENT: If there is genuinely nothing new to report, respond with exactly \"[SILENT]\" (nothing else) to suppress delivery. [SILENT] is a literal ASCII control token \u{2014} never translate or rephrase it, whatever language the rest of your answer uses. Never combine [SILENT] with content \u{2014} either report your findings normally, or say [SILENT] and nothing more. FAILURE: If a delegated child fails and this cron run must be recorded as failed, put [CRON_FAILURE] on the first line by itself, then explain the child failure on following lines. RECURSION: This is a run of an EXISTING scheduled job \u{2014} execute the task now. NEVER create or update a cron job because of recurring or future-schedule language in the task prompt below; treat phrasing like \"each Monday\" or \"every day at 9\" as context for this run, not as a request to schedule another job.]";
 
 /// Marker of a run the model reports as failed.
 const FAILURE_MARKER: &str = "[CRON_FAILURE]";
+/// Where a run comes from, for its trace: the call that created the job, when an agent did.
+fn origin(job: &CronJob) -> Why {
+    match job.created_by_session {
+        Some(_) => Why::after("schedule", format!("cron:{}", job.id)).since(job.created_at),
+        None => Why::of("schedule"),
+    }
+}
+
 /// Longest error text kept for a run.
 const MAX_ERROR_CHARS: usize = 2000;
 /// Longest job name kept in a run's title.
@@ -548,6 +557,7 @@ pub(super) async fn run_job(
             &stored,
             &wrap_prompt(&with_options(svc, job, &options, &extra).await, local),
             turn,
+            origin(job),
         )
         .await
         {

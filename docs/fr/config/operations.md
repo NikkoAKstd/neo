@@ -93,7 +93,7 @@ Chaque tour est tracé : appels modèle, outils, approbations, nouvelles tentati
 |-----|------|--------|-------------|
 | `traces` | `bool` | `true` | Garder les traces dans la base locale |
 | `sample_percent` | `u32` | `100` | Part des tours tracés (0..=100) ; `0` coupe le traçage |
-| `retention_days` | `u32` | `7` | Les spans locaux plus anciens sont supprimés (1..=365) |
+| `retention_days` | `u32` | `7` | Les spans locaux, et les segments qui les relient, sont supprimés au-delà (1..=365) |
 | `max_spans_per_trace` | `u32` | `1000` | Spans d'un tour au plus (10..=10000) |
 | `otlp_endpoint` | `String?` | `null` | Base d'un collecteur (`https://collector:4318`), pour exporter les spans ; `http://` seulement vers le loopback |
 | `headers` | `Map` | `{}` | En-têtes envoyés au collecteur (jeton, locataire) ; `${NAME}` est remplacé par un secret |

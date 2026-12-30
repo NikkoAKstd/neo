@@ -30,7 +30,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::AbortOnDropHandle;
 
 use crate::runs::Owners;
+use crate::tracing::{Why, STOPPING};
 use neo_core::budget::TurnBudget;
+use neo_core::trace::{ActiveSpan, SpanKind, SpanStatus};
 
 use crate::subagents::{
     cut, random_hex, DeliveryTicket, Group, SubagentRegistry, SubagentStatus, TaskSpec,
@@ -192,7 +194,8 @@ impl WorkflowService {
         let limits = Limits::of(&spec.limits, &self.settings);
         let id = format!("wf_{}", random_hex(4));
         let state = State::new(&spec);
-        self.launch(id, parent, spec, limits, state).await
+        self.launch(id, parent, spec, limits, state, Why::of("delegate"))
+            .await
     }
 
     /// Takes a run that is over up again: what completed stays, the rest runs again.
@@ -226,7 +229,8 @@ impl WorkflowService {
         if let Some(why) = state.exceeded(&limits, state.seconds) {
             return Err(format!("{why}: resume with wider `limits`"));
         }
-        self.launch(id.to_owned(), parent, spec, limits, state)
+        let why = Why::after("resume", id).since(row.created_at);
+        self.launch(id.to_owned(), parent, spec, limits, state, why)
             .await
     }
 
@@ -237,6 +241,7 @@ impl WorkflowService {
         spec: Spec,
         limits: Limits,
         mut state: State,
+        why: Why,
     ) -> Result<String, String> {
         self.store().await?;
         state.process = self.owners.get().and_then(|o| o.mine());
@@ -269,11 +274,19 @@ impl WorkflowService {
             return Err(e);
         }
         let ticket = self.registry.open_delivery(parent);
-        // Its agents are traced under the call that started it.
-        let trace = neo_core::trace::current();
+        // Its agents are traced under it, and it under the call that started it.
+        let under = neo_core::trace::current();
+        let span = match self.registry.tracing() {
+            Some(t) => {
+                t.begin_work(SpanKind::Workflow, "workflow", parent, &id, &why, under)
+                    .await
+            }
+            None => None,
+        };
+        let trace = span.as_ref().map(ActiveSpan::scope);
         tokio::spawn(neo_core::trace::within(
             trace,
-            self.clone().drive(run, ticket),
+            self.clone().drive(run, ticket, span),
         ));
         Ok(id)
     }
@@ -344,7 +357,12 @@ impl WorkflowService {
     }
 
     /// The supervisor of one run.
-    async fn drive(self: Arc<Self>, run: Arc<Run>, ticket: DeliveryTicket) {
+    async fn drive(
+        self: Arc<Self>,
+        run: Arc<Run>,
+        ticket: DeliveryTicket,
+        mut span: Option<ActiveSpan>,
+    ) {
         // An interrupt of the session cancels the run.
         let linked = {
             let (cancel, interrupted) = (run.cancel.clone(), ticket.cancel.clone());
@@ -406,6 +424,9 @@ impl WorkflowService {
                     // The server is stopping, not the run: the next one notes it as interrupted.
                     if self.registry.stopping() && !run.cancel.is_cancelled() {
                         linked.abort();
+                        if let Some(s) = &mut span {
+                            s.set("neo.outcome", STOPPING);
+                        }
                         return self.registry.delivery_done(&run.parent, &ticket);
                     }
                     run.state().settle(&run.spec, i, attempt);
@@ -443,11 +464,20 @@ impl WorkflowService {
             report(&run.id, &run.spec, &s)
         };
         let _ = self.save(&run).await;
+        if let Some(mut span) = span {
+            let status = run.state().status;
+            span.set("neo.outcome", status.as_str());
+            span.end(match status {
+                RunStatus::Completed => SpanStatus::Ok,
+                RunStatus::Cancelled => SpanStatus::Cancelled,
+                _ => SpanStatus::Error,
+            });
+        }
         // Gone before the report: the turn that reads it may resume the run.
         self.active().remove(&run.parent);
         match self.registry.sink() {
             Some(sink) if !ticket.cancel.is_cancelled() => {
-                sink.workflow_finished(run.parent.clone(), report, ticket)
+                sink.workflow_finished(run.parent.clone(), run.id.clone(), report, ticket)
             }
             _ => self.registry.delivery_done(&run.parent, &ticket),
         }
@@ -481,10 +511,12 @@ impl WorkflowService {
             (s.tasks[i].subagent_id.clone(), s.tasks[i].interrupted)
         };
         let mut context = self.context(run, i);
+        let mut follows = None;
         let mut prior: Option<(Vec<NewHistoryMessage>, String)> = None;
         if interrupted {
             if let Some(id) = &earlier {
                 // Its agent had ended when the run was cut: only its checks are left.
+                follows = Some(id.clone());
                 if let Some(row) = self.done_before(&run.parent, id).await {
                     return self.check(run, i, row, Attempt::default(), stop).await;
                 }
@@ -512,7 +544,7 @@ impl WorkflowService {
             schema: task.output_schema.clone(),
             toolsets: task.toolsets.clone(),
         };
-        let child = match self.child(run, i, spec, prior, true, stop).await {
+        let child = match self.child(run, i, spec, prior, Some(follows), stop).await {
             Ok(Some(c)) => c,
             Ok(None) => {
                 return Attempt {
@@ -561,13 +593,14 @@ impl WorkflowService {
     }
 
     /// Starts one agent for task `i` and waits for it. `None`: stopped before or while it worked.
+    /// `of_the_task`: it does the task itself, after the earlier agent it names, if any.
     async fn child(
         self: &Arc<Self>,
         run: &Arc<Run>,
         i: usize,
         spec: TaskSpec,
         prior: Option<(Vec<NewHistoryMessage>, String)>,
-        of_the_task: bool,
+        of_the_task: Option<Option<String>>,
         stop: &CancellationToken,
     ) -> Result<Option<crate::subagents::ChildResult>, String> {
         if stop.is_cancelled() {
@@ -582,6 +615,7 @@ impl WorkflowService {
             max_rounds: task.max_rounds,
             timeout: task.timeout_s.map(Duration::from_secs),
             budget: Some(left(run, i)),
+            follows: of_the_task.clone().flatten(),
         };
         let mut launched = self
             .registry
@@ -589,7 +623,7 @@ impl WorkflowService {
             .await
             .map_err(|e| e.to_string())?;
         let id = launched.ids[0].0.clone();
-        if of_the_task {
+        if of_the_task.is_some() {
             run.state().tasks[i].subagent_id = Some(id.clone());
             let _ = self.save(run).await;
         }
@@ -659,7 +693,7 @@ impl WorkflowService {
         }
         if let (true, Some(criteria)) = (passed(&a), &task.check.review) {
             let spec = reviewer(task, criteria, &a);
-            match self.child(run, i, spec, None, false, stop).await {
+            match self.child(run, i, spec, None, None, stop).await {
                 Ok(Some(r)) => {
                     a.input_tokens += u64::from(r.input_tokens);
                     a.output_tokens += u64::from(r.output_tokens);

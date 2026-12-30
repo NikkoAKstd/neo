@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
+use neo_core::trace::{ActiveSpan, SpanKind, SpanStatus, TraceScope};
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use neo_store::config::FanOutSettings;
 use serde_json::{json, Value};
@@ -29,6 +30,7 @@ use crate::subagents::{
     cut, prefix, random_hex, ChildResult, DeliveryTicket, Group, SubagentRegistry, SubagentStatus,
     MAX_CONTEXT_BYTES, MAX_SUMMARY_BYTES,
 };
+use crate::tracing::{Why, STOPPING};
 use plan::{Job, Output, Plan};
 
 /// Runs remembered (all sessions), the oldest finished one leaves first.
@@ -437,9 +439,9 @@ impl FanOutService {
     fn work(self: &Arc<Self>, run: Arc<Run>) {
         let ticket = self.registry.open_delivery(&run.parent);
         let me = self.clone();
-        // Its agents are traced under the call that started the run.
-        let trace = neo_core::trace::current();
-        tokio::spawn(neo_core::trace::within(trace, async move {
+        // Its agents are traced under it, and it under the call that started it.
+        let under = neo_core::trace::current();
+        tokio::spawn(async move {
             // Taken back with only its report left to deliver.
             if run.over() {
                 if !me.report(&run, ticket) {
@@ -465,14 +467,33 @@ impl FanOutService {
                 })
             };
             me.save(&run).await;
-            me.play(&run).await;
+            let mut span = me.span(&run, under).await;
+            let trace = span.as_ref().map(ActiveSpan::scope);
+            neo_core::trace::within(trace, me.play(&run)).await;
             ticker.abort();
             linked.abort();
             if me.cut(&run) {
+                if let Some(s) = &mut span {
+                    s.set("neo.outcome", STOPPING);
+                }
                 return me.registry.delivery_done(&run.parent, &ticket);
             }
-            me.finish(&run, ticket).await;
-        }));
+            me.finish(&run, ticket, span).await;
+        });
+    }
+
+    /// The span of a run that starts or goes on after a restart.
+    async fn span(&self, run: &Run, under: Option<TraceScope>) -> Option<ActiveSpan> {
+        let restarted = run.state().restarted;
+        let why = match restarted {
+            true => Why::after("resume", &run.id).since((run.started_at * 1000.0) as i64),
+            false => Why::of("delegate"),
+        };
+        let (kind, name) = (SpanKind::FanOut, neo_core::fan_out::NAME);
+        self.registry
+            .tracing()?
+            .begin_work(kind, name, &run.parent, &run.id, &why, under)
+            .await
     }
 
     /// Plays the phases in order. A phase already open when the run was taken back keeps its agents: only
@@ -614,6 +635,7 @@ impl FanOutService {
         };
         // Its id before the restart: it had started.
         let earlier = run.state().phases[phase].agents[i].id.clone();
+        let follows = earlier.clone();
         let mut resume = None;
         if let Some(id) = earlier {
             if self.already_done(run, phase, i, &id, &job).await {
@@ -652,6 +674,7 @@ impl FanOutService {
             max_rounds: None,
             timeout: None,
             budget: None,
+            follows,
         };
         let launched = self
             .registry
@@ -733,7 +756,7 @@ impl FanOutService {
         true
     }
 
-    async fn finish(&self, run: &Run, ticket: DeliveryTicket) {
+    async fn finish(&self, run: &Run, ticket: DeliveryTicket, span: Option<ActiveSpan>) {
         {
             let mut s = run.state();
             let some = s.outputs().iter().any(|o| !o.is_empty());
@@ -751,6 +774,15 @@ impl FanOutService {
             } else {
                 RunStatus::Failed
             };
+        }
+        if let Some(mut span) = span {
+            let (outcome, status) = match run.state().status {
+                RunStatus::Completed => ("completed", SpanStatus::Ok),
+                RunStatus::Stopped => ("stopped", SpanStatus::Cancelled),
+                _ => ("failed", SpanStatus::Error),
+            };
+            span.set("neo.outcome", outcome);
+            span.end(status);
         }
         self.publish(run);
         self.save(run).await;

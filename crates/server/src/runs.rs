@@ -142,15 +142,31 @@ fn gone(data_dir: &Path, id: &str) -> bool {
 
 /// Which `neo` process wrote what, and whether it is still there. Shared by the run journal and the
 /// workflows.
-#[derive(Default)]
 pub struct Owners {
+    /// This start of neo, told from the ones before and after it.
+    instance: String,
     /// The data folder, where the locks of the processes are.
     data_dir: OnceLock<PathBuf>,
     /// This process, when it is not the server.
     process: OnceLock<Process>,
 }
 
+impl Default for Owners {
+    fn default() -> Owners {
+        Owners {
+            instance: new_run_id(),
+            data_dir: OnceLock::new(),
+            process: OnceLock::new(),
+        }
+    }
+}
+
 impl Owners {
+    /// The id of this start of neo.
+    pub fn instance(&self) -> &str {
+        &self.instance
+    }
+
     /// What to write beside something of this process; `None`: the server.
     pub fn mine(&self) -> Option<String> {
         self.process.get().map(|p| p.id.clone())
@@ -370,6 +386,14 @@ impl Runs {
             },
         );
         id
+    }
+
+    /// The run that the turn going on in `session` goes on with.
+    pub fn resumed_from(&self, session: &str) -> Option<String> {
+        lock(&self.active)
+            .get(session)
+            .map(|a| a.guarded.from.clone())
+            .filter(|f| !f.is_empty())
     }
 
     /// The turn of `session` is over.

@@ -309,6 +309,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // client): their missing results are written, nothing is run again.
     if let Some(runs) = state.sessions.runs.get() {
         runs.recover().await;
+        // What was traced and never ended, before anything goes on with it.
+        neo_server::tracing::settle(&state.store, &runs.owners(), None, true).await;
     }
     // Same for the workflows; `delegation.workflow.auto_resume` may take some up again.
     if let Some(workflows) = state.sessions.workflows() {
@@ -436,6 +438,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         PURGE_PERIOD,
     ));
 
+    let traces = state.sessions.tracing.get().cloned();
     let result = serve_until(listener, router(state), shutdown.clone(), SHUTDOWN_DEADLINE).await;
 
     // Reached after a signal, or if the server failed: stop everything else.
@@ -445,6 +448,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     })
     .await;
     tasks.shutdown().await;
+    // How the work that was stopped ended is told by its last spans.
+    if let Some(t) = traces {
+        let _ = tokio::time::timeout(Duration::from_secs(2), t.flush()).await;
+    }
     // Live MCP servers are closed (their processes waited for, bounded).
     if let Some(m) = mcp_service {
         m.shutdown().await;

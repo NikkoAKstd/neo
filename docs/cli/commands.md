@@ -36,6 +36,7 @@ A summary follows, and nothing is written before you confirm. On a terminal the 
 | `neo sessions list [-n N] [--all]` | recent sessions, in the machine's time (cron runs and board work excluded, as in the web interface; `--all`: archived ones included) |
 | `neo sessions show <ID> [-n N]` | a session's latest messages |
 | `neo sessions trace <ID> [TRACE] [--otlp]` | the [traces](../tracing.md) of a session, or one of them as a tree |
+| `neo sessions trace <ID> --timeline <WORK> [--otlp]` | all that a run, a workflow, a Matrix run or a sub-agent went through, [restarts included](../tracing.md#work-that-outlives-its-trace) |
 | `neo sessions runs <ID>` | the last turns and their calls; which one was [cut off](../runs.md) |
 | `neo sessions reconcile <ID> <CALL> --done` \| `--not-done` | says whether a call of unknown outcome took effect |
 | `neo sessions resume <ID>` \| `abandon <ID>` | goes on with the turn that was cut off, or gives it up |

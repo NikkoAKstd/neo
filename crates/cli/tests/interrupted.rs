@@ -226,4 +226,23 @@ async fn a_killed_workflow_is_seen_and_resumed_from_the_command_line() {
     assert!(resumed.status.success(), "{}", out(&resumed));
     let after = neo(home.path(), &["sessions", "workflows", &session]).await;
     assert!(out(&after).contains("completed"), "{}", out(&after));
+
+    // Both passes under the id of the run, with the end nobody saw and the restart between them.
+    let told = ["sessions", "trace", &session, "--timeline", &run];
+    let told = neo(home.path(), &told).await;
+    let text = out(&told);
+    assert!(told.status.success(), "{text}");
+    let at = |what: &str| text.find(what).unwrap_or_else(|| panic!("{what}: {text}"));
+    let cut = at(&format!(
+        "workflow {run}  delegate  interrupted  end unknown"
+    ));
+    let again = at(&format!("workflow {run}  resume  ok"));
+    assert!(cut < at("-- neo restarted --") && at("-- neo restarted --") < again);
+    assert!(!text.contains("The long work"), "{text}");
+    let sent = ["sessions", "trace", &session, "--timeline", &run, "--otlp"];
+    let sent = neo(home.path(), &sent).await;
+    let doc: serde_json::Value = serde_json::from_slice(&sent.stdout).unwrap();
+    let spans = &doc["resourceSpans"][0]["scopeSpans"][0]["spans"];
+    let linked = |s: &serde_json::Value| s["name"] == "workflow" && s["links"].is_array();
+    assert!(spans.as_array().unwrap().iter().any(linked), "{doc}");
 }

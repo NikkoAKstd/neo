@@ -41,6 +41,7 @@ use crate::methods::{
     ParkingInteraction, ServerInteraction, SessionLayer, SessionRef, Tap, Terminal,
     UnattendedGuard,
 };
+use crate::tracing::Why;
 
 /// What every key starts with (masked in logs and conversations like any `sk-…`).
 pub const KEY_PREFIX: &str = "sk-neo-";
@@ -1019,7 +1020,7 @@ async fn start(
         max_duration: None,
         tap: Some(tap),
     };
-    match start_cron_turn(&layer, &id.0, prompt, turn).await {
+    match start_cron_turn(&layer, &id.0, prompt, turn, Why::of("api")).await {
         Background::Started => {}
         Background::Busy => return Err(busy()),
         Background::Gone => return Err(ApiError::unavailable("neo cannot take a turn now")),

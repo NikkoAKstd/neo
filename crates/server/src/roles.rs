@@ -113,6 +113,7 @@ pub(crate) const WS_READ: &[&str] = &[
     "run.list",
     "trace.list",
     "trace.get",
+    "trace.timeline",
     "compare.get",
     "code.sessions",
     "code.state",
