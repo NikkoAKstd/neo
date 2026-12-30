@@ -47,7 +47,8 @@ struct Turn {
     started: f64,
     first_text: f64,
     done: f64,
-    failed: bool,
+    /// Why it failed.
+    failed: Option<String>,
 }
 
 async fn turn(c: &mut Client, id: i64, session: &str) -> Turn {
@@ -61,14 +62,14 @@ async fn turn(c: &mut Client, id: i64, session: &str) -> Turn {
         started: 0.0,
         first_text: 0.0,
         done: 0.0,
-        failed: false,
+        failed: None,
     };
     loop {
         let f = frame(c).await;
         if f["id"] == json!(id) {
             t.accepted = at();
-            if f.get("error").is_some() {
-                t.failed = true;
+            if let Some(e) = f.get("error") {
+                t.failed = Some(format!("refused: {}", e["message"]));
                 return t;
             }
         }
@@ -76,7 +77,9 @@ async fn turn(c: &mut Client, id: i64, session: &str) -> Turn {
             Some("message.start") => t.started = at(),
             Some("message.delta") if t.first_text == 0.0 => t.first_text = at(),
             Some("message.complete") => t.done = at(),
-            Some("error") => t.failed = true,
+            Some("error") => {
+                t.failed = Some(format!("error: {}", f["params"]["payload"]["message"]))
+            }
             Some("session.info") if f["params"]["payload"]["running"] == false => return t,
             _ => {}
         }
@@ -150,10 +153,14 @@ async fn run(users: usize, slots: usize) -> Value {
     }
     let wall = begun.elapsed().as_secs_f64();
     over.store(true, Ordering::Relaxed);
-    let good: Vec<&Turn> = turns.iter().filter(|t| !t.failed).collect();
+    let good: Vec<&Turn> = turns.iter().filter(|t| t.failed.is_none()).collect();
+    let mut why = std::collections::BTreeMap::<&str, usize>::new();
+    for t in turns.iter().filter_map(|t| t.failed.as_deref()) {
+        *why.entry(t).or_default() += 1;
+    }
     let of = |f: fn(&Turn) -> f64| percentiles(good.iter().map(|t| f(t)).collect());
     json!({
-        "users": users, "slots": slots, "turns": turns.len(), "failed": turns.len() - good.len(),
+        "users": users, "slots": slots, "turns": turns.len(), "failed": turns.len() - good.len(), "why": why,
         "wall_s": (wall * 10.0).round() / 10.0,
         "turns_per_s": (good.len() as f64 / wall * 10.0).round() / 10.0,
         "accepted_ms": of(|t| t.accepted),
