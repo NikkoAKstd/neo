@@ -44,7 +44,7 @@ Seule l'entrée de neo est ajoutée ou remplacée : vos commentaires et le reste
 | `sandbox` | le démon d'outils seulement ; erreur s'il n'est pas activé |
 | `none` | rien : la conversation seule |
 
-En mode `editor`, l'agent a `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` et `shell_exec`, plus `web_search` (si un [fournisseur](config/web-and-screen.md#web--outils-web) est réglé), `web_fetch`, les sous-agents et le [mode Matrix](web/sub-agents.md#mode-matrix), les skills, la mémoire et la liste de tâches. Il n'a pas `execute_code`, qui demande le démon.
+En mode `editor`, l'agent a `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` et `shell_exec`, plus `web_search` (si un [fournisseur](config/web-and-screen.md#web--outils-web) est réglé), `web_fetch` (une carte par site), les sous-agents et le [mode Matrix](web/sub-agents.md#mode-matrix), les skills, la mémoire et la liste de tâches. Il n'a pas `execute_code`, qui demande le démon.
 
 Les sous-agents travaillent **dans le même dossier**, en même temps. Celui qui s'apprête à écrire sur un fichier qu'un autre vient de changer est refusé et doit d'abord le relire, mais neo ne sépare pas leur travail : donnez-leur des fichiers distincts, ou gardez votre projet sous Git. Leurs commandes demandent votre accord comme celles de l'agent.
 

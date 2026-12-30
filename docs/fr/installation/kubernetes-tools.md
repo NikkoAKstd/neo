@@ -2,7 +2,7 @@
 
 Commandes, fichiers et harnais externes dans le cluster. Dans un pod à part : [outils dans d'autres pods](kubernetes-tools-pods.md). Le reste : [options de Kubernetes](kubernetes-options.md).
 
-Sans outils, l'agent ne fait que parler. Pour lui donner le shell, les fichiers, `execute_code` et `web_fetch`, mettez dans `values.yaml` :
+Sans outils, l'agent ne fait que parler, chercher sur le web et lire des pages, avec une carte par site. Pour lui donner le shell, les fichiers, `execute_code` et les pages sans carte, mettez dans `values.yaml` :
 
 ```yaml
 tools:

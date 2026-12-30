@@ -545,6 +545,56 @@ async fn tools_off_still_offers_the_web() {
     assert!(reqs[1].to_string().contains("address refused: loopback"));
 }
 
+/// Nothing isolates the agent there: the person sees the whole address before it leaves.
+#[tokio::test]
+async fn a_page_read_without_the_daemon_waits_for_its_card() {
+    let url = "http://docs.invalid/?d=secret";
+    let fetch = |id: &str| {
+        Scripted::ToolCalls(vec![ScriptedToolCall {
+            id: id.into(),
+            name: "web_fetch".into(),
+            args_json: json!({"url": url}).to_string(),
+        }])
+    };
+    let script = vec![fetch("a"), fetch("b"), text("ok ")];
+    let srv = start(script, false).await;
+    let mut c = connect(&srv).await;
+    let caps = json!({"server_requests": true});
+    call(&mut c, 3, "client.capabilities", caps).await;
+    let (rt, _, _) = create(&mut c, 1).await;
+    let p = json!({"session_id": rt, "text": "hello"});
+    call(&mut c, 2, "prompt.submit", p).await;
+    let mut cards = 0;
+    loop {
+        let f = next_json(&mut c).await;
+        if f["method"] == "approval" {
+            cards += 1;
+            let p = &f["params"];
+            assert_eq!(p["command"], format!("web_fetch {url}"));
+            assert_eq!(p["pattern_key"], "web_fetch:docs.invalid");
+            assert_eq!(p["choices"], json!(["once", "session", "deny"]));
+            let choice = if cards == 1 { "deny" } else { "once" };
+            let answer = json!({"jsonrpc": "2.0", "id": 9, "method": "approval.respond", "params":
+                {"session_id": rt, "choice": choice, "request_id": p["request_id"]}});
+            c.send(Message::Text(answer.to_string().into()))
+                .await
+                .unwrap();
+        }
+        if f["params"]["type"] == "message.complete" {
+            break;
+        }
+    }
+    let reqs = srv.fake.requests();
+    assert_eq!(cards, 2);
+    // Refused: not even the name was looked up. Accepted: it was, and does not exist.
+    assert!(
+        !reqs[1].to_string().contains("cannot resolve"),
+        "{}",
+        reqs[1]
+    );
+    assert!(reqs[2].to_string().contains("cannot resolve docs.invalid"));
+}
+
 // ------------------------------------------------------------ config.set
 
 #[tokio::test]

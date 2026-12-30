@@ -600,6 +600,69 @@ async fn the_tool_of_the_server_filters_like_the_daemon() {
     for path in ["/to-loopback", "/to-private", "/to-mapped", "/to-scheme"] {
         assert!(read(&open, &at(path)).await.is_err(), "{path}");
     }
+    // What was approved is one site: elsewhere needs its own card, even for a site that would do.
+    assert_eq!(
+        read(&open, &at("/to-self")).await.unwrap().content,
+        "{\"a\":1}"
+    );
+    let e = read(&open, &at("/to-other")).await.unwrap_err();
+    assert!(
+        e.contains("another site") && e.contains("http://other.invalid/x"),
+        "{e}"
+    );
+}
+
+#[test]
+fn each_site_is_approved_before_anything_leaves() {
+    let ask = |tool: &WebFetchTool, url: &str| tool.approval(&serde_json::json!({"url": url}));
+    let tool = WebFetchTool::new(None);
+    let key = |url: &str| ask(&tool, url).unwrap().pattern_key;
+    let card = ask(&tool, "https://Docs.Example/a?d=secret").unwrap();
+    // The whole address is on the card: it is what goes out.
+    assert_eq!(card.command, "web_fetch https://docs.example/a?d=secret");
+    assert_eq!(card.pattern_key, "web_fetch:docs.example");
+    assert!(card.allow_session && !card.allow_permanent);
+    for same in [
+        "http://docs.example/",
+        "https://www.docs.example/b",
+        "https://docs.example./",
+    ] {
+        assert_eq!(key(same), card.pattern_key, "{same}");
+    }
+    // A subdomain can carry data as well as a path, and a look-alike shows what it is.
+    assert_eq!(
+        key("https://secret.docs.example/"),
+        "web_fetch:secret.docs.example"
+    );
+    assert_eq!(
+        key("https://d\u{043e}cs.example/"),
+        "web_fetch:xn--dcs-sed.example"
+    );
+    assert_eq!(key("https://93.184.216.34/"), "web_fetch:93.184.216.34");
+    // Refused anyway, and before any request: no card.
+    for no in [
+        "http://127.0.0.1/",
+        "http://2130706433/",
+        "http://[::1]/",
+        "https://user:pw@docs.example/",
+        "https://docs.example:8080/",
+        "file:///etc/passwd",
+        "docs.example",
+        "",
+    ] {
+        assert!(ask(&tool, no).is_none(), "{no}");
+    }
+    let site = |deny: &[&str], allow: &[&str]| {
+        let list = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        WebFetchTool::new(Some(Arc::new(
+            SitePolicy::new(&list(deny), &list(allow)).unwrap(),
+        )))
+    };
+    let deny = site(&["blocked.example"], &[]);
+    assert!(ask(&deny, "https://blocked.example/").is_none());
+    assert!(ask(&deny, "https://docs.example/").is_some());
+    // A list of allowed sites is an approval given once, by a person.
+    assert!(ask(&site(&[], &["docs.example"]), "https://docs.example/").is_none());
 }
 
 #[tokio::test]

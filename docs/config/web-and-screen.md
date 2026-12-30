@@ -7,7 +7,20 @@ Web search and pages, the agent's browser, its screen. [All the sections](../con
 There is no general switch:
 
 - `web_search` is offered as soon as a provider can be used, with or without the tools daemon: the server makes the request;
-- `web_fetch` is offered when `tools.enabled` is `true`. Without the daemon, it is also offered on a **person's own computer** (terminal, editor, `neo-server` on your machine), where neo reads the page itself with the same rules: public addresses only, redirections included. A server, a container, a cluster or an organization's deployment whose tools are off does not get it, because an address can carry data out without a card.
+- `web_fetch` is always offered too. What it asks of you depends on where neo runs:
+
+| | Who reads the page | Your approval |
+|---|---|---|
+| **With the tools daemon** (`tools.enabled: true`) | the daemon, isolated | none |
+| **Without it** (Mac, editor, a server or a cluster whose tools are off) | neo itself | one card per site |
+
+Everywhere, only public addresses are reachable, redirections included. Without the daemon, nothing isolates the agent and an address can carry data out, so:
+
+- the card shows the whole address **before anything leaves**. *For the session* covers the other pages of the same site; a subdomain is another site;
+- a page that redirects to another site is not followed: that site gets its own card;
+- to stop being asked, list the sites you trust in `web.policy.allow` (the agent then reads **only** those), or add `web_fetch:docs.example.com` to `tools.allow.always`. Do one or the other for a scheduled task: its card expires if nobody answers.
+
+If `tools.enabled` is `true` and the daemon cannot be reached, neither tool is offered until it is back.
 
 `policy.allow` and `policy.deny` apply to both.
 

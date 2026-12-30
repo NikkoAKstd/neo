@@ -241,8 +241,7 @@ async fn an_organization_is_told_apart_from_a_person() {
     let (prompt, tools) = stored(&srv.state.store, &id).await;
     assert!(prompt.contains("You work for an organization"), "{prompt}");
     assert!(!prompt.contains("personal agent"));
-    // Its server does not start reading pages with the tools off.
-    assert_eq!(tools, ["memory"]);
+    assert_eq!(tools, ["web_fetch", "memory"]);
 }
 
 #[tokio::test]

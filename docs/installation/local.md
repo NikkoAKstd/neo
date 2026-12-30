@@ -125,7 +125,7 @@ neo's isolated tools need a Linux kernel. On a Mac, what the agent can do theref
 | Conversation, memory, skills, remote MCP servers (HTTP) | yes | yes |
 | Reading and changing files, running commands | no | yes, in the open folder, **under your account, without isolation** |
 | Web search | yes, once a [provider](../config/web-and-screen.md#web--web-tools) is set | yes, once a provider is set |
-| Reading a web page (`web_fetch`) | yes | yes |
+| Reading a web page (`web_fetch`) | yes, one card per site | yes, one card per site |
 | Artifacts, the agent's to-do list | no | yes |
 | Sub-agents, Matrix mode | no | yes, in the open folder |
 | Browser, `execute_code`, Code mode | no | no |

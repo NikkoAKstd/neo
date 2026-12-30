@@ -44,7 +44,7 @@ Only neo's entry is added or replaced: your comments and the rest of the file ke
 | `sandbox` | the tools daemon only; an error if it is not enabled |
 | `none` | nothing: conversation only |
 
-In `editor` mode, the agent has `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` and `shell_exec`, plus `web_search` (if a [provider](config/web-and-screen.md#web--web-tools) is set), `web_fetch`, sub-agents and [Matrix mode](web/sub-agents.md#matrix-mode), skills, memory and the to-do list. It has no `execute_code`: it needs the daemon.
+In `editor` mode, the agent has `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` and `shell_exec`, plus `web_search` (if a [provider](config/web-and-screen.md#web--web-tools) is set), `web_fetch` (one card per site), sub-agents and [Matrix mode](web/sub-agents.md#matrix-mode), skills, memory and the to-do list. It has no `execute_code`: it needs the daemon.
 
 Sub-agents work **in the same folder**, at the same time. One that is about to write over a file another has just changed is refused and reads it again first, but neo does not separate their work: give them distinct files, or keep your project under Git. Their commands ask for your approval like the agent's.
 

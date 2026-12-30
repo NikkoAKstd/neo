@@ -1,6 +1,10 @@
 //! `web_fetch` without the tool daemon: this process reads the page itself. Same name, arguments, limits and
 //! output as the daemon's, and the same client: public addresses only, ports 80 and 443, every hop of a redirect
 //! judged again, the site policy (`web.policy`) included.
+//!
+//! An address can carry data out, and nothing isolates the agent here: the person approves each site before anything
+//! leaves, name resolution included, and a redirection does not leave the site. A list of allowed sites
+//! (`web.policy.allow`) is that approval, given once.
 
 use std::sync::Arc;
 
@@ -9,7 +13,7 @@ use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use serde_json::Value;
 
 use crate::daemon::server::clamp;
-use crate::daemon::web::fetch::{fetch_with, Policy, SystemResolver};
+use crate::daemon::web::fetch::{fetch_with, site_of, Policy, SystemResolver};
 use crate::proxy::{self, Kind};
 use crate::wire::Limits;
 
@@ -17,18 +21,28 @@ pub const NAME: &str = "web_fetch";
 
 pub struct WebFetchTool {
     policy: Policy,
+    /// The person approves each site; no list of theirs says which ones are fine.
+    asks: bool,
 }
 
 impl WebFetchTool {
     /// `site`: `web.policy`; `None` or empty: any public site.
     pub fn new(site: Option<Arc<SitePolicy>>) -> WebFetchTool {
-        WebFetchTool::with_policy(Policy::strict().with_site(site))
+        let listed = site.as_ref().is_some_and(|p| p.has_allow_list());
+        let policy = Policy::strict().with_site(site);
+        WebFetchTool {
+            policy: if listed { policy } else { policy.staying() },
+            asks: !listed,
+        }
     }
 
     /// Any policy, for tests with a local server.
     #[doc(hidden)]
     pub fn with_policy(policy: Policy) -> WebFetchTool {
-        WebFetchTool { policy }
+        WebFetchTool {
+            policy: policy.staying(),
+            asks: true,
+        }
     }
 }
 
@@ -42,9 +56,22 @@ impl Tool for WebFetchTool {
         proxy::schema_of(Kind::WebFetch, NAME, false, None, false)
     }
 
-    /// Reading a public page asks nothing, as with the daemon.
-    fn approval(&self, _args: &Value) -> Option<ApprovalSpec> {
-        None
+    /// One card per site. None for an address that is refused anyway, before any request.
+    fn approval(&self, args: &Value) -> Option<ApprovalSpec> {
+        if !self.asks {
+            return None;
+        }
+        let url = self.policy.admits(args["url"].as_str()?)?;
+        let site = site_of(&url)?;
+        Some(ApprovalSpec {
+            command: format!("{NAME} {url}"),
+            description: format!("read a page of {site} (this address is sent to that site)"),
+            pattern_key: format!("{NAME}:{site}"),
+            allow_session: true,
+            // For good: `web.policy.allow` or `tools.allow.always`, written by a person.
+            allow_permanent: false,
+            tainted_by: Vec::new(),
+        })
     }
 
     fn max_output_bytes(&self) -> usize {

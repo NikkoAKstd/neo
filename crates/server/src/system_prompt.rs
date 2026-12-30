@@ -125,11 +125,6 @@ impl Place {
         }
     }
 
-    /// A person's own computer, as opposed to a server, a cluster or a container.
-    pub fn is_personal(&self) -> bool {
-        matches!(self.kind, Kind::Computer | Kind::Editor)
-    }
-
     /// Does the answer of [`Place::section`] depend on the profile?
     pub fn has_root_profiles(&self) -> bool {
         !self.root_profiles.is_empty()
@@ -308,21 +303,6 @@ mod tests {
             kind_of(true, Some("docker"), Path::new("/data"), false, true),
             Kind::Kubernetes
         );
-    }
-
-    #[test]
-    fn only_the_computer_of_a_person_is_personal() {
-        for k in [Kind::Computer, Kind::Editor] {
-            assert!(place(k).is_personal(), "{k:?}");
-        }
-        for k in [
-            Kind::Server,
-            Kind::Kubernetes,
-            Kind::Sandbox,
-            Kind::Container,
-        ] {
-            assert!(!place(k).is_personal(), "{k:?}");
-        }
     }
 
     #[test]

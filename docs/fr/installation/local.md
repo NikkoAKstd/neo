@@ -125,7 +125,7 @@ Les outils isolés de neo demandent un noyau Linux. Sur un Mac, ce que l'agent p
 | Conversation, mémoire, skills, serveurs MCP distants (HTTP) | oui | oui |
 | Lire et modifier des fichiers, lancer des commandes | non | oui, dans le dossier ouvert, **sous votre compte, sans isolement** |
 | Recherche web | oui, une fois un [fournisseur](../config/web-and-screen.md#web--outils-web) réglé | oui, une fois un fournisseur réglé |
-| Lire une page web (`web_fetch`) | oui | oui |
+| Lire une page web (`web_fetch`) | oui, une carte par site | oui, une carte par site |
 | Artefacts, liste de tâches de l'agent | non | oui |
 | Sous-agents, mode Matrix | non | oui, dans le dossier ouvert |
 | Navigateur, `execute_code`, mode Code | non | non |

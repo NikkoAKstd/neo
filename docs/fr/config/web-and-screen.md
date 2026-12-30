@@ -7,7 +7,20 @@ La recherche et les pages web, le navigateur de l'agent, son écran. [Toutes les
 Il n'y a pas d'interrupteur général :
 
 - `web_search` est offert dès qu'un fournisseur est utilisable, avec ou sans le démon d'outils : c'est le serveur qui fait la requête ;
-- `web_fetch` est offert quand `tools.enabled` vaut `true`. Sans le démon, il l'est aussi sur **l'ordinateur d'une personne** (terminal, éditeur, `neo-server` sur votre poste), où neo lit la page lui-même avec les mêmes règles : adresses publiques seulement, redirections comprises. Un serveur, un conteneur, un cluster ou le déploiement d'une organisation dont les outils sont coupés ne l'a pas, parce qu'une adresse peut faire sortir des données sans carte.
+- `web_fetch` est toujours offert aussi. Ce qu'il vous demande dépend de l'endroit où neo tourne :
+
+| | Qui lit la page | Votre accord |
+|---|---|---|
+| **Avec le démon d'outils** (`tools.enabled: true`) | le démon, isolé | aucun |
+| **Sans lui** (Mac, éditeur, serveur ou cluster dont les outils sont coupés) | neo lui-même | une carte par site |
+
+Partout, seules les adresses publiques sont joignables, redirections comprises. Sans le démon, rien n'isole l'agent et une adresse peut faire sortir des données, donc :
+
+- la carte montre l'adresse entière **avant que quoi que ce soit ne parte**. *Pour la session* couvre les autres pages du même site ; un sous-domaine est un autre site ;
+- une page qui redirige vers un autre site n'est pas suivie : ce site a sa propre carte ;
+- pour ne plus être interrogé, mettez les sites de confiance dans `web.policy.allow` (l'agent ne lit alors **que** ceux-là), ou ajoutez `web_fetch:docs.example.com` à `tools.allow.always`. Faites l'un ou l'autre pour une tâche planifiée : sa carte expire si personne ne répond.
+
+Si `tools.enabled` vaut `true` et que le démon est injoignable, aucun des deux outils n'est offert jusqu'à son retour.
 
 `policy.allow` et `policy.deny` s'appliquent aux deux.
 

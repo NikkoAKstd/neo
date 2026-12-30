@@ -82,7 +82,7 @@ Only what the card offers is accepted (`s`, `a` only if the policy allows them);
 
 ## Tools
 
-The tools (`shell_exec`, files, web, `execute_code`) come from the `neo-toolrunner` daemon: `tools.enabled: true` and a reachable daemon, as for the server ([isolation](administration/isolated-tools.md), [installation](installation/vps-linux.md)). The daemon serves the server and the CLI at the same time (four connections at most, four calls at once in total); on exit, the CLI only stops the processes it started. Without a daemon, the CLI has no files and no commands; skills, memory, `web_search` (once a [provider](config/web-and-screen.md#web--web-tools) is set) and, on your own computer, `web_fetch` still work. Tools are frozen when the session is created.
+The tools (`shell_exec`, files, web, `execute_code`) come from the `neo-toolrunner` daemon: `tools.enabled: true` and a reachable daemon, as for the server ([isolation](administration/isolated-tools.md), [installation](installation/vps-linux.md)). The daemon serves the server and the CLI at the same time (four connections at most, four calls at once in total); on exit, the CLI only stops the processes it started. Without a daemon, the CLI has no files and no commands; skills, memory, `web_search` (once a [provider](config/web-and-screen.md#web--web-tools) is set) and `web_fetch` (one card per site) still work. Tools are frozen when the session is created.
 
 `search_files` also searches the folder's PDFs, Office documents and notes, and the agent cites the page: [Asking your documents](documents.md).
 

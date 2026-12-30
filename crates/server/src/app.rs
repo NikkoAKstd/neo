@@ -591,8 +591,8 @@ impl AppState {
     /// internal `clarify` tool and, given the daemon's client, the proxy
     /// tools (`read_file` … `web_fetch`), `execute_code` and, with a search
     /// key, `web_search`. Only `web_search` runs in the server itself; the
-    /// others forward to the daemon. With `tools: None`, `web_search` and, on a person's own
-    /// computer, `web_fetch` are still offered, both run by the server. Approvals and questions go
+    /// others forward to the daemon. With `tools: None`, `web_search` and
+    /// `web_fetch` (one approval per site) are still offered, both run by the server. Approvals and questions go
     /// through the session layer's cards.
     ///
     /// Skills and memory (prompt block and tools `skills_list`, `skill_view`,
@@ -1051,16 +1051,11 @@ impl AppState {
                 registry.register(crate::role_gate::gate(t, &store, &link));
             }
         }
-        // The web needs neither files nor commands: without a daemon, this process searches by itself, as someone
-        // chose the provider. It reads pages on a person's own computer only: an address can carry data out with
-        // no card, so a server whose tools were turned off does not start doing it (threat T6).
+        // The web needs neither files nor commands: without a daemon, this process searches and reads by itself.
+        // Pages then ask for an approval per site (threat T6).
         if tools.is_none() && web {
             register_web_search(&mut registry, &config, home);
-            let company =
-                config.deployment.mode == neo_store::deployment_config::DeploymentMode::Enterprise;
-            if place.is_personal() && !company {
-                registry.register(Box::new(WebFetchTool::new(site_policy(&config))));
-            }
+            registry.register(Box::new(WebFetchTool::new(site_policy(&config))));
         }
         // Skills and memory do not depend on the daemon nor on `tools.enabled`.
         let mut ext = Extensions::new(store.clone(), &config, home);
