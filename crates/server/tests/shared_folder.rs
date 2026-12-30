@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 #[test]
-fn a_shared_folder_that_is_not_mounted_is_not_aback_launch() {
+fn a_shared_folder_that_is_not_mounted_is_not_a_first_launch() {
     let home = tempfile::tempdir().unwrap();
     let mut server = Command::new(env!("CARGO_BIN_EXE_neo-server"))
         .env("NEO_HOME", home.path())

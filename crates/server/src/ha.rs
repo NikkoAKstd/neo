@@ -105,17 +105,15 @@ const FOLDER_FAILURES: u32 = 3;
 
 /// One look at the shared folder: its mark, if it has one yet. Done on a thread of its own, because a network file
 /// system that does not answer blocks its caller without an error.
-fn look(home: &Path, wait: Duration) -> Result<Option<String>, String> {
+fn look(
+    wait: Duration,
+    see: impl FnOnce() -> std::io::Result<Option<String>> + Send + 'static,
+) -> Result<Option<String>, String> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let dir = home.to_path_buf();
     std::thread::Builder::new()
         .name("shared-folder".into())
         .spawn(move || {
-            let seen = match dir.join(neo_store::config::CONFIG_FILE).metadata() {
-                Ok(_) => neo_store::folder::read(&dir),
-                Err(e) => Err(e),
-            };
-            let _ = tx.send(seen);
+            let _ = tx.send(see());
         })
         .map_err(|e| e.to_string())?;
     match rx.recv_timeout(wait) {
@@ -131,7 +129,12 @@ pub fn watch_folder(home: PathBuf, log: Logger) {
     std::thread::spawn(move || {
         let (mut mark, mut failures) = (None, 0);
         loop {
-            let why = match look(&home, FOLDER_WAIT) {
+            let dir = home.clone();
+            let seen = look(FOLDER_WAIT, move || {
+                dir.join(neo_store::config::CONFIG_FILE).metadata()?;
+                neo_store::folder::read(&dir)
+            });
+            let why = match seen {
                 Ok(seen) if mark.is_none() || seen == mark => {
                     mark = seen;
                     failures = 0;
@@ -163,4 +166,20 @@ pub fn watch(leadership: Leadership, log: Logger) {
         log.warn(&format!("ha: lost the active role ({why}); exiting"));
         std::process::exit(i32::from(LOST_LEADERSHIP_EXIT));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_that_does_not_answer_is_given_up_in_time() {
+        let begun = std::time::Instant::now();
+        let seen = look(Duration::from_millis(100), || {
+            std::thread::sleep(Duration::from_secs(30));
+            Ok(None)
+        });
+        assert!(seen.unwrap_err().contains("no answer"));
+        assert!(begun.elapsed() < Duration::from_secs(10));
+    }
 }
