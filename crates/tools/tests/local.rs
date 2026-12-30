@@ -5,9 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use neo_core::{Tool, ToolCtx};
+use neo_core::{ApprovalSpec, Tool, ToolCtx};
 use neo_tools::daemon::files::FilePolicy;
-use neo_tools::local::{disk::Disk, Local};
+use neo_tools::local::{as_sub_agent, disk::Disk, Local};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -260,10 +260,22 @@ async fn a_card_says_what_runs_and_its_preview_is_the_change() {
     let card = t.approval(&args).unwrap();
     // The absolute path became the path in the folder, so approvals are remembered under one name.
     assert_eq!(card.pattern_key, "patch_file:src/main.rs");
-    let change = e.local.preview("s", &card.pattern_key).await.unwrap();
+    let change = e.local.preview("s", &card).await.unwrap();
     assert_eq!(change.path, abs);
     assert!(change.old.unwrap().contains("old();") && change.new.contains("new();"));
-    assert!(e.local.preview("s", "patch_file:other").await.is_none());
+    let other = ApprovalSpec {
+        pattern_key: "patch_file:other".into(),
+        ..card.clone()
+    };
+    assert!(e.local.preview("s", &other).await.is_none());
+    // What is put before the description on the way (who asks, what was read) changes nothing.
+    let told = ApprovalSpec {
+        description: format!("sub-agent 2: {}", card.description),
+        ..card.clone()
+    };
+    assert!(e.local.preview("s", &told).await.is_some());
+    e.local.refused("s", &told);
+    assert!(e.local.preview("s", &card).await.is_none());
     let t = e.tool("shell_exec");
     let card = |c: &str| t.approval(&json!({"command": c})).unwrap();
     assert_eq!(card("cargo test").pattern_key, "shell_exec:cargo test");
@@ -298,4 +310,68 @@ async fn documents_of_the_folder_are_searched_and_those_it_hides_are_not() {
     assert!(s.contains(&cited), "{s}");
     let out = json!({"pattern": "preavis", "target": "documents", "path": ".."});
     assert!(e.call("search_files", out).await.is_err());
+}
+
+/// The card of `write_file` on `a.txt`, asked and not answered yet.
+fn asks(e: &Env, content: &str) -> ApprovalSpec {
+    let t = e.tool("write_file");
+    let args = t.prepare_args("s", json!({"path": "a.txt", "content": content}));
+    t.approval(&args).unwrap()
+}
+
+#[tokio::test]
+async fn writes_that_wait_together_each_show_their_own_change() {
+    let e = env();
+    // Same file, same size: nothing on the cards tells them apart but who asks.
+    let one = as_sub_agent("one".into(), async { asks(&e, "11") }).await;
+    let two = as_sub_agent("two".into(), async { asks(&e, "22") }).await;
+    assert_eq!(one, two);
+    for (who, card, new) in [("one", &one, "11"), ("two", &two, "22")] {
+        let shown = as_sub_agent(who.into(), e.local.preview("s", card)).await;
+        assert_eq!(shown.unwrap().new, new);
+    }
+    assert!(
+        e.local.preview("s", &one).await.is_none(),
+        "neither is ours"
+    );
+    // One agent, two different writes with the same card: no diff rather than the wrong one.
+    let same = asks(&e, "33");
+    assert_eq!(e.local.preview("s", &same).await.unwrap().new, "33");
+    asks(&e, "44");
+    assert!(e.local.preview("s", &same).await.is_none());
+    // Once the first is made, the card can only be about the second.
+    let first = json!({"path": "a.txt", "content": "33"});
+    let (progress, _rx) = tokio::sync::mpsc::channel(1);
+    let ctx = ToolCtx {
+        session_id: "s".into(),
+        call_id: "c".into(),
+        cancel: CancellationToken::new(),
+        progress,
+        host: None,
+    };
+    e.tool("write_file").call(ctx, first).await.unwrap();
+    assert_eq!(e.local.preview("s", &same).await.unwrap().new, "44");
+}
+
+#[tokio::test]
+async fn an_agent_does_not_write_over_what_another_changed() {
+    let e = env();
+    let by = |who: &str, name: &'static str, args: Value| {
+        let e = &e;
+        as_sub_agent(who.to_owned(), async move { e.call(name, args).await })
+    };
+    let read = json!({"path": "src/main.rs"});
+    let write = |c: &str| json!({"path": "src/main.rs", "content": c});
+    by("one", "read_file", read.clone()).await.unwrap();
+    // Reading is each one's own.
+    let r = by("two", "write_file", write("two")).await;
+    assert!(r.unwrap_err().contains("was not read"));
+    by("two", "read_file", read.clone()).await.unwrap();
+    by("two", "write_file", write("two")).await.unwrap();
+    let r = by("one", "write_file", write("one")).await;
+    assert!(r.unwrap_err().contains("changed since you read it"));
+    by("one", "read_file", read).await.unwrap();
+    by("one", "write_file", write("one")).await.unwrap();
+    let now = std::fs::read_to_string(e.root().join("src/main.rs")).unwrap();
+    assert_eq!(now, "one");
 }

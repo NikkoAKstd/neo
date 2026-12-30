@@ -226,7 +226,8 @@ impl Acp {
         Ok(cwd.is_absolute().then(|| cwd.to_path_buf()))
     }
 
-    /// Le mode Matrix s'offre-t-il ? Il demande les outils (le démon) et `delegation.fan_out.enabled`.
+    /// Le mode Matrix s'offre-t-il ? Il demande des outils (le démon, ou le dossier de l'éditeur) et
+    /// `delegation.fan_out.enabled`.
     fn matrix(&self) -> bool {
         self.engine.state.sessions.fan_out().is_some()
     }
@@ -484,6 +485,8 @@ impl Acp {
             }
             drop(s.chat.lock().await);
             if let Some(l) = self.client.local.get() {
+                // Its sub-agents have no folder any more: what they did is kept in the conversation.
+                crate::chat::stop_all(&self.engine.state.sessions, id);
                 l.close(id);
             }
             self.subagents.close(id);

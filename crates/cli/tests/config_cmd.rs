@@ -46,6 +46,19 @@ fn set_get_unset_and_validate_round_trip() {
 }
 
 #[test]
+fn a_key_can_be_set_before_the_first_launch() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let h = dir.path().join("not-there-yet");
+    let (ok, out, err) = neo(&h, &["config", "set", "tools.enabled", "true"]);
+    assert!(ok, "{out}{err}");
+    let (_, out, _) = neo(&h, &["config", "get", "tools.enabled"]);
+    assert_eq!(out.trim(), "true");
+    let mode = std::fs::metadata(&h).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700, "the data folder is private");
+}
+
+#[test]
 fn an_unknown_key_or_a_bad_value_is_refused_and_nothing_is_written() {
     let dir = tempfile::tempdir().unwrap();
     let h = dir.path();

@@ -3351,6 +3351,7 @@ export const EN: Record<string, string> = {
   "Images lues par un autre modèle": "Images read by another model",
   "Vaut pour ce fichier seulement": "Covers this file only",
   "« Pour la session » : tout ce qu'il fera sur ce site": "“For this session”: everything it does on this site",
+  "« Pour la session » : toutes les pages de ce site": "“For this session”: every page of this site",
   "Vaut pour cette commande exacte seulement": "Covers this exact command only",
   " ; « Toujours », jusqu'au redémarrage du serveur.": "; “Always”, until the server restarts.",
   "« Pour la session » : il voit l'écran tant que vous le partagez": "“For this session”: it sees the screen for as long as you share it",

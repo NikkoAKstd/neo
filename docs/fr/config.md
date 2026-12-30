@@ -138,7 +138,7 @@ mcp_servers:
 | Clé | Raison | Remplacement |
 |-----|--------|--------------|
 | `tools.workspace_quota_mb` | Quota géré par `--quota-bytes` dans l'unité systemd du démon | `systemctl edit neo-tools` |
-| `web.enabled` | N'existe pas | rien : les outils web suivent `tools.enabled` |
+| `web.enabled` | N'existe pas | rien : voir [quand les outils web sont offerts](config/web-and-screen.md#web--outils-web) |
 | `llm.api_key` | Secret en clair interdit | `llm.api_key_env` + `.env` |
 | `mcp_servers.*.env` valeurs en clair | Secrets interdits | `${VAR}` résolu depuis `.env` |
 

@@ -19,10 +19,10 @@ command -v python3 >/dev/null || { echo "python3 requis"; exit 0; }
 mk_release() { # $1 = version
     local v=$1 n=neo-$1-x86_64-linux
     mkdir -p "$T/pkg/bin" "$T/www/repos/o/r/releases/assets"
-    printf '#!/bin/sh\necho "install.sh $*" >> "%s/install.log"\n' "$T" >"$T/pkg/install.sh"
+    printf '#!/bin/sh\necho "install.sh $*" >> "%s/install.log"\nexit %s\n' "$T" "${FAKE_RC:-0}" >"$T/pkg/install.sh"
     chmod 0755 "$T/pkg/install.sh"
     echo "$v" >"$T/pkg/VERSION"
-    echo bin >"$T/pkg/bin/neo"
+    printf '%s\n' "${FAKE_NEO:-bin}" >"$T/pkg/bin/neo"
     (cd "$T/pkg" && sha256sum install.sh VERSION bin/* >SHA256SUMS && tar czf "$T/www/repos/o/r/releases/assets/1" *)
     (cd "$T/www/repos/o/r/releases/assets" && cp 1 "$n.tar.gz" && sha256sum "$n.tar.gz" >2.txt && sed "s/ .*/  $n.tar.gz/" 2.txt >2 && rm 2.txt "$n.tar.gz")
     cat >"$T/www/repos/o/r/releases/latest" <<J
@@ -64,7 +64,7 @@ sleep 1
 run() { NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/r HOME="$T/home" PATH="$T/nobin:$PATH" "$GET" "$@" 2>&1; }
 mkdir -p "$T/home" "$T/nobin"
 # Faux sudo : le même test vaut pour root et pour un compte ordinaire, sans jamais devenir root.
-printf '#!/bin/sh\nexec "$@"\n' >"$T/nobin/sudo"; chmod +x "$T/nobin/sudo"
+printf '#!/bin/sh\n[ "$1" != -n ] || shift\nexec "$@"\n' >"$T/nobin/sudo"; chmod +x "$T/nobin/sudo"
 
 out=$(NEO_CURRENT_VERSION=1.1.0 run --check); echo "$out" | grep -q "1.1.0 -> 1.2.0" && pass "--check annonce la mise à jour" || fail "--check : $out"
 out=$(NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/limite HOME="$T/home" PATH="$T/nobin:$PATH" "$GET" --check 2>&1); echo "$out" | grep -q "60 par heure" && pass "limite de GitHub : dite" || fail "limite de GitHub : $out"
@@ -142,6 +142,44 @@ out=$(run --check); echo "$out" | grep -q "0.61.0 -> 1.2.0" && pass "installatio
 mkdir -p "$T/www/repos/NikkoAKstd"; ln -s ../o/r "$T/www/repos/NikkoAKstd/hermes-rust"
 out=$(NEO_API=http://127.0.0.1:$PORT NEO_CURRENT_VERSION=1.1.0 HOME="$T/home" "$GET" --check 2>&1)
 echo "$out" | grep -q "1.1.0 -> 1.2.0" && pass "repli sur l'ancien nom du dépôt" || fail "repli : $out"
+
+# Poste Linux : la CLI dans le compte, sans install.sh ni sudo ; les outils isolés seulement s'ils sont demandés.
+H=$T/poste; mkdir -p "$H" "$T/units"
+FAKE_NEO='#!/bin/sh
+[ "$1" = version ] && echo "neo 1.2.0" || echo "neo $*" >>"'$T'/neo.log"'
+mk_release v1.2.0
+cli() { env -u SUDO_USER HOME="$H" NEO_UNIT_DIR="$T/units" NEO_API=http://127.0.0.1:$PORT NEO_REPO=o/r PATH="$T/nobin:$PATH" setsid -w "$GET" "$@" 2>&1; }
+if [ -x /usr/local/bin/neo-server ] || [ -x /usr/local/bin/hermes-server ]; then echo "neo est installé ici : tests de --cli sautés"; else
+rm -f "$T/install.log" "$T/neo.log"
+out=$(cli --cli); rc=$?
+[ $rc -eq 0 ] && [ -x "$H/.local/bin/neo" ] && [ ! -e "$T/install.log" ] && [ ! -e "$T/neo.log" ] && echo "$out" | grep -q -- "--cli --tools" && echo "$out" | grep -q "neo setup" &&
+    pass "--cli : la CLI seule, et comment ajouter les outils" || fail "--cli ($rc) : $out"
+out=$(cli --cli --tools -- --tools-root p:rw:/srv/p); rc=$?
+[ $rc -eq 0 ] && grep -qx "install.sh tools --for-user $(id -un) --tools-root p:rw:/srv/p" "$T/install.log" && grep -qx "neo config set tools.enabled true" "$T/neo.log" &&
+    pass "--cli --tools : démon installé pour ce compte, même si la CLI est à jour, puis activé" || fail "--cli --tools ($rc) : $out"
+rm -f "$T/install.log" "$T/neo.log"
+out=$(NEO_CURRENT_VERSION=1.1.0 cli); rc=$?
+[ $rc -eq 0 ] && [ ! -e "$T/install.log" ] && ! echo "$out" | grep -q "Outils isolés" && pass "neo update sur un poste : la CLI seule, jamais le service" || fail "mise à jour d'un poste ($rc) : $out"
+mkdir -p "$T/units/neo-tools.socket.d"; touch "$T/units/neo-tools.socket.d/person.conf"
+out=$(NEO_CURRENT_VERSION=1.1.0 cli); rc=$?
+[ $rc -eq 0 ] && grep -q "install.sh tools --for-user" "$T/install.log" && pass "neo update : le démon du poste suit la CLI" || fail "mise à jour du démon ($rc) : $out"
+if [ "$(id -u)" -ne 0 ]; then
+    cp "$T/nobin/sudo" "$T/sudo.ok"; printf '#!/bin/sh\nexit 1\n' >"$T/nobin/sudo"; rm -f "$T/install.log"
+    out=$(NEO_CURRENT_VERSION=1.1.0 cli); rc=$?
+    [ $rc -eq 0 ] && [ ! -e "$T/install.log" ] && echo "$out" | grep -q "laissé tel quel" && pass "mise à jour sans clavier : le démon attend, la CLI est à jour" || fail "mise à jour sans clavier ($rc) : $out"
+    cp "$T/sudo.ok" "$T/nobin/sudo"
+fi
+rm -f "$T/install.log" "$T/neo.log"; FAKE_RC=3 mk_release v1.2.0
+out=$(cli --cli --tools); rc=$?
+[ $rc -ne 0 ] && [ ! -e "$T/neo.log" ] && echo "$out" | grep -q "n'ont pas pu" && pass "démon en échec : dit, et tools.enabled n'est pas touché" || fail "démon en échec ($rc) : $out"
+rm -r "$T/units/neo-tools.socket.d"; touch "$T/units/neo.service"; rm -f "$T/install.log"
+out=$(cli --cli --tools); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q "déjà son démon" && pass "service complet présent : --tools refusé" || fail "service présent ($rc) : $out"
+rm "$T/units/neo.service"
+out=$(cli --tools); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -q "vont avec --cli" && pass "--tools sans --cli : refusé" || fail "--tools seul ($rc) : $out"
+fi
+FAKE_NEO=; mk_release v1.2.0
 
 # macOS (uname simulé) : les anciennes commandes deviennent des liens, `neo` apparaît même à version égale.
 printf '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; esac\n' >"$T/nobin/uname"; chmod +x "$T/nobin/uname"

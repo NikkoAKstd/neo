@@ -947,8 +947,8 @@ impl SessionLayer {
         self
     }
 
-    /// The daemon-backed tools a session created NOW is given: nothing without a reachable
-    /// daemon (or with tools off), else `clarify`, the proxied tools, and the
+    /// The tools a session created NOW is given, skills and memory apart: with tools off, those of the web, which
+    /// this process runs; nothing while the daemon it should have is out of reach; else `clarify`, the proxied tools, and the
     /// tools this process registered among `execute_code`, `web_search`
     /// (only with a search key) and `delegate_task`.
     /// Frozen into the session (`tools_json`) at creation, so a daemon that
@@ -959,21 +959,28 @@ impl SessionLayer {
     }
 
     pub fn frozen_tool_names(&self) -> Vec<String> {
-        let base: Vec<String> = match (&self.tools, &self.local_tools) {
+        let mut names = match (&self.tools, &self.local_tools) {
             (Some(client), _) if client.is_available() => {
-                neo_tools::proxy::proxy_tools(client.clone())
-                    .iter()
-                    .map(|t| neo_core::Tool::name(t).to_owned())
-                    .collect()
+                let mut names = vec!["clarify".to_owned()];
+                names.extend(
+                    neo_tools::proxy::proxy_tools(client.clone())
+                        .iter()
+                        .map(|t| neo_core::Tool::name(t).to_owned()),
+                );
+                names
             }
-            (None, Some(local)) => local.tools().iter().map(|t| t.name().to_owned()).collect(),
-            _ => return Vec::new(),
+            (Some(_), _) => return Vec::new(),
+            (None, Some(local)) => {
+                let mut names = vec!["clarify".to_owned()];
+                names.extend(local.tools().iter().map(|t| t.name().to_owned()));
+                names
+            }
+            (None, None) => Vec::new(),
         };
-        let mut names = vec!["clarify".to_owned()];
-        names.extend(base);
         // Tools that are not plain proxies, when this process registered them.
         for extra in [
             "execute_code",
+            neo_tools::web_fetch::NAME,
             "web_search",
             "x_search",
             "web_extract",
@@ -1003,10 +1010,12 @@ impl SessionLayer {
             crate::agent_tools::TOOL_SEARCH,
             crate::agent_tools::TOOL_CALL,
         ] {
-            if self
-                .registered_tools
-                .as_ref()
-                .is_some_and(|r| r.iter().any(|n| n == extra))
+            // `web_fetch` is one of the proxies when there is a daemon.
+            if names.iter().all(|n| n != extra)
+                && self
+                    .registered_tools
+                    .as_ref()
+                    .is_some_and(|r| r.iter().any(|n| n == extra))
             {
                 names.push(extra.to_owned());
             }

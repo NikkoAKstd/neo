@@ -146,6 +146,8 @@ export function ApprovalView({ card, active = true }: { card: ApprovalCard; acti
               ? computerScope(card)
               : /^browser: /.test(card.command)
                 ? tr("« Pour la session » : tout ce qu'il fera sur ce site")
+                : /^web_fetch /.test(card.command)
+                ? tr("« Pour la session » : toutes les pages de ce site")
                 : tr("Vaut pour cette commande exacte seulement")}
           {choices.includes("always") ? tr(" ; « Toujours », jusqu'au redémarrage du serveur.") : "."}
         </p>

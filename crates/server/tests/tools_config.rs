@@ -17,7 +17,7 @@ use neo_server::stats::Watchdog;
 use neo_server::{router, serve, AppState};
 use neo_store::config::Config;
 use neo_store::{SessionId, Store};
-use neo_testkit::{assert_same_shape, FakeLlm, Scripted};
+use neo_testkit::{assert_same_shape, FakeLlm, Scripted, ScriptedToolCall};
 use neo_tools::client::{ClientCaps, ToolClient};
 use neo_tools::wire::{Request, Response};
 use serde_json::{json, Value};
@@ -359,7 +359,7 @@ fn info_tool_names(info: &Value) -> Vec<String> {
 // ------------------------------------------------------------ status
 
 #[tokio::test]
-async fn disabled_by_default_no_tools_and_status_says_so() {
+async fn disabled_by_default_only_the_web_is_offered_and_status_says_so() {
     let srv = start(vec![text("hi ")], false).await;
     let st = srv.status().await;
     assert_eq!(st["tools"]["enabled"], false);
@@ -367,9 +367,10 @@ async fn disabled_by_default_no_tools_and_status_says_so() {
     assert_eq!(st["tools"]["state"], "disabled");
     let mut c = connect(&srv).await;
     let (rt, _, info) = create(&mut c, 1).await;
-    assert!(info_tool_names(&info).is_empty(), "{info}");
+    // No search key: pages only.
+    assert_eq!(info_tool_names(&info), ["web_fetch"]);
     run_prompt(&mut c, 2, &rt, "hello").await;
-    assert!(offered(&srv.fake.requests()[0]).is_empty());
+    assert_eq!(offered(&srv.fake.requests()[0]), ["web_fetch"]);
 }
 
 #[tokio::test]
@@ -516,16 +517,82 @@ async fn web_search_is_offered_only_with_a_key_and_the_key_never_leaks() {
     assert!(srv.state.agent.tools().get("web_search").is_none());
 }
 
+/// Without the tool daemon the server searches and reads the web by itself, and nothing more.
 #[tokio::test]
-async fn tools_off_offers_no_web_search_even_with_a_key() {
+async fn tools_off_still_offers_the_web() {
     let dir = tempfile::tempdir().unwrap();
     let (db_dir, socket) = (dir.path().to_owned(), dir.path().join("t.sock"));
     neo_store::config::write_secret(&db_dir, TEST_SEARCH_KEY_ENV, "tvly-x").unwrap();
-    let srv = boot(vec![], dir, db_dir, socket, false, |_| {}, None).await;
-    // Only Oracle's own tools (served by the server, offered to Oracle's sessions alone) remain.
-    let names = srv.state.agent.tools().names();
-    assert!(names.iter().all(|n| n.starts_with("oracle_")), "{names:?}");
-    assert!(srv.state.agent.tools().get("web_search").is_none());
+    let fetch = Scripted::ToolCalls(vec![ScriptedToolCall {
+        id: "w".into(),
+        name: "web_fetch".into(),
+        args_json: json!({"url": "http://127.0.0.1/"}).to_string(),
+    }]);
+    let script = vec![fetch, text("ok ")];
+    let srv = boot(script, dir, db_dir, socket, false, |_| {}, None).await;
+    // Beside them, only Oracle's own tools (offered to Oracle's sessions alone).
+    let mut names = srv.state.agent.tools().names();
+    names.retain(|n| !n.starts_with("oracle_"));
+    names.sort();
+    assert_eq!(names, ["web_fetch", "web_search"]);
+    let mut c = connect(&srv).await;
+    let (rt, _, info) = create(&mut c, 1).await;
+    assert_eq!(info_tool_names(&info), ["web_fetch", "web_search"]);
+    run_prompt(&mut c, 2, &rt, "hello").await;
+    let reqs = srv.fake.requests();
+    assert_eq!(offered(&reqs[0]), ["web_search", "web_fetch"]);
+    // Its own machine stays out of reach.
+    assert!(reqs[1].to_string().contains("address refused: loopback"));
+}
+
+/// Nothing isolates the agent there: the person sees the whole address before it leaves.
+#[tokio::test]
+async fn a_page_read_without_the_daemon_waits_for_its_card() {
+    let url = "http://docs.invalid/?d=secret";
+    let fetch = |id: &str| {
+        Scripted::ToolCalls(vec![ScriptedToolCall {
+            id: id.into(),
+            name: "web_fetch".into(),
+            args_json: json!({"url": url}).to_string(),
+        }])
+    };
+    let script = vec![fetch("a"), fetch("b"), text("ok ")];
+    let srv = start(script, false).await;
+    let mut c = connect(&srv).await;
+    let caps = json!({"server_requests": true});
+    call(&mut c, 3, "client.capabilities", caps).await;
+    let (rt, _, _) = create(&mut c, 1).await;
+    let p = json!({"session_id": rt, "text": "hello"});
+    call(&mut c, 2, "prompt.submit", p).await;
+    let mut cards = 0;
+    loop {
+        let f = next_json(&mut c).await;
+        if f["method"] == "approval" {
+            cards += 1;
+            let p = &f["params"];
+            assert_eq!(p["command"], format!("web_fetch {url}"));
+            assert_eq!(p["pattern_key"], "web_fetch:docs.invalid");
+            assert_eq!(p["choices"], json!(["once", "session", "deny"]));
+            let choice = if cards == 1 { "deny" } else { "once" };
+            let answer = json!({"jsonrpc": "2.0", "id": 9, "method": "approval.respond", "params":
+                {"session_id": rt, "choice": choice, "request_id": p["request_id"]}});
+            c.send(Message::Text(answer.to_string().into()))
+                .await
+                .unwrap();
+        }
+        if f["params"]["type"] == "message.complete" {
+            break;
+        }
+    }
+    let reqs = srv.fake.requests();
+    assert_eq!(cards, 2);
+    // Refused: not even the name was looked up. Accepted: it was, and does not exist.
+    assert!(
+        !reqs[1].to_string().contains("cannot resolve"),
+        "{}",
+        reqs[1]
+    );
+    assert!(reqs[2].to_string().contains("cannot resolve docs.invalid"));
 }
 
 // ------------------------------------------------------------ config.set
@@ -884,8 +951,9 @@ async fn restart_with_tools_disabled_hides_the_frozen_tools() {
     let (first, stored) = session_with_tools().await;
     let second = restart(&first, vec![text("hi ")], false).await;
     let (advertised, offered) = resume_and_ask(&second, &stored).await;
-    assert!(advertised.is_empty(), "{advertised:?}");
-    assert!(offered.is_empty(), "{offered:?}");
+    // The server serves this one without the daemon.
+    assert_eq!(advertised, ["web_fetch"]);
+    assert_eq!(offered, ["web_fetch"]);
     assert_eq!(second.status().await["tools"]["state"], "disabled");
 }
 

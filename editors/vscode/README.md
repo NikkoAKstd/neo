@@ -9,7 +9,7 @@ You need the `neo` program (1.2 or later) on the machine that holds the folder, 
 - **Commands**: type `/` for neo's commands and your skills.
 - **Modes**: ask for everything, accept edits, or plan only. The model and the effort are next to them.
 - **Conversations**: the clock at the top opens an earlier one, or deletes it (everywhere in neo, after a confirmation). The terminal (`neo`) and the web interface have the same ones.
-- **Matrix mode**: a switch under the message box spreads a large job over many agents; the panel draws one square per agent. It needs neo's tool daemon (see `neo.arguments`).
+- **Matrix mode**: a switch under the message box spreads a large job over many agents; the panel draws one square per agent. The agents share your project folder, and each change or command asks you as usual.
 - **Questions**: when neo asks, pick one or several answers, or write your own.
 
 Matrix mode and these questions need a `neo` as recent as the extension; with an older one, they do not appear.

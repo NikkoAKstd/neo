@@ -18,9 +18,9 @@ Vous hésitez ? Pour essayer en quelques minutes : [poste local](local.md). Pour
 |---|---|---|---|---|
 | Interface web | oui | oui | oui | avec Tailscale sur le poste |
 | Terminal (`neo`) | oui | oui, par `kubectl exec` | oui, par `sbx exec` | oui |
-| Outils de l'agent isolés (fichiers, commandes, code) | oui | en option | oui | non : dans l'éditeur, ils tournent sous votre compte |
+| Outils de l'agent isolés (fichiers, commandes, code) | oui | en option | oui | en option sur Linux, non sur un Mac : dans l'éditeur, ils tournent sous votre compte |
 | Tâches planifiées, Kanban, salons | oui | oui | oui | seulement quand `neo-server` tourne |
-| Mise à jour | `neo update` | nouvelle image | nouveau kit | Homebrew ou `neo update` sur Mac, à la main sur Linux |
+| Mise à jour | `neo update` | nouvelle image | nouveau kit | `neo update`, ou Homebrew sur un Mac |
 | Déjà essayé en conditions réelles | oui, [à chaque version](../contributing/real-conditions.md) | la variante SSO : oui, [à chaque version](../contributing/real-conditions.md), sans vrai fournisseur d'identité. La variante Tailscale : pas encore | oui : avec `sbx` sur un Mac | sur Mac : oui, [à chaque version](../contributing/real-conditions.md) |
 
 *Outils isolés* : les commandes de l'agent tournent dans un programme séparé, sous un autre utilisateur, sans accès à vos clés ni aux données de neo.
@@ -42,7 +42,7 @@ neo reconnaît tout seul le mode et le dit à l'agent au début de chaque conver
 | Kubernetes | ses fichiers sont temporaires, et le réseau est fermé ou limité |
 | Docker Sandboxes | le dossier de votre projet est le vrai ; le reste disparaît avec le sandbox |
 | Machine locale, dans l'éditeur | rien n'est isolé : il agit sur vos vrais fichiers, sous votre compte |
-| Machine locale, dans le terminal | il n'a ni fichiers ni commandes : il vous donne celle à lancer |
+| Machine locale, dans le terminal, sans outils isolés | il n'a ni fichiers ni commandes : il vous donne celle à lancer |
 
 Il sait aussi s'il travaille pour une personne ou pour une [organisation](../enterprise.md). Une conversation déjà ouverte garde ce qu'on lui a dit au départ.
 

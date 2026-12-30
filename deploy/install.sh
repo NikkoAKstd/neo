@@ -7,6 +7,8 @@
 #   sudo ./install.sh update             remplace les binaires, relance les services
 #   sudo ./install.sh check              diagnostic seul, ne change rien
 #   sudo ./install.sh uninstall [--purge]
+#   sudo ./install.sh tools              le démon d'outils SEUL, pour la CLI d'un poste Linux (get.sh --cli) : ni serveur,
+#                                        ni démon MCP ; relancé, il se met à jour
 #   sudo ./install.sh revert-migration   annule la reprise d'une installation Hermes-rust (≤ 0.61)
 #
 # Une installation d'avant le changement de nom (services hermes-*, /var/lib/hermes-rust) est reprise par
@@ -14,6 +16,7 @@
 # (deploy/migrate-from-hermes.sh, docs/migration.md).
 #
 # Options :
+#   --for-user COMPTE         avec tools : le compte dont la CLI se sert du démon (défaut : celui qui lance sudo)
 #   --dry-run                 affiche ce qui serait fait, ne change rien
 #   --web-dir DIR             interface web (export de web/ : dossier avec index.html) ; sinon web/ de
 #                             l'archive, ou ../web/out d'une copie du dépôt compilée avec npm
@@ -189,6 +192,9 @@ PROFILES_DIR=$TOOLS_MNT/profiles
 PROFILE_SOCK_TEMPLATE='/run/neo-tools/{profile}.sock'
 PROFILE_USER_PREFIX=neo-p-
 TEMPLATE_DROPIN_DIR=$UNIT_DIR/neo-tools@.service.d
+# Poste Linux (commande `tools`) : le socket du démon est au compte d'une personne, pas à celui du serveur.
+PERSON_DROPIN_DIR=$UNIT_DIR/neo-tools.socket.d
+PERSON_DROPIN=$PERSON_DROPIN_DIR/person.conf
 MAGICDNS_DROPIN_DIR=$UNIT_DIR/neo-tools.service.d
 MAGICDNS_DROPIN=$MAGICDNS_DROPIN_DIR/magicdns.conf # ancien nom, remplacé par resolver.conf
 RESOLVER_DROPIN=$MAGICDNS_DROPIN_DIR/resolver.conf
@@ -207,6 +213,7 @@ CMD=install
 DRY=0
 YES=0
 PURGE=0
+FOR_USER=""
 BIN_DIR=""
 DISK_SIZE=2G
 DISK_PATH=/var/lib/neo-tools.img
@@ -336,6 +343,10 @@ as_neo() {
     fi
 }
 
+# Comme NEO_EXEC, pour le compte d'une personne (commande `tools`) : la même nouvelle session, sans terminal.
+PERSON_EXEC=(setsid -w runuser)
+as_person() { (cd / && timeout 40 "${PERSON_EXEC[@]}" -u "$FOR_USER" -- "$@" </dev/null); }
+
 refuse_unsafe_file() { # CHEMIN : die si lien symbolique ou pas un fichier ordinaire
     if [ -L "$1" ]; then
         die "$1 est un lien symbolique : refusé (dans un dossier de l'utilisateur neo, il pourrait rediriger une écriture de root). L'examiner puis le supprimer vous-même."
@@ -363,7 +374,7 @@ parse_args() {
     local seen_cmd=0
     while [ $# -gt 0 ]; do
         case $1 in
-            install | update | check | uninstall | revert-migration)
+            install | update | check | uninstall | revert-migration | tools)
                 [ "$seen_cmd" = 0 ] || die "une seule commande à la fois ($CMD, $1)"
                 CMD=$1
                 seen_cmd=1
@@ -380,6 +391,11 @@ parse_args() {
             --per-profile-tools) PER_PROFILE=1 ;;
             --no-agent-homes) AGENT_HOMES_OFF=1 ;;
             --single-tools-daemon) SINGLE_DAEMON=1 ;;
+            --for-user)
+                [ "$#" -ge 2 ] || die "--for-user demande un compte"
+                FOR_USER=$2
+                shift
+                ;;
             --share-folder)
                 [ "$#" -ge 2 ] || die "--share-folder demande un compte"
                 SHARE_USER=$2
@@ -491,6 +507,9 @@ parse_args() {
         [ "$SHARE_OFF" = 0 ] || die "--share-folder et --no-share-folder s'excluent"
         [ "$SINGLE_DAEMON" = 0 ] || die "--share-folder demande un compte par agent : sans --single-tools-daemon"
     fi
+    [ -z "$FOR_USER" ] || [ "$CMD" = tools ] || die "--for-user ne va qu'avec tools"
+    # Un poste n'a que le démon d'outils : le mettre à jour n'y installe pas le serveur.
+    if [ "$CMD" = update ] && workstation; then CMD=tools; fi
     # Un compte et un démon d'outils par agent, sauf refus (ici ou lors d'une installation précédente).
     if [ "$SINGLE_DAEMON" = 1 ]; then
         [ "$PER_PROFILE" = 0 ] || die "--single-tools-daemon exclut --per-profile-tools, --provision-profile et --auto-provision"
@@ -501,6 +520,11 @@ parse_args() {
         fi
     fi
 }
+
+# Cette machine a-t-elle le démon d'outils d'un poste, sans le serveur ?
+workstation() { [ -f "$PERSON_DROPIN" ] && [ ! -f "$UNIT_DIR/neo.service" ]; }
+
+person_of_dropin() { [ ! -f "$PERSON_DROPIN" ] || sed -n 's/^SocketUser=//p' "$PERSON_DROPIN"; }
 
 valid_profile_name() { # NOM : mêmes règles que deploy/neo-provision-profile.sh
     [[ $1 =~ ^[a-z0-9][a-z0-9_-]{0,19}$ ]] && [ "$1" != default ]
@@ -905,6 +929,7 @@ preflight() {
     [ -z "$missing" ] || die "commandes absentes :$missing (Debian/Ubuntu : apt install util-linux e2fsprogs coreutils)"
     ok "commandes requises présentes"
     if have python3; then ok "python3 présent"; else warn "python3 absent : l'outil execute_code ne marchera pas, et config.yaml ne pourra pas être modifié automatiquement"; fi
+    if [ "$CMD" = tools ]; then return 0; fi
     if have tailscale; then ok "tailscale présent"; else warn "tailscale absent : le serveur ne sera pas exposé au tailnet (tailscale serve) ; un navigateur ne pourra pas s'y connecter"; fi
     have curl || warn "curl absent : la vérification de /api/status sera sautée"
 }
@@ -1512,10 +1537,9 @@ fix_tools_mnt_perms() {
 # ------------------------------------------------------------------- unités
 UNITS_CHANGED=0
 
-step_units() {
-    step "Unités systemd"
+install_units() { # UNITÉ...
     local u src dst
-    for u in $UNITS; do
+    for u in "$@"; do
         src=${DEPLOY_DIR:-}/$u
         dst=$UNIT_DIR/$u
         [ -f "$src" ] || [ "$DRY" = 1 ] || die "introuvable : $src"
@@ -1527,6 +1551,18 @@ step_units() {
             okr "$u installé"
         fi
     done
+}
+
+step_units() {
+    step "Unités systemd"
+    # shellcheck disable=SC2086
+    install_units $UNITS
+    if [ -e "$PERSON_DROPIN" ]; then
+        run rm -f -- "$PERSON_DROPIN"
+        run rmdir "$PERSON_DROPIN_DIR" 2>/dev/null || true
+        UNITS_CHANGED=1
+        warn "le démon d'outils servait au compte d'une personne : il sert maintenant au serveur (compte neo) ; la commande neo passe par lui"
+    fi
     step_template_units
     step_ui_update_units
     step_resolvers
@@ -1553,6 +1589,101 @@ step_units() {
             warn "systemd-analyze verify signale des problèmes : sudo systemd-analyze verify $UNIT_DIR/neo-tools.service $UNIT_DIR/neo-mcp.service"
         fi
     fi
+}
+
+# ------------------------------------------- le démon d'outils d'un poste (commande `tools`)
+# Le même démon, les mêmes unités et le même disque borné que sur un serveur ; seul le socket change de
+# propriétaire. ProtectHome=yes de l'unité cache tous les dossiers personnels aux commandes de l'agent.
+person_dropin_content() { # COMPTE GROUPE
+    printf '[Socket]\n'
+    printf '# Écrit par deploy/install.sh tools : seul ce compte peut parler au démon.\n'
+    printf 'SocketUser=%s\nSocketGroup=%s\n' "$1" "$2"
+}
+
+check_person() {
+    local kept
+    if [ -f "$UNIT_DIR/neo.service" ]; then
+        die "le service complet de neo est installé ici : il a déjà son démon d'outils, et la commande neo s'en sert. Rien n'a été changé"
+    fi
+    kept=$(person_of_dropin)
+    [ -n "$FOR_USER" ] || FOR_USER=${kept:-${SUDO_USER:-}}
+    [ -n "$FOR_USER" ] || die "quel compte se servira des outils ? --for-user COMPTE"
+    [[ $FOR_USER =~ ^[a-z_][a-z0-9_-]{0,31}$ && $FOR_USER != neo && $FOR_USER != neo-* && $FOR_USER != root ]] ||
+        die "--for-user invalide : $FOR_USER (le compte d'une personne, pas root ni un compte de neo)"
+    # Un espace de travail est à une personne : il ne passe pas en silence à une autre.
+    if [ -n "$kept" ] && [ "$kept" != "$FOR_USER" ]; then
+        die "le démon d'outils sert déjà au compte $kept sur cette machine : un seul compte à la fois. Pour en changer : sudo ./install.sh uninstall --purge, puis recommencer"
+    fi
+    [ "$DRY" = 1 ] || id "$FOR_USER" >/dev/null 2>&1 || die "compte inconnu : $FOR_USER"
+}
+
+step_person_units() {
+    step "Unités systemd du démon d'outils"
+    local want group
+    install_units neo-tools.socket neo-tools.service
+    group=$(id -gn "$FOR_USER" 2>/dev/null || printf '%s' "$FOR_USER")
+    want=$(person_dropin_content "$FOR_USER" "$group")
+    if [ -f "$PERSON_DROPIN" ] && [ "$(cat "$PERSON_DROPIN")" = "$want" ]; then
+        skip "$PERSON_DROPIN déjà en place"
+    elif [ "$DRY" = 1 ]; then
+        plan "écrire $PERSON_DROPIN : SocketUser=$FOR_USER"
+        UNITS_CHANGED=1
+    else
+        install -d -m 0755 -o root -g root "$PERSON_DROPIN_DIR"
+        write_dropin "$PERSON_DROPIN" "$want" || die "écriture de $PERSON_DROPIN impossible"
+        UNITS_CHANGED=1
+        ok "socket réservé au compte $FOR_USER ($PERSON_DROPIN)"
+    fi
+    step_resolvers
+    step_tools_roots
+    step_tools_network
+    step_tools_namespaces
+    if [ "$UNITS_CHANGED" = 1 ]; then
+        run systemctl daemon-reload
+        okr "systemctl daemon-reload"
+    fi
+}
+
+restart_person() {
+    systemctl restart neo-tools.socket && systemctl try-restart neo-tools.service
+}
+
+step_person_start() {
+    step "Démarrage du démon d'outils"
+    if [ "$DRY" != 1 ] && systemctl is-active --quiet neo-tools.socket && [ "$BINS_CHANGED$UNITS_CHANGED" != 00 ]; then
+        restart_person || {
+            rollback_binaries
+            restart_person || true
+            unit_report neo-tools.service
+            die "le démon d'outils ne redémarre pas"
+        }
+        ok "démon redémarré sur les nouveaux fichiers"
+    fi
+    enable_unit neo-tools.socket
+}
+
+person_checks() {
+    step "Vérifications finales"
+    if [ "$DRY" = 1 ]; then
+        plan "$SOCK en srw------- $FOR_USER ; $TOOLS_MNT monté ; appel réel du démon par neo-toolprobe (compte $FOR_USER)"
+        return 0
+    fi
+    local out rc=0
+    if mountpoint -q "$TOOLS_MNT"; then ok "$TOOLS_MNT monté"; else bad "$TOOLS_MNT n'est pas monté : sudo mount $TOOLS_MNT"; fi
+    if [ "$(stat -c '%A %U' "$SOCK" 2>/dev/null)" = "srw------- $FOR_USER" ]; then
+        ok "$SOCK : au compte $FOR_USER seulement"
+    else
+        bad "$SOCK absent, ou pas au seul compte $FOR_USER"
+    fi
+    # Un appel réel, par le compte qui s'en servira.
+    out=$(as_person "$INST_BIN/neo-toolprobe" --socket "$SOCK" --session deploy-kit-check --command 'echo neo-probe-ok' --timeout 10 2>&1) || rc=$?
+    if [ "$(classify_probe "$rc" "$out")" = ok ]; then
+        ok "le démon d'outils répond (appel shell_exec réel)"
+    else
+        bad "le démon d'outils ne répond pas (code $rc) : $(printf '%s' "$out" | head -n 3 | tr '\n' ' ')"
+        unit_report neo-tools.service
+    fi
+    as_person "$INST_BIN/neo-toolprobe" --socket "$SOCK" --session deploy-kit-check --drop >/dev/null 2>&1 || true
 }
 
 # ------------------------------------- un démon d'outils par profil
@@ -3320,6 +3451,10 @@ summary() {
     fi
     printf 'Terminé : 0 échec, %d avertissement(s).\n' "$WARNS"
     [ "$CMD" = check ] && return 0
+    if [ "$CMD" = tools ]; then
+        printf 'Pour que la CLI s'"'"'en serve : neo config set tools.enabled true\n'
+        return 0
+    fi
     cat <<EOF
 
 Suite :
@@ -3423,6 +3558,11 @@ step_uninstall() {
         run rm -f -- "$MAGICDNS_DROPIN" "$RESOLVER_DROPIN"
         run rmdir "$MAGICDNS_DROPIN_DIR" 2>/dev/null || true
         okr "drop-in de résolveur retiré"
+    fi
+    if [ -e "$PERSON_DROPIN" ]; then
+        info "la CLI de $(person_of_dropin) n'a plus d'outils isolés ; dans son compte : neo config set tools.enabled false"
+        run rm -f -- "$PERSON_DROPIN"
+        run rmdir "$PERSON_DROPIN_DIR" 2>/dev/null || true
     fi
     if [ -e "$NAMESPACES_DROPIN" ]; then
         run rm -f -- "$NAMESPACES_DROPIN"
@@ -3637,7 +3777,27 @@ main() {
                 rollback_and_exit "vérifications finales en échec après la mise à jour"
             fi
             ;;
+        tools)
+            check_person
+            BINARIES="neo-toolrunner neo-toolprobe" # ni serveur, ni CLI : elle est dans le compte de la personne
+            preflight
+            guard_service_users
+            step_users
+            step_binaries
+            step_rtk
+            step_disk
+            step_person_units
+            step_person_start
+            person_checks
+            ;;
         check)
+            if workstation; then
+                FOR_USER=$(person_of_dropin)
+                person_checks
+                summary
+                [ "$FAILS" -eq 0 ] || exit 1
+                exit 0
+            fi
             preflight
             if [ -n "${SCRIPTS_DIR:-}" ] && [ -f "$SCRIPTS_DIR/diagnose-vps.sh" ] && [ "$DRY" != 1 ]; then
                 run_diagnose || true

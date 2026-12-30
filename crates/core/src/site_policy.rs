@@ -119,6 +119,11 @@ impl SitePolicy {
         self.deny.is_empty() && self.allow.is_empty()
     }
 
+    /// Une personne a-t-elle dit quels sites sont permis (`allow`) ?
+    pub fn has_allow_list(&self) -> bool {
+        !self.allow.is_empty()
+    }
+
     /// Juge un nom d'hôte tel qu'il apparaît dans une URL (casse, point final, IDN normalisés ici).
     pub fn check_host(&self, host: &str) -> Result<(), SiteRefusal> {
         if self.is_empty() {

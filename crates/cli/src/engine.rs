@@ -29,7 +29,7 @@ pub fn background_sources() -> Vec<String> {
 
 /// Les outils de l'agent : fichiers, commandes, et ce qui va avec.
 pub enum Tools {
-    /// Le démon d'outils, s'il est activé (`tools.enabled`).
+    /// Le démon d'outils, s'il est activé (`tools.enabled`) ; sinon le web seul.
     Daemon,
     /// Le dossier de cette machine ouvert dans un éditeur, sans isolement.
     Local(Arc<Local>),
@@ -92,14 +92,17 @@ impl Engine {
         let config = Arc::new(config);
         // SQLite in the data folder, or the PostgreSQL database of `database.url_env`.
         let store = Store::open_configured(&config, home, DB_FILE).map_err(cli_err)?;
-        let (tools, local) = match tools {
-            Tools::Daemon => (connect_tools(&config, home, DAEMON_WAIT).await, None),
-            Tools::Local(l) => (None, Some(l)),
-            Tools::Off => (None, None),
+        let (tools, local, talk_only) = match tools {
+            Tools::Daemon => (connect_tools(&config, home, DAEMON_WAIT).await, None, false),
+            Tools::Local(l) => (None, Some(l), false),
+            Tools::Off => (None, None, true),
         };
         let mcp = connect_mcp(&config, DAEMON_WAIT).await;
-        let state =
-            AppState::build_with_local(store, config.clone(), home, tools, mcp, local).await;
+        let state = if talk_only {
+            AppState::build_talk_only(store, config.clone(), home, mcp).await
+        } else {
+            AppState::build_with_local(store, config.clone(), home, tools, mcp, local).await
+        };
         // The turns run here are this process's own, and those of one that died are closed now.
         if let Some(runs) = state.sessions.runs.get() {
             runs.own(&config.data_dir);

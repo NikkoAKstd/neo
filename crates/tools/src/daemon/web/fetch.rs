@@ -63,16 +63,39 @@ pub struct Policy {
     /// The site policy (`web.policy`): judged on the host NAME of every hop, before
     /// the resolution. `None` or empty: no effect.
     site: Option<std::sync::Arc<neo_core::site_policy::SitePolicy>>,
+    /// A redirection to another site is refused, its address given: someone approved this site only.
+    one_site: bool,
+}
+
+/// The site of a URL as a person approves it: its exact host, `www.` apart. A subdomain is another site, as it
+/// can carry data to whoever answers for the domain.
+pub fn site_of(url: &Url) -> Option<&str> {
+    let host = url.host_str()?.trim_end_matches('.');
+    Some(host.strip_prefix("www.").unwrap_or(host))
 }
 
 impl Policy {
     pub fn strict() -> Policy {
-        Policy {
-            exempt: Vec::new(),
-            allowed_hosts: None,
-            site: None,
-            allow_private: false,
+        Policy::default()
+    }
+
+    /// Refuses a redirection that leaves the site asked for ([`site_of`]).
+    pub fn staying(mut self) -> Policy {
+        self.one_site = true;
+        self
+    }
+
+    /// The parsed address, if nothing refuses it before the network: what [`fetch_with`] judges again.
+    pub(crate) fn admits(&self, raw: &str) -> Option<Url> {
+        let url = parse_url_with(raw, self.any_port()).ok()?;
+        self.host_allowed(&url).ok()?;
+        let port = url.port_or_known_default()?;
+        match url.host()? {
+            Host::Ipv4(ip) => self.check(IpAddr::V4(ip), port).ok()?,
+            Host::Ipv6(ip) => self.check(IpAddr::V6(ip), port).ok()?,
+            Host::Domain(_) => {}
         }
+        Some(url)
     }
 
     /// The policy of a SearXNG instance the human declared (`web.search.searxng`): the strict one,
@@ -80,10 +103,8 @@ impl Policy {
     /// name resolution go through the same hop-by-hop checks either way.
     pub fn searxng(allow_private: bool) -> Policy {
         Policy {
-            exempt: Vec::new(),
-            allowed_hosts: None,
-            site: None,
             allow_private,
+            ..Policy::default()
         }
     }
 
@@ -91,10 +112,8 @@ impl Policy {
     /// plus those a human declared in the configuration). Redirects are checked hop by hop.
     pub fn strict_for_hosts(hosts: Vec<String>) -> Policy {
         Policy {
-            exempt: Vec::new(),
             allowed_hosts: Some(hosts.into_iter().map(|h| h.to_ascii_lowercase()).collect()),
-            site: None,
-            allow_private: false,
+            ..Policy::default()
         }
     }
 
@@ -140,9 +159,7 @@ impl Policy {
     pub fn exempt_for_tests(exempt: Vec<SocketAddr>) -> Policy {
         Policy {
             exempt,
-            allowed_hosts: None,
-            site: None,
-            allow_private: false,
+            ..Policy::default()
         }
     }
 
@@ -227,7 +244,7 @@ async fn follow(
             }
             // An absolute target is validated as written; a relative one
             // inherits the (already validated) host.
-            url = match Url::parse(loc) {
+            let next = match Url::parse(loc) {
                 Ok(_) => parse_url_with(loc, policy.any_port()).map_err(|e| e.to_string())?,
                 Err(_) => {
                     let next = url.join(loc).map_err(|_| "invalid redirect".to_string())?;
@@ -235,6 +252,12 @@ async fn follow(
                     next
                 }
             };
+            if policy.one_site && site_of(&next) != site_of(&url) {
+                return Err(format!(
+                    "this page moved to another site, which was not asked for: call the tool again with {next}"
+                ));
+            }
+            url = next;
             continue;
         }
         if !status.is_success() {

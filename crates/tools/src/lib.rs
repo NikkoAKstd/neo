@@ -8,6 +8,7 @@ pub mod image_api;
 pub mod stt_api;
 pub mod tts_api;
 pub mod video_api;
+pub mod web_fetch;
 pub mod web_search;
 pub mod wire;
 pub mod x_search;

@@ -1747,7 +1747,10 @@ impl SubagentRegistry {
             } else {
                 let work = AssertUnwindSafe(neo_tools::client::as_agent(
                     pod.clone(),
-                    child.run_turn_persisted(&snapshot.id, cancel.clone(), tx, &interaction),
+                    neo_tools::local::as_sub_agent(
+                        id.0.clone(),
+                        child.run_turn_persisted(&snapshot.id, cancel.clone(), tx, &interaction),
+                    ),
                 ))
                 .catch_unwind();
                 let collect = self.collect(rx, &c, &mut acc, &log);

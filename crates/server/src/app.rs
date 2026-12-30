@@ -30,6 +30,7 @@ use neo_tools::daemon::process::ProcPolicy;
 use neo_tools::local::Local;
 use neo_tools::mcp_client::McpDaemonClient;
 use neo_tools::proxy::{proxy_tools_with_roots, ProxyTool, RootsView};
+use neo_tools::web_fetch::WebFetchTool;
 use neo_tools::web_search::WebSearchTool;
 use tokio_util::sync::CancellationToken;
 
@@ -590,7 +591,8 @@ impl AppState {
     /// internal `clarify` tool and, given the daemon's client, the proxy
     /// tools (`read_file` … `web_fetch`), `execute_code` and, with a search
     /// key, `web_search`. Only `web_search` runs in the server itself; the
-    /// others forward to the daemon. Approvals and questions go
+    /// others forward to the daemon. With `tools: None`, `web_search` and
+    /// `web_fetch` (one approval per site) are still offered, both run by the server. Approvals and questions go
     /// through the session layer's cards.
     ///
     /// Skills and memory (prompt block and tools `skills_list`, `skill_view`,
@@ -626,7 +628,7 @@ impl AppState {
         tools: Option<Arc<ToolClient>>,
         watchdog: Watchdog,
     ) -> AppState {
-        AppState::build_full(store, config, home, tools, None, None, watchdog)
+        AppState::build_full(store, config, home, tools, None, None, true, watchdog)
     }
 
     /// Like [`AppState::build_with_tools`], with the client of the MCP daemon (stdio servers,
@@ -658,21 +660,38 @@ impl AppState {
         mcp: Option<Arc<McpDaemonClient>>,
         local: Option<Arc<Local>>,
     ) -> AppState {
-        let state = AppState::build_full(
-            store,
-            config,
-            home,
-            tools,
-            mcp,
-            local,
-            Watchdog::new(DEFAULT_RSS_LIMIT_BYTES),
-        );
+        AppState::build_loaded(store, config, home, tools, mcp, local, true).await
+    }
+
+    /// The conversation alone: no files, no commands, no web (`neo acp --tools none`, `neo commit`).
+    pub async fn build_talk_only(
+        store: Store,
+        config: Arc<Config>,
+        home: &Path,
+        mcp: Option<Arc<McpDaemonClient>>,
+    ) -> AppState {
+        AppState::build_loaded(store, config, home, None, mcp, None, false).await
+    }
+
+    async fn build_loaded(
+        store: Store,
+        config: Arc<Config>,
+        home: &Path,
+        tools: Option<Arc<ToolClient>>,
+        mcp: Option<Arc<McpDaemonClient>>,
+        local: Option<Arc<Local>>,
+        web: bool,
+    ) -> AppState {
+        let dog = Watchdog::new(DEFAULT_RSS_LIMIT_BYTES);
+        let state = AppState::build_full(store, config, home, tools, mcp, local, web, dog);
         if let Some(m) = state.mcp_service() {
             m.load_state().await;
         }
         state
     }
 
+    /// `web`: without a tool daemon, the tools of the web are offered all the same, run by this process.
+    #[allow(clippy::too_many_arguments)]
     fn build_full(
         store: Store,
         config: Arc<Config>,
@@ -680,6 +699,7 @@ impl AppState {
         tools: Option<Arc<ToolClient>>,
         mcp: Option<Arc<McpDaemonClient>>,
         local: Option<Arc<Local>>,
+        web: bool,
         watchdog: Watchdog,
     ) -> AppState {
         neo_core::model_catalog::use_home(home);
@@ -720,11 +740,11 @@ impl AppState {
         link.bind_computers(&computers);
         let place = crate::system_prompt::Place::detect(
             &config.data_dir,
-            false,
+            local.is_some(),
             tools.is_some(),
             &config.tools,
         );
-        // Tools off (`None`): nothing is registered, `clarify` included.
+        // Tools off (`None`): nothing of this is registered, `clarify` included.
         if let Some(client) = &tools {
             registry.register(Box::new(ClarifyTool::new(interaction.clone())));
             // Background processes and pty: the daemon gets the human's policy with
@@ -738,14 +758,7 @@ impl AppState {
             };
             // Guards of the text file tools and snapshots before writes.
             let file_policy = file_policy(&config);
-            // `web.policy` (validated by `Config::load`): none when both lists are empty.
-            let site_policy: Option<Arc<neo_core::site_policy::SitePolicy>> = config
-                .web
-                .policy
-                .build()
-                .ok()
-                .filter(|p| !p.is_empty())
-                .map(Arc::new);
+            let site_policy = site_policy(&config);
             // Python and Node environments per profile and project (never per session).
             let env_scope: Option<Arc<dyn neo_tools::proxy::EnvScope>> =
                 (t.envs || config.code.enabled).then(|| {
@@ -976,13 +989,7 @@ impl AppState {
             }
             // The board tools (workers and orchestrator): run by the server itself, but part of the
             // tools: with tools off (`None`) nothing at all is registered.
-            let kanban_site = config
-                .web
-                .policy
-                .build()
-                .ok()
-                .filter(|p| !p.is_empty())
-                .map(Arc::new);
+            let kanban_site = site_policy;
             for t in crate::kanban::tools::tools(
                 &store,
                 &kanban_hub,
@@ -1031,7 +1038,6 @@ impl AppState {
                     None,
                 ));
             }
-            register_web_search(&mut registry, &config, home);
             if crate::agent_tools::vision::available(&config) {
                 registry.register(Box::new(crate::agent_tools::vision::VisionTool::new(
                     crate::agent_tools::vision::Files::Local(local.clone()),
@@ -1044,6 +1050,12 @@ impl AppState {
             for t in crate::agent_tools::tools(&store, &link, &config, interaction.clone()) {
                 registry.register(crate::role_gate::gate(t, &store, &link));
             }
+        }
+        // The web needs neither files nor commands: without a daemon, this process searches and reads by itself.
+        // Pages then ask for an approval per site (threat T6).
+        if tools.is_none() && web {
+            register_web_search(&mut registry, &config, home);
+            registry.register(Box::new(WebFetchTool::new(site_policy(&config))));
         }
         // Skills and memory do not depend on the daemon nor on `tools.enabled`.
         let mut ext = Extensions::new(store.clone(), &config, home);
@@ -1457,10 +1469,15 @@ fn register_web_search(registry: &mut ToolRegistry, config: &Config, home: &Path
     if backends.is_empty() {
         return;
     }
-    let site = config.web.policy.build().ok().filter(|p| !p.is_empty());
     registry.register(Box::new(
-        WebSearchTool::with_backends(backends).with_site(site.map(Arc::new)),
+        WebSearchTool::with_backends(backends).with_site(site_policy(config)),
     ));
+}
+
+/// `web.policy` (validated by `Config::load`): none when both lists are empty.
+fn site_policy(config: &Config) -> Option<Arc<neo_core::site_policy::SitePolicy>> {
+    let policy = config.web.policy.build().ok()?;
+    (!policy.is_empty()).then(|| Arc::new(policy))
 }
 
 pub async fn connect_mcp(config: &Config, wait: Duration) -> Option<Arc<McpDaemonClient>> {

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use neo_core::{ApprovalDecision, ApprovalSpec, Question, TurnInteraction};
 use neo_tools::local::disk::Disk;
-use neo_tools::local::{Change, Exit, Host, Local, Ran, ReadError, Run};
+use neo_tools::local::{sub_agent, Change, Exit, Host, Local, Ran, ReadError, Run};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -52,6 +52,8 @@ pub struct Client {
     writes: AtomicBool,
     terminals: AtomicBool,
     calls: Mutex<HashMap<String, Call>>,
+    /// Numbers the cards that are about no announced call.
+    cards: AtomicU64,
     /// Sessions dont les modifications de fichiers passent sans carte (mode `accept-edits`).
     pub(super) accept_edits: Mutex<std::collections::HashSet<String>>,
     /// Les outils locaux, pour montrer le diff d'une modification avant de l'approuver.
@@ -86,6 +88,7 @@ impl Client {
             writes: AtomicBool::new(false),
             terminals: AtomicBool::new(false),
             calls: Mutex::default(),
+            cards: AtomicU64::new(1),
             accept_edits: Mutex::default(),
             local: OnceLock::new(),
         })
@@ -145,8 +148,12 @@ impl Client {
         }
     }
 
-    /// Montre `content` sur l'appel `id`, à la place de son texte.
+    /// Montre `content` sur l'appel `id`, à la place de son texte. Rien pour un sous-agent : l'éditeur ne
+    /// connaît pas ses appels.
     fn show(&self, session: &str, id: &str, mut update: Value) {
+        if sub_agent().is_some() {
+            return;
+        }
         if let Some(c) = lock(&self.calls).get_mut(session) {
             if c.id == id {
                 c.rich = true;
@@ -286,7 +293,7 @@ impl TurnInteraction for Client {
         }
         options.push(json!({"optionId": "deny", "name": "Deny", "kind": "reject_once"}));
         let change = match self.local.get().filter(|_| edit) {
-            Some(l) => l.preview(session, &spec.pattern_key).await,
+            Some(l) => l.preview(session, spec).await,
             None => None,
         };
         let content = match &change {
@@ -303,8 +310,15 @@ impl TurnInteraction for Client {
             Some((tool, path)) if edit && tool == name => title(name, &json!({"path": path})),
             _ => truncate(line, 120),
         };
-        let known = self.call_for(session, name).await;
-        let id = known.clone().unwrap_or_else(|| format!("card-{name}"));
+        // The calls of a sub-agent are not announced: its card stands alone, and several may wait at once.
+        let known = match sub_agent() {
+            None => self.call_for(session, name).await,
+            Some(_) => None,
+        };
+        let id = known.clone().unwrap_or_else(|| {
+            let n = self.cards.fetch_add(1, Ordering::Relaxed);
+            format!("card-{name}-{n}")
+        });
         let kind = if known.is_some() {
             tool_kind(name)
         } else {
@@ -322,6 +336,9 @@ impl TurnInteraction for Client {
             Some("always") if spec.allow_permanent => ApprovalDecision::Always,
             _ => ApprovalDecision::Deny,
         };
+        if let (Some(l), ApprovalDecision::Deny) = (self.local.get().filter(|_| edit), &decision) {
+            l.refused(session, spec);
+        }
         if let (Some(id), false) = (known, matches!(decision, ApprovalDecision::Deny)) {
             self.update(
                 session,

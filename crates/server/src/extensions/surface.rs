@@ -30,11 +30,6 @@ impl Extensions {
         self.skills_enabled
     }
 
-    /// Une clé de recherche web est configurée (outil `web_search`).
-    pub fn web_search_configured(&self) -> bool {
-        self.web_available
-    }
-
     /// Les blocs de mémoire sont servis (au moins une cible activée).
     pub fn memory_enabled(&self) -> bool {
         self.memory.is_some()
