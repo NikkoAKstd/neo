@@ -178,6 +178,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     // An I/O error (e.g. permission denied) is propagated, not read as "absent".
     let first_launch = !home.join(CONFIG_FILE).try_exists()?;
+    if first_launch {
+        neo_server::ha::refuse_a_folder_that_is_not_there(&home, |k| std::env::var(k).ok())?;
+    }
     let config = Config::load(&home)?;
     if first_launch {
         config.save_atomic(&home)?;

@@ -19,6 +19,28 @@ use crate::log::Logger;
 /// Le code de sortie d'un leader qui a perdu son verrou.
 pub const LOST_LEADERSHIP_EXIT: u8 = 76;
 
+/// The variable the documentation and the Helm chart give the PostgreSQL URL in.
+pub const DATABASE_URL_ENV: &str = "NEO_DATABASE_URL";
+
+/// A data folder without a `config.yaml` is a first launch, or a shared volume that is not mounted. When the
+/// environment names a PostgreSQL database, it is the second: going on would write a default configuration and
+/// serve an empty SQLite database next to the real one.
+pub fn refuse_a_folder_that_is_not_there(
+    home: &std::path::Path,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    if env(DATABASE_URL_ENV).is_none_or(|v| v.trim().is_empty()) {
+        return Ok(());
+    }
+    Err(format!(
+        "{DATABASE_URL_ENV} is set but {home} has no {file}: is the shared data folder mounted? \
+         Nothing was written. For a new installation, first run \
+         `neo config set database.url_env {DATABASE_URL_ENV}`",
+        home = home.display(),
+        file = neo_store::config::CONFIG_FILE,
+    ))
+}
+
 async fn standby(uri: Uri) -> Response {
     if uri.path() == "/api/health" {
         return Json(json!({
