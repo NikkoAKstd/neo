@@ -313,14 +313,30 @@ function ServerTools({ server, grants, cat, onChange, onFail }: { server: string
 }
 
 /** Les droits effectifs d'un serveur, chacun avec la clé de configuration qui en décide. */
+const isolationText = (level: McpGrants["isolation"]) =>
+  level === "full" ? tr("séparé des autres serveurs")
+    : level === "partial" ? tr("fichiers et secrets séparés, mais un autre serveur peut l'arrêter")
+      : level === "shared" ? tr("aucune : un autre serveur peut lire ses fichiers et ses secrets")
+        : tr("mesurée au premier lancement");
+
+const filesText = (g: McpGrants) => [
+  tr("son propre dossier"),
+  g.files_read ? (g.files_read.length ? tr("lit {0}", g.files_read.join(", ")) : tr("lit le système seulement")) : tr("lit ce que le service peut lire"),
+  ...(g.files_write?.length ? [tr("écrit dans {0}", g.files_write.join(", "))] : []),
+].join(" · ");
+
 function Grants({ g }: { g: McpGrants }) {
   const local = g.runs === "local";
   const limits = [tr("{0} s par appel", g.limits.timeout_s), tr("{0} Ko de réponse", Math.round(g.limits.output_bytes / 1024)), ...(g.limits.memory_mb ? [tr("{0} Mo de mémoire", g.limits.memory_mb)] : [])];
   const extra = [...(g.elicitation ? [tr("poser des questions")] : []), ...(g.sampling ? [tr("appeler le modèle")] : [])];
   const rows: Array<[string, string, string]> = [
     [tr("Déclaré par"), g.source === "plugin" ? tr("un plugin") : "config.yaml", ""],
-    [tr("S'exécute"), local ? tr("sur votre serveur, dans son propre dossier") : tr("chez son éditeur"), local ? "command" : "url"],
-    ...(local ? [[tr("Réseau"), g.network ? tr("Internet, selon le pare-feu du service") : tr("aucun"), "network"] as [string, string, string]] : []),
+    [tr("S'exécute"), local ? tr("sur votre serveur") : tr("chez son éditeur"), local ? "command" : "url"],
+    ...(local ? [
+      [tr("Fichiers"), filesText(g), "files"],
+      [tr("Réseau"), g.network ? tr("Internet, selon le pare-feu du service") : tr("aucun"), "network"],
+      [tr("Isolation"), isolationText(g.isolation), "mcp.require_isolation"],
+    ] as Array<[string, string, string]> : []),
     [tr("Approbation"), g.approval === "ask" ? tr("une carte par appel") : tr("aucune carte"), "require_approval"],
     [tr("Secrets reçus"), g.credentials.join(", ") || (g.oauth ? tr("un jeton OAuth") : tr("aucun")), local ? "env" : g.oauth ? "auth" : "headers"],
     ...(extra.length ? [[tr("Peut aussi"), extra.join(", "), "elicitation, sampling"] as [string, string, string]] : []),

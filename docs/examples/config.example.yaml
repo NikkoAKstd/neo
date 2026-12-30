@@ -855,6 +855,7 @@ mcp:
   call_timeout_s: 120                   # 5..=600
   memory_max_mb: 128                    # 64..=256
   allow_launchers: false                # autorise npx, uvx… comme `command`
+  require_isolation: false              # true : refuse un serveur stdio que le noyau ne sépare pas entièrement des autres (Linux 6.12)
   npm_packages: []                      # paquets npm permis par `npx -y <paquet>@x.y.z` (WebUI : « Ajouter un serveur npm »)
   max_schema_bytes_per_session: 24576   # 4096..=65536
   socket: /run/neo/mcp.sock      # socket Unix du démon MCP (absolu)
@@ -905,6 +906,8 @@ mcp_servers:
       exclude: []                       # noms d'outils retirés
       ask: []                           # une carte à CHAQUE appel, sans « toujours »
       allow: []                         # jamais de carte ; exclude puis ask l'emportent
+    files:                              # serveur `command` : ses fichiers, en plus de son propre dossier
+      write: []                         # dossiers où il écrit aussi ; `read: [...]` = les seuls qu'il lit hors du système
     network: true                       # serveur `command` : false = lancé sans aucun réseau, ou pas du tout
     auth: null                          # null | oauth (url https seulement ; pas avec un en-tête Authorization)
     oauth: null                         # client OAuth pré-enregistré (client_id, client_secret_env, scope…)

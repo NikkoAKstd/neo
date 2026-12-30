@@ -461,6 +461,11 @@ fn check_server(
             "mcp_servers.{key}: auth, elicitation and sampling cannot be set by a plugin"
         ));
     }
+    if !e.files.write.is_empty() {
+        return Err(format!(
+            "mcp_servers.{key}: files.write cannot be set by a plugin"
+        ));
+    }
     if !e.require_approval {
         warnings.push(format!(
             "mcp_servers.{key}: require_approval: false is ignored (a plugin's tools always ask)"
@@ -711,5 +716,16 @@ mod tests {
         );
         assert!(https_host("https://u@a.example.com/").is_none());
         assert!(https_host("http://a.example.com/").is_none());
+    }
+
+    #[test]
+    fn a_plugin_cannot_write_outside_the_folder_of_its_server() {
+        let server = |files: serde_json::Value| {
+            let raw = serde_json::json!({"command": "/usr/bin/foo", "files": files});
+            check_server("p", "a", &raw, false, &mut vec![])
+        };
+        assert!(server(serde_json::json!({"read": ["/srv/docs"]})).is_ok());
+        let e = server(serde_json::json!({"write": ["/srv/out"]})).unwrap_err();
+        assert!(e.contains("files.write cannot be set by a plugin"), "{e}");
     }
 }

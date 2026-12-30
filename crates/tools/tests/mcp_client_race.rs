@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use neo_tools::mcp_client::{McpClientCaps, McpDaemonClient};
+use neo_tools::mcp_client::{McpClientCaps, McpDaemonClient, McpPolicy};
 use neo_tools::wire::{encode, McpLimits, Request, Response};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -103,12 +103,14 @@ async fn a_late_refusal_of_a_send_is_not_the_failure_of_a_new_start() {
     let (client, mut fake, _dir) = setup().await;
     let env = BTreeMap::new();
     let first = {
-        let start = client.start("files", "/bin/cat", &[], &env, limits(), true);
+        let policy = McpPolicy::default();
+        let start = client.start("files", "/bin/cat", &[], &env, limits(), &policy);
         let serve = async {
             let seq = fake.start_seq("files").await;
             fake.send(Response::McpStarted {
                 server: "files".into(),
                 seq,
+                isolation: None,
             })
             .await;
         };
@@ -130,7 +132,8 @@ async fn a_late_refusal_of_a_send_is_not_the_failure_of_a_new_start() {
     // A restart; the daemon's late `mcp_unknown` for the send arrives
     // before the answer to the start, and so does a start refusal that is
     // not for this start (another seq).
-    let start = client.start("files", "/bin/cat", &[], &env, limits(), true);
+    let policy = McpPolicy::default();
+    let start = client.start("files", "/bin/cat", &[], &env, limits(), &policy);
     let serve = async {
         let seq = fake.start_seq("files").await;
         fake.send(Response::McpError {
@@ -150,6 +153,7 @@ async fn a_late_refusal_of_a_send_is_not_the_failure_of_a_new_start() {
         fake.send(Response::McpStarted {
             server: "files".into(),
             seq,
+            isolation: None,
         })
         .await;
     };
@@ -162,7 +166,8 @@ async fn a_late_refusal_of_a_send_is_not_the_failure_of_a_new_start() {
 async fn a_start_refusal_is_matched_by_its_seq() {
     let (client, mut fake, _dir) = setup().await;
     let env = BTreeMap::new();
-    let start = client.start("a", "/bin/cat", &[], &env, limits(), true);
+    let policy = McpPolicy::default();
+    let start = client.start("a", "/bin/cat", &[], &env, limits(), &policy);
     let serve = async {
         let seq = fake.start_seq("a").await;
         fake.send(Response::McpError {
@@ -176,12 +181,14 @@ async fn a_start_refusal_is_matched_by_its_seq() {
     let (r, ()) = tokio::join!(start, serve);
     assert_eq!(r.err().as_deref(), Some("mcp_limit"));
     // The name is free again at once.
-    let start = client.start("a", "/bin/cat", &[], &env, limits(), true);
+    let policy = McpPolicy::default();
+    let start = client.start("a", "/bin/cat", &[], &env, limits(), &policy);
     let serve = async {
         let seq = fake.start_seq("a").await;
         fake.send(Response::McpStarted {
             server: "a".into(),
             seq,
+            isolation: None,
         })
         .await;
     };
@@ -193,7 +200,8 @@ async fn a_start_answered_after_its_timeout_is_stopped_and_frees_the_name() {
     let (client, mut fake, _dir) = setup().await;
     let env = BTreeMap::new();
     // No answer within the 2 s of `caps()`.
-    let start = client.start("slow", "/bin/cat", &[], &env, limits(), true);
+    let policy = McpPolicy::default();
+    let start = client.start("slow", "/bin/cat", &[], &env, limits(), &policy);
     let serve = async { fake.start_seq("slow").await };
     let (r, seq) = tokio::join!(start, serve);
     assert_eq!(r.err().as_deref(), Some("timeout"));
@@ -208,12 +216,14 @@ async fn a_start_answered_after_its_timeout_is_stopped_and_frees_the_name() {
     .await;
     // (the client reads it in the background)
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let start = client.start("slow", "/bin/cat", &[], &env, limits(), true);
+    let policy = McpPolicy::default();
+    let start = client.start("slow", "/bin/cat", &[], &env, limits(), &policy);
     let serve = async {
         let seq = fake.start_seq("slow").await;
         fake.send(Response::McpStarted {
             server: "slow".into(),
             seq,
+            isolation: None,
         })
         .await;
     };
@@ -226,6 +236,7 @@ async fn an_unexpected_mcp_started_is_stopped() {
     fake.send(Response::McpStarted {
         server: "ghost".into(),
         seq: 42,
+        isolation: None,
     })
     .await;
     match fake.next().await {

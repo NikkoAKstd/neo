@@ -21,7 +21,8 @@
 //! `{"also": <server>, "started": true}` or `{"also": <server>, "error":
 //! <code>}` for each (they only take a place: the daemon serves one connection
 //! at a time, so this is how `max_live` is exercised); then it starts the
-//! server (`{"error": <code>}` if refused), plays `initialize`,
+//! server (`{"error": <code>}` if refused, else `{"isolation": <level>}`, as the
+//! daemon reported it), plays `initialize`,
 //! `notifications/initialized` and one `tools/call` per call as raw JSON-RPC,
 //! prints one JSON line per call (`{"tool", "result"}` or `{"tool", "error"}`),
 //! waits `hold_s` seconds, stops the server and prints
@@ -372,7 +373,7 @@ mod mcp {
     use std::collections::BTreeMap;
     use std::time::Duration;
 
-    use neo_tools::mcp_client::{McpDaemonClient, McpStdioHandle};
+    use neo_tools::mcp_client::{McpDaemonClient, McpPolicy, McpStdioHandle};
     use neo_tools::wire::McpLimits;
     use serde::Deserialize;
     use serde_json::{json, Value};
@@ -500,11 +501,12 @@ mod mcp {
             eprintln!("neo-toolprobe: the MCP daemon is unreachable");
             return 2;
         }
+        let policy = McpPolicy::default();
         let mut status = 0;
         let mut also = Vec::new();
         for a in run.also {
             match client
-                .start(&a.server, &a.command, &a.args, &a.env, a.limits, true)
+                .start(&a.server, &a.command, &a.args, &a.env, a.limits, &policy)
                 .await
             {
                 Ok(h) => {
@@ -519,7 +521,7 @@ mod mcp {
         }
         let s = run.start;
         let h = match client
-            .start(&s.server, &s.command, &s.args, &s.env, s.limits, true)
+            .start(&s.server, &s.command, &s.args, &s.env, s.limits, &policy)
             .await
         {
             Ok(h) => h,
@@ -531,6 +533,7 @@ mod mcp {
                 return 1;
             }
         };
+        println!("{}", json!({"isolation": h.isolation().as_str()}));
         let init = rpc(
             &h,
             1,

@@ -18,14 +18,20 @@
 # /run/neo/mcp.sock (neo-mcp.socket). Nothing MCP happens unless
 # config.yaml says `mcp.enabled: true`.
 #
-# ONE uid for every stdio server (modèle de menace de MCP, T13, residual risk): two
-# MCP servers of this unit can read each other's /proc/<pid>/environ (their
-# secrets) and HOME, signal each other, rewrite each other's sub-cgroup limits
-# and leave their own sub-cgroup (then outliving a stop). The per-server
-# sub-cgroup bounds accidents (a leak, a fork bomb), not a hostile server. The
-# daemon itself is non-dumpable (PR_SET_DUMPABLE 0): its memory, which holds
-# the `env` of every start, is out of their reach without CAP_SYS_PTRACE. The
-# backstop against a hostile server is this unit's own limits below.
+# ONE uid for every stdio server, but ONE Landlock domain each (modèle de
+# menace de MCP, T13): the daemon enters it between fork and exec, without any
+# privilege. A server reads and writes its own folder, never the folder, the
+# environment (/proc/<pid>/environ) or the memory of another; it cannot write
+# to the cgroup tree, so it neither leaves its sub-cgroup nor changes a limit.
+# What this takes from the kernel:
+#   Linux >= 6.12             all of it, signals and abstract sockets included
+#   older, with Landlock      files, secrets, memory; signals still pass
+#   no Landlock               nothing: the servers see each other
+# The daemon says which one it got when it starts (journalctl -u neo-mcp), and
+# so does the interface (Settings, MCP). `mcp.require_isolation: true` refuses to start
+# a server with less than all of it. The daemon itself is non-dumpable
+# (PR_SET_DUMPABLE 0): its memory, which holds the `env` of every start, is out
+# of their reach without CAP_SYS_PTRACE. The limits of this unit bound them all.
 
 [Unit]
 Description=neo MCP daemon (stdio MCP servers)
@@ -118,17 +124,19 @@ ProtectHome=yes
 # MemoryMax; PrivateDevices would otherwise bind the host's /dev/shm).
 TemporaryFileSystem=/tmp:size=32M,mode=1777 /var/tmp:size=16M,mode=1777 /dev/shm:size=16M,mode=1777
 PrivateDevices=yes
-# Other users' processes (the server, the tool daemon, the shells) are
-# invisible in /proc; only the process directories are mounted. The MCP
-# servers of this unit DO see each other (same uid).
-ProtectProc=invisible
+# Only the processes that one could trace are visible in /proc, and only the
+# process directories are mounted: other users' processes (the server, the tool
+# daemon, the shells) never are, nor is an MCP server for another one, since its
+# Landlock domain forbids to trace it. `invisible` would hide other users only.
+ProtectProc=ptraceable
 ProcSubset=pid
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectClock=yes
 ProtectHostname=yes
-# NOT ProtectControlGroups=: the daemon writes its delegated subtree.
+# NOT ProtectControlGroups=: the daemon writes its delegated subtree. The
+# servers cannot: their Landlock domain leaves it out of what they may write.
 RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 RestrictRealtime=yes

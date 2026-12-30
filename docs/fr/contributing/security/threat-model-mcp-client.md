@@ -25,9 +25,10 @@ serveur d'autorisation et le texte qu'ils renvoient sont des **sources non fiabl
 | Outil dangereux couvert par un ancien « toujours » | `tools.ask` : carte à chaque appel, sous une autre clé, sans « toujours » | `a_tool_can_ask_each_time_...` |
 | Serveur qui se dit inoffensif (`readOnlyHint`) | les annotations ne sont pas lues ; seule la configuration décide (`McpServerDef::grant`) | `mcp_tool.rs` : `the_first_rule_that_applies_decides` |
 | Programme stdio qui exfiltre | `network: false` : espace de noms réseau vide, sinon refus de lancer (jamais de repli) | `a_server_without_network_reaches_nothing` |
+| Programme stdio qui lit les secrets ou les fichiers d'un autre | un domaine Landlock par serveur, niveau mesuré et affiché ; `mcp.require_isolation` refuse moins que complet | `crates/tools/tests/mcp_isolation.rs` |
 | Un agent règle ces options lui-même | `mcp.*` et `mcp_servers.*` au plancher de l'outil `config` | `floor_keys_are_refused_for_set_and_unset` (clés ajoutées) |
 
-Risques restants : les serveurs stdio partagent un compte (dossier et secrets lisibles entre eux) ;
+Risques restants : les serveurs stdio partagent un compte et ne sont séparés que par le noyau (Landlock ; niveau dit dans « Droits effectifs », [détail](threat-model-skills-mcp-memory.md#7-risques-résiduels-acceptés)) ;
 jetons OAuth en clair sur disque (0600) jusqu'au branchement du coffre ; le
 contrôle OSV ne voit que le premier paquet nommé et ne couvre pas les dépendances transitives ; le
 plafond de jetons du sampling est une coupe de la réponse ; la ré-approbation d'un outil ne protège

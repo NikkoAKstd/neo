@@ -12,6 +12,9 @@ read {path} (content or the errno); sleep {s}; big {bytes}; ask_sampling {}
 (stdio only: sends sampling/createMessage to the client and returns the reply).
 initialize answers with the requested protocolVersion when it is one of
 2025-06-18, 2025-03-26, 2024-11-05, otherwise 2025-06-18.
+
+Not in the list, for scripts/verify-isolation.sh: peers {file} (waits for this file, which holds
+pids; for each one, what reading its environment and sending it signal 0 give: "ok" or the errno).
 """
 import errno
 import json
@@ -58,6 +61,19 @@ def text(s, error=False):
     return r
 
 
+def attempt(what):
+    try:
+        what()
+        return "ok"
+    except OSError as e:
+        return errno.errorcode.get(e.errno, str(e))
+
+
+def read_environ(pid):
+    with open(f"/proc/{pid}/environ", "rb") as f:
+        f.read()
+
+
 def call_tool(name, a, ask=None):
     if name == "echo":
         return text(str(a.get("text", "")))
@@ -90,6 +106,15 @@ def call_tool(name, a, ask=None):
                 return text(f.read())
         except OSError as e:
             return text(errno.errorcode.get(e.errno, str(e)))
+    if name == "peers":
+        for _ in range(200):
+            if os.path.exists(a["file"]):
+                break
+            time.sleep(0.1)
+        with open(a["file"]) as f:
+            pids = f.read().split()
+        return text("\n".join(f"{pid} environ={attempt(lambda: read_environ(pid))} "
+                              f"signal={attempt(lambda: os.kill(pid, 0))}" for pid in map(int, pids)))
     if name == "sleep":
         time.sleep(float(a["s"]))
         return text(f"slept {a['s']}")

@@ -52,6 +52,51 @@ fn is_yes(b: &bool) -> bool {
     *b
 }
 
+fn is_no(b: &bool) -> bool {
+    !*b
+}
+
+/// What one stdio MCP server may use of the machine's files, besides its own folder (always writable)
+/// and never the folder of another server.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpFiles {
+    /// `None`: what the account of the daemon can read. `Some`: the system's folders and these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<Vec<String>>,
+    /// Also writable, where the service itself may write.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub write: Vec<String>,
+}
+
+impl McpFiles {
+    pub fn is_default(&self) -> bool {
+        *self == McpFiles::default()
+    }
+}
+
+/// How far the daemon keeps a stdio MCP server from the others, on this kernel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpIsolation {
+    /// Files, secrets, memory, processes, signals and limits of the others are out of reach.
+    Full,
+    /// As `Full`, but another server can still be sent a signal (Linux before 6.12).
+    Partial,
+    /// Nothing but the account they share: a server can read the secrets of the others.
+    Shared,
+}
+
+impl McpIsolation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            McpIsolation::Full => "full",
+            McpIsolation::Partial => "partial",
+            McpIsolation::Shared => "shared",
+        }
+    }
+}
+
 /// Resource limits of one stdio MCP server (its sub-cgroup).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -118,6 +163,11 @@ pub enum Request {
         /// `false`: in an empty network namespace, or not at all.
         #[serde(default = "yes", skip_serializing_if = "is_yes")]
         network: bool,
+        #[serde(default, skip_serializing_if = "McpFiles::is_default")]
+        files: McpFiles,
+        /// Refused (`mcp_isolation_refused`) unless the isolation is [`McpIsolation::Full`].
+        #[serde(default, skip_serializing_if = "is_no")]
+        require_isolation: bool,
     },
     /// MCP role only: one message written as a line to the server's stdin.
     /// The daemon does not interpret it.
@@ -224,6 +274,9 @@ pub enum Response {
         server: String,
         #[serde(default)]
         seq: u64,
+        /// Absent: a daemon that does not isolate the servers from each other.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        isolation: Option<McpIsolation>,
     },
     /// MCP role: one line of the server's stdout, parsed as JSON and passed
     /// through untouched.
@@ -247,7 +300,8 @@ pub enum Response {
     /// MCP role: a request about `server` was refused. `code` is one of
     /// `mcp_limit`, `mcp_exists`, `mcp_unknown`, `mcp_not_absolute`,
     /// `mcp_not_executable`, `mcp_launcher_refused`, `mcp_spawn_failed`,
-    /// `mcp_cgroup_failed`, `mcp_bad_request` (name, environment, arguments
+    /// `mcp_cgroup_failed`, `mcp_isolation_refused` (this kernel cannot give what was asked),
+    /// `mcp_files_refused` (a folder of `files` is missing or never granted), `mcp_bad_request` (name, environment, arguments
     /// or limits out of bounds), `mcp_backlog` (the server does not read its
     /// stdin), `role_refused` (sent by the tool daemon). `request` names the
     /// refused request (`start`, `send`, `stop`) and, for a start, `seq` is
@@ -357,9 +411,13 @@ impl std::fmt::Debug for Request {
                 env,
                 limits,
                 network,
+                files,
+                require_isolation,
             } => f
                 .debug_struct("McpStart")
                 .field("network", network)
+                .field("files", files)
+                .field("require_isolation", require_isolation)
                 .field("server", server)
                 .field("seq", seq)
                 .field("command", command)

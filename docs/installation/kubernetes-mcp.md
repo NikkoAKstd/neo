@@ -25,7 +25,9 @@ The `net-guard` initContainer therefore sets `iptables` rules once on uid 10003:
 
 This is not egress filtering by destination: to allow only certain hosts, add an egress `NetworkPolicy`.
 
-**The servers' commands.** The image ships `node`, `npm`, `npx`, `uv`, `uvx` and `python3` (versions: build arguments `NODE_VERSION` and `UV_VERSION`), and the chart starts the daemon with `--allow-launchers`: a server is declared as is, for example `command: npx` + `args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]`, or `command: uvx` + `args: ["mcp-server-fetch"]`.
+**The servers' commands.** The image ships `node`, `npm`, `npx`, `uv`, `uvx` and `python3` (versions: build arguments `NODE_VERSION` and `UV_VERSION`), and the chart starts the daemon with `--allow-launchers`: a server is declared as is, for example `command: npx` + `args: ["-y", "@modelcontextprotocol/server-everything"]`, or `command: uvx` + `args: ["mcp-server-fetch"]`.
+
+Each server writes to its own folder only, as on a VPS: [isolation between servers](../administration/mcp-servers.md#8-isolation-between-servers), by the kernel of the node.
 
 Add `allow_launchers: true` to the `mcp:` block of `config.yaml` (the server enforces the rule too). These launchers download the package at each start of the pod (caches in a 512 Mi `emptyDir`): the daemon only needs outbound access to the registry, and a server whose version you want to pin is written `package@1.2.3`.
 

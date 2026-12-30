@@ -47,6 +47,8 @@ r=$(LIB=$LIB bash -c 'source "$LIB"; trap - EXIT; PY=$(command -v python3); MCP_
 [ "$r" = ABSENT ] && pass "mcp_get : appel absent" || fail "mcp_get call:9 ($r)"
 r=$(LIB=$LIB bash -c 'source "$LIB"; trap - EXIT; PY=$(command -v python3); MCP_OUT=$1; echo "$(mcp_get also:a) $(mcp_get also:b) $(mcp_get exited:signal) [$(mcp_get start_error)]"' _ "$OUT")
 [ "$r" = "started mcp_limit 9 []" ] && pass "mcp_get : also, exited, start_error vide" || fail "mcp_get also/exited ($r)"
+r=$(LIB=$LIB bash -c 'source "$LIB"; trap - EXIT; PY=$(command -v python3); MCP_OUT="{\"isolation\": \"partial\"}"; mcp_get isolation')
+[ "$r" = partial ] && pass "mcp_get : isolation annoncée" || fail "mcp_get isolation ($r)"
 r=$(LIB=$LIB bash -c 'source "$LIB"; trap - EXIT; PY=$(command -v python3); MCP_OUT="{\"error\": \"mcp_launcher_refused\"}"; mcp_get start_error')
 [ "$r" = mcp_launcher_refused ] && pass "mcp_get : démarrage refusé" || fail "mcp_get start_error ($r)"
 
@@ -151,14 +153,37 @@ home=$(cd "$WORK" && pwd -P)/mcp/servers/v19
 good=$(python3 -c 'import json,sys; print(json.dumps({"tool":"env","result":{"content":[{"type":"text","text":sys.argv[1]}]}}))' "HOME=$home
 LANG=C.UTF-8
 PATH=/usr/local/bin:/usr/bin:/bin
+TMPDIR=$home/tmp
 VERIFY_MCP_DECLARED=verify-canary-19")
 c19 "$good" && pass "critère 19 : environnement exact accepté" || fail "critère 19 exact : $(cat "$WORK/c19.out")"
 bad=$(python3 -c 'import json,sys; print(json.dumps({"tool":"env","result":{"content":[{"type":"text","text":sys.argv[1]}]}}))' "HOME=$home
 LANG=C.UTF-8
 PATH=/usr/local/bin:/usr/bin:/bin
+TMPDIR=$home/tmp
 VERIFY_MCP_DECLARED=verify-canary-19
 LLM_API_KEY=x")
 c19 "$bad" && fail "critère 19 : variable en trop acceptée" || { grep -qF -- "attendu exactement" "$WORK/c19.out" && pass "critère 19 : variable en trop refusée" || fail "critère 19 : variable en trop refusée : autre raison ($(cat "$WORK/c19.out"))"; }
+
+# Critère 18, d'un serveur MCP à l'autre, contre un client simulé : le pid 11 est l'attaquant, le 12 la victime.
+c18() { # ISOLATION LIGNE_DE_LA_VICTIME
+    mkdir -p "$WORK/peers"
+    LIB=$LIB WORK=$WORK LEVEL=$1 LINE=$2 bash -c 'source "$LIB"; trap - EXIT
+        PY=$(command -v python3); MCP_RUN_DIR=$WORK; MCP_VERIFY_DIR=$WORK/peers; MCP_ISOLATION=$LEVEL; SYSTEMD=0
+        mcp_hold_start() { :; }; tr() { if [ "$1" = "\\0" ]; then echo VERIFY_MCP_SECRET=verify-canary-18; else command tr "$@"; fi; }
+        mcp_server_pid() { case $1 in v18h) echo 11 ;; *) echo $$ ;; esac; }
+        mcp_hold_wait() { MCP_OUT="{\"tool\":\"peers\",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"11 environ=ok signal=ok\\n$$ $LINE\"}]}}"; }
+        crit18_peers' >"$WORK/c18.out" 2>&1
+}
+c18 full "environ=ENOENT signal=EPERM" && grep -q "ne le signale pas" "$WORK/c18.out" &&
+    pass "critère 18 : deux serveurs séparés acceptés" || fail "critère 18 conforme : $(cat "$WORK/c18.out")"
+c18 full "environ=ok signal=EPERM" && fail "critère 18 : environ d'un autre serveur lu, non détecté" ||
+    { grep -q "lit l'environ d'un autre" "$WORK/c18.out" && pass "critère 18 : environ lu = échec" || fail "critère 18 environ : autre raison ($(cat "$WORK/c18.out"))"; }
+c18 full "environ=EACCES signal=ok" && fail "critère 18 : signal accepté sous isolation full, non détecté" ||
+    { grep -q "signale un autre alors que" "$WORK/c18.out" && pass "critère 18 : signal accepté sous full = échec" || fail "critère 18 signal : autre raison ($(cat "$WORK/c18.out"))"; }
+c18 partial "environ=EACCES signal=ok" && grep -q "SAUT.*peut signaler" "$WORK/c18.out" &&
+    pass "critère 18 : isolation partielle dite, pas comptée comme acquise" || fail "critère 18 partiel : $(cat "$WORK/c18.out")"
+c18 shared "" && ! grep -q "^OK" "$WORK/c18.out" && grep -q SAUT "$WORK/c18.out" &&
+    pass "critère 18 : sans Landlock, un SAUT, jamais un OK" || fail "critère 18 sans Landlock : $(cat "$WORK/c18.out")"
 
 # Critère 21 (parties sans cgroup) : un 3e serveur accepté, un lanceur accepté,
 # un dépassement non tué font échouer le critère.
