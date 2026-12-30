@@ -254,6 +254,7 @@ jobs:
         with:
           node-version: 20
       - run: node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs scripts/connectors.test.mjs scripts/load/compare.test.mjs
+      - run: node scripts/load/doc.mjs --check
       - run: node scripts/check-npm.mjs
 
   audit:

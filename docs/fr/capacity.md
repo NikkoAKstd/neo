@@ -43,6 +43,47 @@ Un message accepté n'est pas abandonné : si le serveur est plein ou manque de 
 Toutes les personnes écrivent au même moment, puis de nouveau dès que la réponse est là : bien plus que dans la réalité. Le modèle est simulé, avec environ un quart de seconde par réponse, pour mesurer neo lui-même. **Avec un vrai modèle, les réponses durent plus longtemps, et l'attente aussi.**
 
 <!-- measures -->
+Machine : 4 × INTEL(R) XEON(R) PLATINUM 8573C, 16 Gio (un runner GitHub), qui fait aussi tourner le modèle simulé et PostgreSQL 16.
+
+Conversations, avec SQLite :
+
+| Personnes qui écrivent à la fois | Places | Attente : médiane / 95 % / 99 % (s) | Tours par seconde | Processeur (% d'un cœur) | Mémoire (Mio) |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 2 | 1,0 / 1,0 / 1,1 | 7,7 | 5 | 107 |
+| 25 | 2 | 2,9 / 3,1 / 3,1 | 7,7 | 5 | 111 |
+| 50 | 2 | 6,2 / 6,2 / 6,2 | 7,7 | 5 | 115 |
+| 100 | 2 | 12,6 / 12,7 / 12,7 | 7,7 | 5 | 124 |
+| 10 | 8 | 0,0 / 0,3 / 0,3 | 25 | 13 | 109 |
+| 25 | 8 | 0,5 / 0,8 / 0,8 | 27,8 | 14 | 110 |
+| 50 | 8 | 1,3 / 1,6 / 1,6 | 29,4 | 15 | 120 |
+| 100 | 8 | 2,9 / 3,1 / 3,1 | 30,3 | 16 | 126 |
+| 10 | 32 | 0,0 / 0,0 / 0,0 | 40 | 17 | 109 |
+| 25 | 32 | 0,0 / 0,0 / 0,0 | 83,3 | 29 | 114 |
+| 50 | 32 | 0,0 / 0,3 / 0,3 | 83,3 | 31 | 118 |
+| 100 | 32 | 0,6 / 0,7 / 0,8 | 95,2 | 36 | 126 |
+
+Les autres scénarios. La durée d'un tour se partage entre l'attente, le modèle, les outils et la personne qui donne son accord (0,1 s ici) :
+
+| Scénario | Personnes | Places | Attente, 95 % (s) | Modèle, 95 % (s) | Outils, 95 % (s) | Sous-agents, 95 % (s) | Total, 95 % (s) | Échecs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Un modèle qui met 2 s à commencer | 50 | 8 | 13,5 | 2,3 |  |  | 15,8 | 0 |
+| Un modèle qui met 2 s à commencer | 50 | 32 | 2,3 | 2,3 |  |  | 4,6 | 0 |
+| Un outil, puis une commande à accepter | 10 | 8 | 0,6 | 0,4 | 0,2 |  | 1,2 | 0 |
+| Un outil, puis une commande à accepter | 50 | 8 | 3,1 | 0,4 | 0,2 |  | 3,7 | 0 |
+| Trois sous-agents chacun | 10 | 8 | 0,4 | 0,6 | 0,0 | 3,2 | 4,2 | 0 |
+| Trois sous-agents chacun | 25 | 8 | 0,7 | 0,6 | 0,0 | 8,2 | 9,5 | 0 |
+| Un salon de deux agents chacun | 10 | 8 |  |  |  |  | 1,9 | 0 |
+| Un salon de deux agents chacun | 25 | 8 |  |  |  |  | 4,2 | 0 |
+| 15 tâches planifiées en même temps | 10 | 2 | 1,0 | 0,3 |  |  | 1,3 | 0 |
+| PostgreSQL | 10 | 8 | 0,3 | 0,3 |  |  | 0,6 | 0 |
+| PostgreSQL | 100 | 8 | 3,3 | 0,3 |  |  | 3,7 | 0 |
+| PostgreSQL qui coupe les connexions toutes les 0,5 s | 50 | 8 | 1,7 | 0,3 |  |  | 2,0 | 1 |
+| De la place pour 12 messages seulement | 50 | 2 | 1,3 | 0,3 |  |  | 1,6 | 76 |
+
+- **Arrêter** : 100 personnes qui appuient sur Stop en même temps ont toutes leur réponse en moins de 0,1 s.
+- **Trop de messages** : avec de la place pour 12 messages, 76 sur 100 sont refusés, tous avec l'explication ; les autres ont leur réponse.
+- **Tâches planifiées** : lancées juste avant que 10 personnes écrivent, 13 sur 15 attendent que tout le monde ait sa réponse ; aucune n'est perdue.
+- **Connexions coupées** : neo les rouvre. Seuls échouent les tours qui utilisaient la base à cet instant.
 <!-- /measures -->
 
 ## Limites connues

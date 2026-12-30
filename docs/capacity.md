@@ -43,6 +43,47 @@ A message that was accepted is not dropped: if the server is full or short of me
 Every person sends at the same moment, then again as soon as the answer is there: far more than people do in reality. The model is simulated: about a quarter of a second per answer, so that what is measured is neo. **With a real model, answers take longer, and so does the wait.**
 
 <!-- measures -->
+Machine: 4 × INTEL(R) XEON(R) PLATINUM 8573C, 16 GiB (a GitHub runner), which also runs the simulated model and PostgreSQL 16.
+
+Conversations, on SQLite:
+
+| People writing at once | Slots | Wait: median / 95 % / 99 % (s) | Turns per second | Processor (% of a core) | Memory (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 2 | 1.0 / 1.0 / 1.1 | 7.7 | 5 | 107 |
+| 25 | 2 | 2.9 / 3.1 / 3.1 | 7.7 | 5 | 111 |
+| 50 | 2 | 6.2 / 6.2 / 6.2 | 7.7 | 5 | 115 |
+| 100 | 2 | 12.6 / 12.7 / 12.7 | 7.7 | 5 | 124 |
+| 10 | 8 | 0.0 / 0.3 / 0.3 | 25 | 13 | 109 |
+| 25 | 8 | 0.5 / 0.8 / 0.8 | 27.8 | 14 | 110 |
+| 50 | 8 | 1.3 / 1.6 / 1.6 | 29.4 | 15 | 120 |
+| 100 | 8 | 2.9 / 3.1 / 3.1 | 30.3 | 16 | 126 |
+| 10 | 32 | 0.0 / 0.0 / 0.0 | 40 | 17 | 109 |
+| 25 | 32 | 0.0 / 0.0 / 0.0 | 83.3 | 29 | 114 |
+| 50 | 32 | 0.0 / 0.3 / 0.3 | 83.3 | 31 | 118 |
+| 100 | 32 | 0.6 / 0.7 / 0.8 | 95.2 | 36 | 126 |
+
+The other scenarios. The time of a turn is split between the wait, the model, the tools and the person who approves (0.1 s here):
+
+| Scenario | People | Slots | Wait, 95 % (s) | Model, 95 % (s) | Tools, 95 % (s) | Sub-agents, 95 % (s) | Total, 95 % (s) | Failed |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A model that takes 2 s to begin | 50 | 8 | 13.5 | 2.3 |  |  | 15.8 | 0 |
+| A model that takes 2 s to begin | 50 | 32 | 2.3 | 2.3 |  |  | 4.6 | 0 |
+| A tool, then a command to approve | 10 | 8 | 0.6 | 0.4 | 0.2 |  | 1.2 | 0 |
+| A tool, then a command to approve | 50 | 8 | 3.1 | 0.4 | 0.2 |  | 3.7 | 0 |
+| Three sub-agents each | 10 | 8 | 0.4 | 0.6 | 0.0 | 3.2 | 4.2 | 0 |
+| Three sub-agents each | 25 | 8 | 0.7 | 0.6 | 0.0 | 8.2 | 9.5 | 0 |
+| A room of two agents each | 10 | 8 |  |  |  |  | 1.9 | 0 |
+| A room of two agents each | 25 | 8 |  |  |  |  | 4.2 | 0 |
+| 15 scheduled jobs at the same time | 10 | 2 | 1.0 | 0.3 |  |  | 1.3 | 0 |
+| PostgreSQL | 10 | 8 | 0.3 | 0.3 |  |  | 0.6 | 0 |
+| PostgreSQL | 100 | 8 | 3.3 | 0.3 |  |  | 3.7 | 0 |
+| PostgreSQL that cuts the connections every 0.5 s | 50 | 8 | 1.7 | 0.3 |  |  | 2.0 | 1 |
+| Room for 12 messages only | 50 | 2 | 1.3 | 0.3 |  |  | 1.6 | 76 |
+
+- **Stopping**: 100 people who press Stop at once are all answered in less than 0.1 s.
+- **Too many messages**: with room for 12 messages, 76 of 100 are refused, all with the explanation; the others are answered.
+- **Scheduled jobs**: started just before 10 people write, 13 of 15 wait until everyone is answered; none is lost.
+- **Cut connections**: neo opens them again. Only the turns that were using the database at that moment fail.
 <!-- /measures -->
 
 ## Known limits
