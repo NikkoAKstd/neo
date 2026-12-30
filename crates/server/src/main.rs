@@ -215,6 +215,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         config
     };
+    // Before anything is written in the folder: it must be the one of this database.
+    let shared = match &db_url {
+        Some(url) => {
+            let store = Store::open_postgres(url)?;
+            store.check_folder(&home).await?;
+            Some(store)
+        }
+        None => None,
+    };
     // Ancienne forme du provider par défaut (`llm:`, provider et modèle `default`) : convertie une fois en un
     // provider nommé et `default_provider`. Un échec n'arrête rien : l'ancienne forme continue de marcher.
     let config = match neo_store::default_provider::migrate(&home) {
@@ -244,8 +253,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
         });
     }
-    let store = match &db_url {
-        Some(url) => Store::open_postgres(url)?,
+    let store = match shared {
+        Some(store) => store,
         None => Store::open(&config.data_dir.join(DB_FILE))?,
     };
     if let Some(l) = leadership {

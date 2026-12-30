@@ -37,6 +37,7 @@ mod failures;
 mod fan_out_runs;
 pub use failures::{failures, on_failure};
 mod feed;
+pub mod folder;
 mod governance;
 pub mod ha;
 pub mod hooks_config;

@@ -395,6 +395,9 @@ pub enum DbAction {
     /// Copy the SQLite database of the data folder into the empty PostgreSQL database named by
     /// `database.url_env` (stop the server first; the SQLite file is left untouched).
     CopyToPostgres,
+    /// Bind the PostgreSQL database to this data folder, after either was restored or moved: the server refuses to
+    /// start on a folder that is not the one of its database.
+    UseThisFolder,
     /// The folders of the tools' disk that belong to another agent than `neo`, one per line (`agent NAME`,
     /// `folder NAME KEY`): what the installer reads when it gives each agent its own tool daemon.
     AgentFolders,
