@@ -733,6 +733,14 @@ fix_with 0 "$MNT/profiles-one" 711 && [ ! -e "$WORK/chmod.out" ] && pass "correc
 fix_with 0 "$MNT/profiles-none" 700 && [ ! -e "$WORK/chmod.out" ] && pass "correction : 0700 sans profil est conservé" || fail "correction : 0700 sans profil modifié"
 fix_with 0 "$MNT/profiles-none" 711 && [ "$(cat "$WORK/chmod.out" 2>/dev/null)" = 0700 ] && pass "correction : 0711 sans plus aucun profil revient à 0700" || fail "correction : 0711 sans profil non refermé"
 
+# `check` juste après une installation neuve : un compte par agent, aucun agent créé, sans option.
+: >"$MNT/state-mode.conf"
+FRESH="PER_PROFILE=0; PROFILES_DIR='$MNT/profiles-none'; STATE_MODE_DROPIN='$MNT/state-mode.conf'"
+check "check : 0711 accepté quand l'installation l'a demandé, sans aucun agent" lib "$FRESH; tools_mnt_mode_ok 'neo-tools 711'"
+check "check : 0700 reste accepté (dernier agent retiré)" lib "$FRESH; tools_mnt_mode_ok 'neo-tools 700'"
+check_not "check : 0711 refusé sans ce réglage" lib "$FRESH; STATE_MODE_DROPIN='$MNT/absent'; tools_mnt_mode_ok 'neo-tools 711'"
+check_not "check : un autre propriétaire est refusé" lib "$FRESH; tools_mnt_mode_ok 'root 711'"
+check_not "check : un mode plus ouvert est refusé" lib "$FRESH; tools_mnt_mode_ok 'neo-tools 755'"
 contains "montage : le plan pose StateDirectoryMode=0711 avec des profils" "$PP" 'state-mode.conf'
 lacks "montage : démon unique, pas de drop-in StateDirectoryMode" "$SD" 'state-mode.conf'
 check "montage : l'unité d'origine reste en StateDirectoryMode=0700" grep -qx 'StateDirectoryMode=0700' "$ROOT/deploy/neo-tools.service"
