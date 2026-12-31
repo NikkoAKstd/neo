@@ -21,7 +21,7 @@ A failure does not remove the version: it is already published. **Look at the la
 | Where | Steps |
 |---|---|
 | Linux server, x86_64 and arm64, fresh machine | the documented installation; the web page and a conversation; an approved command, run as another user; `install.sh check`; `neo doctor`; the [isolation](../administration/verify-isolation.md) of the tools; a backup and its check; complete removal, new installation, restoration |
-| Linux server, x86_64 and arm64, update | installation of the previous stable version; update with `neo update`; the conversations are kept; [going back](../migration.md) to the previous version |
+| Linux server, x86_64 and arm64, update | installation of the previous stable version; update with `neo update`; the conversations are kept; a second agent gets its own account, with its files, closed to the other; [going back](../migration.md) to the previous version |
 | Kubernetes, in a throwaway cluster ([kind](https://kind.sigs.k8s.io)) | the published chart of the previous stable version, SSO variant; a conversation; the upgrade; the agent's files kept in a new pod; the tools moved to their own pod, and a subagent in a pod of its own; access refused without signing in; removal, with the data kept |
 | Mac, Apple Silicon | `brew install`, `brew test`, `neo doctor`, a question in the terminal; the agent working in a folder with [`neo --tools local`](../cli.md#tools-on-your-machine---tools-local): a file, a command and a script, each approved, a Matrix run up to its report, then `Ctrl-C`, after which nothing it started is left; the web page and a conversation, `brew uninstall`; then the installation with `get.sh` |
 

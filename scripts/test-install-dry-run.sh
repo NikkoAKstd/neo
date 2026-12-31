@@ -635,6 +635,12 @@ check "comptes : config.yaml nomme les sockets" grep -q '^  profile_socket: /run
 check "comptes : et le service qui crée les comptes" grep -q '^  provisioner_socket: ' "$AC/var/lib/neo/config.yaml"
 check "comptes : une seconde fois ne change rien" acc_run "$LIST"
 contains "comptes : et le dit" "$(cat "$AC/out")" 'already has its own'
+# Le config.yaml d'une installation neuve porte déjà les deux clés, vides : ce n'est pas « déjà fait ».
+acc_reset
+cp "$ROOT/docs/examples/config.example.yaml" "$AC/var/lib/neo/config.yaml"
+check "comptes : clés vides d'un config.yaml neuf, reprise faite" acc_run "$LIST"
+check "comptes : clés vides, le dossier passe à l'agent" test -d "$AC/var/lib/neo-tools/profiles/coder/p_coder"
+check "comptes : clés vides, chacune remplacée et non doublée" test "$(grep -cE '^  (profile_socket: /run/neo-tools/\{profile\}.sock|provisioner_socket: /run/neo-provisioner/provision.sock)$' "$AC/var/lib/neo/config.yaml")/$(grep -cE '^ +(profile|provisioner)_socket:' "$AC/var/lib/neo/config.yaml")" = 2/2
 acc_reset
 rc=0; acc_run 'agent un-nom-beaucoup-trop-long-ici\n' || rc=$?
 check "comptes : un nom impossible garde le démon unique (code 3)" test "$rc" = 3

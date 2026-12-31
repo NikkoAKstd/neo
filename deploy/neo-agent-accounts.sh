@@ -47,7 +47,8 @@ while read -r kind name key; do
 done
 
 [[ -f $CONFIG && ! -L $CONFIG ]] || stay "$CONFIG is not there"
-if "${AS[@]}" grep -qE '^[[:space:]]+profile_socket:' "$CONFIG"; then
+# The server writes `profile_socket: null` in a new config.yaml: only a path counts.
+if "${AS[@]}" grep -qE "^[[:space:]]+profile_socket:[[:space:]]*[\"']?/" "$CONFIG"; then
     echo "neo-agent-accounts: each agent already has its own tool daemon"
     exit 0
 fi
@@ -91,7 +92,8 @@ for entry in "${folders[@]}"; do
     echo "neo-agent-accounts: $key now belongs to the agent $name"
 done
 
-# The two lines of config.yaml, added without reformatting anything, with a copy of the file kept.
+# The two lines of config.yaml, added (or put in place of the empty ones) without reformatting anything,
+# with a copy of the file kept.
 "${AS[@]}" bash -c '
     set -euo pipefail
     cfg=$1
@@ -99,6 +101,7 @@ done
     tmp=$(mktemp "$cfg.XXXXXX")
     awk -v sock="$2" -v prov="$3" '\''
         function add(pad) { print pad "profile_socket: " sock; print pad "provisioner_socket: " prov; done = 1 }
+        /^[[:space:]]+(profile_socket|provisioner_socket):/ { next }
         held && !done && !/^[[:space:]]*(#.*)?$/ {
             match($0, /^ */); add(RLENGTH > 0 ? substr($0, 1, RLENGTH) : "  "); held = 0
         }
