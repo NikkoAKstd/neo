@@ -24,7 +24,7 @@ La CI tourne sur chaque pull request, puis à chaque merge ([0006](0006-ci-sur-p
 - Environ 80 minutes de machine en moins par merge.
 
 ### Coûts / Risques
-- **Un job sauté compte comme réussi** pour les règles du dépôt. Une erreur dans `plan` pourrait donc laisser passer du code non testé. D'où la condition `reuse != 'true'`, qui lance tout si `plan` échoue, et `always()` sur `postgres`, qui bloque la fusion si la CI est annulée pendant `plan`.
+- **Un job sauté compte comme réussi** pour les règles du dépôt. Une erreur dans `plan` pourrait donc laisser passer du code non testé. D'où la condition `reuse != 'true'`, qui lance tout si `plan` échoue, et `always()` sur `test` et `postgres`, qui bloque la fusion si la CI est annulée pendant `plan`.
 - Un test instable qui a réussi une fois n'est pas rejoué au merge. La série hebdomadaire de sécurité et `nightly.yml` restent.
 - Une image de machine GitHub qui change n'est vue qu'à la pull request suivante. Un résultat ne sert que 7 jours.
 

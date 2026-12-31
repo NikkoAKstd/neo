@@ -446,8 +446,13 @@ fn random_hex(n: usize, fill: impl FnOnce(&mut [u8]) -> bool) -> Option<String> 
     Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-/// The server's [`TurnInteraction`]: one instance serves every session.
-pub struct ServerInteraction {
+neo_core::veiled! {
+    /// The server's [`TurnInteraction`]: one instance serves every session.
+    pub struct ServerInteraction(InteractionParts);
+}
+
+/// The fields of [`ServerInteraction`], used through it.
+pub struct InteractionParts {
     registry: SessionRegistry,
     timeout_ms: AtomicU64,
     /// Exact `pattern_key`s approved for good (config seed + `always`
@@ -492,7 +497,7 @@ impl Drop for UnattendedGuard {
 
 impl ServerInteraction {
     pub fn new(registry: SessionRegistry) -> ServerInteraction {
-        ServerInteraction {
+        ServerInteraction::veil(InteractionParts {
             registry,
             timeout_ms: AtomicU64::new(DEFAULT_APPROVAL_TIMEOUT.as_millis() as u64),
             always: Mutex::new(VecDeque::new()),
@@ -502,7 +507,7 @@ impl ServerInteraction {
             front: Mutex::new(None),
             webhooks: std::sync::OnceLock::new(),
             store: std::sync::OnceLock::new(),
-        }
+        })
     }
 
     /// Gives access to the rules people accepted (once, when the server is built).

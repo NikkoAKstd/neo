@@ -30,7 +30,7 @@ env:
 jobs:
   # Ce contenu exact a-t-il déjà passé toute la CI ? Si oui, les jobs qui ne dépendent que de lui sont sautés, et un job
   # sauté compte comme réussi. D'où leur condition : `reuse != 'true'`, avec `!cancelled()`, les lance aussi quand ce job-ci
-  # échoue ou ne répond rien (et si la CI est annulée : voir `postgres`). Ceux qui dépendent du monde extérieur (failles connues : deny, audit, supply-chain) tournent
+  # échoue ou ne répond rien (et si la CI est annulée : voir `test`). Ceux qui dépendent du monde extérieur (failles connues : deny, audit, supply-chain) tournent
   # toujours.
   plan:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
@@ -95,7 +95,40 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: cargo-zigbuild clippy --target aarch64-apple-darwin -p neo-server -p neo-cli -- -D warnings
 
-  test:
+  # Tous les tests, sur SQLite : deux machines se partagent les fichiers (scripts/test-shard.sh).
+  test-parts:
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - uses: Swatinem/rust-cache@v2 # les mêmes dépendances partout : un seul cache, écrit par la part 1
+        with:
+          shared-key: test
+          save-if: ${{ matrix.part == 1 }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # Toujours sur l'espace de travail entier : avec `-p`, les options des dépendances changent, et neo-server se
+      # recompile.
+      - run: scripts/test-shard.sh ${{ matrix.part }} 2
+      - uses: actions/upload-artifact@v7 # ce que chaque test est devenu : lu par le job `security`
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-${{ matrix.part }}
+          path: target/nextest
+          retention-days: 7
+          overwrite: true
+
+  # Ubuntu bride les espaces de noms des utilisateurs, et ses machines n'ont ni xterm ni tesseract : dans `test-parts`, neo
+  # refuse ou le dit, et c'est vérifié. Ici rien ne manque, et un test qui se saute lui-même échoue
+  # (NEO_REQUIRE_ALL_TESTS, neo_testkit::skip) : navigateur, bureau, confinement et lecture des pages scannées.
+  equipped:
     if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
     needs: plan
     runs-on: ubuntu-latest
@@ -105,18 +138,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: test
+          save-if: false
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      # Toujours sur l'espace de travail entier : avec `-p`, les options des dépendances changent, et neo-server se
-      # recompile (2 minutes à chaque fois).
-      - run: scripts/test-shard.sh 1 1
-      # Ubuntu bride les espaces de noms des utilisateurs, et cette machine n'a ni xterm ni tesseract : ci-dessus, neo
-      # refuse ou le dit, et c'est vérifié. Ici rien ne manque, et un test qui se saute lui-même échoue
-      # (NEO_REQUIRE_ALL_TESTS, neo_testkit::skip) : navigateur, bureau, confinement et lecture des pages scannées.
-      - name: Tests qui demandent un navigateur, un bureau ou des espaces de noms
-        env:
-          NEO_REQUIRE_ALL_TESTS: "1"
+      - name: Navigateur, bureau, espaces de noms et tesseract
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update -qq
@@ -124,11 +150,11 @@ jobs:
           # Lu depuis le disque pour la première fois, le navigateur met 8 à 14 s à démarrer ici, et neo en attend 20.
           browser=$(command -v chromium chromium-browser google-chrome-stable google-chrome | head -1) # l'ordre de launch.rs
           time timeout 120 "$browser" --headless=new --disable-gpu --dump-dom about:blank
-          scripts/test-shard.sh --equipped
-      - uses: actions/upload-artifact@v7 # ce que chaque test est devenu : lu par le job `security`
+      - run: scripts/test-shard.sh --equipped
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: test-results
+          name: test-results-equipped
           path: target/nextest
           retention-days: 7
           overwrite: true
@@ -146,12 +172,22 @@ jobs:
           node scripts/connectors.mjs --table "$NEO_CONNECTORS_REPORT" >> "$GITHUB_STEP_SUMMARY"
           exit $rc
 
+  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si toutes les machines le sont. `always()` : si
+  # la CI est annulée pendant `plan`, les autres jobs sont sautés, donc réputés réussis ; celui-ci tourne, échoue et bloque
+  # la fusion.
+  test:
+    if: ${{ always() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: [plan, test-parts, equipped]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.test-parts.result }} ${{ needs.equipped.result }}" = "success success"
+
   # Les frontières de sécurité, une menace par test (docs/contributing/security-tests.md) : à part, pour qu'un échec se
-  # voie pour ce qu'il est. Rien n'est relancé : le job `test` vient de tous les passer, et son compte rendu dit ce que
-  # chacun est devenu. Un test absent ou qui s'est sauté lui-même est un échec.
+  # voie pour ce qu'il est. Rien n'est relancé : `test-parts` et `equipped` viennent de tous les passer, et leurs comptes
+  # rendus disent ce que chacun est devenu. Un test absent ou qui s'est sauté lui-même est un échec.
   security:
     if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
-    needs: [plan, test]
+    needs: [plan, test-parts, equipped]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -162,7 +198,7 @@ jobs:
       - run: node scripts/security-tests.mjs --check
       - uses: actions/download-artifact@v8
         with:
-          name: test-results
+          pattern: test-results-*
           path: ${{ runner.temp }}/test-results
       - run: find "$RUNNER_TEMP/test-results" -name junit.xml -exec node scripts/security-tests.mjs --results {} +
 
@@ -217,8 +253,7 @@ jobs:
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/scripts/pg-slot.sh
 
-  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si les deux parts le sont. `always()` : si la CI
-  # est annulée pendant `plan`, les autres jobs sont sautés, donc réputés réussis ; celui-ci tourne, échoue et bloque la fusion.
+  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si les deux parts le sont. `always()` : voir `test`.
   postgres:
     if: ${{ always() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
     needs: [plan, postgres-tests]
@@ -317,7 +352,7 @@ jobs:
   # Banc d'isolation : les tests #[ignore] qui exigent root ou un cgroup v2 délégué (shell_exec, cli_run,
   # démons d'outils et MCP). Ils prouvent le confinement que les tests ordinaires ne peuvent pas
   # exercer, y compris sur les PR de l'agent (docs/fr/contributing/notes/self-improvement.md). Les autres
-  # tests sont l'affaire du job `test`.
+  # tests sont l'affaire de `test-parts` et `equipped`.
   privileged:
     if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
     needs: plan

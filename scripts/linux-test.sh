@@ -101,7 +101,7 @@ exec docker run --rm ${plat_args[@]+"${plat_args[@]}"} "${common[@]}" \
         # Every step runs, and the failures are reported together at the end (a failing first step must not hide
         # what the next ones would show).
         rc=0
-        # Without NEO_REQUIRE_ALL_TESTS: this image has no desktop and no OCR, the `test` job of the CI does.
+        # Without NEO_REQUIRE_ALL_TESTS: this image has no desktop and no OCR, the `equipped` job of the CI does.
         if [ $# -gt 0 ]; then
             env -u NEO_REQUIRE_ALL_TESTS cargo test --locked --no-fail-fast "$@" || rc=1
         fi

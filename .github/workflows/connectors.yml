@@ -3,7 +3,7 @@ name: Connectors
 # neo avec les vrais services : Slack, Teams, et un vrai modèle derrière son API (docs/contributing/connector-tests.md).
 # Chaque mercredi et à la main, jamais sur une pull request : les comptes d'essai sont dans l'environnement
 # `connectors-live`. Sans eux, la partie réelle est sautée, et le tableau le dit. Les tests simulés et de contrat tournent
-# aussi à chaque pull request (ci.yml, job `test`).
+# aussi à chaque pull request (ci.yml, job `equipped`).
 on:
   schedule:
     - cron: "23 5 * * 3"

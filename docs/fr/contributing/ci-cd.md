@@ -38,7 +38,7 @@ scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
 | `deny`, `audit` | licences et vulnérabilités (sautées si `cargo-deny` ou `cargo-audit` manque) |
 | `privileged` | confinement du démon d'outils (Linux, cgroup v2), avec les tests qui demandent root |
 
-Sur GitHub, `ci.yml` vérifie aussi le code propre à macOS, depuis Linux (tâche `macos`), et lance les tests de la base et du serveur sur PostgreSQL, répartis entre deux machines (`scripts/test-shard.sh`) ; le contrôle `postgres` en fait le bilan.
+Sur GitHub, `ci.yml` vérifie aussi le code propre à macOS, depuis Linux (tâche `macos`), et lance les tests de la base et du serveur sur PostgreSQL. Tous les tests Rust, et ceux sur PostgreSQL, sont chacun répartis entre deux machines (`scripts/test-shard.sh`) ; les contrôles `test` et `postgres` en font le bilan.
 
 Un test à qui il manque quelque chose sur votre machine (un navigateur, `Xvfb` et `xterm`, `tesseract`, les espaces de noms) affiche `SKIP` et passe. La CI installe ce qu'il faut et les relance avec `scripts/test-shard.sh --equipped`, où un tel test échoue. Dans un nouveau test, utilisez `neo_testkit::skip` : son fichier est alors pris tout seul.
 
@@ -46,7 +46,7 @@ Un test à qui il manque quelque chose sur votre machine (un navigateur, `Xvfb` 
 
 **Le même contenu n'est pas testé deux fois.** Quand une CI a déjà réussi sur exactement les mêmes fichiers, le plus souvent celle de la pull request qui vient d'être fusionnée, son résultat est réutilisé : le *Summary* de l'exécution nomme la précédente, et les contrôles apparaissent comme sautés. Les failles connues et les licences (`deny`, `audit`, `supply-chain`) sont toujours revérifiées, car elles changent sans que le code change. Un résultat sert pendant 7 jours. Au moindre doute, tout tourne. Pour tout relancer quand même : *Actions › CI › Run workflow*.
 
-Sur GitHub, le contrôle `security` ne compile rien : il lit dans le compte rendu de `test` ce que chaque [test de sécurité](security-tests.md) est devenu. Un test absent ou qui s'est sauté lui-même compte comme un échec.
+Sur GitHub, le contrôle `security` ne compile rien : il lit dans les comptes rendus des tests ce que chaque [test de sécurité](security-tests.md) est devenu. Un test absent ou qui s'est sauté lui-même compte comme un échec.
 
 Il faut la version de Rust de `rust-toolchain.toml` et Node 22. `target/` peut dépasser 50 Go : voir [`CLAUDE.md`](../../../CLAUDE.md).
 

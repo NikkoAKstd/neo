@@ -38,7 +38,7 @@ scripts/ci-local.sh --keep-going        # goes to the end and sums up the failur
 | `deny`, `audit` | licenses and vulnerabilities (skipped if `cargo-deny` or `cargo-audit` is missing) |
 | `privileged` | confinement of the tools daemon (Linux, cgroup v2), with the tests that need root |
 
-On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job), and runs the tests of the database and the server on PostgreSQL, shared between two machines (`scripts/test-shard.sh`); the `postgres` check sums them up.
+On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job), and runs the tests of the database and the server on PostgreSQL. All the Rust tests, and those on PostgreSQL, are each shared between two machines (`scripts/test-shard.sh`); the `test` and `postgres` checks sum them up.
 
 A test that lacks something on your machine (a browser, `Xvfb` and `xterm`, `tesseract`, user namespaces) prints `SKIP` and passes. The CI installs what they need and runs them again with `scripts/test-shard.sh --equipped`, where such a test fails instead. In a new test, use `neo_testkit::skip`: its file is then taken by itself.
 
@@ -46,7 +46,7 @@ A test that lacks something on your machine (a browser, `Xvfb` and `xterm`, `tes
 
 **The same content is not tested twice.** When a CI run has already passed on exactly the same files, usually the one of the pull request that was just merged, the CI reuses its result: the *Summary* of the run names the earlier one, and the checks appear as skipped. Known flaws and licences (`deny`, `audit`, `supply-chain`) are always checked again, because they change without the code changing. A result can be reused for 7 days. In doubt, everything runs. To run everything anyway: *Actions › CI › Run workflow*.
 
-On GitHub, the `security` check compiles nothing: it reads in the report of `test` what became of each [security test](security-tests.md). One that is missing or skipped itself counts as a failure.
+On GitHub, the `security` check compiles nothing: it reads in the reports of the tests what became of each [security test](security-tests.md). One that is missing or skipped itself counts as a failure.
 
 You need the version of Rust in `rust-toolchain.toml` and Node 22. `target/` can exceed 50 GB: see [`CLAUDE.md`](../../CLAUDE.md).
 

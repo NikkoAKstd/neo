@@ -204,10 +204,15 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
-struct Inner {
+struct Connections {
     conns: Vec<Mutex<Connection>>,
     /// Held for the whole duration of a write; serializes writers.
     write: Mutex<()>,
+}
+
+neo_core::veiled! {
+    /// Almost everything holds a store: what it is made of stays out of the proofs of `Send`.
+    struct Inner(Connections);
 }
 
 #[derive(Clone)]
@@ -304,10 +309,10 @@ impl Store {
 
     fn from_conns(conns: Vec<Mutex<Connection>>) -> Store {
         Store {
-            inner: Arc::new(Inner {
+            inner: Arc::new(Inner::veil(Connections {
                 conns,
                 write: Mutex::new(()),
-            }),
+            })),
         }
     }
 
