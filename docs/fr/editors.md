@@ -10,7 +10,9 @@ L'extension est dans [`editors/vscode`](../../editors/vscode/README.md) : pannea
 
 Elle est sur le Visual Studio Marketplace : cherchez « Neo Agent » de `nikkoakstd` dans la vue Extensions, ou lancez `code --install-extension nikkoakstd.neo-vscode` ; VS Code la tient ensuite à jour.
 
-Pour une préversion, ou un éditeur sans le Marketplace, chaque release joint aussi `neo-vscode.vsix` :
+Les éditeurs qui utilisent [Open VSX](https://open-vsx.org/extension/nikkoakstd/neo-vscode), comme VSCodium ou Cursor, la trouvent de la même façon dans leur vue Extensions.
+
+Pour une préversion, ou un éditeur sans l'un ni l'autre, chaque release joint aussi `neo-vscode.vsix` :
 
 ```bash
 gh release download -R NikkoAKstd/neo -p neo-vscode.vsix

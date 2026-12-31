@@ -99,7 +99,7 @@ The extension is also published to the Visual Studio Marketplace (publisher `nik
 
 If it fails, run the `marketplace` job again by itself. The extension is called "Neo Agent" there: the Marketplace refuses a display name already in use, and "Neo" is.
 
-Open VSX is not used for now: its step is skipped as long as the secret `OVSX_PAT` does not exist.
+It is published to [Open VSX](https://open-vsx.org/extension/nikkoakstd/neo-vscode) too, in the same way: the job `openvsx` stores no token, and Open VSX trusts this repository and `release.yml`. If it fails, run that job again by itself.
 
 Stable releases also publish:
 
