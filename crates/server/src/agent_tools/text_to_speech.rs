@@ -8,15 +8,16 @@
 //! - le provider vient de `routing.speech` seul (jamais `routing.default`) et doit être permis au
 //!   profil ; sans clé, l'outil n'est pas proposé ;
 //! - bornes : [`MAX_CHARS`] caractères par appel, [`MAX_PER_SESSION`] appels par session et
-//!   [`MAX_PER_HOUR`] par heure pour tout le serveur (comptés à l'envoi : une requête partie est
+//!   [`PER_HOUR`] par heure, par personne et pour le serveur (comptés à l'envoi : une requête partie est
 //!   facturable) ;
 //! - écriture par l'ordre `write_bytes` du démon (quota, atomicité) ; l'outil rend le chemin
 //!   virtuel, jamais l'audio ni la réponse du provider. Rien du texte n'est journalisé.
 
+use crate::limits::{Limit, Near, Rate};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use neo_store::config::Config;
@@ -38,7 +39,11 @@ pub const TOOL_NAME: &str = "text_to_speech";
 pub const MAX_CHARS: usize = 4_000;
 /// Calls per session and per hour (whole server).
 pub const MAX_PER_SESSION: u32 = 10;
-pub const MAX_PER_HOUR: usize = 60;
+pub const PER_HOUR: Limit = Limit {
+    what: "speech calls an hour",
+    per_person: 60,
+    server: 1200,
+};
 const SESSIONS_TRACKED: usize = 2_048;
 const PREVIEW_CHARS: usize = 200;
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -49,7 +54,6 @@ const FORMAT: &str = "mp3";
 struct Counts {
     per_session: HashMap<String, u32>,
     order: VecDeque<String>,
-    hourly: VecDeque<Instant>,
 }
 
 pub struct TextToSpeechTool {
@@ -60,6 +64,7 @@ pub struct TextToSpeechTool {
     home: PathBuf,
     roots: Arc<dyn RootsView>,
     counts: Mutex<Counts>,
+    hourly: Rate,
 }
 
 /// Vrai quand `routing.speech` peut servir.
@@ -89,30 +94,37 @@ impl TextToSpeechTool {
             home,
             roots,
             counts: Mutex::new(Counts::default()),
+            hourly: Rate::hourly(PER_HOUR),
         }
     }
 
-    fn reserve(&self, session: &str) -> Result<u32, String> {
-        let mut c = self.counts.lock().unwrap_or_else(|p| p.into_inner());
-        let now = Instant::now();
-        while c
-            .hourly
-            .front()
-            .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(3600))
-        {
-            c.hourly.pop_front();
+    /// [`Self::reserve`] for whoever asked for the turn of `session`, warning the administrators when due.
+    async fn take(&self, session: &str) -> Result<u32, String> {
+        let layer = self.link.layer();
+        let who = match &layer {
+            Some(l) => l.acting_login(session).await,
+            None => None,
+        };
+        let (left, near) = self.reserve(session, who.as_deref().unwrap_or(""))?;
+        if let Some(l) = layer {
+            l.warn_limit(near);
         }
+        Ok(left)
+    }
+
+    /// One call of `session`, which `who` asked for (`""`: nobody): what is left for the conversation.
+    fn reserve(&self, session: &str, who: &str) -> Result<(u32, Option<Near>), String> {
+        let mut c = self.counts.lock().unwrap_or_else(|p| p.into_inner());
         let used = c.per_session.get(session).copied().unwrap_or(0);
         if used >= MAX_PER_SESSION {
             return Err(format!(
                 "speech limit reached for this session ({MAX_PER_SESSION} calls)"
             ));
         }
-        if c.hourly.len() >= MAX_PER_HOUR {
-            return Err(format!(
-                "speech limit reached for this hour ({MAX_PER_HOUR} calls); try again later"
-            ));
-        }
+        let near = self
+            .hourly
+            .take(who)
+            .map_err(|f| f.message("try again later"))?;
         if !c.per_session.contains_key(session) {
             c.order.push_back(session.to_owned());
             while c.order.len() > SESSIONS_TRACKED {
@@ -122,8 +134,7 @@ impl TextToSpeechTool {
             }
         }
         c.per_session.insert(session.to_owned(), used + 1);
-        c.hourly.push_back(now);
-        Ok(MAX_PER_SESSION - used - 1)
+        Ok((MAX_PER_SESSION - used - 1, near))
     }
 }
 
@@ -144,7 +155,7 @@ impl TextToSpeechTool {
             .flatten()
             .ok_or_else(|| "this session has no owner: no voice can be used".to_owned())?;
         let (voice, sample) = crate::voices::find(&self.home, &owner, wanted)?;
-        let left = self.reserve(&ctx.session_id)?;
+        let left = self.take(&ctx.session_id).await?;
         let audio = tokio::select! {
             biased;
             _ = ctx.cancel.cancelled() => return Err("the speech synthesis was interrupted".to_owned()),
@@ -274,7 +285,7 @@ impl Tool for TextToSpeechTool {
                      (api_key_env) that is set, or OAuth"
                             .to_owned()
                     })?;
-                let left = self.reserve(&ctx.session_id)?;
+                let left = self.take(&ctx.session_id).await?;
                 let req = SpeechRequest {
                     base_url: &target.base_url,
                     key: &target.key,

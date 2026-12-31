@@ -4051,6 +4051,8 @@ pub struct Config {
     pub registries: RegistrySettings,
     /// Règles « sur événement, lancer une tâche planifiée » sans modèle (voir [`AutomationRule`]).
     pub automations: Vec<AutomationRule>,
+    /// Déclenchements d'automatisations au plus par heure, toutes règles confondues (absent : 30).
+    pub automations_per_hour: Option<u32>,
     /// Sauvegarde automatique vers un dépôt Git privé.
     pub backup: BackupSettings,
     /// Vérification des mises à jour et installation quand le serveur est inactif.
@@ -4166,6 +4168,14 @@ impl Config {
         self.telemetry.validate()?;
         self.registries.validate()?;
         validate_automations(&self.automations)?;
+        if self
+            .automations_per_hour
+            .is_some_and(|n| !(1..=10_000).contains(&n))
+        {
+            return Err(ConfigError::Invalid(
+                "automations_per_hour: between 1 and 10000".into(),
+            ));
+        }
         self.backup.validate()?;
         self.update.validate()?;
         self.tools.validate()?;

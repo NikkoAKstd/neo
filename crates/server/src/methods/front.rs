@@ -69,7 +69,14 @@ impl SessionLayer {
 
     /// Answers a question from the conversation, without adding anything to it.
     pub async fn side_answer(&self, stored: &str, question: &str) -> Result<String, String> {
-        let _slot = side::SideSlot::acquire().ok_or_else(|| said(side::too_many()))?;
+        let who = self
+            .store
+            .session_owner(&neo_store::SessionId(stored.to_owned()))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let _slot = side::side_slot(self, &who).map_err(said)?;
         let (model, messages) = side::side_messages(self, stored, question)
             .await
             .map_err(said)?;

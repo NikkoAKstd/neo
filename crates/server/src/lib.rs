@@ -33,6 +33,7 @@ pub mod hook_auth;
 pub mod hooks;
 pub mod interview;
 pub mod kanban;
+pub mod limits;
 pub mod live;
 pub mod live_check;
 pub mod local_api;

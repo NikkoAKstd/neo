@@ -7,6 +7,7 @@
 //! - `capabilities` : `{plugin_version, routes}` ; seules les routes de ce fichier sont annoncées
 //!   (pas de `git` d'écriture réseau, de `restart` ni de `provider-quota`).
 
+use crate::push::web::DEVICES;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -108,14 +109,21 @@ pub(super) async fn web_subscribe(
         &b.lang,
         &who.login,
     ) {
-        Ok(()) => Json(json!({"ok": true, "devices": push.web().count()})).into_response(),
+        Ok((mine, all)) => {
+            // Said once, by the subscription that crosses the line.
+            let mut warned = DEVICES.near(all - 1, &mut false).is_some();
+            app.sessions.warn_limit(DEVICES.near(all, &mut warned));
+            Json(json!({"ok": true, "devices": mine})).into_response()
+        }
         Err(WebPushError::Invalid) => RestError::bad_request(
             "this subscription does not come from a known browser push service",
         )
         .into_response(),
-        Err(WebPushError::Full) => {
-            RestError::bad_request("too many devices are subscribed: remove one first")
-                .into_response()
+        Err(WebPushError::Full(full)) => {
+            RestError::bad_request(&full.message(
+                "remove one first (on that device, Settings › Appearance › Notifications)",
+            ))
+            .into_response()
         }
         Err(WebPushError::Io) => RestError::internal().into_response(),
     }

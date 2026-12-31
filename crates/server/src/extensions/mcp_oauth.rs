@@ -25,6 +25,7 @@
 //! [`FileTokenStore`] : un fichier `<data_dir>/mcp-tokens/<serveur>.json` en 0600, écrit par
 //! fichier temporaire + renommage atomique (le chiffrement attend le coffre).
 
+use crate::limits::Limit;
 use std::collections::HashMap;
 use std::fmt;
 use std::io::Write;
@@ -43,7 +44,11 @@ use subtle::ConstantTimeEq;
 use url::Url;
 
 /// Flux d'autorisation en attente, au plus.
-pub const MAX_PENDING_FLOWS: usize = 4;
+pub const PENDING_FLOWS: Limit = Limit {
+    what: "connector authorizations in progress",
+    per_person: 4,
+    server: 32,
+};
 /// Durée de vie d'un flux (et de son `state`).
 pub const FLOW_TTL_SECS: i64 = 600;
 const HTTP_TIMEOUT_S: u64 = 15;
@@ -616,9 +621,10 @@ impl OAuthManager {
             if live.iter().any(|f| f.server == server) {
                 return Err("an authorization for this server is already in progress".into());
             }
-            if live.len() >= MAX_PENDING_FLOWS {
-                return Err("too many authorizations in progress".into());
-            }
+            let mine = live.iter().filter(|f| f.owner == owner).count();
+            PENDING_FLOWS
+                .check(mine, live.len())
+                .map_err(|f| f.message("finish or close one of them first"))?;
         }
         let allowed = self.allowed_for(&mcp);
         let resource = canonical(&mcp);

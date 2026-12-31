@@ -93,6 +93,7 @@ pub struct Metrics {
     pub db_backups: AtomicU64,
     pub db_backup_failures: AtomicU64,
     pub sessions_purged: AtomicU64,
+    pub automations_skipped: AtomicU64,
 }
 
 impl Metrics {
@@ -246,6 +247,12 @@ impl Metrics {
             "counter",
             "Requests refused by the per-login rate limit.",
             &one(g(&self.rate_limited)),
+        );
+        metric(
+            "neo_automations_skipped_total",
+            "counter",
+            "Automation rules set aside by the hourly limit.",
+            &one(g(&self.automations_skipped)),
         );
         metric(
             "neo_access_denied_total",
@@ -650,6 +657,13 @@ impl Governance {
     /// tout.
     pub async fn hidden_owner_filter(&self, login: &str, role: Role) -> Option<String> {
         (self.isolation() && role != Role::Admin).then(|| login.to_owned())
+    }
+
+    /// An automation rule set aside by the hourly limit (`neo_automations_skipped_total`).
+    pub(crate) fn count_skipped_automation(&self) {
+        self.metrics
+            .automations_skipped
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     /// Écrit une entrée du journal d'audit (sans attendre : une tâche de fond, jamais bloquante).

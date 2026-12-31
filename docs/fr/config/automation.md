@@ -27,7 +27,7 @@ qu'un modèle décide quoi que ce soit. Pour appeler une URL (signée, avec repr
 | `run_job` | `String` | **requis** | Identifiant de la tâche planifiée à lancer |
 | `cooldown_s` | `u64` | `60` | Délai minimal entre deux déclenchements de la règle (10..=86400) |
 
-32 règles au plus, 30 déclenchements par heure au total. Une règle ne relance jamais la tâche dont l'événement vient de sortir
+32 règles au plus, 30 déclenchements par heure au total (`automations_per_hour` pour en changer ; un déclenchement écarté est écrit dans les notifications). Une règle ne relance jamais la tâche dont l'événement vient de sortir
 (pas de boucle). Les règles sont lues au démarrage et sont au **plancher de config** (l'agent ne s'en donne pas).
 
 ```yaml

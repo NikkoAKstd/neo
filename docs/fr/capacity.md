@@ -89,6 +89,19 @@ Les autres scénarios. La durée d'un tour se partage entre l'attente, le modèl
 - **Connexions coupées** : neo les rouvre. Seuls échouent les tours qui utilisaient la base à cet instant.
 <!-- /measures -->
 
+## Limites par personne et pour le serveur
+
+Ce qu'une personne fait est compté pour elle : une personne à sa limite n'en bloque jamais une autre. Une limite plus large pour tout le serveur le protège ; les administrateurs sont prévenus (notification et entrée d'audit `limit.near`) quand 80 % en sont utilisés. En mode `personal`, où tout le monde est la même personne, la limite d'une personne s'applique. Un refus dit à qui est la limite, sa valeur et quoi faire.
+
+| Limite | Par personne | Tout le serveur | Au-delà |
+|---|---|---|---|
+| Appareils qui reçoivent les notifications | 32 | 2 000 | refus : en retirer un. Les appareils d'un compte fermé sont retirés |
+| Messages de l'agent sur le téléphone (`send_message`), par heure | 30 (10 par conversation) | 600 | refus : l'agent le dit dans sa réponse |
+| Voix (`text_to_speech`), appels par heure | 60 (et par conversation) | 1 200 | refus : réessayer plus tard |
+| Tâches annexes en même temps (`/btw`, arrière-plan, comparaisons) | 8 | 32 | refus : attendre la fin de l'une d'elles |
+| Autorisations de connecteur en cours | 4 (une par connecteur) | 32 | refus : en finir ou en fermer une |
+| Déclenchements d'automatisations, par heure | — | `automations_per_hour` (30) | écarté, écrit dans les notifications et compté dans `neo_automations_skipped_total` |
+
 ## Limites connues
 
 - **Un tour qui attend une personne** utilise encore de la mémoire, et compte parmi les messages acceptés (`tools.max_waiting_turns`) jusqu'à sa fin.

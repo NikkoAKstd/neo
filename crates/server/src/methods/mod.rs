@@ -940,11 +940,49 @@ impl SessionLayer {
     pub fn notify_webhook(&self, event: &str, data: Value, excerpt: Option<&str>) {
         self.record_feed(event, &data);
         if let Some(a) = self.automations.get() {
-            a.run(event, &data);
+            // Never in silence: a rule the hourly limit sets aside is written in the journal.
+            for s in a.run(event, &data) {
+                if let Some(g) = self.governance.get() {
+                    g.count_skipped_automation();
+                }
+                self.record_feed(
+                    "automation.skipped",
+                    &serde_json::json!({
+                        "name": s.rule, "job": s.job, "status": "skipped",
+                        "reason": format!(
+                            "the limit of {} automations an hour for the server is reached (automations_per_hour)",
+                            s.per_hour
+                        ),
+                    }),
+                );
+            }
         }
         if let Some(w) = self.webhooks.get() {
             w.notify(event, data, excerpt);
         }
+    }
+
+    /// Tells the administrators that a limit of the whole server is close.
+    pub(crate) fn warn_limit(&self, near: Option<crate::limits::Near>) {
+        let Some(n) = near else { return };
+        if let Some(g) = self.governance.get() {
+            g.audit(
+                "server",
+                "limit.near",
+                n.limit,
+                "ok",
+                serde_json::json!({"used": n.used, "max": n.max}),
+            );
+        }
+        self.log.warn(&format!(
+            "{} of the {} {} the server allows are in use",
+            n.used, n.max, n.limit
+        ));
+        self.notify_webhook(
+            "limit.near",
+            serde_json::json!({"name": n.limit, "used": n.used, "max": n.max}),
+            None,
+        );
     }
 
     /// Plugs the skills and memory state (`AppState` does it).
@@ -1560,6 +1598,23 @@ impl SessionLayer {
             }
             self.stop_closed_accounts().await;
             self.stop_orphaned_tasks().await;
+            self.forget_closed_devices().await;
+        }
+    }
+
+    /// The devices of the accounts that may not enter any more free their places.
+    async fn forget_closed_devices(&self) {
+        let (Some(g), Some(push)) = (self.governance.get(), self.push.get()) else {
+            return;
+        };
+        for login in push.web().logins() {
+            if crate::task_owner::person(&login).is_some()
+                && !g.may_enter(&login).await
+                && push.web().forget_person(&login).is_err()
+            {
+                self.log
+                    .warn("push: a closed account's devices were not removed");
+            }
         }
     }
 
@@ -2218,6 +2273,8 @@ fn feed_title(event: &str, data: &Value) -> String {
         "subagent.finished" => "Sous-agent terminé",
         "turn.failed" => "Tour en échec",
         "skill.created" => "Skill créé",
+        "automation.skipped" => "Automatisation non lancée",
+        "limit.near" => "Limite du serveur bientôt atteinte",
         other => other,
     };
     if id.is_empty() {

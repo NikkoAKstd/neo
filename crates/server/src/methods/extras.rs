@@ -20,7 +20,7 @@ use neo_protocol::RpcError;
 use neo_store::SessionId;
 use serde_json::{json, Map, Value};
 
-use super::side::{too_many, SideSlot};
+use super::side::side_slot;
 use super::{handler, invalid_params, opt_string, params_object, store_error, SessionLayer};
 use crate::ws::Ctx;
 
@@ -178,7 +178,7 @@ fn strip_code_fence(text: &str) -> String {
 }
 
 /// `llm.oneshot {template?, variables?, instructions?, input?, session_id?, profile?, …}` → `{text}`.
-async fn oneshot(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Value, RpcError> {
+async fn oneshot(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
     let template = opt_string(&p, "template")?.filter(|t| !t.trim().is_empty());
     let (instructions, input) = match &template {
@@ -223,7 +223,7 @@ async fn oneshot(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<V
         layer.choose_profile(profile.as_deref())?.model
     };
 
-    let slot = SideSlot::acquire().ok_or_else(too_many)?;
+    let slot = side_slot(&layer, &ctx.identity.login)?;
     let mut messages = Vec::with_capacity(2);
     if !instructions.trim().is_empty() {
         messages.push(plain("system", instructions));

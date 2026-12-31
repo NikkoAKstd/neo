@@ -6,9 +6,9 @@
 //! "I need a decision"). Bounds: 500 characters, secrets masked, at most 10 messages per
 //! conversation and 30 per hour for the server; no approval (the owner's own screen).
 
-use std::collections::{HashMap, VecDeque};
+use crate::limits::{Limit, Near, Rate};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use serde_json::{json, Value};
@@ -19,17 +19,21 @@ use super::AgentLink;
 pub const TOOL_NAME: &str = "send_message";
 const MAX_CHARS: usize = 500;
 const PER_SESSION: usize = 10;
-const PER_HOUR: usize = 30;
+const PER_HOUR: Limit = Limit {
+    what: "messages an hour",
+    per_person: 30,
+    server: 600,
+};
 
 #[derive(Default)]
 struct Counts {
     per_session: HashMap<String, usize>,
-    hourly: VecDeque<Instant>,
 }
 
 pub struct SendMessageTool {
     link: Arc<AgentLink>,
     counts: Mutex<Counts>,
+    hourly: Rate,
 }
 
 impl SendMessageTool {
@@ -37,6 +41,7 @@ impl SendMessageTool {
         SendMessageTool {
             link,
             counts: Mutex::new(Counts::default()),
+            hourly: Rate::hourly(PER_HOUR),
         }
     }
 
@@ -44,33 +49,23 @@ impl SendMessageTool {
         self.link.layer().and_then(|l| l.push.get().cloned())
     }
 
-    fn reserve(&self, session: &str) -> Result<(), String> {
+    /// One message of `session`, which `who` asked for (`""`: nobody).
+    fn reserve(&self, session: &str, who: &str) -> Result<Option<Near>, String> {
         let mut c = self.counts.lock().unwrap_or_else(|p| p.into_inner());
-        let now = Instant::now();
-        while c
-            .hourly
-            .front()
-            .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(3600))
-        {
-            c.hourly.pop_front();
-        }
-        if c.hourly.len() >= PER_HOUR {
-            return Err(format!(
-                "the server already sent {PER_HOUR} messages this hour"
-            ));
-        }
-        let n = c.per_session.entry(session.to_owned()).or_default();
-        if *n >= PER_SESSION {
+        if c.per_session.get(session).copied().unwrap_or(0) >= PER_SESSION {
             return Err(format!(
                 "this conversation already sent {PER_SESSION} messages: say the rest in your reply"
             ));
         }
-        *n += 1;
-        c.hourly.push_back(now);
+        let near = self
+            .hourly
+            .take(who)
+            .map_err(|f| f.message("try again later, or say the rest in your reply"))?;
         if c.per_session.len() > 4096 {
             c.per_session.clear();
         }
-        Ok(())
+        *c.per_session.entry(session.to_owned()).or_default() += 1;
+        Ok(near)
     }
 }
 
@@ -146,7 +141,15 @@ impl Tool for SendMessageTool {
                     .chars()
                     .filter(|c| !c.is_control() || *c == '\n')
                     .collect();
-                self.reserve(&ctx.session_id)?;
+                let layer = self.link.layer();
+                let who = match &layer {
+                    Some(l) => l.acting_login(&ctx.session_id).await,
+                    None => None,
+                };
+                let near = self.reserve(&ctx.session_id, who.as_deref().unwrap_or(""))?;
+                if let Some(l) = layer {
+                    l.warn_limit(near);
+                }
                 push.agent_message(&ctx.session_id, &body)
                     .map_err(str::to_owned)?;
                 Ok(out(json!({"success": true, "target": "push"})))

@@ -22,6 +22,10 @@ pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: U
 
 /// Whether `login` may read this entry: one that names a conversation follows the conversation.
 async fn readable(app: &AppState, login: &str, role: Role, entry: &serde_json::Value) -> bool {
+    // How full the server is concerns who runs it.
+    if entry["event"] == "limit.near" && app.governance.enterprise() && role != Role::Admin {
+        return false;
+    }
     for key in ["session_id", "parent_session_id", "stored_session_id"] {
         if let Some(id) = entry["data"][key].as_str() {
             if !app.governance.can_read_session(login, role, id).await {

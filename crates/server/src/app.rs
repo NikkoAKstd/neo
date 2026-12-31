@@ -422,9 +422,11 @@ impl AppState {
                 }
             });
         }
-        if let Some(a) =
-            crate::automations::Automations::new(&config.automations, Arc::downgrade(&cron))
-        {
+        if let Some(a) = crate::automations::Automations::new(
+            &config.automations,
+            config.automations_per_hour,
+            Arc::downgrade(&cron),
+        ) {
             let _ = sessions.automations.set(a);
         }
         live.bind_kanban(&kanban);

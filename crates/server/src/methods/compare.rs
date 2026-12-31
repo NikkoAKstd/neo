@@ -24,8 +24,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::events::emit_global;
 use super::registry::{BeginError, SessionRef};
-use super::side::{snapshot, too_many, SideSlot};
+use super::side::{side_slot, snapshot};
 use super::{invalid_params, params_object, session_not_found, store_error, SessionLayer};
+use crate::limits::Slot;
 use crate::ws::Ctx;
 
 /// Modèles comparés à la fois.
@@ -247,11 +248,10 @@ pub(super) async fn start(
     if let Some(why) = layer.agent.daily_exhausted(&s.stored_id).await {
         return Err(refuse(codes::OVERLOADED, why));
     }
-    let slots: Vec<SideSlot> = models
+    let slots: Vec<Slot> = models
         .iter()
-        .map(|_| SideSlot::acquire())
-        .collect::<Option<_>>()
-        .ok_or_else(too_many)?;
+        .map(|_| side_slot(&layer, &ctx.identity.login))
+        .collect::<Result<_, _>>()?;
     let effort = layer
         .store
         .session_reasoning_effort(&id)
@@ -306,7 +306,7 @@ struct One {
     index: usize,
     model: String,
     effort: Option<String>,
-    _slot: SideSlot,
+    _slot: Slot,
 }
 
 impl One {
