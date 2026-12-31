@@ -496,11 +496,20 @@ impl CodeMode {
     }
 
     pub fn sign_out(&self, login: &str, forge: Forge) -> Result<bool, String> {
+        Self::forget_sign_in(&self.secrets, login, forge)
+    }
+
+    /// Removes a sign-in from the vault without asking the forge, whether or not the code mode is on.
+    pub fn forget_sign_in(secrets: &Secrets, login: &str, forge: Forge) -> Result<bool, String> {
         let entry = Self::sign_in_name(forge, login);
-        let vault = &self.secrets.vault;
+        let vault = &secrets.vault;
+        // Nothing kept: nothing to write, and no vault is needed for that.
+        if !vault.names().contains(&entry) {
+            return Ok(false);
+        }
         let _ = vault.remove(&Self::renewal_name(&entry));
         let gone = vault.remove(&entry).map_err(|e| e.to_string())?;
-        self.secrets.invalidate();
+        secrets.invalidate();
         Ok(gone)
     }
 

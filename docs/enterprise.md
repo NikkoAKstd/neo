@@ -127,7 +127,7 @@ The same goes for models served by an external harness (`engine-*`), which runs 
 - `user_daily_tokens` / `user_daily_usd`: consumption per UTC day and per login (the owner of the session), sub-agents included. Once the limit is reached, a new turn is refused with a message. `user_limits` gives a login or a domain (`*@example.com`) its own limit; the exact entry wins.
 - The global limits of `budget` still apply on top.
 
-A login can be **disabled** (Settings › Organization, or `POST /api/users/{login}/disable`): it is refused (403) even if the identity provider still admits it. **It takes effect at once**: its open tabs and terminals are disconnected, and the agents at work in its conversations stop before their next tool call. A change of role, or a transfer of conversations, disconnects the login in the same way: it comes back with what it has now. An administrator cannot disable themselves.
+A login can be **disabled** (Settings › Organization, or `POST /api/users/{login}/disable`): it is refused (403) even if the identity provider still admits it. **It takes effect at once**: its open tabs and terminals are disconnected, and the agents at work in its conversations stop before their next tool call. A change of role, or a transfer of conversations, disconnects the login in the same way: it comes back with what it has now. An administrator cannot disable themselves. Disabling also **closes what would outlive the account**: the links it shared, and the links to its conversations, stop working and their copies are erased; its GitHub and GitLab sign-ins are removed from the vault (revoke the access at GitHub or GitLab too: neo does not ask them). An account enabled again makes its links and signs in anew.
 
 Who owns each kind of data, and where it is enforced: [Isolation between accounts](contributing/tenant-isolation.md).
 
@@ -197,7 +197,7 @@ Do not confuse this with `backup` (private Git repository), which backs up the c
 ## Personal data (GDPR)
 
 - **Access / portability**: `GET /api/users/{login}/export` (the login itself, or an administrator) returns a JSON document with the login's profile, its sessions and their messages, its consumption, and what the agents remember about the person (`memory`).
-- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its consumption, its record, its `USER.md` and its phones' subscriptions. The team's `MEMORY.md` is not searched: check there that nothing names the person. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
+- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its consumption, its record, its `USER.md`, its shared links, its GitHub and GitLab sign-ins and its phones' subscriptions. The team's `MEMORY.md` is not searched: check there that nothing names the person. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
 - **Minimization**: the retention of conversations (`retention.sessions_days`) and of the audit log can be set.
 
 Settings › Organization offers the same actions (exporting, erasing).

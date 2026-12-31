@@ -97,6 +97,19 @@ impl Store {
         .await
     }
 
+    /// Removes every link a person made, and every link to one of their conversations: how many.
+    pub async fn close_shares_of(&self, login: &str) -> Result<usize> {
+        let login = login.to_owned();
+        self.write(move |c| {
+            Ok(c.execute(
+                "DELETE FROM session_shares WHERE login = ?1 COLLATE NOCASE \
+                 OR session_id IN (SELECT id FROM sessions WHERE owner = ?1 COLLATE NOCASE)",
+                params![login],
+            )?)
+        })
+        .await
+    }
+
     /// Removes a link of this session; `false`: it has no such link.
     pub async fn delete_share(&self, session_id: &str, id: &str) -> Result<bool> {
         let (session, id) = (session_id.to_owned(), id.to_owned());

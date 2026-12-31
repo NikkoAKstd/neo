@@ -405,6 +405,13 @@ async fn create_user(State(app): State<AppState>, headers: HeaderMap, body: Byte
                 "ok",
                 json!({"active": u.active}),
             );
+            if !u.active && app.close_access("scim", &u.login).await.is_err() {
+                return error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    None,
+                    "not all access was closed: send it again",
+                );
+            }
             scim(StatusCode::CREATED, user_json(&u))
         }
         Err(e) => store_error(e),
@@ -448,6 +455,13 @@ async fn save_user(app: &AppState, id: &str, f: ScimUserFields, action: &str) ->
             app.governance.forget(&u.login);
             app.governance
                 .audit("scim", action, &u.login, "ok", json!({"active": u.active}));
+            if !u.active && app.close_access("scim", &u.login).await.is_err() {
+                return error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    None,
+                    "not all access was closed: send it again",
+                );
+            }
             scim(StatusCode::OK, user_json(&u))
         }
         Err(e) => store_error(e),
@@ -556,6 +570,13 @@ async fn delete_user(
             app.governance.forget(&login);
             app.governance
                 .audit("scim", "scim.user.delete", &login, "ok", json!({}));
+            if app.close_access("scim", &login).await.is_err() {
+                return error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    None,
+                    "not all access was closed: send it again",
+                );
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         Err(e) => store_error(e),
