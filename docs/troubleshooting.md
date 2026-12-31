@@ -34,6 +34,7 @@ journalctl -u neo -n 50 --no-pager  # the server's log
 | `http://127.0.0.1:9119` refuses access | expected: without Tailscale or an SSO, neo does not know who you are | open the address given by `tailscale serve status` |
 | The page does not open | `tailscale serve` is not active | `tailscale serve --bg 9119` (never `funnel`) |
 | Blank page or 404 | the interface is not installed | run `neo update --force` again, or `install.sh update --web-dir <folder>` |
+| Saving a key answers "the vault key file … cannot be opened" | `vault.key_file` names a file that is missing, a link, or that the account of the server cannot read | the message gives the file and the reason: put your key back there, owned by that account (`neo` with systemd), mode 0600, then restart. Only if you never saved a key in the vault can you make a new one (`openssl rand -base64 32`): a new key does not open an existing vault |
 
 ## The agent's tools
 

@@ -211,9 +211,19 @@ fn check_key_file(path: &Path) -> Result<[u8; 32], String> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)
-        .map_err(|_| {
-            "the vault key file cannot be opened (missing, a symbolic link or not readable)"
-                .to_string()
+        .map_err(|e| {
+            let why = match (e.kind(), e.raw_os_error()) {
+                (io::ErrorKind::NotFound, _) => "it does not exist",
+                (io::ErrorKind::PermissionDenied, _) => {
+                    "the user running the server is not allowed to read it"
+                }
+                (_, Some(libc::ELOOP)) => "it is a symbolic link",
+                _ => "it is not readable",
+            };
+            format!(
+                "the vault key file {} cannot be opened: {why}",
+                path.display()
+            )
         })?;
     let md = f
         .metadata()
@@ -666,7 +676,12 @@ pub struct DeclaredSecret {
     /// clé de recherche web et les serveurs MCP la figent au démarrage). Les clés de providers et
     /// les `${SECRET}` des commandes à identifiants sont relus à chaque appel.
     pub restart_required: bool,
+    /// Only read when another variable is not set (`GH_TOKEN` after `GITHUB_TOKEN`): a screen
+    /// lists it only once it has a value.
+    pub fallback: bool,
 }
+
+const CODE_GITHUB_TOKEN: &str = "GitHub token of the code mode";
 
 fn refs_of(template: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -699,6 +714,7 @@ pub fn declared_secrets(config: &Config) -> BTreeMap<String, DeclaredSecret> {
                 description,
                 provider,
                 restart_required,
+                fallback: false,
             });
     };
     for (name, p) in config.effective_providers() {
@@ -777,14 +793,14 @@ pub fn declared_secrets(config: &Config) -> BTreeMap<String, DeclaredSecret> {
             false,
         );
     }
+    // With no name of its own, the code mode looks at GH_TOKEN after GITHUB_TOKEN: added last,
+    // so that it is a fallback only when nothing else names it.
+    let gh_fallback = config.code.enabled && config.code.token_env.is_empty();
     for var in config.code.token_names() {
-        add(
-            var,
-            "tool",
-            "GitHub token of the code mode".into(),
-            None,
-            false,
-        );
+        if gh_fallback && var == "GH_TOKEN" {
+            continue;
+        }
+        add(var, "tool", CODE_GITHUB_TOKEN.into(), None, false);
     }
     for var in config.code.gitlab_token_names() {
         add(
@@ -870,6 +886,15 @@ pub fn declared_secrets(config: &Config) -> BTreeMap<String, DeclaredSecret> {
                 );
             }
         }
+    }
+    if gh_fallback {
+        out.entry("GH_TOKEN".into()).or_insert(DeclaredSecret {
+            category: "tool",
+            description: CODE_GITHUB_TOKEN.into(),
+            provider: None,
+            restart_required: false,
+            fallback: true,
+        });
     }
     out.retain(|n, _| !reserved_secret_name(n));
     out
