@@ -33,18 +33,18 @@ const EXAMPLES: usize = 3;
 
 pub const EVENT: &str = "spend.month";
 const MONTHS: [&str; 12] = [
-    "janvier",
-    "février",
-    "mars",
-    "avril",
-    "mai",
-    "juin",
-    "juillet",
-    "août",
-    "septembre",
-    "octobre",
-    "novembre",
-    "décembre",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 
 /// La somme ; 0 quand il n'y a rien (celle de zéro `f64` vaut -0, que l'écran montrerait).
@@ -334,8 +334,7 @@ async fn post(
         "could_save_usd": r.saved(),
     });
     let name = MONTHS[last.month0() as usize % 12];
-    let usd = format!("{:.2}", r.total_usd).replace('.', ",");
-    let title = format!("Dépenses de {name} {} : {usd} $", last.year());
+    let title = format!("Spending in {name} {}: ${:.2}", last.year(), r.total_usd);
     store.feed_add(EVENT, "", &title, &data).await?;
     Ok(true)
 }

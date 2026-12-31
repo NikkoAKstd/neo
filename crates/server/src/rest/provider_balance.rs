@@ -84,7 +84,7 @@ pub(crate) fn parse_openrouter_credits(doc: &Value) -> Option<Value> {
         total - used,
         Some(total),
         Some(used),
-        Some("crédits du compte"),
+        Some("account credits"),
     ))
 }
 
@@ -98,7 +98,7 @@ pub(crate) fn parse_openrouter_key(doc: &Value) -> Option<Value> {
         left,
         Some(limit),
         Some(limit - left),
-        Some("limite de cette clé"),
+        Some("this key's limit"),
     ))
 }
 
@@ -118,8 +118,8 @@ pub(crate) fn parse_deepseek(doc: &Value) -> Vec<Value> {
                         None,
                         None,
                         granted
-                            .map(|_| "dont crédit offert")
-                            .or(Some("solde du compte")),
+                            .map(|_| "including free credit")
+                            .or(Some("account balance")),
                     ))
                 })
                 .collect()
@@ -136,7 +136,7 @@ pub(crate) fn parse_moonshot(doc: &Value, currency: &str) -> Option<Value> {
         left,
         None,
         None,
-        Some("solde disponible"),
+        Some("available balance"),
     ))
 }
 
@@ -156,26 +156,26 @@ async fn get_json(
     }
     let res = req.send().await.map_err(|e| {
         if e.is_timeout() {
-            "le provider ne répond pas".to_owned()
+            "the provider does not answer".to_owned()
         } else {
-            "le provider est injoignable".to_owned()
+            "the provider cannot be reached".to_owned()
         }
     })?;
     let status = res.status();
     if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-        return Err("clé refusée ou sans droit de lire le solde".to_owned());
+        return Err("key refused, or not allowed to read the balance".to_owned());
     }
     if !status.is_success() {
-        return Err(format!("le provider répond {}", status.as_u16()));
+        return Err(format!("the provider answers {}", status.as_u16()));
     }
     let body = res
         .bytes()
         .await
-        .map_err(|_| "réponse illisible".to_owned())?;
+        .map_err(|_| "unreadable answer".to_owned())?;
     if body.len() > 256 * 1024 {
-        return Err("réponse trop grande".to_owned());
+        return Err("answer too large".to_owned());
     }
-    serde_json::from_slice::<Value>(&body).map_err(|_| "réponse illisible".to_owned())
+    serde_json::from_slice::<Value>(&body).map_err(|_| "unreadable answer".to_owned())
 }
 
 /// Le(s) solde(s) d'un provider, ou la raison pour laquelle on n'en a pas.
@@ -190,11 +190,11 @@ async fn remote(
     };
     let key = match cfg.provider_bearer(home, name).await {
         Ok(Some(k)) => k,
-        _ => return Err("aucune clé d'API n'est renseignée".to_owned()),
+        _ => return Err("no API key is set".to_owned()),
     };
     let extras = cfg
         .provider_extras(home, name)
-        .ok_or_else(|| "une variable des en-têtes du provider manque".to_owned())?;
+        .ok_or_else(|| "a variable of the provider's headers is missing".to_owned())?;
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(TIMEOUT)
@@ -217,7 +217,7 @@ async fn remote(
                 return Err(credits
                     .err()
                     .or(keyinfo.err())
-                    .unwrap_or_else(|| "réponse inattendue".to_owned()));
+                    .unwrap_or_else(|| "unexpected answer".to_owned()));
             }
             Ok(out)
         }
@@ -229,7 +229,7 @@ async fn remote(
             let doc = get_json(&client, &format!("{origin}/user/balance"), &key, &extras).await?;
             let v = parse_deepseek(&doc);
             if v.is_empty() {
-                Err("réponse inattendue".to_owned())
+                Err("unexpected answer".to_owned())
             } else {
                 Ok(v)
             }
@@ -243,7 +243,7 @@ async fn remote(
             };
             parse_moonshot(&doc, cur)
                 .map(|b| vec![b])
-                .ok_or_else(|| "réponse inattendue".to_owned())
+                .ok_or_else(|| "unexpected answer".to_owned())
         }
     }
 }
@@ -357,7 +357,7 @@ async fn inner(app: &AppState) -> Result<Value, RestError> {
             (
                 "na",
                 Vec::new(),
-                Some("pas d'API de solde (harnais externe ou Vertex)".to_owned()),
+                Some("no balance API (external harness or Vertex)".to_owned()),
             )
         } else {
             match remote(cfg, home, name, p).await {
@@ -439,7 +439,7 @@ mod tests {
             {"currency": "USD", "total_balance": "2.5", "granted_balance": "0", "topped_up_balance": "2.5"}]}));
         assert_eq!(v.len(), 2);
         assert_eq!(v[0]["remaining"], 110.0);
-        assert_eq!(v[0]["note"], "dont crédit offert");
+        assert_eq!(v[0]["note"], "including free credit");
         assert_eq!(v[1]["currency"], "USD");
         assert!(parse_deepseek(&json!({})).is_empty());
     }

@@ -193,7 +193,7 @@ async fn delegated_work_reports_back_into_the_conversation_and_closes() {
         async move {
             let msgs = store.load_messages(&SessionId(conv)).await.unwrap();
             msgs.into_iter()
-                .find(|m| m.content.starts_with("[Rapport #1"))
+                .find(|m| m.content.starts_with("[Report #1"))
                 .map(|m| m.content)
         }
     })
@@ -350,7 +350,7 @@ async fn enabling_creates_the_oracle_agent_and_keeps_edits() {
     assert!(reg.soul("oracle").is_some());
     let meta = reg.get("oracle").unwrap().meta;
     assert_eq!(meta.display_name, "Oracle");
-    assert!(meta.description.contains("ne pas lui confier de tâche"));
+    assert!(meta.description.contains("give it no task of its own"));
     let (_, profile) = conversation_profile(&srv).await;
     assert_eq!(profile, "oracle");
 
@@ -648,7 +648,7 @@ async fn the_brief_reads_the_calendar_and_starts_nothing_from_it() {
     let srv = start_with(
         vec![
             (
-                "[Brief du matin",
+                "[Morning brief",
                 vec![
                     tool_call("c1", "oracle_agenda", json!({"days": 2})),
                     tool_call("c2", "oracle_delegate", work.clone()),

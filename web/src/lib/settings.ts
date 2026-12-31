@@ -1,7 +1,7 @@
 import { monthName } from "./monthReport";
 import { formatUsd } from "./spend";
 import { decimal } from "./numbers";
-import { intlLocale, tr } from "@/lib/i18n";
+import { colon, intlLocale, tr } from "@/lib/i18n";
 // Réglages : REST de crates/server/src/rest/{settings,skills,skills_hub,mcp,plugins,profiles,analytics,toolsets}.rs
 // et stats.rs. Les formes sont celles relevées sur un serveur réel.
 
@@ -92,7 +92,11 @@ export const modelOptions = (profile?: string) =>
     `/api/model/options${profile ? `?${new URLSearchParams({ profile })}` : ""}`,
   );
 /** `all` : aussi les modèles qui ne sortent pas de texte (décisions, vidéo, rerank, voix…), que la liste de chat d'OpenRouter cache. */
-export const modelCatalog = (provider: string) => apiJson<Catalog>(`/api/model/catalog?${new URLSearchParams({ provider, all: "1" })}`);
+export const modelCatalog = (provider: string) =>
+  apiJson<Catalog>(`/api/model/catalog?${new URLSearchParams({ provider, all: "1" })}`).then((c) => ({
+    ...c,
+    models: c.models.map((m) => (m.name?.endsWith(" (latest)") ? { ...m, name: `${m.name.slice(0, -9)} (${tr("dernière version")})` } : m)),
+  }));
 /** Les modèles d'un provider dont la sortie est `output` (absents de sa liste de chat). */
 export const outputCatalog = (provider: string, output: SpecialOutput) =>
   apiJson<{ provider: string; total: number; models: OutputModel[] }>(`/api/model/catalog?${new URLSearchParams({ provider, output })}`);
@@ -357,13 +361,35 @@ export const markFeedSeen = () =>
 /** Un événement qui demande un coup d'œil : échec, blocage. */
 export const feedIsProblem = (e: FeedEntry) => e.event === "turn.failed" || e.event === "kanban.task_blocked" || ["failed", "error", "timeout"].includes(e.status);
 
-/** Le titre d'une ligne : le serveur l'écrit en français, sauf le bilan du mois, refait ici dans la langue de l'interface. */
+/** Le titre d'une ligne, refait à partir de l'événement : le serveur l'écrit en anglais. Sinon, tel quel. */
 export function feedTitle(e: FeedEntry): string {
   const month = str(e.data.month);
-  if (e.event !== "spend.month" || !/^\d{4}-\d{2}$/.test(month)) return e.title;
+  if (e.event !== "spend.month" || !/^\d{4}-\d{2}$/.test(month)) return eventTitle(e) ?? e.title;
   const [usd, save] = [Number(e.data.usd) || 0, Number(e.data.could_save_usd) || 0];
   const said = tr("Dépenses de {0} : {1}", monthName(month), formatUsd(usd));
   return save >= 0.01 ? `${said} (${tr("{0} à gagner", formatUsd(save))})` : said;
+}
+
+/** `null` : un événement sans libellé fixe (ligne écrite par un programme). */
+function eventTitle(e: FeedEntry): string | null {
+  if (e.event === "update.failed") return tr("Mise à jour automatique en échec");
+  if (e.event === "update.installed") return e.data.restart === true ? tr("Mise à jour installée, redémarrage") : e.data.restart === false ? tr("Mise à jour installée") : null;
+  if (e.event === "update.available") return str(e.data.version) ? tr("Nouvelle version : {0}", str(e.data.version)) : null;
+  const labels: Record<string, () => string> = {
+    "cron.run_finished": () => tr("Tâche planifiée terminée"),
+    "kanban.task_done": () => tr("Tâche Kanban terminée"),
+    "kanban.task_blocked": () => tr("Tâche Kanban bloquée"),
+    "subagent.finished": () => tr("Sous-agent terminé"),
+    "turn.failed": () => tr("Tour en échec"),
+    "skill.created": () => tr("Skill créé"),
+    "automation.skipped": () => tr("Automatisation non lancée"),
+    "limit.near": () => tr("Limite du serveur bientôt atteinte"),
+  };
+  const label = labels[e.event]?.();
+  if (!label) return null;
+  // Ce qu'elle désigne n'est que dans le titre : le serveur y écrit le nom d'une tâche, les données son identifiant.
+  const what = /^[^:]*?\s?:\s(.+)$/s.exec(e.title)?.[1];
+  return what ? `${label}${colon()}${what}` : label;
 }
 
 /** Une action proposée sur une ligne du Journal. `run` reçoit la conversation et le routeur de l'interface. */

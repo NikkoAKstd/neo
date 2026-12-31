@@ -140,10 +140,10 @@ function oracleTurn(body) {
   if (/Work given by Oracle/.test(text) && last?.role === "user") return { text: /newsletter/i.test(text) ? REPLY_WORK_NEWSLETTER : REPLY_WORK_ARTICLE };
   if (!names.includes("oracle_delegate")) return null;
   if (last?.role === "tool") return { text: ORACLE_AFTER_TOOL };
-  if (text.startsWith("[Rapport #")) {
+  if (text.startsWith("[Report #")) {
     const parts = [];
-    if (/« Article/.test(text)) parts.push(ORACLE_AFTER_ARTICLE);
-    if (/« Newsletter/.test(text)) parts.push(ORACLE_AFTER_NEWSLETTER);
+    if (/“Article/.test(text)) parts.push(ORACLE_AFTER_ARTICLE);
+    if (/“Newsletter/.test(text)) parts.push(ORACLE_AFTER_NEWSLETTER);
     return { text: parts.join("\n\n") || ORACLE_AFTER_ARTICLE };
   }
   if (last?.role === "user" && ORACLE_ASK.test(text)) {

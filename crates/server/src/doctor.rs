@@ -127,7 +127,7 @@ pub async fn run(app: &AppState) -> Vec<Check> {
             out.push(check(
                 "provider",
                 "warn",
-                format!("{name}: its key is not set (Réglages › Configuration, or .env)"),
+                format!("{name}: its key is not set (Settings › Configuration, or .env)"),
             ));
         }
     }

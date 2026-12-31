@@ -23,6 +23,12 @@ For whoever changes neo, human or agent. To **use** neo, see the [user documenta
 
 The contract, the threat models, the design notes and the architecture decisions only exist in French for now. A translation is welcome.
 
+## Adding a text
+
+- **On a screen**: write it in French in `tr("…")` and add its English to `web/src/lib/i18n.en.ts` (a test refuses a missing one).
+- **Sent by the server** (feed, error, report, webhook, log): write it in English. To show it in the person's language, the screen rebuilds it from the event and its values (`feedTitle` in `web/src/lib/settings.ts`) or translates it in `web/src/lib/serverText.ts`. A test refuses a sentence in French in the server's sources.
+- **In Slack or Teams**: both languages at once, `t(config, english, french)` (`chat.language`).
+
 ## Checking and publishing
 
 - [Checks and releases](ci-cd.md): `scripts/ci-local.sh`, workflows, publishing.

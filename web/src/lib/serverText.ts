@@ -62,6 +62,32 @@ export function doctorText(t: string): string {
   return t;
 }
 
+/** Le solde d'un fournisseur et les fins d'un travail coupé, que le serveur écrit en anglais. */
+export function serverSaid(t: string): string {
+  const fixed: Record<string, () => string> = {
+    "account credits": () => tr("crédits du compte"),
+    "this key's limit": () => tr("limite de cette clé"),
+    "including free credit": () => tr("dont crédit offert"),
+    "account balance": () => tr("solde du compte"),
+    "available balance": () => tr("solde disponible"),
+    "the provider does not answer": () => tr("le provider ne répond pas"),
+    "the provider cannot be reached": () => tr("le provider est injoignable"),
+    "key refused, or not allowed to read the balance": () => tr("clé refusée ou sans droit de lire le solde"),
+    "unreadable answer": () => tr("réponse illisible"),
+    "answer too large": () => tr("réponse trop grande"),
+    "no API key is set": () => tr("aucune clé d'API n'est renseignée"),
+    "a variable of the provider's headers is missing": () => tr("une variable des en-têtes du provider manque"),
+    "unexpected answer": () => tr("réponse inattendue"),
+    "no balance API (external harness or Vertex)": () => tr("pas d'API de solde (harnais externe ou Vertex)"),
+    "interrupted by a server restart": () => tr("interrompu par redémarrage"),
+    "interrupted by a server shutdown": () => tr("interrompu par l'arrêt du serveur"),
+    "interrupted by a user": () => tr("interrompu par un utilisateur"),
+  };
+  const status = /^the provider answers (.+)$/.exec(t);
+  if (status) return tr("le provider répond {0}", status[1]!);
+  return fixed[t]?.() ?? t;
+}
+
 /** Le libellé d'un correctif du Docteur (le serveur l'écrit en français). */
 export function doctorFixLabel(t: string): string {
   const known: Record<string, string> = { "Reconstruire l'index": tr("Reconstruire l'index"), "Appliquer maintenant": tr("Appliquer maintenant"), "Créer le dossier": tr("Créer le dossier") };

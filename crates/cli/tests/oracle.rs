@@ -130,7 +130,7 @@ async fn say_delegates_waits_for_the_report_and_prints_oracles_answer() {
             vec![text("Article written in drafts/3.md.")],
         ),
         (
-            "[Passe de nuit]",
+            "[Night pass]",
             vec![
                 call(
                     "n1",
@@ -196,7 +196,7 @@ async fn say_delegates_waits_for_the_report_and_prints_oracles_answer() {
     let msgs = store.load_messages(&SessionId(conv)).await.unwrap();
     assert!(msgs
         .iter()
-        .any(|m| m.content.starts_with("[Rapport #1 — « Article 3 »")));
+        .any(|m| m.content.starts_with("[Report #1 — “Article 3”")));
 
     // The board, one piece of work in full, the JSON status.
     let (_, board) = e.run(OracleAction::Work { all: false }).await.unwrap();

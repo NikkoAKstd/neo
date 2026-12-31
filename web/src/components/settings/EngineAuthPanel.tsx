@@ -95,7 +95,7 @@ function Engine({ row, reload }: { row: EngineAuth; reload: () => void }) {
     <div className="panel-sub">
       <div>
         <b>{row.provider}</b> <span className={`pill ${tone}`}>{label}</span>
-        {row.method && <span className="muted small"> · {row.method}</span>}
+        {row.method && <span className="muted small"> · {tr(row.method)}</span>}
         {row.has_token && <span className="muted small">{" "}{tr("· jeton enregistré")}</span>}
       </div>
       <Err text={err} />

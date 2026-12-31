@@ -275,7 +275,7 @@ async fn follow(
             return Ok(end);
         }
         if let Some(reports) = oracle.take_reports().await {
-            let n = reports.matches("[Rapport #").count().max(1);
+            let n = reports.matches("[Report #").count().max(1);
             put(
                 err,
                 &format!(
