@@ -307,6 +307,21 @@ async fn a_search_key_asks_for_a_restart_and_a_credential_reference_is_declared(
 }
 
 #[tokio::test]
+async fn the_second_name_of_the_github_token_is_listed_only_once_it_is_set() {
+    let srv = server(true, "BSEC_REST_GH_LLM").await;
+    std::env::remove_var("GH_TOKEN");
+    let (_, list) = send(&srv, "GET", "/api/env", None).await;
+    let list = json_of(&list);
+    assert!(list.get("GITHUB_TOKEN").is_some());
+    assert!(list.get("GH_TOKEN").is_none(), "{list}");
+    let body = json!({"key": "GH_TOKEN", "value": "ghp_Ab3dE5gH7jK9mN1pQ3sT5vX7zB9dF1hJ3kL5"});
+    let (st, put) = send(&srv, "PUT", "/api/env", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{put}");
+    let (_, list) = send(&srv, "GET", "/api/env", None).await;
+    assert_eq!(json_of(&list)["GH_TOKEN"]["is_set"], true);
+}
+
+#[tokio::test]
 async fn the_routes_need_authentication() {
     let srv = server(true, "BSEC_REST_LLM_KEY_E").await;
     for m in ["GET", "PUT", "DELETE"] {

@@ -211,6 +211,9 @@ fn get_env_inner(app: &AppState, query: Option<&str>) -> Result<Value, RestError
     for (var, d) in app.secrets.declared() {
         let found = neo_store::secrets::resolve_secret_source(&app.secrets.home, &var)
             .filter(|(v, _)| !v.trim().is_empty());
+        if d.fallback && found.is_none() {
+            continue;
+        }
         let category = if d.category == "provider" {
             "provider"
         } else {

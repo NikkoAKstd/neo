@@ -202,7 +202,11 @@ fn the_key_file_must_be_absolute_regular_not_a_link_and_outside_the_data_dir() {
     assert!(!Vault::open(data.path(), &[], link.to_str().unwrap(), None).is_available());
     // A directory, a missing file.
     assert!(!Vault::open(data.path(), &[], keys.path().to_str().unwrap(), None).is_available());
-    assert!(!Vault::open(data.path(), &[], "/nonexistent/vault.key", None).is_available());
+    let missing = Vault::open(data.path(), &[], "/nonexistent/vault.key", None);
+    assert_eq!(
+        missing.unavailable_reason(),
+        Some("the vault key file /nonexistent/vault.key cannot be opened: it does not exist")
+    );
     // In the data directory (or under it), or in a directory kept out.
     let inside = data.path().join("vault.key");
     write_key_file(&inside, &key_b64(5), 0o600);
@@ -496,6 +500,13 @@ fn declared_secrets_are_exactly_the_variables_the_config_references() {
     assert_eq!(d["GROQ_KEY"].provider.as_deref(), Some("groq"));
     assert_eq!(d["SEARCH_KEY"].category, "search");
     assert_eq!(d["GITHUB_TOKEN"].category, "tool");
+    assert!(d["GH_TOKEN"].fallback && !d["GITHUB_TOKEN"].fallback);
+    let named = load_text(
+        "mcp_servers:\n  srv:\n    url: https://example.com/mcp\n    headers:\n      Authorization: Bearer ${GH_TOKEN}\n",
+        home.path(),
+    )
+    .unwrap();
+    assert!(!declared_secrets(&named)["GH_TOKEN"].fallback);
 }
 
 #[test]

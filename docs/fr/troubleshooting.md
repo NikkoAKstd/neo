@@ -34,6 +34,7 @@ journalctl -u neo -n 50 --no-pager  # journal du serveur
 | `http://127.0.0.1:9119` refuse l'accès | normal : sans Tailscale ni SSO, neo ne sait pas qui vous êtes | ouvrez l'adresse donnée par `tailscale serve status` |
 | La page ne s'ouvre pas | `tailscale serve` n'est pas actif | `tailscale serve --bg 9119` (jamais `funnel`) |
 | Page blanche ou 404 | l'interface n'est pas installée | relancez `neo update --force`, ou `install.sh update --web-dir <dossier>` |
+| Enregistrer une clé répond « the vault key file … cannot be opened » | `vault.key_file` désigne un fichier absent, un lien, ou que le compte du serveur ne peut pas lire | le message donne le fichier et la raison : remettez-y votre clé, propriété de ce compte (`neo` avec systemd), en mode 0600, puis redémarrez. Ne créez une nouvelle clé (`openssl rand -base64 32`) que si vous n'avez jamais rien enregistré dans le coffre : une nouvelle clé n'ouvre pas un coffre existant |
 
 ## Les outils de l'agent
 
