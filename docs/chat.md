@@ -4,7 +4,7 @@ Talk to your agents where your team already talks: a direct message, or a mentio
 
 Both are off by default. An administrator connects neo to Slack or Teams once; then each person links their own account.
 
-> **Not tried yet on a real workspace.** The exchanges with Slack and Microsoft are tested against servers that imitate theirs. The two app files below have not been imported yet; the one of Teams follows the format published by Microsoft.
+> **Not tried yet on a real workspace.** The exchanges with Slack and Microsoft are tested against [strict imitations of theirs](contributing/connector-tests.md). The two app files below have not been imported yet; the one of Teams follows the format published by Microsoft.
 
 ## Linking your account
 

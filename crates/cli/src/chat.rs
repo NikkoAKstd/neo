@@ -11,6 +11,7 @@ use neo_extensions::skills::preprocess::SlashCommand;
 use neo_server::methods::{auto_title, slash};
 use neo_server::runs::{RunContext, RunEnd};
 use neo_server::subagents::LocalEvent;
+use neo_server::tracing::Why;
 use neo_store::{NewMessage, Role, SessionId, SessionRecord};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -30,6 +31,8 @@ pub struct ChatOpts {
     /// Modèle demandé (`-m`), déjà validé.
     pub model: Option<String>,
     pub cwd: Option<String>,
+    /// Le dossier de cette machine où travaillent les outils locaux (`--tools local`), pour toutes les sessions.
+    pub folder: Option<PathBuf>,
     pub yolo: bool,
     /// Mode plan : outils de lecture seulement jusqu'à l'approbation d'un plan.
     pub plan: bool,
@@ -81,6 +84,8 @@ pub struct Chat {
     pub retryable: bool,
     /// What the sub-agents of the session send while no turn runs, once [`Chat::listen`] asked for it.
     reports: Option<mpsc::UnboundedReceiver<LocalEvent>>,
+    /// The work that the report the next turn reads is about.
+    reported: Option<String>,
 }
 
 impl Chat {
@@ -104,9 +109,11 @@ impl Chat {
             stopped_by: None,
             retryable: false,
             reports: None,
+            reported: None,
         };
         chat.apply_yolo();
         chat.apply_plan();
+        chat.open_folder();
         Ok(chat)
     }
 
@@ -130,9 +137,11 @@ impl Chat {
             stopped_by: None,
             retryable: false,
             reports: None,
+            reported: None,
         };
         chat.apply_yolo();
         chat.apply_plan();
+        chat.open_folder();
         chat
     }
 
@@ -221,6 +230,17 @@ impl Chat {
             .is_on(&self.session.id.0)
     }
 
+    /// Gives the folder of `--tools local` to the session.
+    fn open_folder(&self) {
+        let local = &self.engine.state.sessions.local_tools;
+        let (Some(local), Some(folder)) = (local, &self.opts.folder) else {
+            return;
+        };
+        if let Err(e) = local.open(&self.session.id.0, folder) {
+            self.note(&format!("neo: {e}"));
+        }
+    }
+
     fn apply_yolo(&self) {
         self.engine
             .state
@@ -258,6 +278,7 @@ impl Chat {
         self.session = session;
         self.apply_yolo();
         self.apply_plan();
+        self.open_folder();
     }
 
     pub async fn new_session(&mut self) -> Result<()> {
@@ -328,6 +349,10 @@ impl Chat {
                 continue;
             }
             end = self.render(&report, true, cancel.clone()).await?;
+        }
+        // Stopped before any of them had something to report.
+        if cancel.is_cancelled() && matches!(end, TurnEnd::Completed { .. }) {
+            end = TurnEnd::Interrupted;
         }
         Ok(end)
     }
@@ -414,9 +439,12 @@ impl Chat {
             };
             match event {
                 LocalEvent::Run { run, .. } => watch(Waiting::Run(&run)),
-                LocalEvent::Report { parent, text } if parent == sid => return Some(text),
+                LocalEvent::Report { parent, text, of } if parent == sid => {
+                    self.reported = of;
+                    return Some(text);
+                }
                 // Another session (left meanwhile): it will find it when it is resumed.
-                LocalEvent::Report { parent, text } => {
+                LocalEvent::Report { parent, text, .. } => {
                     let _ = append(&layer.store, &SessionId(parent), text, true).await;
                 }
             }
@@ -624,7 +652,17 @@ impl Chat {
         }
         // Traced as on the server, under the id of its run.
         let tracing = layer.tracing.get();
-        let root = tracing.and_then(|t| t.begin_turn(&rec.id.0, run_id.as_deref()));
+        let reported = self.reported.take().filter(|_| hidden);
+        let why = match (journal.and_then(|r| r.resumed_from(&rec.id.0)), reported) {
+            (Some(run), _) => Why::after("resume", run),
+            (None, Some(work)) => Why::after("report", work),
+            (None, None) if hidden => Why::of("follow_up"),
+            (None, None) => Why::default(),
+        };
+        let root = match tracing {
+            Some(t) => t.begin_turn(&rec.id.0, run_id.as_deref(), &why).await,
+            None => None,
+        };
 
         let (tx, mut rx) = mpsc::channel::<AgentEvent>(EVENT_BUFFER);
         let interaction = layer.interaction.clone();
@@ -726,8 +764,8 @@ pub(crate) async fn append(
     Ok(row.id)
 }
 
-/// Ctrl-C while sub-agents work: a fan-out ends with what it has, a delegation just ends.
-fn stop_all(layer: &neo_server::methods::SessionLayer, session: &str) {
+/// Ctrl-C while sub-agents work, or the folder they work in is closed: a fan-out ends with what it has, a delegation just ends.
+pub(crate) fn stop_all(layer: &neo_server::methods::SessionLayer, session: &str) {
     if let Some(runs) = layer.fan_out().filter(|f| f.running(session)) {
         for r in runs.list(session) {
             runs.stop(session, r["run_id"].as_str().unwrap_or_default());
@@ -758,6 +796,7 @@ pub(crate) async fn watch_ctrl_c(cancel: CancellationToken) {
     cancel.cancel();
     if tokio::signal::ctrl_c().await.is_ok() {
         eprintln!("neo: second interrupt, exiting");
+        neo_tools::local::proc::stop_all();
         std::process::exit(130);
     }
 }

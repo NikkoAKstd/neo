@@ -30,6 +30,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde-saphyr = "3.1.0"
 sha2 = "0.10"
+unicode-normalization = "0.1"
 subtle = "2.6"
 thiserror = "2"
 mimalloc = { version = "0.1", default-features = false }
@@ -57,4 +58,5 @@ http-body-util = "0.1"
 rusqlite = { version = "0.44", features = ["bundled"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "test-util"] }
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }

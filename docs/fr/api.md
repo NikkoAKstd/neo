@@ -60,7 +60,7 @@ const answer = await client.chat.completions.create({
 console.log(answer.choices[0].message.content);
 ```
 
-Ces deux clients officiels sont lancés contre neo à chaque changement.
+Ces deux clients officiels sont lancés contre neo à chaque changement, comme l'AI SDK de Vercel et `llm`.
 
 ## Programmes essayés
 
@@ -133,7 +133,7 @@ Au plus 32 Mo par appel, 2 000 messages et 8 images dans le dernier. Les images 
 | `500` | le tour a échoué : il a peut-être déjà agi | pas tout seul |
 | `503` | serveur surchargé | oui, après `Retry-After` |
 
-Les clients officiels suivent ces règles d'eux-mêmes (`x-should-retry`). Dans un flux, une erreur survenue après le début de la réponse est envoyée comme un événement `error`.
+Les clients officiels suivent ces règles d'eux-mêmes (`x-should-retry`). D'autres non : l'**AI SDK** de Vercel renvoie un tour échoué, jusqu'à deux fois. Donnez-lui `maxRetries: 0`, sinon l'agent peut agir plusieurs fois. Dans un flux, une erreur survenue après le début de la réponse est envoyée comme un événement `error`.
 
 ## Rendre l'adresse joignable
 

@@ -338,6 +338,7 @@ tools:
   socket: /run/neo/tools.sock   # socket Unix du démon (absolu)
   profile_socket: null                  # un démon PAR PROFIL : socket d'un profil, avec {profile}, ex. /run/neo-tools/{profile}.sock (docs/fr/contributing/notes/workspaces.md) ; null = le démon unique ci-dessus
   provisioner_socket: null              # service de provisionnement (root) : avec profile_socket, un profil sans démon est provisionné à son premier appel d'outil et son démon est arrêté à sa suppression ; ex. /run/neo-provisioner/provision.sock
+  share_socket: null                    # dossier de partage (~/neo-share d'une personne, service neo-share sous son compte) : écrit par install.sh --share-folder ; ex. /run/neo-share/share.sock
   root_socket: null                     # DÉVELOPPEMENT SEULEMENT : socket du démon d'outils ROOT (/run/neo-tools-root/root.sock), docs/fr/contributing/security/root-tools.md
   root_profiles: []                     # profils dont shell et fichiers tournent sous ROOT sur l'hôte (ex. [default]) ; vide = aucun, comme en production
   approval_timeout_s: 300               # attente d'une carte d'approbation, 10..=600
@@ -442,7 +443,8 @@ tools:
   # en cours de conversation (cache de prompt). Redémarrage nécessaire.
   lazy: [artifact_live, cronjob_manage, interview, session_search, send_message, skill_create, skill_manage]
   max_turn_s: 1800                      # 60..=14400 : durée maximale d'un tour, en secondes
-  max_concurrent_turns: 2               # 1..=8 : tours en même temps sur tout le serveur
+  max_concurrent_turns: 2               # 1..=64 : tours en même temps sur tout le serveur
+  max_waiting_turns: 100                # 1..=1000 : messages qui attendent une de ces places ; au-delà, refusés aussitôt
   envs: true                            # Python (venv) et Node (npm prefix) PAR PROFIL ET PROJET, jamais par session ; l'installation reste tools.packages
   code_state: true                      # execute_code garde variables, imports, fonctions et classes d'un appel au suivant (reset les oublie)
   mcp_code_mode: false                  # Code Mode MCP : un script execute_code appelle les outils MCP de la session via neo_tools.mcp_call("mcp__serveur__outil", **args) ; chaque appel garde sa carte d'approbation (« via execute_code »)
@@ -681,6 +683,10 @@ semantic:
   provider: ""                          # un nom de `providers`, du genre openai-compatible (Ollama…)
   model: ""                             # modèle d'embeddings, par exemple bge-m3
   send_to: ""                           # hors de cette machine, TOUT le texte des documents part : recopier l'hôte
+  local_only: false                     # true : refuser tout modèle d'une autre machine, même nommée ci-dessus
+  exclude: []                           # jamais indexés ni envoyés : "*.csv", "rh/", "@juridique/contrats"
+  exclude_workspaces: []                # noms d'agents et d'espaces partagés
+  exclude_marked: []                    # documents dont le texte porte cette mention : "Confidentiel"
   query_prefix: ""                      # "query: " pour e5
   document_prefix: ""                   # "passage: " pour e5
   max_tokens_per_day: 5000000           # l'index s'arrête là et reprend le lendemain ; 0 : sans limite
@@ -854,6 +860,7 @@ mcp:
   call_timeout_s: 120                   # 5..=600
   memory_max_mb: 128                    # 64..=256
   allow_launchers: false                # autorise npx, uvx… comme `command`
+  require_isolation: false              # true : refuse un serveur stdio que le noyau ne sépare pas entièrement des autres (Linux 6.12)
   npm_packages: []                      # paquets npm permis par `npx -y <paquet>@x.y.z` (WebUI : « Ajouter un serveur npm »)
   max_schema_bytes_per_session: 24576   # 4096..=65536
   socket: /run/neo/mcp.sock      # socket Unix du démon MCP (absolu)
@@ -904,6 +911,8 @@ mcp_servers:
       exclude: []                       # noms d'outils retirés
       ask: []                           # une carte à CHAQUE appel, sans « toujours »
       allow: []                         # jamais de carte ; exclude puis ask l'emportent
+    files:                              # serveur `command` : ses fichiers, en plus de son propre dossier
+      write: []                         # dossiers où il écrit aussi ; `read: [...]` = les seuls qu'il lit hors du système
     network: true                       # serveur `command` : false = lancé sans aucun réseau, ou pas du tout
     auth: null                          # null | oauth (url https seulement ; pas avec un en-tête Authorization)
     oauth: null                         # client OAuth pré-enregistré (client_id, client_secret_env, scope…)

@@ -21,20 +21,20 @@ Un échec ne retire pas la version : elle est déjà publiée. **Regardez la der
 | Où | Étapes |
 |---|---|
 | Serveur Linux, x86_64 et arm64, machine neuve | l'installation documentée ; la page web et une conversation ; une commande approuvée, lancée sous un autre utilisateur ; `install.sh check` ; `neo doctor` ; l'[isolation](../administration/verify-isolation.md) des outils ; une sauvegarde et son contrôle ; effacement complet, nouvelle installation, restauration |
-| Serveur Linux, x86_64 et arm64, mise à jour | installation de la version stable précédente ; mise à jour par `neo update` ; les conversations sont gardées ; [retour](../migration.md) à la version précédente |
+| Serveur Linux, x86_64 et arm64, mise à jour | installation de la version stable précédente ; mise à jour par `neo update` ; les conversations sont gardées ; un second agent reçoit son compte, avec ses fichiers, fermés à l'autre ; [retour](../migration.md) à la version précédente |
 | Kubernetes, dans un cluster jetable ([kind](https://kind.sigs.k8s.io)) | le chart publié de la version stable précédente, variante SSO ; une conversation ; la mise à jour ; les fichiers de l'agent gardés dans un pod neuf ; les outils passés dans leur propre pod, et un sous-agent dans le sien ; accès refusé sans connexion ; désinstallation, données gardées |
-| Mac, Apple Silicon | `brew install`, `brew test`, `neo doctor`, une question dans le terminal, la page web et une conversation, `brew uninstall` ; puis l'installation par `get.sh` |
+| Mac, Apple Silicon | `brew install`, `brew test`, `neo doctor`, une question dans le terminal ; l'agent au travail dans un dossier avec [`neo --tools local`](../cli.md#outils-sur-votre-machine---tools-local) : un fichier, une commande et un script, approuvés un par un, une dispersion Matrix jusqu'à son rapport, puis `Ctrl-C`, après quoi rien de ce qu'il a lancé ne reste ; la page web et une conversation, `brew uninstall` ; puis l'installation par `get.sh` |
 
 Le modèle est un petit programme qui répond toujours la même chose (`scripts/trials/fake-model.mjs`) : ni clé, ni coût.
 
 Une préversion n'a ni formule Homebrew ni chart publié. La formule est écrite par le même script et installée depuis un tap local ; le chart est celui des sources, avec l'image publiée.
 
-Le test d'endurance (`nightly.yml`) tourne chaque nuit : 8000 tours, puis dix connexions à la fois. La mémoire monte jusqu'à ce que les caches soient pleins, vers le tour 5000, puis se stabilise : le test échoue au-delà de 15 Mio de croissance ensuite, de 100 Mio au repos ou de 150 Mio avec dix connexions.
+Le test d'endurance (`nightly.yml`) tourne chaque nuit : 8000 tours, puis dix connexions à la fois. La mémoire monte jusqu'à ce que les caches soient pleins, vers le tour 5000, puis se stabilise : le test échoue au-delà de 15 Mio de croissance ensuite, de 100 Mio au repos ou de 150 Mio avec dix connexions. Le test de charge tourne avec lui : jusqu'à 100 personnes à la fois, comparées à une référence enregistrée ([capacité](../capacity.md#refaire-les-mesures)).
 
 ## Ce qui n'est pas essayé
 
 - **Tailscale** et un vrai fournisseur d'identité : il faut un compte. L'identité qu'ils transmettent est simulée depuis la machine elle-même.
-- **Un vrai modèle** : la conversation est essayée, pas la qualité des réponses ni l'API de chaque provider.
+- **Un vrai modèle** : la conversation est essayée, pas la qualité des réponses ni l'API de chaque provider. [Un autre test](connector-tests.md) le fait, avec un compte de test.
 - **Docker Sandboxes** (`sbx`), un téléphone, un Mac Intel : voir les vérifications à la main ci-dessous.
 
 ### Vérifications à la main
@@ -45,6 +45,7 @@ Le test d'endurance (`nightly.yml`) tourne chaque nuit : 8000 tours, puis dix co
 |---|---|
 | [Docker Sandboxes](../installation/docker-sandboxes.md) sur un Mac : création du bac à sable depuis le kit de la release, page web, commande approuvée, mise à jour du kit | pas encore noté |
 | L'interface web sur un téléphone, par Tailscale : une conversation, une approbation, une notification | pas encore noté |
+| [Un message d'une vraie personne dans Teams](connector-tests.md), avec réponse et approbation, sur un neo public | pas encore |
 | [La CLI](cli-checks.md) dans un vrai terminal | pas encore |
 
 ## Lancer un essai

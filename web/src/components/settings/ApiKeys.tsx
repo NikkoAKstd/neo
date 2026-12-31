@@ -5,6 +5,7 @@ import { askConfirm } from "../Dialogs";
 import { Icon } from "../Icon";
 import { Info } from "../Info";
 import { CopyLine } from "../JobHook";
+import { agentName } from "@/lib/agentName";
 import { tr } from "@/lib/i18n";
 import { errorText } from "@/lib/rpc";
 import { ago } from "@/lib/sessions";
@@ -59,7 +60,7 @@ export function ApiKeys({ agents }: { agents: Profile[] }) {
                   <div className="row-main static">
                     <b>{k.name}</b>
                     <span className="muted small">
-                      {[k.agents.join(", ") || tr("aucun agent"), expiry(k), k.last_used_at ? tr("servie {0}", ago(k.last_used_at)) : tr("pas encore servie"), k.wait_cards && tr("attend vos accords"), k.memory && tr("écrit la mémoire")].filter(Boolean).join(" · ")}
+                      {[k.agents.map((a) => agentName(a)).join(", ") || tr("aucun agent"), expiry(k), k.last_used_at ? tr("servie {0}", ago(k.last_used_at)) : tr("pas encore servie"), k.wait_cards && tr("attend vos accords"), k.memory && tr("écrit la mémoire")].filter(Boolean).join(" · ")}
                     </span>
                   </div>
                   <button type="button" className="icon-btn" aria-label={tr("Retirer {0}", k.name)} title={tr("Retirer {0}", k.name)} onClick={() => void remove(k)}>
@@ -125,7 +126,7 @@ function NewKey({ agents, onMade, onClose }: { agents: Profile[]; onMade: (name:
         <legend>{tr("Agents que la clé ouvre")}</legend>
         {agents.map((a) => (
           <label key={a.name} className="check">
-            <input type="checkbox" checked={chosen.includes(a.name)} onChange={(e) => setChosen(e.target.checked ? [...chosen, a.name] : chosen.filter((x) => x !== a.name))} /> {a.display_name || a.name}
+            <input type="checkbox" checked={chosen.includes(a.name)} onChange={(e) => setChosen(e.target.checked ? [...chosen, a.name] : chosen.filter((x) => x !== a.name))} /> {agentName(a.name, a.display_name)}
           </label>
         ))}
       </fieldset>

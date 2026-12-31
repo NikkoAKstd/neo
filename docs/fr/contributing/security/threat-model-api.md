@@ -17,7 +17,7 @@ Code : `crates/server/src/openai_api.rs` (adresses), `rest/api_keys.rs` (clés),
 | Mémoire empoisonnée | pas d'outil d'écriture sauf choix de la personne pour cette clé | idem |
 | Effet qui dure après l'appel | ni tâche planifiée, ni sous-agent, ni plugin, ni réglage, ni message ailleurs | idem |
 | Dépense, déluge d'appels | budgets de la personne et de l'agent, appels par minute et simultanés par clé, corps de 32 Mo, clé vérifiée d'abord | `too_many_calls_and_a_spent_budget` |
-| Tour rejoué par un client qui réessaie | `x-should-retry: false` dès qu'un tour a pu agir | `an_error_before_the_answer_has_its_status_even_when_streaming`, `openai_clients` |
+| Tour rejoué par un client qui réessaie | `x-should-retry: false` dès qu'un tour a pu agir | `an_error_before_the_answer_has_its_status_even_when_streaming`, `connectors::contract::programs` |
 | Tour abandonné qui continue à dépenser | la fermeture de la connexion l'arrête | `the_turn_stops_when_the_caller_hangs_up_or_its_key_goes` |
 | L'agent ouvre l'API ou une clé | `api` est au plancher de l'outil `config` ; aucun outil ne crée de clé | `config_edit` |
 | Clé dans un journal ou une conversation | préfixe `sk-`, masqué comme les autres ; le journal d'accès ne note pas les en-têtes | `core/redact` |

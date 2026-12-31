@@ -25,6 +25,8 @@ pub enum SpanKind {
     Subagent,
     Validation,
     Compaction,
+    Workflow,
+    FanOut,
 }
 
 impl SpanKind {
@@ -38,7 +40,17 @@ impl SpanKind {
             SpanKind::Subagent => "subagent",
             SpanKind::Validation => "validation",
             SpanKind::Compaction => "compaction",
+            SpanKind::Workflow => "workflow",
+            SpanKind::FanOut => "fan_out",
         }
+    }
+
+    /// Work with an id of its own, that may be cut short and taken up again.
+    pub fn is_work(self) -> bool {
+        matches!(
+            self,
+            SpanKind::Turn | SpanKind::Workflow | SpanKind::FanOut | SpanKind::Subagent
+        )
     }
 }
 
@@ -153,6 +165,11 @@ impl TraceScope {
         &self.trace_id
     }
 
+    /// The span new ones hang under.
+    pub fn span_id(&self) -> Option<&str> {
+        self.parent.as_deref()
+    }
+
     /// Opens a span here. Past the bound of the trace, the span is not recorded.
     pub fn start(&self, kind: SpanKind, name: &str) -> ActiveSpan {
         let recorded = self
@@ -201,6 +218,11 @@ impl ActiveSpan {
     /// Where the children of this span hang.
     pub fn scope(&self) -> TraceScope {
         self.scope.clone()
+    }
+
+    /// Its id; `None`: past the bound of the trace, it is not recorded.
+    pub fn span_id(&self) -> Option<&str> {
+        self.span.as_ref().map(|s| s.span_id.as_str())
     }
 
     /// Sets an attribute (the last value of a key wins).

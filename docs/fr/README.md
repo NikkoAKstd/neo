@@ -46,6 +46,7 @@ Pour aller plus loin sur Kubernetes : [au quotidien, LiteLLM, haute disponibilit
 | [Administrer un serveur Linux](administration/README.md) | outils isolés, dossiers, réseau, MCP, vérification de l'isolation |
 | [Mode entreprise](enterprise.md) | rôles, audit, métriques, données personnelles |
 | [Haute disponibilité](high-availability.md) | PostgreSQL et serveurs de secours |
+| [Capacité](capacity.md) | Combien de personnes un serveur sert, et quels réglages changer |
 
 ### Mettre à jour, dépanner
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { colon, tr } from "@/lib/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -100,14 +101,14 @@ function NewRoom({ caps, onCreated, onCancel }: { caps: Capabilities; onCreated:
                   setPicked(next);
                 }}
               />{" "}
-              {p}
+              {agentName(p)}
             </label>
             {p in picked && (
               <span className="handle">
                 @
                 <input
                   className="input narrow"
-                  aria-label={tr("Handle de {0}", p)}
+                  aria-label={tr("Handle de {0}", agentName(p))}
                   value={picked[p]}
                   onChange={(e) => setPicked({ ...picked, [p]: e.target.value.replace(/[^A-Za-z0-9._:-]/g, "") })}
                 />

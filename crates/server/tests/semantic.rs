@@ -3,6 +3,7 @@
 
 mod support;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -18,6 +19,7 @@ use neo_server::semantic::{Documents, Semantic};
 use neo_store::config::{Config, ProviderEntry};
 use neo_store::semantic_config::SemanticSettings;
 use neo_store::{NewSession, SemanticDoc, SessionId, Store};
+use neo_tools::client::WorkspaceRoute;
 use neo_tools::daemon::files::{run_file_tool_in, take_grants};
 use neo_tools::daemon::workspace::{HostRoots, Stop, WorkspaceRoot};
 use neo_tools::proxy::ByMeaning;
@@ -117,7 +119,7 @@ impl Model {
 }
 
 /// The tools daemon, without its socket.
-struct Daemon(WorkspaceRoot);
+struct Daemon(WorkspaceRoot, Mutex<HashMap<String, String>>);
 
 impl Daemon {
     fn run(&self, session: &str, args: Value) -> Result<String, String> {
@@ -145,6 +147,17 @@ impl Daemon {
 impl Documents for Daemon {
     async fn ask(&self, session: &str, args: Value) -> Result<Value, String> {
         serde_json::from_str(&self.run(session, args)?).map_err(|e| e.to_string())
+    }
+
+    /// The workspace of the agent `default`, unless the test said another.
+    async fn workspace(&self, session: &str) -> Option<WorkspaceRoute> {
+        let keys = self.1.lock().unwrap();
+        let key = keys.get(session).map_or("p_default", String::as_str);
+        (key != "unknown").then(|| WorkspaceRoute {
+            key: key.to_owned(),
+            daemon: "default".into(),
+            readonly: false,
+        })
     }
 }
 
@@ -199,7 +212,7 @@ impl Bench {
         let ws = dir.path().join("ws");
         let (host, _) = HostRoots::open(&[spec("docs"), spec("private")], 10 << 20, Some(&ws));
         let ws = WorkspaceRoot::open(&ws, 10 << 20).unwrap();
-        let daemon = Arc::new(Daemon(ws.with_host_roots(host)));
+        let daemon = Arc::new(Daemon(ws.with_host_roots(host), Mutex::default()));
         let model = Model::start().await;
         let store = Store::open(&dir.path().join("neo.db")).unwrap();
         let semantic = Bench::semantic(&dir, &model, &store, &daemon, &settings);
@@ -441,10 +454,11 @@ async fn what_goes_leaves_whatever_the_clock_says() {
             dims: 2,
             ids: vec![0; 8],
             vectors: vec![1, 2],
+            marked: false,
         };
         let mark = b.store.semantic_pass().await.unwrap() + ahead;
         let signature = settings().signature();
-        let put = b.store.semantic_put(&signature, "gone", doc, mark);
+        let put = b.store.semantic_put(&signature, "", "gone", doc, mark);
         put.await.unwrap();
         assert!(b.store.semantic_pass().await.unwrap() > mark);
         assert_eq!(b.status().await["documents"], 1);
@@ -612,6 +626,340 @@ async fn nothing_leaves_for_a_machine_that_was_not_named() {
     }
 }
 
+/// The words that must never reach the model in the tests below.
+const KEPT: &str = "Vacation of the board: the dog stays.";
+
+fn excluding(tune: impl FnOnce(&mut SemanticSettings)) -> SemanticSettings {
+    let mut s = settings();
+    tune(&mut s);
+    s
+}
+
+#[tokio::test]
+async fn what_is_excluded_is_neither_sent_nor_indexed_nor_found_by_meaning() {
+    let b = Bench::with(excluding(|s| {
+        s.exclude = vec!["*.csv".into(), "hr/".into(), "@private".into()];
+    }))
+    .await;
+    let s = b.session("ann").await;
+    b.write(&s, "rules.md", LEAVE);
+    b.write(&s, "board.csv", KEPT);
+    std::fs::create_dir_all(b.file(&s, "x/HR/deep")).unwrap();
+    b.write(&s, "x/HR/deep/board.md", KEPT);
+    std::fs::write(b.dir.path().join("private").join("board.md"), KEPT).unwrap();
+
+    let grants = json!([{"name": "private", "mode": "ro"}]);
+    // Whatever the way in.
+    for path in [
+        ".",
+        "x",
+        "x/HR",
+        "./x/HR/deep",
+        "x/../x/HR",
+        "@workspace/x/HR",
+        "x/HR/deep/board.md",
+    ] {
+        b.search_in(&s, json!({"pattern": "holiday", "path": path}))
+            .await;
+    }
+    let private = json!({"pattern": "holiday", "path": "@private", "hroots": grants});
+    let asked = b.model.take().len();
+    let (_, said) = b.search_in(&s, private).await;
+    assert!(said
+        .unwrap()
+        .contains("1 document the administrator keeps out"));
+    assert_eq!(asked, 1, "only the question over something to compare");
+    assert!(
+        b.model.take().is_empty(),
+        "nothing there: not even the question"
+    );
+
+    b.semantic.pass().await;
+    let sent = b.model.take();
+    assert_eq!(sent, [LEAVE], "{sent:?}");
+    let v = b.status().await;
+    assert_eq!(
+        (&v["documents"], &v["left_out"]),
+        (&json!(1), &json!(3)),
+        "{v}"
+    );
+    assert!(v["looked_at"].as_i64() > Some(0));
+    assert_eq!(v["scope"]["exclude"][1], "hr/");
+
+    let mut args = json!({"target": "documents", "pattern": "holiday"});
+    let said = b.semantic.rank(&s, &mut args).await.unwrap();
+    assert!(
+        said.contains("2 documents the administrator keeps out"),
+        "{said}"
+    );
+    assert!(!said.contains("board") && !said.contains("HR"), "{said}");
+    let out = b.daemon.run(&s, args).unwrap();
+    assert!(out.contains("rules.md") && !out.contains("board"), "{out}");
+    // The words stay on this machine: they still find it.
+    let (out, _) = b.search(&s, "board").await;
+    assert!(out.contains("board.csv"), "{out}");
+}
+
+#[tokio::test]
+async fn an_exclusion_takes_out_what_was_indexed() {
+    let mut b = Bench::start().await;
+    let s = b.session("ann").await;
+    b.write(&s, "rules.md", LEAVE);
+    b.write(&s, "board.md", KEPT);
+    b.search(&s, "holiday").await;
+    // A folder that does not answer keeps the index from being swept: what is excluded goes all the same.
+    b.search_in(&s, json!({"pattern": "holiday"})).await;
+    b.semantic.pass().await;
+    assert_eq!(b.status().await["documents"], 2);
+    b.model.take();
+    let lost = neo_store::SemanticFolder {
+        session: "fs-host".into(),
+        path: "@away".into(),
+        grants: None,
+    };
+    b.store.semantic_folder_used(lost).await.unwrap();
+
+    b.restart(|s| s.exclude = vec!["board.*".into()]);
+    // Before the first pass too.
+    let mut args = json!({"target": "documents", "pattern": "holiday"});
+    b.semantic.rank(&s, &mut args).await;
+    assert_eq!(args["near"].as_array().unwrap().len(), 1, "{args}");
+    b.model.take();
+    b.semantic.pass().await;
+    assert_eq!(b.status().await["documents"], 1);
+    assert!(b.model.take().is_empty(), "what stays is not sent again");
+
+    // No longer excluded: it is indexed again.
+    b.restart(|s| s.exclude.clear());
+    b.semantic.pass().await;
+    assert_eq!(b.status().await["documents"], 2);
+    assert_eq!(b.model.take(), [KEPT]);
+}
+
+#[tokio::test]
+async fn an_excluded_workspace_sends_nothing() {
+    let b = Bench::with(excluding(|s| {
+        s.exclude_workspaces = vec!["Legal".into()];
+    }))
+    .await;
+    let (open, legal, lost) = (
+        b.session("ann").await,
+        b.session("ann").await,
+        b.session("ann").await,
+    );
+    {
+        let mut keys = b.daemon.1.lock().unwrap();
+        keys.insert(legal.clone(), "s_legal".into());
+        keys.insert(lost.clone(), "unknown".into());
+    }
+    b.write(&open, "rules.md", LEAVE);
+    for s in [&legal, &lost] {
+        b.write(s, "board.md", KEPT);
+        let (_, said) = b.search(s, "holiday").await;
+        assert!(said.unwrap().contains("1 document the administrator"));
+    }
+    assert!(b.model.take().is_empty());
+    b.search(&open, "holiday").await;
+    b.semantic.pass().await;
+    assert_eq!(b.model.take(), ["holiday", LEAVE]);
+    assert_eq!(b.status().await["documents"], 1);
+}
+
+#[tokio::test]
+async fn a_mention_in_the_text_keeps_a_document_out() {
+    let mut b = Bench::with(excluding(|s| {
+        s.exclude_marked = vec!["Confidentiel défense".into()];
+    }))
+    .await;
+    let s = b.session("ann").await;
+    b.write(&s, "rules.md", LEAVE);
+    let far = format!(
+        "{}\nCONFIDENTIEL DEFENSE\n",
+        "The dog sleeps.\n".repeat(500)
+    );
+    b.write(&s, "far.md", &far);
+    b.search(&s, "holiday").await;
+    b.model.take();
+    b.semantic.pass().await;
+    assert_eq!(
+        b.model.take(),
+        [LEAVE],
+        "not one passage of it, even far from the mention"
+    );
+    let v = b.status().await;
+    assert_eq!(
+        (&v["documents"], &v["left_out"], &v["waiting"]),
+        (&json!(1), &json!(1), &json!(0)),
+        "{v}"
+    );
+    let (_, said) = b.search(&s, "holiday").await;
+    assert!(said.unwrap().contains("1 document the administrator"));
+    let v = b.semantic.folder(&s, ".").await.unwrap();
+    assert_eq!(
+        (&v["documents"], &v["indexed"], &v["left_out"]),
+        (&json!(2), &json!(1), &json!(1)),
+        "{v}"
+    );
+
+    // Another mention: every document is read again here, only the one let in is sent.
+    b.restart(|s| s.exclude_marked = vec!["annual leave".into()]);
+    let mut args = json!({"target": "documents", "pattern": "holiday"});
+    b.semantic.rank(&s, &mut args).await;
+    assert_eq!(
+        args["near"],
+        json!([]),
+        "nothing read against the new rule yet"
+    );
+    b.model.take();
+    b.semantic.pass().await;
+    let sent = b.model.take();
+    assert!(
+        !sent.is_empty() && !sent.contains(&LEAVE.to_owned()),
+        "{sent:?}"
+    );
+    assert_eq!(b.status().await["documents"], 1);
+
+    b.restart(|s| s.exclude_marked.clear());
+    b.semantic.pass().await;
+    assert_eq!(
+        b.model.take(),
+        [LEAVE],
+        "what was indexed keeps its vectors"
+    );
+    assert_eq!(b.status().await["documents"], 2);
+}
+
+#[tokio::test]
+async fn local_only_refuses_even_a_named_machine() {
+    let b = Bench::start().await;
+    let s = b.session("ann").await;
+    b.write(&s, "rules.md", LEAVE);
+    let ask = |url: &str| {
+        let settings = excluding(|s| {
+            s.local_only = true;
+            s.send_to = "models.example.com".into();
+        });
+        let config = Arc::new(config(url, &settings));
+        let redact: neo_core::redact::RedactFn = Arc::new(str::to_owned);
+        let home = b.dir.path().to_path_buf();
+        Semantic::new(config, home, b.store.clone(), b.daemon.clone(), redact).unwrap()
+    };
+    let far = ask("https://models.example.com/v1");
+    for _ in 0..2 {
+        let mut args = json!({"target": "documents", "pattern": "annual leave"});
+        let said = far.rank(&s, &mut args).await.unwrap();
+        assert!(
+            said.contains("by words only") && said.contains("semantic.local_only"),
+            "{said}"
+        );
+        assert!(b.daemon.run(&s, args).unwrap().contains("25 days"));
+    }
+    far.pass().await;
+    let v = far.status().await.unwrap();
+    assert!(
+        v["problem"]
+            .as_str()
+            .unwrap()
+            .contains("semantic.local_only"),
+        "{v}"
+    );
+    assert_eq!((&v["host"], &v["documents"]), (&json!(null), &json!(0)));
+
+    let near = ask(&b.model.url);
+    near.rank(
+        &s,
+        &mut json!({"target": "documents", "pattern": "holiday"}),
+    )
+    .await;
+    near.pass().await;
+    assert_eq!(near.status().await.unwrap()["documents"], 1);
+}
+
+#[tokio::test]
+async fn an_erased_index_stays_empty_until_it_is_resumed() {
+    let b = Bench::start().await;
+    let s = b.session("ann").await;
+    for i in 0..3 {
+        b.write(&s, &format!("d{i}.md"), &format!("Document {i}: leave."));
+    }
+    b.search(&s, "holiday").await;
+    b.semantic.pass().await;
+    assert_eq!(b.status().await["documents"], 3);
+    b.semantic.erase().await.unwrap();
+    let v = b.status().await;
+    assert_eq!(
+        (&v["documents"], &v["bytes"], &v["paused"]),
+        (&json!(0), &json!(0), &json!(true))
+    );
+    assert!(b.store.semantic_folders().await.unwrap().is_empty());
+
+    // Erased while a document is at the model: what comes back is not written.
+    b.semantic.pause(false).await.unwrap();
+    b.search(&s, "holiday").await;
+    b.model.take();
+    b.model.becomes(Mood::Slow);
+    let busy = b.semantic.clone();
+    let busy = tokio::spawn(async move { busy.pass().await });
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    b.semantic.erase().await.unwrap();
+    busy.await.unwrap();
+    assert_eq!(b.model.take().len(), 1, "the others are not sent");
+    assert_eq!(b.status().await["documents"], 0);
+
+    b.model.becomes(Mood::Fine);
+    b.semantic.pause(false).await.unwrap();
+    b.search(&s, "holiday").await;
+    b.semantic.pass().await;
+    assert_eq!(b.status().await["documents"], 3);
+}
+
+/// A folder deleted after it was searched must not keep the vectors of what else is gone.
+#[tokio::test]
+async fn a_deleted_folder_does_not_hold_the_index() {
+    let b = Bench::start().await;
+    let s = b.session("ann").await;
+    std::fs::create_dir(b.file(&s, "old")).unwrap();
+    b.write(&s, "old/a.md", LEAVE);
+    b.search_in(&s, json!({"pattern": "holiday", "path": "old"}))
+        .await;
+    b.semantic.pass().await;
+    assert_eq!(b.status().await["documents"], 1);
+    std::fs::remove_dir_all(b.file(&s, "old")).unwrap();
+    b.semantic.pass().await;
+    assert_eq!(b.status().await["documents"], 0);
+    assert!(b.store.semantic_folders().await.unwrap().is_empty());
+}
+
+#[test]
+fn the_outlook_tells_where_the_text_would_go_before_it_is_on() {
+    let mut s = excluding(|s| {
+        s.enabled = false;
+        s.exclude = vec!["*.csv".into()];
+    });
+    let v = neo_server::semantic::outlook(&config("https://models.example.com/v1", &s));
+    assert_eq!(
+        (
+            &v["enabled"],
+            &v["host"],
+            &v["local"],
+            &v["scope"]["exclude"]
+        ),
+        (
+            &json!(false),
+            &json!("models.example.com"),
+            &json!(false),
+            &json!(["*.csv"])
+        )
+    );
+    assert!(v["problem"].as_str().unwrap().contains("send_to"), "{v}");
+    s.send_to = "models.example.com".into();
+    let v = neo_server::semantic::outlook(&config("https://models.example.com/v1", &s));
+    assert!(v["problem"].is_null(), "{v}");
+    s.provider = "nobody".into();
+    let v = neo_server::semantic::outlook(&config("https://models.example.com/v1", &s));
+    assert!(v["host"].is_null() && v["problem"].is_string(), "{v}");
+}
+
 #[tokio::test]
 async fn off_by_default_and_for_administrators() {
     let srv = support::start(vec![]).await;
@@ -661,6 +1009,32 @@ async fn off_by_default_and_for_administrators() {
             true => assert_eq!((s, &v["paused"]), (StatusCode::OK, &json!(true))),
             false => assert_eq!(s, StatusCode::BAD_REQUEST),
         }
+        let (s, v) = ask("DELETE", Value::Null).await;
+        match enabled {
+            true => assert_eq!((s, &v["paused"]), (StatusCode::OK, &json!(true))),
+            false => assert_eq!(s, StatusCode::BAD_REQUEST),
+        }
+        // What the file asks for at the next start, before anything is on.
+        std::fs::write(
+            srv.state.secrets.home.join("config.yaml"),
+            "providers: {far: {kind: openai-compatible, base_url: 'https://models.example.com/v1'}}\n\
+             semantic: {provider: far, model: m, exclude: ['*.csv']}\n",
+        )
+        .unwrap();
+        let (_, v) = ask("GET", Value::Null).await;
+        assert_eq!(
+            (
+                &v["next"]["enabled"],
+                &v["next"]["host"],
+                &v["next"]["scope"]["exclude"]
+            ),
+            (
+                &json!(false),
+                &json!("models.example.com"),
+                &json!(["*.csv"])
+            ),
+            "{v}"
+        );
     }
     assert!(model.take().is_empty());
     for role in [

@@ -1,5 +1,5 @@
 import { interruptedRun, type InterruptedRun } from "./interrupted";
-import { readWorkflow, type Workflow } from "./workflows";
+import { readPassages, readWorkflow, type Passage, type Workflow } from "./workflows";
 import { addDelta, mergeCompare, readCompare, type Compare } from "./compare";
 import { fanActive, readRun, type FanRun } from "./fanOut";
 import { mergeTasks, onSubagentEvent, readTask, type SubTask } from "./subagents";
@@ -821,6 +821,14 @@ export class Conversation {
     const r = await this.gw.call<{ runs?: unknown[] }>("workflow.list", { session_id: liveId }).catch(() => null);
     const run = readWorkflow(r?.runs?.[0]);
     if (run && this.state.liveId === liveId) this.set({ ...this.state, workflow: run });
+  }
+
+  /** Les passages du graphe affiché, redémarrages compris. */
+  async workflowPassages(run: string): Promise<Passage[]> {
+    const { liveId } = this.state;
+    if (!liveId) return [];
+    const r = await this.gw.call<{ timeline?: unknown }>("trace.timeline", { session_id: liveId, id: run }).catch(() => null);
+    return readPassages(r?.timeline, run);
   }
 
   async cancelWorkflow(): Promise<void> {

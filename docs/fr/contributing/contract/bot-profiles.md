@@ -7,6 +7,8 @@ Sources lues (chemins relatifs aux dépôts) :
   `hermes_cli/web_models.py` (`ProfileCreate`), `hermes_cli/web_routers/profiles.py`.
 - `kaishi00/hermes-conduit` @ `2f373d2` : `Conduit/Services/AppState+Profiles.swift`, `AppState+BotMode.swift`, `README.md`.
 
+**Nom montré de l'agent racine.** Son identifiant reste `default` (base, dossiers, sockets, API). Il est montré sous le nom `neo` (`display_name` quand aucun n'est écrit), et `neo` saisi là où un nom de profil est attendu désigne `default`.
+
 ## 1. Ce qu'est un « bot »
 
 Un bot est un **profil Neo** (un `NEO_HOME` à part) vu par l'app sous un angle « Bots » : même identifiant,

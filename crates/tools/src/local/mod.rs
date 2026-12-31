@@ -1,7 +1,10 @@
 //! File and command tools on a folder of THIS machine, under the account that runs the process: what an
-//! editor (`neo acp`) offers the agent, with no tool daemon. Same names, arguments and outputs as the
+//! editor (`neo acp`) or a terminal (`neo --tools local`) offers the agent, with no tool daemon. Same names, arguments and outputs as the
 //! daemon's tools (`read_file`, `list_dir`, `search_files`, `write_file`, `patch_file`, `shell_exec`), so
 //! prompts, skills, plan mode and the approval policy see no difference.
+//!
+//! Sub-agents work in the same folder, side by side: what each one has read, and the writes it asks for, are
+//! its own ([`as_sub_agent`]), so one is told when another changed the file it is about to write.
 //!
 //! What differs from the daemon, and must be said to the person:
 //! - **no isolation**: an approved command runs as the person, with their files and their network. Only the
@@ -12,10 +15,12 @@
 //! Where a file is read or a command runs is the [`Host`]'s business: the disk ([`disk::Disk`]), or an
 //! editor that knows the unsaved text of its buffers and shows the command in its own terminal.
 
+mod code;
 pub mod disk;
 mod find;
+pub mod proc;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -32,6 +37,8 @@ use crate::daemon::files::{self, FilePolicy};
 use crate::intel::{self, lsp::Lsp};
 use crate::proxy::{self, Kind};
 
+pub use code::Scripts;
+
 /// Output of a command kept for the model (start and end), as in the daemon.
 const SHELL_MAX_OUTPUT: usize = neo_core::MAX_TOOL_OUTPUT_BYTES;
 /// Passages of documents in one answer.
@@ -40,6 +47,25 @@ const DOCUMENTS_MAX_OUTPUT: usize = 48 * 1024;
 const SEEN_MAX: usize = 1000;
 /// Sessions with a folder; the process of an editor opens far fewer.
 const FOLDERS_MAX: usize = 1000;
+/// Writes asked for and not made yet, remembered per session to show their diff.
+const ASKED_MAX: usize = 64;
+/// Sub-agents of a session whose reads are remembered.
+const READERS_MAX: usize = 200;
+
+tokio::task_local! {
+    static SUB_AGENT: String;
+}
+
+/// Runs `work` as the sub-agent `id`: it shares the folder of its session, but what it has read, and the
+/// writes it asks for, are its own.
+pub async fn as_sub_agent<F: std::future::Future>(id: String, work: F) -> F::Output {
+    SUB_AGENT.scope(id, work).await
+}
+
+/// The sub-agent running on this task; `None`: the agent of the conversation.
+pub fn sub_agent() -> Option<String> {
+    SUB_AGENT.try_with(Clone::clone).ok()
+}
 
 /// Why a file could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,20 +120,44 @@ pub trait Host: Send + Sync {
     fn changed(&self, _session: &str, _call_id: &str, _change: &Change) {}
 }
 
+/// Path in the folder: hash of the text last seen.
+type Seen = HashMap<String, u64>;
+
 /// What the tools of a process share: where each session works, and what it has read there.
 pub struct Local {
     host: Arc<dyn Host>,
     shell_default_s: u64,
     policy: FilePolicy,
     folders: Mutex<HashMap<String, PathBuf>>,
-    /// Session, then path in its folder: hash of the text it last saw.
-    seen: Mutex<HashMap<String, HashMap<String, u64>>>,
-    /// Session: the arguments of its last write asked for, under the key of its card.
-    asked: Mutex<HashMap<String, (String, Value)>>,
+    /// Session, then who reads ([`sub_agent`]): what each has read.
+    seen: Mutex<HashMap<String, HashMap<Option<String>, Seen>>>,
+    /// Session: its writes asked for and not made yet, oldest first.
+    asked: Mutex<HashMap<String, VecDeque<Asked>>>,
+    /// Held from the check of a file to its write: two agents never write over each other unseen.
+    writing: tokio::sync::Mutex<()>,
     /// Sub-agents are offered on this folder too (see [`Local::allow_delegation`]).
     delegation: std::sync::atomic::AtomicBool,
     /// `code_intel`, when offered (see [`Local::allow_code_intel`]).
     code: std::sync::OnceLock<Code>,
+    /// `execute_code`, when offered (see [`Local::allow_scripts`]).
+    scripts: std::sync::OnceLock<Scripts>,
+}
+
+/// A write asked for: who asks, what its card says, its arguments.
+struct Asked {
+    by: Option<String>,
+    spec: ApprovalSpec,
+    args: Value,
+}
+
+impl Asked {
+    /// The card is about this write. Words may have been put before the description on the way.
+    fn is(&self, by: &Option<String>, card: &ApprovalSpec) -> bool {
+        self.by == *by
+            && self.spec.pattern_key == card.pattern_key
+            && self.spec.command == card.command
+            && card.description.ends_with(&self.spec.description)
+    }
 }
 
 /// What `code_intel` keeps between calls on the folders of a person's machine.
@@ -147,8 +197,10 @@ impl Local {
             folders: Mutex::default(),
             seen: Mutex::default(),
             asked: Mutex::default(),
+            writing: Default::default(),
             delegation: Default::default(),
             code: Default::default(),
+            scripts: Default::default(),
         })
     }
 
@@ -164,9 +216,25 @@ impl Local {
         });
     }
 
+    /// Also offer `execute_code`, run on this machine without isolation. Call it before the engine is built.
+    pub fn allow_scripts(&self, scripts: Scripts) {
+        let _ = self.scripts.set(scripts);
+    }
+
+    /// `execute_code`, when [`Local::allow_scripts`] was called. `state`, `mcp`: the settings
+    /// `tools.code_state` and `tools.mcp_code_mode`.
+    pub fn script_tool(self: &Arc<Local>, state: bool, mcp: bool) -> Option<Box<dyn Tool>> {
+        let scripts = self.scripts.get()?.clone();
+        Some(Box::new(code::LocalCode::new(
+            self.clone(),
+            scripts,
+            state,
+            mcp,
+        )))
+    }
+
     /// Also offer sub-agents (`delegate_task`, `explore`, `fan_out`, `workflow`) on this folder: they run
-    /// under their parent's session, so in the same folder. A benchmark asks for it, an editor does not.
-    /// Call it before the engine is built.
+    /// under their parent's session, so in the same folder. Call it before the engine is built.
     pub fn allow_delegation(&self) {
         self.delegation
             .store(true, std::sync::atomic::Ordering::Relaxed);
@@ -180,7 +248,7 @@ impl Local {
     pub fn tools(self: &Arc<Local>) -> Vec<Box<dyn Tool>> {
         proxy::ALL
             .iter()
-            // `web_fetch` is filtered by the daemon, not here.
+            // `web_fetch` needs no folder: the server offers its own (`crate::web_fetch`).
             .filter(|(_, k)| *k != Kind::WebFetch)
             .chain(self.code.get().map(|_| &("code_intel", Kind::CodeIntel)))
             .map(|(name, kind)| {
@@ -218,15 +286,18 @@ impl Local {
         lock(&self.folders).get(session).cloned()
     }
 
-    /// What the write behind the card `key` would change, to show it before it is approved. `None`: not a
-    /// write of this session, or one that would fail anyway.
-    pub async fn preview(&self, session: &str, key: &str) -> Option<Change> {
+    /// What the write behind `card` would change, to show it before it is approved. To call from where the
+    /// card is asked. `None`: not a write of this session, one that would fail anyway, or a card that fits two
+    /// different writes (a wrong diff is worse than none).
+    pub async fn preview(&self, session: &str, card: &ApprovalSpec) -> Option<Change> {
+        let by = sub_agent();
         let args = {
             let g = lock(&self.asked);
-            let (k, args) = g.get(session)?;
-            (k == key).then(|| args.clone())?
+            let mut of_card = g.get(session)?.iter().filter(|a| a.is(&by, card));
+            let first = &of_card.next()?.args;
+            of_card.all(|a| a.args == *first).then(|| first.clone())?
         };
-        let kind = if key.starts_with("write_file:") {
+        let kind = if card.pattern_key.starts_with("write_file:") {
             Kind::WriteFile
         } else {
             Kind::PatchFile
@@ -234,9 +305,26 @@ impl Local {
         self.plan(session, kind, &args).await.ok().map(|p| p.change)
     }
 
+    /// The write behind `card` was refused: it is no longer one of those a later card may be about.
+    pub fn refused(&self, session: &str, card: &ApprovalSpec) {
+        let by = sub_agent();
+        if let Some(asked) = lock(&self.asked).get_mut(session) {
+            let mut of_card = asked.iter().enumerate().filter(|(_, a)| a.is(&by, card));
+            // Two that look alike: which one was refused is not known, both stay.
+            if let (Some((i, _)), None) = (of_card.next(), of_card.next()) {
+                asked.remove(i);
+            }
+        }
+    }
+
     fn note_seen(&self, session: &str, rel: &str, text: &str) {
+        let by = sub_agent();
         let mut g = lock(&self.seen);
-        let files = g.entry(session.to_owned()).or_default();
+        let readers = g.entry(session.to_owned()).or_default();
+        if readers.len() > READERS_MAX && !readers.contains_key(&by) {
+            readers.retain(|who, _| who.is_none());
+        }
+        let files = readers.entry(by).or_default();
         if files.len() >= SEEN_MAX && !files.contains_key(rel) {
             files.clear();
         }
@@ -248,7 +336,9 @@ impl Local {
             return Ok(());
         }
         let shown = files::escape_pub(rel);
-        match lock(&self.seen).get(session).and_then(|f| f.get(rel)) {
+        let seen = lock(&self.seen);
+        let files = seen.get(session).and_then(|r| r.get(&sub_agent()));
+        match files.and_then(|f| f.get(rel)) {
             None => Err(format!(
                 "refused: {shown} exists and was not read in this session before being modified; read it \
                  with read_file first (tools.files.read_before_write)"
@@ -348,6 +438,7 @@ impl Local {
     }
 
     async fn write(&self, ctx: &ToolCtx, kind: Kind, args: &Value) -> Result<String, String> {
+        let _turn = self.writing.lock().await;
         let p = self.plan(&ctx.session_id, kind, args).await?;
         if let Some(dir) = p.change.path.parent() {
             tokio::fs::create_dir_all(dir)
@@ -554,7 +645,7 @@ struct Planned {
 /// The path of `raw` in `root` (canonical), links followed for as far as the path exists. A `file:` URI, an
 /// absolute path of the folder and a relative path all work; anything that leaves the folder is refused.
 fn inside(root: &Path, raw: &str) -> Result<String, String> {
-    const OUT: &str = "refused: this path is outside the folder open in the editor";
+    const OUT: &str = "refused: this path is outside the project folder";
     let raw = raw.trim();
     let decoded = raw
         .starts_with("file://")
@@ -680,8 +771,16 @@ impl Tool for LocalTool {
         }
         if self.writes() {
             if let Some(spec) = self.approval(&args) {
-                lock(&self.local.asked)
-                    .insert(session.to_owned(), (spec.pattern_key, args.clone()));
+                let mut g = lock(&self.local.asked);
+                let asked = g.entry(session.to_owned()).or_default();
+                if asked.len() >= ASKED_MAX {
+                    asked.pop_front();
+                }
+                asked.push_back(Asked {
+                    by: sub_agent(),
+                    spec,
+                    args: args.clone(),
+                });
             }
         }
         args
@@ -745,6 +844,15 @@ impl Tool for LocalTool {
     }
 
     async fn call(&self, ctx: ToolCtx, args: Value) -> Result<ToolOutput, String> {
+        if self.writes() {
+            // It has its answer: no card is about it any more.
+            let by = sub_agent();
+            if let Some(asked) = lock(&self.local.asked).get_mut(&ctx.session_id) {
+                if let Some(i) = asked.iter().position(|a| a.by == by && a.args == args) {
+                    asked.remove(i);
+                }
+            }
+        }
         proxy::validate(self.kind, &args)?;
         if args.get("patch").is_some() {
             return Err("invalid arguments: give `path`, `old_string` and `new_string`".into());

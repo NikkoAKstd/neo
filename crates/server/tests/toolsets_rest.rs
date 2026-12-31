@@ -164,8 +164,10 @@ async fn enabled_follows_the_configuration() {
     .await;
     let (_, v) = a.send("GET", "/api/tools/toolsets").await;
     for r in v.as_array().unwrap() {
-        assert_eq!(r["enabled"], false, "{}", r["name"]);
-        assert_eq!(r["available"], false, "{}", r["name"]);
+        // The server searches and reads the web by itself.
+        let web = r["name"] == "web";
+        assert_eq!(r["enabled"], web, "{}", r["name"]);
+        assert_eq!(r["available"], web, "{}", r["name"]);
     }
 }
 

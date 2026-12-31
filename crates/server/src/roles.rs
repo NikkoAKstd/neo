@@ -113,6 +113,7 @@ pub(crate) const WS_READ: &[&str] = &[
     "run.list",
     "trace.list",
     "trace.get",
+    "trace.timeline",
     "compare.get",
     "code.sessions",
     "code.state",
@@ -137,6 +138,9 @@ const WS_ADMIN: &[&str] = &[
     "profiles.create",
     "profiles.set_asset",
     "reload.mcp",
+    // Les dossiers de la personne prêtés aux agents.
+    "share.list",
+    "share.set",
     "skills.reload",
     "mcp.servers.test",
     // Sessions qui partent sans personne, avec l'accès GitHub de celui qui les règle.

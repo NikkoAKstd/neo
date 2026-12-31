@@ -13,14 +13,15 @@ Ce que l'agent peut lancer, et quand il doit demander. [Toutes les sections](../
 | `approval_timeout_s` | `u32` | `300` | Délai réponse carte (10..600) |
 | `max_rounds` | `usize` | `50` | Tours d'outils au plus par tour (1..200) |
 | `max_turn_s` | `u64` | `1800` | Durée maximale (protection, pas une contrainte) d'un tour (s) avant annulation (« turn exceeded the maximum duration »), 60..14400. Le temps passé à attendre une approbation compte. Pris en compte au redémarrage du serveur |
-| `max_concurrent_turns` | `usize` | `2` | Tours en même temps sur tout le serveur (1..8) : le chat, le Kanban, les tâches planifiées et les salons se partagent ces places, le message d'une personne d'abord. Pris en compte au redémarrage du serveur |
+| `max_concurrent_turns` | `usize` | `2` | Tours en même temps sur tout le serveur (1..64) : le chat, le Kanban, les tâches planifiées et les salons se partagent ces places, le message d'une personne d'abord. Pris en compte au redémarrage du serveur. Comment choisir : [capacité](../capacity.md). |
+| `max_waiting_turns` | `usize` | `100` | Messages qui peuvent attendre une de ces places (1..1000). Au-delà, un nouveau message est refusé aussitôt avec une explication, et rien n'est écrit. Les tâches planifiées et les autres tours de fond ont autant de place à eux. Pris en compte au redémarrage du serveur |
 | `shell.timeout_s` | `u32` | `60` | Timeout commande shell (1..300) |
 | `shell.compact_output` | `bool` | `true` | Raccourcit la sortie des commandes courantes (tests, compilation, git…) avant que le modèle la lise, avec rtk s'il est installé. Voir [compact-output.md](../administration/compact-output.md) |
 | `limits.memory_mb` | `u64` | `0` | Mémoire d'une commande, en Mio (64..1048576) ; au-delà, la commande est arrêtée. `0` : la moitié de la mémoire du démon d'outils, 256 au moins. Jamais plus que ce que le démon a : [plus de mémoire pour les commandes](../administration/isolated-tools.md#plus-de-mémoire-pour-les-commandes) |
 | `limits.processes` | `u64` | `0` | Processus et fils d'exécution d'une commande (16..32768). `0` : selon la mémoire, 64 au moins |
 | `limits.cpu_percent` | `u64` | `0` | Temps processeur d'une commande, en pourcentage d'un cœur (10..25600 ; 200 : deux cœurs). `0` : la moitié des cœurs, un au moins |
 | `code_intel.enabled` | `bool` | `false` | Offre `code_intel` : où un nom est défini ou utilisé, et les erreurs de syntaxe, d'après un index du code. En lecture seule. Voir [code-intelligence.md](../code-intelligence.md) |
-| `code_intel.language_server` | `bool` | `false` | Éditeur seulement (`neo acp` avec ses outils sur votre machine) : demander d'abord à rust-analyzer. Il peut exécuter du code du dépôt : dépôts de confiance uniquement |
+| `code_intel.language_server` | `bool` | `false` | Seulement là où les outils tournent sur votre machine (`neo acp`, `neo --tools local`) : demander d'abord à rust-analyzer. Il peut exécuter du code du dépôt : dépôts de confiance uniquement |
 | `lazy` | `Vec<String>` | sept outils | Outils qui ne sont pas décrits au modèle à chaque appel, ce qui économise environ 3 000 tokens : il les trouve avec `tool_search` quand il en a besoin. Par défaut `artifact_live`, `cronjob_manage`, `interview`, `session_search`, `send_message`, `skill_create`, `skill_manage` ; `[]` : tous les outils sont décrits |
 | `allow.always` | `Vec<String>` | `[]` | Accords donnés pour de bon (64 au plus). Se remplit par « toujours » sur une carte ; chaque clé vaut pour une action exacte, **y compris dans les tâches planifiées**, sans personne devant l'écran |
 
@@ -28,7 +29,7 @@ L'agent n'a pas à lire un long fichier en entier : `read_file` peut lister ce q
 
 Ce que rendent les outils est court, sans réglage : une recherche écrit le chemin de chaque fichier une seule fois, au-dessus de ses lignes, et un fichier relu peu après sans avoir changé donne une ligne qui le dit (l'agent reçoit le texte de nouveau s'il insiste, ou s'il a modifié un fichier entre-temps).
 
-Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](../administration/host-folders.md). Réseau et paquets (`tools.network`, `tools.packages`) : [reseau-et-paquets.md](../administration/network-and-packages.md). Un démon par profil (`tools.profile_socket`) : [outils-isoles.md](../administration/isolated-tools.md#6-un-démon-doutils-par-profil).
+`tools.share_socket` (`/run/neo-share/share.sock`, écrit par l'installateur) : le [dossier de partage](../administration/host-folders.md). Dossiers de l'hôte (`tools.roots`) : [dossiers-hote.md](../administration/host-folders.md). Réseau et paquets (`tools.network`, `tools.packages`) : [reseau-et-paquets.md](../administration/network-and-packages.md). Un démon par profil (`tools.profile_socket`) : [outils-isoles.md](../administration/isolated-tools.md#6-un-compte-par-agent).
 
 > Le quota d'espace de travail (200 Mio par profil) n'est **pas** dans ce fichier : c'est `--quota-bytes` dans le service `neo-tools` (voir [outils-isoles.md](../administration/isolated-tools.md#1-ce-quun-outil-peut-faire)).
 

@@ -12,17 +12,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+pub use super::limiter::Priority;
 use crate::ws::{ConnTask, SpawnError};
 
 /// Longest a turn may run before it is interrupted.
 pub const MAX_TURN_DURATION: Duration = Duration::from_secs(1800);
-/// Tasks that may wait to be picked up by the loop at once.
-pub const SPAWN_QUEUE: usize = 8;
+/// Turns accepted at once (waiting for a slot or running) when nothing else is asked for, in each class.
+pub const DEFAULT_ACCEPTED: usize =
+    neo_store::config::DEFAULT_MAX_CONCURRENT_TURNS + neo_store::config::DEFAULT_MAX_WAITING_TURNS;
 /// How long, after shutdown, the loop waits for the turns to wind down
 /// (persist their partial reply) before dropping them.
 pub const DRAIN_GRACE: Duration = Duration::from_secs(5);
@@ -34,11 +36,19 @@ pub struct TurnSupervisor {
     /// Set while [`SupervisorLoop::run`] is driving: a task handed over
     /// while nobody drives the loop would sit in the channel forever.
     running: Arc<AtomicBool>,
+    /// Room for the turns someone waits for, and for the others: each class has its own, so that a crowd never makes
+    /// a scheduled job fail, nor the jobs a person's message.
+    interactive: Arc<Semaphore>,
+    background: Arc<Semaphore>,
 }
 
-/// A reserved slot of the spawn queue; see [`TurnSupervisor::reserve`].
+/// Room for one turn, from its acceptance to its end; see [`TurnSupervisor::reserve`].
 #[must_use = "dropping the permit returns the reserved capacity"]
-pub struct SpawnPermit(mpsc::OwnedPermit<ConnTask>, mpsc::Sender<ConnTask>);
+pub struct SpawnPermit {
+    slot: mpsc::OwnedPermit<ConnTask>,
+    tx: mpsc::Sender<ConnTask>,
+    room: OwnedSemaphorePermit,
+}
 
 impl SpawnPermit {
     /// Hands the task to the loop in the reserved slot. Once the loop has stopped (shutdown
@@ -46,10 +56,14 @@ impl SpawnPermit {
     /// nobody reads any more, it would never run nor be dropped (every supervisor holds a
     /// sender), and whoever waits for its end would wait for ever.
     pub fn send(self, task: ConnTask) {
-        if self.1.is_closed() {
+        if self.tx.is_closed() {
             return;
         }
-        let _ = self.0.send(task);
+        let room = self.room;
+        let _ = self.slot.send(Box::pin(async move {
+            let _room = room;
+            task.await;
+        }));
     }
 }
 
@@ -73,13 +87,24 @@ impl Drop for RunningFlag {
 impl TurnSupervisor {
     /// A supervisor and its loop; `shutdown` is the server shutdown token.
     pub fn new(shutdown: CancellationToken) -> (Arc<TurnSupervisor>, SupervisorLoop) {
-        let (tx, rx) = mpsc::channel(SPAWN_QUEUE);
+        TurnSupervisor::with_room(shutdown, DEFAULT_ACCEPTED)
+    }
+
+    /// [`TurnSupervisor::new`] that accepts at most `room` turns at once in each class.
+    pub fn with_room(
+        shutdown: CancellationToken,
+        room: usize,
+    ) -> (Arc<TurnSupervisor>, SupervisorLoop) {
+        // The room is what bounds: a turn that has it always finds a place in the channel.
+        let (tx, rx) = mpsc::channel(2 * room);
         let running = Arc::new(AtomicBool::new(false));
         (
             Arc::new(TurnSupervisor {
                 tx,
                 shutdown: shutdown.clone(),
                 running: running.clone(),
+                interactive: Arc::new(Semaphore::new(room)),
+                background: Arc::new(Semaphore::new(room)),
             }),
             SupervisorLoop {
                 rx,
@@ -109,13 +134,25 @@ impl TurnSupervisor {
 
     /// Reserves room for one turn task BEFORE any side effect (the caller
     /// persists the user message only once it holds a permit). Same errors as
-    /// [`TurnSupervisor::spawn`]. Dropping the permit returns the capacity.
-    pub fn reserve(&self) -> Result<SpawnPermit, SpawnError> {
+    /// [`TurnSupervisor::spawn`]. The room is kept until the turn ends; dropping the permit returns it.
+    pub fn reserve(&self, class: Priority) -> Result<SpawnPermit, SpawnError> {
         if !self.is_running() {
             return Err(SpawnError::Closed);
         }
+        let room = match class {
+            Priority::Interactive => &self.interactive,
+            Priority::Background => &self.background,
+        };
+        let room = room
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| SpawnError::Full)?;
         match self.tx.clone().try_reserve_owned() {
-            Ok(p) => Ok(SpawnPermit(p, self.tx.clone())),
+            Ok(slot) => Ok(SpawnPermit {
+                slot,
+                tx: self.tx.clone(),
+                room,
+            }),
             Err(mpsc::error::TrySendError::Full(_)) => Err(SpawnError::Full),
             Err(mpsc::error::TrySendError::Closed(_)) => Err(SpawnError::Closed),
         }

@@ -1,5 +1,6 @@
 "use client";
 
+import { agentName } from "@/lib/agentName";
 import { hasUnsaved } from "@/lib/unsaved";
 import { copyText } from "@/lib/clipboard";
 import { tr } from "@/lib/i18n";
@@ -918,7 +919,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
 
   const wsLabel = st.workspaceName || tr("Espace partagé");
   const mention = caret >= 0 ? mentionAt(draft, caret) : null;
-  const mAgents: Mention[] = profileList.map((p) => ({ kind: "agent", id: p.name, label: p.display_name || p.name }));
+  const mAgents: Mention[] = profileList.map((p) => ({ kind: "agent", id: p.name, label: agentName(p.name, p.display_name) }));
   const mList = mention ? candidates(mention.query, mAgents, mSessions ?? []) : [];
   useEffect(() => {
     if (!mention || mSessions) return;
@@ -1329,7 +1330,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                 <dl className="empty-ctx">
                   <div>
                     <dt>{tr("Agent")}</dt>
-                    <dd>{st.profile || "default"}</dd>
+                    <dd>{agentName(st.profile || "default")}</dd>
                   </div>
                   <div>
                     <dt>{tr("Projet")}</dt>

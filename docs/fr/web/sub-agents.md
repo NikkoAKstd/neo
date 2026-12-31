@@ -15,7 +15,7 @@ C'est utile quand la même étape vaut pour beaucoup d'éléments (auditer, migr
 
 ![Chat : le mode Matrix, sous l'effort](../../assets/screenshots/web/chat-matrix.png)
 
-- **Pour un seul message**, écrivez « mode Matrix » dedans (« relis tous les tests en mode Matrix ») ; `/matrix [on|off]` fait la même chose que l'interrupteur. Il faut les outils (`tools.enabled`).
+- **Pour un seul message**, écrivez « mode Matrix » dedans (« relis tous les tests en mode Matrix ») ; `/matrix [on|off]` fait la même chose que l'interrupteur. Il faut les outils (`tools.enabled`), ou le dossier ouvert dans [un éditeur](../editors.md#où-lagent-travaille), ou [`neo --tools local`](../cli.md#outils-sur-votre-machine---tools-local) dans le terminal.
 - **Le coût** : chaque agent est facturé comme une conversation. `routing.delegation` leur donne un modèle moins cher, et une carte demande votre accord au-delà de 25 agents ([réglages](../config/agents.md#delegation--sous-agents)).
 - **La durée** : un agent qui travaille plus de 10 minutes est arrêté. Augmentez **Durée maximale d'un sous-agent** (Réglages › Configuration › Outils et exécution, `delegation.child_timeout_s`, 4 heures au plus, puis redémarrage).
 

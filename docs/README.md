@@ -46,6 +46,7 @@ Going further on Kubernetes: [day to day, LiteLLM, high availability](installati
 | [Running a Linux server](administration/README.md) | isolated tools, folders, network, MCP, checking the isolation |
 | [Enterprise mode](enterprise.md) | roles, audit, metrics, personal data |
 | [High availability](high-availability.md) | PostgreSQL and standby servers |
+| [Capacity](capacity.md) | How many people a server carries, and which settings to change |
 
 ### Update, troubleshoot
 

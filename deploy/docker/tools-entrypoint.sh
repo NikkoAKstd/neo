@@ -55,6 +55,14 @@ else
     echo "neo-tools-entrypoint: pas de cgroup v2 sur ce nœud : shell_exec et execute_code seront refusés" >&2
 fi
 
+# Le /proc de ce conteneur ne montre à un processus que ceux qu'il pourrait tracer, comme `ProtectProc=ptraceable` de l'unité
+# systemd : un serveur MCP n'y voit pas les autres. Sans cela (noyau < 5.8), le démon ne lui laisse que son propre dossier de
+# /proc, ce qui le sépare autant mais prive de /proc/self les programmes qu'il lance.
+if [ "$ROLE" = mcp ]; then
+    mount -o remount,hidepid=ptraceable /proc 2>/dev/null || \
+        echo "neo-tools-entrypoint: /proc reste sans hidepid" >&2
+fi
+
 # Abandonne tout : uid du démon, aucune capacité, no_new_privs.
 drop() {
     setpriv --reuid "$RUN_UID" --regid "$SERVER_UID" --clear-groups \

@@ -55,7 +55,7 @@ command -v <command>       # the path to put in `command`
 - **an npm package with a fixed version** (`npx -y package@1.2.3`), added through *Settings › MCP › Add an npm server*;
 - **all launchers**, if you accept the risk: `sudo ./install.sh install --mcp-allow-launchers` **and** `mcp.allow_launchers: true`.
 
-What a stdio server sees: `PATH`, `LANG`, `HOME` (`/var/lib/neo-mcp/servers/<name>`) and its own `env`. It sees neither neo's data, nor the workspaces, nor your private network.
+What a stdio server sees: `PATH`, `LANG`, `HOME` (`/var/lib/neo-mcp/servers/<name>`), `TMPDIR` (`$HOME/tmp`) and its own `env`. It sees neither neo's data, nor the workspaces, nor your private network, nor [the other servers](#8-isolation-between-servers).
 
 Two limits can bother some programs: `/proc/cpuinfo` and `/proc/meminfo` are hidden (in Node, `os.cpus()` is empty), and `os.networkInterfaces()` fails.
 
@@ -93,9 +93,59 @@ sudo scripts/diagnose-vps.sh                         # section « Démon MCP »
 
 Then, in the interface: test the server (the list of its tools appears), enable it, open a new conversation and ask for an action. An approval card must appear.
 
-## 8. Risks to know about
+## 8. Isolation between servers
 
-- **stdio servers share the same account** and can read each other's secrets. Do not put a doubtful server next to one that holds a precious token.
+Each stdio server runs in a boundary of its own, set by the kernel (Landlock) before its first instruction. It needs no setting and no extra privilege. What the boundary holds back depends on the kernel, and neo says what it got:
+
+| Level | Kernel | What another server can do to it |
+|---|---|---|
+| `full` | Linux 6.12 or later (x86-64, ARM64) | nothing below |
+| `partial` | Linux 5.13 to 6.11, or another processor | stop it or send it a signal; not read its files, secrets or memory |
+| `shared` | no Landlock | read its files, its secrets and its memory, stop it |
+
+The level is shown in **Settings › MCP › Effective grants**, in the `isolation` field of `GET /api/mcp/servers` and in the log of the service (`journalctl -u neo-mcp`). `uname -r` gives your kernel; `cat /sys/kernel/security/lsm` must contain `landlock`.
+
+With `full` or `partial`, a server:
+
+- reads and writes **its own folder** only, and reads what the service account can read elsewhere (the system, its program), never the folder of another server;
+- cannot read the environment, the memory or the open files of another server;
+- cannot leave its limits of memory, CPU and processes, nor change those of another.
+
+**To refuse a weaker level**, set `mcp.require_isolation: true`: a stdio server then starts only with `full`. By default it starts with what the kernel gives.
+
+### Folders of a server
+
+```yaml
+mcp_servers:
+  notes:
+    command: /usr/local/bin/notes-mcp
+    files:
+      read: [/srv/docs]       # the system folders and this one, nothing else
+      write: [/srv/notes]     # read and write
+```
+
+- `read` absent: everything the service account can read. `read: []`: the system folders only (`/usr`, `/etc`, `/opt`…). If the program lives elsewhere, add its folder.
+- `write`: the service itself must be allowed to write there too: `sudo systemctl edit neo-mcp`, then `ReadWritePaths=/srv/notes` under `[Service]`, and give the folder to `neo-mcp`. Two servers that receive the same folder share it.
+- A folder that does not exist, or that can never be granted (the one of another server, `/proc`, the cgroups), stops the start; the log of `neo-mcp` names it.
+- Without Landlock, a server with `files` is **not started**.
+
+### After the update
+
+`/tmp` was shared by all the servers: they can still read it, no longer write to it. Programs that follow `TMPDIR` (almost all of them) use their own folder. For one that insists on `/tmp`, set `files: { write: [/tmp] }`. The files a server leaves in its `tmp` are not removed for it.
+
+Where `/proc` shows all processes (systemd older than 247, a container of your own), a program started **by** a server cannot read its own `/proc/self`.
+
+On Linux 5.13 to 5.18, a program cannot move a file from one folder to another by renaming it; most copy it instead.
+
+### What the boundary does not do
+
+- The servers keep the same account (`neo-mcp`). The boundary is that of the kernel: a flaw in it, or root on the machine, opens everything.
+- A server that opens a Unix socket in a folder can be joined by another one that knows its path.
+- A server can change the permissions or the dates of a file of the account that it can neither read nor write.
+- The network is the same for all: open to the Internet, or cut by [`network: false`](mcp-permissions.md#network-false).
+
+## 9. Risks to know about
+
 - Their access to the neo server is closed by the service's firewall alone.
 - Forbidding launchers is a good habit, not a barrier: an interpreter (`python3`, `node`) can get around it.
 - Their folder, `/var/lib/neo-mcp`, has no maximum size.

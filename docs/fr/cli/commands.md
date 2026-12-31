@@ -36,6 +36,7 @@ Un résumé suit, et rien n'est écrit avant votre confirmation. Sur un terminal
 | `neo sessions list [-n N] [--all]` | sessions récentes, à l'heure de la machine (runs cron et travaux du tableau exclus, comme dans la WebUI ; `--all` : archivées comprises) |
 | `neo sessions show <ID> [-n N]` | derniers messages d'une session |
 | `neo sessions trace <ID> [TRACE] [--otlp]` | les [traces](../tracing.md) d'une session, ou l'une d'elles en arbre |
+| `neo sessions trace <ID> --timeline <TRAVAIL> [--otlp]` | tout ce qu'un run, un workflow, un run Matrix ou un sous-agent a traversé, [redémarrages compris](../tracing.md#un-travail-plus-long-que-sa-trace) |
 | `neo sessions runs <ID>` | les derniers tours et leurs appels ; lequel a été [coupé](../runs.md) |
 | `neo sessions reconcile <ID> <APPEL> --done` \| `--not-done` | dit si un appel au résultat inconnu a eu un effet |
 | `neo sessions resume <ID>` \| `abandon <ID>` | reprend le tour coupé, ou l'abandonne |
@@ -76,6 +77,7 @@ Un résumé suit, et rien n'est écrit avant votre confirmation. Sur un terminal
 | `neo restore ARCHIVE [--force]` | restaure dans le dossier de données (vide, ou mis de côté sous `<dossier>.avant-restauration-<date>` avec `--force`) ; chaque entrée est jugée (pas de `..`, de lien ni de fichier spécial) et comparée au manifeste de l'archive ; un échec ne change rien |
 | `neo restore ARCHIVE --check` | dit si l'archive peut être restaurée : essayée dans un dossier temporaire, le dossier de données n'est pas touché ([Reprise après incident](../recovery.md)) |
 | `neo db copy-to-postgres` | copie la base SQLite du dossier de données dans la base PostgreSQL vide de `database.url_env` (serveur arrêté ; voir [`high-availability.md`](../high-availability.md)) |
+| `neo db use-this-folder` | lie la base PostgreSQL à ce dossier de données, après une restauration ou un déplacement (serveurs arrêtés ; voir [`high-availability.md`](../high-availability.md#le-dossier-et-la-base-vont-ensemble)) |
 | `neo import-home CHEMIN [--dry-run] [--sessions] [-p PROFIL]` | reprend d'un `~/.hermes` d'hermes-agent les skills (scannés, sans écraser) et la mémoire (si elle est vide ici) ; `--sessions` : aussi les conversations, rangées dans le profil de `-p` ; ni cron, ni secrets |
 
 ## Plugins et Studio

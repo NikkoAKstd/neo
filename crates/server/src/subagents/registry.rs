@@ -38,6 +38,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::log::Logger;
 use crate::methods::{HoldGuard, ServerInteraction};
+use crate::tracing::{Why, STOPPING};
 
 /// Longest a child runs.
 pub const CHILD_TIMEOUT: Duration = Duration::from_secs(neo_store::config::DEFAULT_CHILD_TIMEOUT_S);
@@ -334,8 +335,15 @@ pub trait DelegationSink: Send + Sync {
     /// The state of a fan-out run changed (`run`: see `crate::fan_out`; must not block).
     fn fan_out_update(&self, _parent: &str, _run: &Value) {}
 
-    /// A workflow of `_parent` is over: `_text` is its report, for a new turn.
-    fn workflow_finished(&self, _parent: String, _text: String, _delivery: DeliveryTicket) {}
+    /// The workflow `_run` of `_parent` is over: `_text` is its report, for a new turn.
+    fn workflow_finished(
+        &self,
+        _parent: String,
+        _run: String,
+        _text: String,
+        _delivery: DeliveryTicket,
+    ) {
+    }
 
     /// The fan-out run `_run` is over: `_text` is its report, for a new turn of `_parent`.
     fn fan_out_finished(
@@ -522,6 +530,8 @@ pub(crate) struct Group {
     pub timeout: Option<Duration>,
     /// What each child may spend before its tools are refused (a workflow task).
     pub budget: Option<TurnBudget>,
+    /// The agent whose work the first child takes up, for its trace.
+    pub follows: Option<String>,
 }
 
 /// Children just started: each handle ends with its child.
@@ -571,6 +581,7 @@ pub struct SubagentRegistry {
     /// The runs of many children (owned by its tool, which the agent owns); absent: switched off.
     fan_out: OnceLock<Weak<crate::fan_out::FanOutService>>,
     workflows: OnceLock<Weak<crate::workflow::WorkflowService>>,
+    tracing: OnceLock<Arc<crate::tracing::Tracing>>,
     /// Where neo runs, as the children are told.
     place: OnceLock<crate::system_prompt::Place>,
 }
@@ -609,6 +620,7 @@ impl SubagentRegistry {
             agents_home: OnceLock::new(),
             fan_out: OnceLock::new(),
             workflows: OnceLock::new(),
+            tracing: OnceLock::new(),
             place: OnceLock::new(),
         }
     }
@@ -624,6 +636,15 @@ impl SubagentRegistry {
     /// [`ToolClient::new_agent`]: neo_tools::client::ToolClient::new_agent
     pub fn bind_tools(&self, client: Arc<neo_tools::client::ToolClient>) {
         let _ = self.tools.set(client);
+    }
+
+    pub fn bind_tracing(&self, tracing: Arc<crate::tracing::Tracing>) {
+        let _ = self.tracing.set(tracing);
+    }
+
+    /// What traces the work of the agents, when something does.
+    pub(crate) fn tracing(&self) -> Option<&Arc<crate::tracing::Tracing>> {
+        self.tracing.get()
     }
 
     pub fn bind_workflows(&self, service: &Arc<crate::workflow::WorkflowService>) {
@@ -840,7 +861,7 @@ impl SubagentRegistry {
         parent: &str,
         tasks: Vec<TaskSpec>,
     ) -> Result<Delegation, SpawnError> {
-        self.start(parent, tasks, None).await
+        self.start(parent, tasks, None, None).await
     }
 
     /// The stored history of an unfinished task, ready to resume: its settings and its messages.
@@ -870,15 +891,17 @@ impl SubagentRegistry {
         Some(super::journal::effects(&lines))
     }
 
-    /// One child that starts from `prior` and is told `follow_up` (`spec` is its own settings).
+    /// One child that takes up the work of `earlier`: it starts from `prior` and is told `follow_up` (`spec` is its own settings).
     pub async fn spawn_resumed(
         self: &Arc<Self>,
         parent: &str,
         spec: TaskSpec,
+        earlier: &str,
         prior: Vec<NewHistoryMessage>,
         follow_up: String,
     ) -> Result<Delegation, SpawnError> {
-        self.start(parent, vec![spec], Some((prior, follow_up)))
+        let earlier = Some(earlier.to_owned());
+        self.start(parent, vec![spec], Some((prior, follow_up)), earlier)
             .await
     }
 
@@ -887,6 +910,7 @@ impl SubagentRegistry {
         parent: &str,
         tasks: Vec<TaskSpec>,
         resume: Option<(Vec<NewHistoryMessage>, String)>,
+        follows: Option<String>,
     ) -> Result<Delegation, SpawnError> {
         if tasks.is_empty() || tasks.len() > self.max_children {
             return Err(SpawnError::Count {
@@ -902,6 +926,7 @@ impl SubagentRegistry {
             max_rounds: None,
             timeout: None,
             budget: None,
+            follows,
         };
         let ticket = self.open_delivery(parent);
         let launched = match self.launch(parent, tasks, resume, group).await {
@@ -1295,6 +1320,7 @@ impl SubagentRegistry {
             max_rounds,
             budget,
             timeout,
+            mut follows,
         } = group;
         let mut children = Vec::with_capacity(tasks.len());
         {
@@ -1354,6 +1380,7 @@ impl SubagentRegistry {
                 let info_model = info.model.clone();
                 children.push(ChildRun {
                     trace: neo_core::trace::current(),
+                    follows: follows.take(),
                     gate: fan_out.clone().unwrap_or_else(|| self.gate.clone()),
                     resume: resume.take(),
                     settings: serde_json::json!({"toolsets": task.toolsets, "agent": task.agent}),
@@ -1637,12 +1664,24 @@ impl SubagentRegistry {
         };
         log(format!("start: {}", prefix(&c.info.goal, 200)));
         self.emit(&c.info, SubagentEventKind::Start);
-        let mut span = c.trace.as_ref().map(|t| {
-            let mut s = t.start(SpanKind::Subagent, &format!("subagent {}", c.info.number));
+        let mut span = match (self.tracing(), c.trace.clone()) {
+            (Some(tracing), under @ Some(_)) => {
+                let why = match &c.follows {
+                    Some(id) => Why::after("resume", id),
+                    None => Why::of("delegate"),
+                };
+                let name = format!("subagent {}", c.info.number);
+                let parent = &c.info.parent;
+                tracing
+                    .begin_work(SpanKind::Subagent, &name, parent, &id.0, &why, under)
+                    .await
+            }
+            _ => None,
+        };
+        if let Some(s) = &mut span {
             s.set("neo.subagent.id", id.0.as_str());
             s.set("gen_ai.request.model", c.info.model.as_str());
-            s
-        });
+        }
 
         let rounds = {
             let base = self.max_rounds.load(Ordering::SeqCst);
@@ -1747,7 +1786,10 @@ impl SubagentRegistry {
             } else {
                 let work = AssertUnwindSafe(neo_tools::client::as_agent(
                     pod.clone(),
-                    child.run_turn_persisted(&snapshot.id, cancel.clone(), tx, &interaction),
+                    neo_tools::local::as_sub_agent(
+                        id.0.clone(),
+                        child.run_turn_persisted(&snapshot.id, cancel.clone(), tx, &interaction),
+                    ),
                 ))
                 .catch_unwind();
                 let collect = self.collect(rx, &c, &mut acc, &log);
@@ -1879,7 +1921,9 @@ impl SubagentRegistry {
             (None, _) => (None, None),
         };
         if let Some(mut span) = span.take() {
-            span.set("neo.outcome", status.as_str());
+            // The end of the process stopped it, nobody did.
+            let cut = status == SubagentStatus::Interrupted && self.stopping();
+            span.set("neo.outcome", if cut { STOPPING } else { status.as_str() });
             span.set("neo.retried", fell_back);
             span.set("gen_ai.usage.input_tokens", total.prompt);
             span.set("gen_ai.usage.output_tokens", total.completion);
@@ -2066,6 +2110,8 @@ struct ChildRun {
     gate: Arc<Semaphore>,
     /// The span of the call that started it (`None`: not traced).
     trace: Option<neo_core::trace::TraceScope>,
+    /// The agent whose work it takes up.
+    follows: Option<String>,
     /// Earlier messages and what the resumed child is told (`continue` of an unfinished task).
     resume: Option<(Vec<NewHistoryMessage>, String)>,
     /// What a later resume needs to know about this task.

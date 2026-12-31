@@ -67,6 +67,8 @@ pub struct TurnSpec {
     pub response_sent: BoxFuture<'static, ()>,
     /// A scheduled run's turn (`None`: an ordinary turn).
     pub background: Option<BackgroundTurn>,
+    /// Why it starts, and what it goes on with (for its trace).
+    pub why: crate::tracing::Why,
 }
 
 /// What a cron run's turn does differently: it waits for a
@@ -511,6 +513,7 @@ pub async fn run(spec: TurnSpec) {
         guard,
         response_sent,
         background,
+        why,
     } = spec;
     let (priority, slot, interaction, clock, done, max_duration, tap) = match background {
         Some(b) => (
@@ -668,10 +671,13 @@ pub async fn run(spec: TurnSpec) {
         .await;
     }
     // The trace of the turn carries the id of its run.
-    let root = layer
-        .tracing
-        .get()
-        .and_then(|t| t.begin_turn(&session.stored_id, run_id.as_deref()));
+    let root = match layer.tracing.get() {
+        Some(t) => {
+            t.begin_turn(&session.stored_id, run_id.as_deref(), &why)
+                .await
+        }
+        None => None,
+    };
     let engine_trace = root
         .as_ref()
         .filter(|_| engine.is_some())
@@ -789,7 +795,7 @@ pub async fn run(spec: TurnSpec) {
     // turn was stopped: then it is dropped, like what was queued behind it.
     let unread = steer.finish();
     if !unread.is_empty() && !cancel.is_cancelled() {
-        super::queue::enqueue(&layer, &session.stored_id, &unread.join("\n\n"), false);
+        super::queue::enqueue_accepted(&layer, &session.stored_id, &unread.join("\n\n"));
     }
 
     let end = match returned {
@@ -909,7 +915,15 @@ pub async fn run(spec: TurnSpec) {
                 SpanStatus::Error
             }
             _ => {
-                root.set("neo.outcome", "interrupted");
+                let stopping = layer.supervisor.turn_token().is_cancelled();
+                root.set(
+                    "neo.outcome",
+                    if stopping {
+                        crate::tracing::STOPPING
+                    } else {
+                        "interrupted"
+                    },
+                );
                 SpanStatus::Cancelled
             }
         };

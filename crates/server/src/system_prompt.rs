@@ -50,7 +50,7 @@ enum Kind {
     Sandbox,
     /// The bare Docker image: nothing certain can be said of what surrounds it.
     Container,
-    /// `neo acp`: the folder open in the editor, under the person's account.
+    /// `neo acp` or `neo --tools local`: a folder of the person's machine, under their account.
     Editor,
     /// `neo` or `neo-server` on the person's own machine, without a tool daemon.
     Computer,
@@ -99,7 +99,7 @@ fn kind_of(
 }
 
 impl Place {
-    /// `editor`: the tools of a folder of this machine (`neo acp`); `daemon`: a tool daemon is configured.
+    /// `editor`: the tools of a folder of this machine (`neo acp`, `neo --tools local`); `daemon`: a tool daemon is configured.
     pub fn detect(
         data_dir: &Path,
         editor: bool,
@@ -182,14 +182,15 @@ impl Place {
                     .to_owned()
             }
             (Kind::Editor, _) => format!(
-                "You work on the person's own computer ({os}), in the folder open in their editor, under their account; paths \
+                "You work on the person's own computer ({os}), in the folder they opened, under their account; paths \
                  are relative to that folder. Nothing is isolated: a command acts on their real files, programs and network. \
                  Stay in that folder, prefer changes that can be undone, and use the commands of this system. If AGENTS.md or \
                  CLAUDE.md is at the root, read it before you change code."
             ),
             (Kind::Computer, _) => format!(
                 "You run on the person's own computer ({os}). Here you cannot read their files or run commands: give the \
-                 exact command for this system, or ask them to paste what you need."
+                 exact command for this system, or ask them to paste what you need. In a terminal, `neo --tools local` lets \
+                 you work in the folder it is started from; nothing is isolated there, so that is their choice."
             ),
             (Kind::Container, _) => return String::new(),
         };

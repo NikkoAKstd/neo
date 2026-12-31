@@ -16,7 +16,9 @@ Le `HOME` des outils est l'espace du profil : il est stable d'une conversation �
 
 ## Un démon par profil
 
-Par défaut, un seul démon sert tous les profils, et la vérification des chemins les sépare. Avec `tools.profile_socket: /run/neo-tools/{profile}.sock`, chaque profil a son démon, son utilisateur Linux et sa socket : le noyau fait la séparation.
+Sur un serveur Linux, c'est le réglage d'office (`install.sh`) : avec `tools.profile_socket: /run/neo-tools/{profile}.sock`, chaque profil a son démon, son utilisateur Linux et sa socket, et le noyau fait la séparation. Sans ce réglage (`--single-tools-daemon`, développement, Docker), un seul démon sert tous les profils et seule la vérification des chemins les sépare.
+
+La reprise d'une installation à démon unique est faite par `deploy/neo-agent-accounts.sh` : `neo db agent-folders` dit quels dossiers appartiennent à quel agent.
 
 Pourquoi un démon par profil, et pas un démon unique qui changerait d'utilisateur : il lui faudrait `CAP_SETUID`, donc une faille du démon donnerait le droit d'usurper n'importe quel profil. Ici, aucun service n'a de capacité.
 
@@ -26,10 +28,10 @@ Pourquoi un démon par profil, et pas un démon unique qui changerait d'utilisat
 - Le nom d'un profil qui a son démon est limité à 20 caractères (un nom d'utilisateur Linux en a 32 au plus).
 - Chaque démon actif a ses propres plafonds (400 Mo) et ne s'arrête pas quand il est inactif.
 
-Créer un utilisateur Linux demande root. Deux façons :
+Créer un utilisateur Linux demande root. Deux façons (`install.sh` active la seconde) :
 
 - `sudo neo-provision-profile <nom>`, à la main ;
-- `install.sh --auto-provision` : `neo-provisioner`, lancé par systemd **une fois par connexion**, n'exécute qu'un script fixe avec un nom validé. Voir son [modèle de menace](../security/threat-model-provisioner.md).
+- `neo-provisioner`, lancé par systemd **une fois par connexion**, n'exécute qu'un script fixe avec un nom validé. Voir son [modèle de menace](../security/threat-model-provisioner.md).
 
 ## Espaces partagés
 

@@ -29,7 +29,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::wire::{
-    encode, read_frame, McpLimits, Request, Response, MAX_FRAME, MCP_MAX_MESSAGE_BYTES,
+    encode, read_frame, McpFiles, McpIsolation, McpLimits, Request, Response, MAX_FRAME,
+    MCP_MAX_MESSAGE_BYTES,
 };
 
 /// A connection that lasted less than this does not reset the backoff.
@@ -72,6 +73,29 @@ impl Default for McpClientCaps {
     }
 }
 
+/// What a server is allowed besides running.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpPolicy {
+    /// `false`: no network at all.
+    pub network: bool,
+    pub files: McpFiles,
+    /// Refused rather than started less isolated than [`McpIsolation::Full`].
+    pub require_isolation: bool,
+}
+
+impl Default for McpPolicy {
+    fn default() -> McpPolicy {
+        McpPolicy {
+            network: true,
+            files: McpFiles::default(),
+            require_isolation: false,
+        }
+    }
+}
+
+/// The end of a start: the isolation the daemon reported, or its code.
+type Started = Result<McpIsolation, String>;
+
 /// How a server ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExitInfo {
@@ -104,7 +128,7 @@ struct Slot {
     /// settle the start.
     seq: u64,
     /// Until `McpStarted` (or the refusal) arrives.
-    started: Option<oneshot::Sender<Result<(), String>>>,
+    started: Option<oneshot::Sender<Started>>,
     /// The start timed out: a late `McpStarted` is stopped, a late refusal
     /// frees the name.
     abandoned: bool,
@@ -182,12 +206,17 @@ impl Inner {
         };
         match resp {
             Response::Pong => self.set_ready(),
-            Response::McpStarted { server, seq } => {
+            Response::McpStarted {
+                server,
+                seq,
+                isolation,
+            } => {
                 let mut st = lock(&self.state);
                 match st.servers.get_mut(&server) {
                     Some(slot) if slot.seq == seq => {
                         if let Some(tx) = slot.started.take() {
-                            let _ = tx.send(Ok(()));
+                            // An older daemon says nothing: it isolates nothing.
+                            let _ = tx.send(Ok(isolation.unwrap_or(McpIsolation::Shared)));
                         } else if slot.abandoned {
                             // Started after its timeout: nobody holds it.
                             drop(st);
@@ -349,7 +378,7 @@ impl McpDaemonClient {
         args: &[String],
         env: &BTreeMap<String, String>,
         limits: McpLimits,
-        network: bool,
+        policy: &McpPolicy,
     ) -> Result<McpStdioHandle, String> {
         let (stx, srx) = oneshot::channel();
         let (mtx, mrx) = mpsc::channel(self.caps.inbox.max(1));
@@ -386,15 +415,18 @@ impl McpDaemonClient {
             args: args.to_vec(),
             env: env.clone(),
             limits,
-            network,
+            network: policy.network,
+            files: policy.files.clone(),
+            require_isolation: policy.require_isolation,
         };
         if let Err(e) = self.inner.send(&req) {
             lock(&self.inner.state).servers.remove(server);
             return Err(e);
         }
         match tokio::time::timeout(self.caps.start_timeout, srx).await {
-            Ok(Ok(Ok(()))) => Ok(McpStdioHandle {
+            Ok(Ok(Ok(isolation))) => Ok(McpStdioHandle {
                 server: server.to_string(),
+                isolation,
                 inner: self.inner.clone(),
                 rx: tokio::sync::Mutex::new(mrx),
                 exit: erx,
@@ -428,6 +460,7 @@ impl Drop for McpDaemonClient {
 /// The pipe of one running stdio server.
 pub struct McpStdioHandle {
     server: String,
+    isolation: McpIsolation,
     inner: Arc<Inner>,
     rx: tokio::sync::Mutex<mpsc::Receiver<Value>>,
     exit: watch::Receiver<Option<ExitInfo>>,
@@ -437,6 +470,11 @@ pub struct McpStdioHandle {
 impl McpStdioHandle {
     pub fn server(&self) -> &str {
         &self.server
+    }
+
+    /// What keeps this server from the others, as the daemon reported it.
+    pub fn isolation(&self) -> McpIsolation {
+        self.isolation
     }
 
     /// Queues one message for the server's stdin. `Err`: `exited`,

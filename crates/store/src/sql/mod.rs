@@ -25,6 +25,15 @@ pub enum Connection {
     Pg(pg::PgConn),
 }
 
+impl Connection {
+    /// See [`pg::PgConn::reopen_if_closed`]; nothing to do for SQLite.
+    pub(crate) fn reopen_if_closed(&mut self) {
+        if let Connection::Pg(c) = self {
+            c.reopen_if_closed();
+        }
+    }
+}
+
 impl From<rusqlite::Connection> for Connection {
     fn from(c: rusqlite::Connection) -> Self {
         Connection::Lite(c)

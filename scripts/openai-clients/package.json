@@ -1,9 +1,11 @@
 {
   "name": "neo-openai-clients",
   "private": true,
-  "description": "The official OpenAI JavaScript client, called against neo's /v1 (crates/server/tests/openai_clients.rs)",
+  "description": "Programs of others, called against neo's /v1 (crates/server/tests/connectors/programs.rs)",
   "type": "module",
   "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.112",
+    "ai": "7.1.23",
     "openai": "7.82.1"
   }
 }

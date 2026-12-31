@@ -37,6 +37,7 @@ mod failures;
 mod fan_out_runs;
 pub use failures::{failures, on_failure};
 mod feed;
+pub mod folder;
 mod governance;
 pub mod ha;
 pub mod hooks_config;
@@ -75,6 +76,8 @@ mod subagent_tasks;
 mod todos;
 mod workflow_runs;
 pub use workflow_runs::WorkflowRow;
+mod trace_segments;
+pub use trace_segments::SegmentRow;
 mod trace_spans;
 pub use trace_spans::{SpanRow, TraceSummary};
 mod upstream_import;
@@ -454,13 +457,11 @@ pub fn testing_on_postgres() -> bool {
 }
 
 fn checkout(inner: &Inner) -> MutexGuard<'_, Connection> {
-    for c in &inner.conns {
-        if let Ok(g) = c.try_lock() {
-            return g;
-        }
-    }
+    let free = inner.conns.iter().find_map(|c| c.try_lock().ok());
     // All busy: wait on the first. Waiters are woken as connections free up.
-    lock(&inner.conns[0])
+    let mut conn = free.unwrap_or_else(|| lock(&inner.conns[0]));
+    conn.reopen_if_closed();
+    conn
 }
 
 async fn run_blocking<T, F>(f: F) -> Result<T>

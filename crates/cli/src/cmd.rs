@@ -3,6 +3,7 @@
 use std::io::Read;
 use std::sync::Arc;
 
+use neo_server::trace_timeline::traces;
 use neo_store::config::CONFIG_FILE;
 use neo_store::{
     ArchivedFilter, MessageOrder, Role, SessionId, SessionOrder, SessionPatch, SessionQuery,
@@ -11,10 +12,9 @@ use neo_store::{
 
 use crate::acp::install;
 use crate::args::{
-    AcpAction, AcpArgs, AcpTools, ChatArgs, Cli, Command, ConfigAction, McpAction, SessionsAction,
-    SkillsAction,
+    AcpAction, AcpArgs, AcpTools, ChatArgs, ChatTools, Cli, Command, ConfigAction, McpAction,
+    SessionsAction, SkillsAction,
 };
-use neo_tools::local::{disk::Disk, Local};
 use tokio_util::sync::CancellationToken;
 
 use crate::chat::{Chat, ChatOpts, TurnEnd};
@@ -76,6 +76,12 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
         Some(Command::Db {
             action: crate::args::DbAction::CopyToPostgres,
         }) => crate::backup::copy_to_postgres(out).await,
+        Some(Command::Db {
+            action: crate::args::DbAction::UseThisFolder,
+        }) => crate::backup::use_this_folder(out).await,
+        Some(Command::Db {
+            action: crate::args::DbAction::AgentFolders,
+        }) => crate::agent_folders::run(&home_dir()?, out).await,
         Some(Command::Acp(args)) => acp(args, term, out, err).await,
         Some(Command::Mcp {
             action: McpAction::Serve(args),
@@ -186,34 +192,13 @@ async fn acp(args: AcpArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Re
         return crate::setup::run(&home, term, err).await;
     }
     let config = Engine::load_config(&home)?;
-    let keys = config.providers.values().flat_map(|p| {
-        let more = p.api_key_envs.iter().cloned();
-        std::iter::once(p.api_key_env.clone()).chain(more)
-    });
-    let hidden = keys.chain([config.llm.api_key_env.clone()]).collect();
-    let client = crate::acp::Client::new(
-        crate::render::stdout_sink(),
-        Disk {
-            hidden,
-            confine: None,
-        },
-    );
-    let editor = || {
-        Tools::Local(Local::new(
-            client.clone(),
-            config.tools.shell.timeout_s,
-            neo_server::app::file_policy(&config),
-        ))
-    };
+    let client = crate::acp::Client::new(crate::render::stdout_sink(), crate::local::disk(&config));
+    let editor = || Tools::Local(crate::local::tools(&config, client.clone()));
     let tools = match args.tools {
         AcpTools::Auto if config.tools.enabled => Tools::Daemon,
         AcpTools::Auto | AcpTools::Editor => editor(),
         AcpTools::Sandbox if config.tools.enabled => Tools::Daemon,
-        AcpTools::Sandbox => {
-            return Err(CliError(
-                "no sandbox is set up here (tools.enabled in config.yaml)".into(),
-            ))
-        }
+        AcpTools::Sandbox => return Err(crate::local::no_sandbox()),
         AcpTools::None => Tools::Off,
     };
     let engine = Arc::new(Engine::with_tools(config, &home, term.clone(), tools).await?);
@@ -366,6 +351,7 @@ pub fn chat_opts(args: &ChatArgs) -> ChatOpts {
         profile: args.profile.clone(),
         model: args.model.clone(),
         cwd: args.cwd.clone(),
+        folder: None,
         yolo: args.yolo,
         plan: args.plan,
         max_turns: args.max_turns,
@@ -398,6 +384,11 @@ pub(crate) fn query(args: &ChatArgs) -> Result<Option<String>> {
 
 async fn chat(args: ChatArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Result<u8> {
     if let Some(server) = &args.server {
+        if args.tools != ChatTools::Auto {
+            return Err(CliError(
+                "--tools does not go with --server: the tools are those of that server".into(),
+            ));
+        }
         return Box::pin(crate::remote::run(server, &args, term, out, err)).await;
     }
     let home = home_dir()?;
@@ -409,7 +400,16 @@ async fn chat(args: ChatArgs, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> 
     {
         crate::setup::offer(&home, term.clone(), err.clone()).await?;
     }
-    let (engine, first_launch) = Engine::open(&home, term.clone()).await?;
+    let first_launch = !home.join(CONFIG_FILE).try_exists().map_err(cli_err)?;
+    let config = Engine::load_config(&home)?;
+    let tools = match args.tools {
+        ChatTools::Auto => Tools::Daemon,
+        ChatTools::Sandbox if config.tools.enabled => Tools::Daemon,
+        ChatTools::Sandbox => return Err(crate::local::no_sandbox()),
+        ChatTools::Local => Tools::Local(crate::local::terminal(&config)),
+        ChatTools::None => Tools::Off,
+    };
+    let engine = Engine::with_tools(config, &home, term.clone(), tools).await?;
     if first_launch && !args.quiet {
         put(
             &err,
@@ -433,7 +433,12 @@ pub async fn run_chat(
     out: Sink,
     err: Sink,
 ) -> Result<u8> {
-    let opts = chat_opts(args);
+    let mut opts = chat_opts(args);
+    if engine.state.sessions.local_tools.is_some() {
+        let folder = crate::local::folder(args.cwd.as_deref())?;
+        opts.cwd = Some(folder.to_string_lossy().into_owned());
+        opts.folder = Some(folder);
+    }
     let query = query(args)?;
     if args.retry {
         if args.resume.is_none() && !args.continue_last {
@@ -463,6 +468,9 @@ pub async fn run_chat(
     } else {
         Chat::start(engine.clone(), term, out, err.clone(), opts).await?
     };
+    if !chat.opts.quiet && query.is_some() {
+        crate::local::warn(&chat);
+    }
     if (args.resume.is_some() || args.continue_last) && !args.quiet {
         if let Some(runs) = engine.state.sessions.runs.get() {
             if let Some(line) = crate::turns::notice(runs, &chat.id().0).await {
@@ -663,6 +671,8 @@ fn config(action: ConfigAction, out: Sink) -> Result<u8> {
         }
         ConfigAction::Set { key, value } => {
             let v = parse_value(&value);
+            // Before the first launch the data folder does not exist: get.sh sets a key right after installing.
+            neo_store::create_private_dir_all(&home).map_err(cli_err)?;
             let r = config_edit::human_edit(&home, &key, &EditOp::Set(v)).map_err(edit_err)?;
             put(&out, &done_text(&key, &r, "set"));
         }
@@ -805,6 +815,12 @@ async fn sessions(action: SessionsAction, term: Arc<dyn Terminal>, out: Sink) ->
             engine.shutdown().await;
             code
         }
+        action @ SessionsAction::Trace { .. } => {
+            let (store, runs) = journal(&home)?;
+            // What a terminal that is gone left open.
+            neo_server::tracing::settle(&store, &runs.owners(), None, false).await;
+            sessions_store(action, &store, out).await
+        }
         other => {
             // Lecture et renommage : la base suffit, pas besoin des démons.
             let (config, _) = neo_store::config::Config::load(&home)
@@ -863,23 +879,30 @@ async fn trace_of(
     out: Sink,
 ) -> Result<u8> {
     let rec = find(store, session).await?;
-    let traces = store.trace_list(&rec.id, 200).await.map_err(cli_err)?;
+    let traces = traces(store, &rec.id, 200).await.map_err(cli_err)?;
     let st = crate::ui::Style::stdout();
     let Some(wanted) = trace else {
+        if otlp {
+            return Err(CliError(
+                "--otlp needs a trace, or --timeline and the id of a piece of work".into(),
+            ));
+        }
         if traces.is_empty() {
             put(&out, &format!("{}\n", st.dim("no trace")));
         }
-        for t in &traces {
+        for w in &traces {
+            let t = &w.sum;
             put(
                 &out,
                 &format!(
-                    "{}  {}  {:>3} spans  {}  {}\n",
+                    "{}  {}  {:>3} spans  {}  {}{}\n",
                     t.trace_id,
                     st.dim(&fmt_ms(t.start_us / 1000)),
                     t.spans,
                     t.duration_us
                         .map_or_else(|| "-".into(), |d| format!("{:.1}s", d as f64 / 1e6)),
                     t.status.as_deref().unwrap_or("running"),
+                    st.dim(&why_started(w.cause.as_deref(), w.origin.as_deref())),
                 ),
             );
         }
@@ -887,6 +910,7 @@ async fn trace_of(
     };
     let hits: Vec<_> = traces
         .iter()
+        .map(|t| &t.sum)
         .filter(|t| t.trace_id.starts_with(wanted))
         .collect();
     let [one] = hits.as_slice() else {
@@ -904,6 +928,29 @@ async fn trace_of(
         put(&out, &format!("{doc}\n"));
         return Ok(0);
     }
+    // What was at work when the process stopped has no span: its segment says so.
+    let rows = store
+        .segments_of_trace(&rec.id, &one.trace_id)
+        .await
+        .map_err(cli_err)?;
+    for s in rows.iter().filter(|s| s.kind != "job") {
+        if !spans.iter().any(|p| p.span_id == s.span_id) {
+            let line = match s.status.as_str() {
+                "running" => "still at work",
+                "interrupted" => "cut short: neo stopped, its end was not recorded",
+                _ => "its span is not recorded",
+            };
+            put(
+                &out,
+                &format!(
+                    "{} {}  {}\n",
+                    s.kind.replace('_', " "),
+                    s.work_id,
+                    st.dim(line)
+                ),
+            );
+        }
+    }
     for (depth, s) in trace_tree(&spans) {
         let status = if s.status == "ok" {
             String::new()
@@ -917,6 +964,96 @@ async fn trace_of(
                 "  ".repeat(depth),
                 s.name,
                 st.dim(&format!("{:.2}s", s.duration_us as f64 / 1e6)),
+            ),
+        );
+    }
+    Ok(0)
+}
+
+/// Why a trace started, when it was not a message, and what it goes on with.
+fn why_started(cause: Option<&str>, origin: Option<&str>) -> String {
+    let cause = match cause {
+        None | Some("message") => String::new(),
+        Some(c) => format!("  {}", c.replace('_', " ")),
+    };
+    match origin {
+        Some(o @ ("missing" | "expired")) => format!("{cause}  (earlier trace {o})"),
+        _ => cause,
+    }
+}
+
+/// `neo sessions trace --timeline`: every piece of a work, in order, with the restarts between them.
+async fn timeline_of(store: &Store, session: &str, id: &str, otlp: bool, out: Sink) -> Result<u8> {
+    let rec = find(store, session).await?;
+    // A trace may be given by its first characters.
+    let id = traces(store, &rec.id, 200)
+        .await
+        .map_err(cli_err)?
+        .into_iter()
+        .map(|t| t.sum.trace_id)
+        .find(|t| id.len() >= 4 && t.starts_with(id))
+        .unwrap_or_else(|| id.to_owned());
+    let Some(line) = neo_server::trace_timeline::read(store, &rec.id, &id)
+        .await
+        .map_err(cli_err)?
+    else {
+        return Err(CliError(format!(
+            "nothing is recorded of {id} in this session"
+        )));
+    };
+    if otlp {
+        let mut spans = Vec::new();
+        for p in line.segments.iter().filter(|p| !p.nested) {
+            spans.extend(
+                store
+                    .trace_get(&rec.id, &p.trace_id)
+                    .await
+                    .map_err(cli_err)?,
+            );
+        }
+        let doc = neo_server::telemetry::document_of_rows("neo", &spans);
+        put(&out, &format!("{doc}\n"));
+        return Ok(0);
+    }
+    let st = crate::ui::Style::stdout();
+    // Once a trace: its other pieces ran in the same process.
+    let mut told = std::collections::HashSet::new();
+    for p in &line.segments {
+        if let Some(b) = p.before.as_ref().filter(|b| b.state != "linked") {
+            put(
+                &out,
+                &format!("-- the earlier trace is {}: not shown --\n", b.state),
+            );
+        } else if p.after_restart && told.insert(&p.trace_id) {
+            put(&out, "-- neo restarted --\n");
+        }
+        let took = match (p.duration_us, p.status.as_str()) {
+            (Some(d), _) => format!("{:.1}s", d as f64 / 1e6),
+            (None, "running") => "at work".to_owned(),
+            (None, _) => "end unknown".to_owned(),
+        };
+        let lost = match p.recorded.as_str() {
+            "partial" => "  some spans are lost",
+            "none" => "  no span is kept",
+            _ => "",
+        };
+        put(
+            &out,
+            &format!(
+                "{}{}  {} {}  {}  {}  {took}{}\n",
+                if p.nested { "  " } else { "" },
+                st.dim(&fmt_ms(p.start_us / 1000)),
+                p.kind.replace('_', " "),
+                p.work_id
+                    .get(..12)
+                    .filter(|_| p.kind == "turn")
+                    .unwrap_or(&p.work_id),
+                p.cause.replace('_', " "),
+                p.status,
+                st.dim(&format!(
+                    "{lost}  trace {}",
+                    p.trace_id.get(..8).unwrap_or(&p.trace_id)
+                )),
             ),
         );
     }
@@ -964,7 +1101,14 @@ pub async fn sessions_store(action: SessionsAction, store: &Store, out: Sink) ->
             session,
             trace,
             otlp,
+            timeline: None,
         } => trace_of(store, &session, trace.as_deref(), otlp, out).await,
+        SessionsAction::Trace {
+            session,
+            otlp,
+            timeline: Some(id),
+            ..
+        } => timeline_of(store, &session, &id, otlp, out).await,
         SessionsAction::List { limit, all } => {
             let page = store
                 .session_page_filtered(
@@ -1022,7 +1166,7 @@ pub async fn sessions_store(action: SessionsAction, store: &Store, out: Sink) ->
                     st.dim("model"),
                     rec.model,
                     st.dim("profile"),
-                    rec.profile,
+                    crate::talk::shown(&rec.profile),
                     st.dim("created"),
                     fmt_ms(rec.created_at)
                 ),

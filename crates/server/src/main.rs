@@ -178,6 +178,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     // An I/O error (e.g. permission denied) is propagated, not read as "absent".
     let first_launch = !home.join(CONFIG_FILE).try_exists()?;
+    if first_launch {
+        neo_server::ha::refuse_a_folder_that_is_not_there(&home, |k| std::env::var(k).ok())?;
+    }
     let config = Config::load(&home)?;
     if first_launch {
         config.save_atomic(&home)?;
@@ -202,7 +205,9 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let leadership = match &db_url {
         Some(url) => {
             log.info("database: PostgreSQL (high availability: one active server at a time)");
-            Some(neo_server::ha::wait_for_leadership(url, config.server.listen, &log).await?)
+            let l = neo_server::ha::wait_for_leadership(url, config.server.listen, &log).await?;
+            neo_server::ha::watch_folder(home.clone(), log.clone());
+            Some(l)
         }
         None => None,
     };
@@ -211,6 +216,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Config::load(&home)?
     } else {
         config
+    };
+    // Before anything is written in the folder: it must be the one of this database.
+    let shared = match &db_url {
+        Some(url) => {
+            let store = Store::open_postgres(url)?;
+            store.check_folder(&home).await?;
+            Some(store)
+        }
+        None => None,
     };
     // Ancienne forme du provider par défaut (`llm:`, provider et modèle `default`) : convertie une fois en un
     // provider nommé et `default_provider`. Un échec n'arrête rien : l'ancienne forme continue de marcher.
@@ -241,8 +255,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
         });
     }
-    let store = match &db_url {
-        Some(url) => Store::open_postgres(url)?,
+    let store = match shared {
+        Some(store) => store,
         None => Store::open(&config.data_dir.join(DB_FILE))?,
     };
     if let Some(l) = leadership {
@@ -309,6 +323,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // client): their missing results are written, nothing is run again.
     if let Some(runs) = state.sessions.runs.get() {
         runs.recover().await;
+        // What was traced and never ended, before anything goes on with it.
+        neo_server::tracing::settle(&state.store, &runs.owners(), None, true).await;
     }
     // Same for the workflows; `delegation.workflow.auto_resume` may take some up again.
     if let Some(workflows) = state.sessions.workflows() {
@@ -436,6 +452,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         PURGE_PERIOD,
     ));
 
+    let traces = state.sessions.tracing.get().cloned();
     let result = serve_until(listener, router(state), shutdown.clone(), SHUTDOWN_DEADLINE).await;
 
     // Reached after a signal, or if the server failed: stop everything else.
@@ -445,6 +462,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     })
     .await;
     tasks.shutdown().await;
+    // How the work that was stopped ended is told by its last spans.
+    if let Some(t) = traces {
+        let _ = tokio::time::timeout(Duration::from_secs(2), t.flush()).await;
+    }
     // Live MCP servers are closed (their processes waited for, bounded).
     if let Some(m) = mcp_service {
         m.shutdown().await;

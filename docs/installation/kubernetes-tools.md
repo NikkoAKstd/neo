@@ -2,7 +2,7 @@
 
 Commands, files and external harnesses in the cluster. In a pod of their own: [tools in other pods](kubernetes-tools-pods.md). The rest: [Kubernetes options](kubernetes-options.md).
 
-Without tools, the agent can only talk. To give it the shell, files, `execute_code` and `web_fetch`, set in `values.yaml`:
+Without tools, the agent can only talk, search the web and read pages, with one card per site. To give it the shell, files, `execute_code` and pages without a card, set in `values.yaml`:
 
 ```yaml
 tools:

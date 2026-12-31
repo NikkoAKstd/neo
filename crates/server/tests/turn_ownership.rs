@@ -3,7 +3,7 @@
 //! and their frames go to the attached sinks.
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -13,6 +13,7 @@ use neo_server::methods::inflight::{Inflight, MAX_INFLIGHT_BYTES};
 use neo_server::methods::sinks::{SinkSet, MAX_SINKS_PER_SESSION};
 use neo_server::methods::supervisor::{TurnSupervisor, MAX_TURN_DURATION};
 use neo_server::methods::TURN_TIMEOUT_MESSAGE;
+use neo_server::stats::Watchdog;
 use neo_server::ws::dispatch::{ConnState, Ctx, Emitter};
 use neo_server::{router, serve, AppState};
 use neo_store::config::Config;
@@ -227,6 +228,21 @@ async fn start(script: Vec<Scripted>, delay: Duration) -> Srv {
 
 /// `drive` false leaves the supervisor loop untaken (a forgotten loop).
 async fn start_driven(script: Vec<Scripted>, delay: Duration, drive: bool) -> Srv {
+    start_watched(
+        script,
+        delay,
+        drive,
+        Watchdog::with_reader(1, Arc::new(|| None)),
+    )
+    .await
+}
+
+async fn start_watched(
+    script: Vec<Scripted>,
+    delay: Duration,
+    drive: bool,
+    memory: Watchdog,
+) -> Srv {
     let fake = FakeLlm::start_with_delay(script, delay);
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("neo.db")).unwrap();
@@ -234,7 +250,7 @@ async fn start_driven(script: Vec<Scripted>, delay: Duration, drive: bool) -> Sr
     cfg.llm.base_url = format!("{}/v1", fake.base_url);
     cfg.llm.model = "fake-model".into();
     cfg.auth.allowed_logins = vec![LOGIN.into()];
-    let state = AppState::build(store, Arc::new(cfg), dir.path());
+    let state = AppState::build_with_watchdog(store, Arc::new(cfg), dir.path(), memory);
     let supervisor = if drive {
         let sloop = state
             .take_supervisor_loop()
@@ -510,19 +526,19 @@ async fn terminal_survives_registry_eviction_between_guard_drop_and_emission() {
 
 // ------------------------------------- reserve before persisting (P15b)
 
-use neo_server::methods::supervisor::{SpawnPermit, SPAWN_QUEUE};
+use neo_server::methods::supervisor::{Priority, SpawnPermit, DEFAULT_ACCEPTED};
 use neo_server::ws::SpawnError;
 
-/// Takes every free slot of the spawn queue; the next `reserve` is `Full`.
+/// Takes all the room for the turns someone waits for; the next `reserve` is `Full`.
 fn exhaust(sup: &TurnSupervisor) -> Vec<SpawnPermit> {
     let mut held = Vec::new();
     loop {
-        match sup.reserve() {
+        match sup.reserve(Priority::Interactive) {
             Ok(p) => held.push(p),
             Err(SpawnError::Full) => return held,
             Err(_) => panic!("loop not driven"),
         }
-        assert!(held.len() <= SPAWN_QUEUE, "capacity is bounded");
+        assert!(held.len() <= DEFAULT_ACCEPTED, "capacity is bounded");
     }
 }
 
@@ -545,12 +561,15 @@ async fn dropped_permit_returns_capacity() {
         tokio::task::yield_now().await;
     }
     let mut held = exhaust(&sup);
-    assert_eq!(held.len(), SPAWN_QUEUE);
-    assert!(matches!(sup.reserve(), Err(SpawnError::Full)));
+    assert_eq!(held.len(), DEFAULT_ACCEPTED);
+    let reserve = || sup.reserve(Priority::Interactive);
+    assert!(matches!(reserve(), Err(SpawnError::Full)));
+    // A crowd takes nothing from the scheduled jobs.
+    assert!(sup.reserve(Priority::Background).is_ok());
     drop(held.pop());
-    let again = sup.reserve();
+    let again = reserve();
     assert!(again.is_ok(), "the dropped permit's slot is free again");
-    assert!(matches!(sup.reserve(), Err(SpawnError::Full)));
+    assert!(matches!(reserve(), Err(SpawnError::Full)));
 }
 
 #[tokio::test]
@@ -573,7 +592,8 @@ async fn refused_spawn_leaves_no_user_row_and_a_retry_stores_exactly_one() {
     )
     .await;
     assert_eq!(r["error"]["code"], -32001, "{r}");
-    assert_eq!(r["error"]["message"], "too many turns starting");
+    let said = r["error"]["message"].as_str().unwrap();
+    assert!(said.contains("too many messages already wait"), "{said}");
     assert_eq!(user_rows(&srv, &stored).await, 0, "nothing persisted");
     assert_eq!(
         srv.state.sessions.registry.running_count(),
@@ -613,7 +633,7 @@ async fn persist_failure_after_reserve_returns_the_capacity() {
          BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
     )
     .unwrap();
-    for id in 2..2 + 2 * SPAWN_QUEUE as i64 {
+    for id in 2..2 + 2 * DEFAULT_ACCEPTED as i64 {
         let r = call(
             &mut c,
             id,
@@ -625,7 +645,7 @@ async fn persist_failure_after_reserve_returns_the_capacity() {
     }
     // More failures than slots, yet every slot is still free.
     let held = exhaust(&srv.state.sessions.supervisor);
-    assert_eq!(held.len(), SPAWN_QUEUE);
+    assert_eq!(held.len(), DEFAULT_ACCEPTED);
 }
 
 #[tokio::test]
@@ -682,7 +702,7 @@ async fn a_task_sent_after_the_loop_ended_is_dropped_not_parked() {
     while !sup.is_running() {
         tokio::task::yield_now().await;
     }
-    let permit = sup.reserve().expect("the loop runs");
+    let permit = sup.reserve(Priority::Interactive).expect("the loop runs");
     shutdown.cancel();
     handle.await.unwrap();
     let dropped = Arc::new(AtomicBool::new(false));
@@ -694,4 +714,41 @@ async fn a_task_sent_after_the_loop_ended_is_dropped_not_parked() {
         dropped.load(Ordering::SeqCst),
         "the task must not wait for ever"
     );
+}
+
+/// A message neo said it had queued is played later, not dropped, when the server cannot take it at the moment its
+/// turn comes (here: short of memory; a full server goes the same way).
+#[tokio::test]
+async fn a_queued_message_survives_a_server_that_cannot_take_it_yet() {
+    let used = Arc::new(AtomicU64::new(0));
+    let memory = {
+        let used = used.clone();
+        let read = move || Some(used.load(Ordering::SeqCst));
+        Watchdog::with_reader_ttl(100, Arc::new(read), Duration::ZERO)
+    };
+    let script = vec![text(&["one ", "two ", "three "]), text(&["later "])];
+    let srv = start_watched(script, Duration::from_millis(200), true, memory).await;
+    let mut c = connect(&srv).await;
+    let r = call(&mut c, 1, "session.create", json!({"cols": 96})).await;
+    let rt = r["result"]["session_id"].as_str().unwrap().to_owned();
+    let stored = r["result"]["stored_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let submit = |text: &str| json!({"session_id": rt, "text": text, "queued": true});
+    let r = call(&mut c, 2, "prompt.submit", submit("first")).await;
+    assert_eq!(r["result"]["status"], "streaming", "{r}");
+    let r = call(&mut c, 3, "prompt.submit", submit("second")).await;
+    assert_eq!(r["result"]["status"], "queued", "{r}");
+
+    used.store(1000, Ordering::SeqCst);
+    read_until(&mut c, |f| {
+        is_event(f, "session.info") && f["params"]["payload"]["running"] == false
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(user_rows(&srv, &stored).await, 1);
+    used.store(0, Ordering::SeqCst);
+    read_until(&mut c, |f| is_event(f, "message.complete")).await;
+    assert_eq!(user_rows(&srv, &stored).await, 2);
 }

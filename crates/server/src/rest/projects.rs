@@ -7,6 +7,8 @@
 //! - `GET /api/projects/{id}/documents?q=&limit=&profile=` -> `{"id", "text"}` : les passages des documents du
 //!   projet qui parlent de `q`, tels que `search_files` les donne à l'agent (404 : projet invisible pour ce profil ;
 //!   503 : outils arrêtés) ;
+//! - `GET /api/projects/{id}/semantic?profile=` -> `{"enabled"}`, et si la recherche par le sens est allumée : son
+//!   modèle, la machine où part le texte des documents du projet, combien sont indexés, combien en sont exclus ;
 //! - `GET /api/projects/{id}/shares?profile=` -> `{"id", "owner_profile", "shared_with"}` ;
 //! - `PUT /api/projects/{id}/shares {"profiles": [...], "profile"?}` -> idem : remplace la liste
 //!   (`["*"]` : tous les profils, `[]` : fin du partage). Seul le propriétaire (`profile`) le peut :
@@ -66,6 +68,12 @@ fn path_id(id: Result<Path<String>, PathRejection>) -> String {
     id.map(|Path(s)| s).unwrap_or_default()
 }
 
+async fn visible(app: &AppState, who: &str, id: &str) -> Result<Project, RestError> {
+    let projects = app.store.list_projects_visible(who).await;
+    let project = projects.map_err(storage)?.into_iter().find(|x| x.id == id);
+    project.ok_or_else(|| RestError::not_found("Project not found"))
+}
+
 /// `GET /api/projects`
 pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Response {
     if let Err(r) = authed(&app, &headers).await {
@@ -107,12 +115,30 @@ pub(super) async fn documents(
                 return Err(RestError::bad_request("q must have 1 to 400 characters"));
             }
             let who = viewer(&app, p.get("profile"))?;
-            let id = path_id(id);
-            let projects = app.store.list_projects_visible(&who).await;
-            let project = projects.map_err(storage)?.into_iter().find(|x| x.id == id);
-            let project = project.ok_or_else(|| RestError::not_found("Project not found"))?;
+            let project = visible(&app, &who, &path_id(id)).await?;
             let text = super::fs::search_documents(&app, &project, q, limit).await?;
             Ok(json!({"id": project.id, "text": text}))
+        }
+        .await,
+    )
+}
+
+/// `GET /api/projects/{id}/semantic`
+pub(super) async fn semantic(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<String>, PathRejection>,
+    uri: Uri,
+) -> Response {
+    if let Err(r) = authed(&app, &headers).await {
+        return r;
+    }
+    done(
+        async {
+            let p = Params::parse(uri.query())?;
+            let who = viewer(&app, p.get("profile"))?;
+            let project = visible(&app, &who, &path_id(id)).await?;
+            super::fs::semantic_scope(&app, &project).await
         }
         .await,
     )

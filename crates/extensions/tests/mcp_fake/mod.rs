@@ -300,6 +300,8 @@ fn def(name: &str, transport: McpTransportKind) -> McpServerDef {
         ask: vec![],
         allow: vec![],
         network: true,
+        files_read: None,
+        files_write: Vec::new(),
         config_hash: config_hash(&json!({"name": name})),
         secrets: vec![],
         error: None,

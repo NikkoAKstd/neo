@@ -26,3 +26,15 @@ Des racines déclarées (`tools.roots` du serveur ET liste propre au démon) dev
 5. Un `cwd` de session qui n'est pas une racine reste une étiquette ; sous-agents, cron et workers Kanban gardent leur espace de travail.
 6. Une racine servie par le démon mais absente de `config.yaml` reste adressable par un préfixe explicite (non proposée) : le fichier de racines est de confiance (root).
 7. Non vérifié sans systemd : `ProtectHome=tmpfs` + `BindPaths`, `os_readonly` d'un vrai montage ro, ACL (critères 23 à 25 sur le VPS).
+
+## Dossier de partage (`--share-folder`)
+
+Le serveur (`neo`) peut demander quels agents ont accès à un sous-dossier de `~/neo-share`. Il ne touche à aucun fichier : `neo-share` (`neo_tools::share`) tourne sous le compte de la personne, une demande par connexion, socket 0600 ouverte à `neo` seul (et `SO_PEERCRED`).
+
+| Attaquant | Garde-fou | Effet résiduel |
+|---|---|---|
+| Serveur compromis | le service ne voit de `/home` que `~/neo-share` (`ProtectHome=tmpfs` + `BindPaths=`) ; un nom de dossier est un seul segment, jamais un lien ; l'agent doit avoir un compte | il peut ouvrir à un agent, ou fermer, ce qui est dans `~/neo-share` |
+| Agent autorisé en écriture | droits posés par descripteurs, sans suivre de lien ; un lien dur est remplacé par une copie ; le démon ne voit que ce montage | il peut retirer à la personne l'accès à ce qu'il a créé (`chmod`) |
+| Agent non autorisé | dossier en 0750, groupe `neo-share` ; chaque entrée fermée aux « autres » (`neo-share lock`, lancé par `neo-share-lock.path`) | les noms sont visibles ; un dossier déplacé est lisible jusqu'à ce que `lock` passe (quelques secondes) |
+
+**Non vérifié sous systemd** : les unités `neo-share*`, les `BindPaths=` des démons, le groupe des démons. Les droits POSIX sont essayés sous de vrais comptes (`crates/tools/tests/share.rs`, en root).

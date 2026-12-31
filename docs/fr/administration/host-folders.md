@@ -4,6 +4,32 @@ Par défaut, l'agent ne voit que son espace de travail. Cette page explique comm
 
 Il faut le déclarer **deux fois** : une fois pour le démon d'outils (compte root), une fois pour le serveur (`config.yaml`). L'agent ne peut modifier ni l'un ni l'autre. Un dossier ainsi déclaré s'appelle une *racine*.
 
+## Dossier de partage : prêter un dossier sans `sudo`
+
+Pour vos propres fichiers il y a plus simple, sur un serveur Linux avec [un compte par agent](isolated-tools.md#6-un-compte-par-agent). Lancez une fois :
+
+```bash
+sudo ./install.sh update --share-folder VOTRE_COMPTE
+sudo systemctl restart neo
+```
+
+Cela crée `~/neo-share` dans votre dossier personnel. Ensuite, sans `sudo` :
+
+1. Mettez un dossier dans `~/neo-share` (déplacez-le, copiez-le ou clonez-y).
+2. Dans l'interface web, **Réglages › Partage**, choisissez pour chaque agent : aucun accès, lecture, ou lecture et écriture. Depuis un terminal : `neo-share grant mon-site coder`, `neo-share grant mon-site coder --ro`, `neo-share revoke mon-site coder`, `neo-share list`.
+3. L'agent le trouve sous `@share/mon-site`.
+
+![Réglages › Partage : les dossiers de ~/neo-share et les agents à qui chacun est ouvert](../../assets/screenshots/web/settings-sharing.png)
+
+- **Seul ce qui est dans `~/neo-share` peut être prêté.** Un lien symbolique vers un dossier placé ailleurs ne marche pas.
+- Les fichiers restent les vôtres : ce qu'un agent y crée, vous pouvez le lire et le modifier.
+- Un dossier qui arrive est fermé aux agents tant que vous ne l'ouvrez pas.
+- Après avoir **déplacé** des fichiers dans un dossier déjà ouvert, ouvrez-le à nouveau (même choix, ou `neo-share grant`) pour que l'agent puisse les lire. Les fichiers copiés ou nouvellement créés ne demandent rien.
+- Les agents voient le nom des dossiers de `~/neo-share`, pas leur contenu.
+- Git peut refuser un dépôt qui appartient à quelqu'un d'autre : l'agent lance alors `git config --global --add safe.directory <chemin>`.
+- Les droits sont posés par un service qui tourne sous **votre** compte et ne voit rien d'autre de votre dossier personnel. Si le serveur neo était compromis, il pourrait au plus ouvrir à un agent ce qui est dans `~/neo-share`.
+- Retour arrière : `sudo ./install.sh update --no-share-folder`. Aucun fichier n'est supprimé.
+
 ## 1. Choisir le dossier
 
 - Un **nom** court : `projects`. L'agent écrit alors `@projects/…`.

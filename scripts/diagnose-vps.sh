@@ -256,7 +256,7 @@ if command -v systemctl >/dev/null 2>&1; then
     sdver=$(systemctl --version | awk 'NR==1 {print $2}')
     sdver=${sdver%%[!0-9]*}
     if [ "${sdver:-0}" -ge 247 ]; then
-        ok "systemd $sdver >= 247 (ProtectProc=invisible, ProcSubset=pid)"
+        ok "systemd $sdver >= 247 (ProtectProc=, ProcSubset=pid)"
     else
         miss "systemd ${sdver:-?} < 247 : ProtectProc/ProcSubset ignorés, /proc du serveur visible des outils"
     fi

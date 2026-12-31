@@ -382,16 +382,13 @@ async fn call_within(
         .map(|o| o.content)
 }
 
-/// The passages of the documents of `project` that speak of `query`, as the agent gets them. Its files are in its
-/// shared workspace, else in the folder of the host that is its own; a project without either has none here.
-pub(super) async fn search_documents(
+/// The session and the path through which the documents of `project` are searched.
+async fn documents_of(
     app: &AppState,
     project: &neo_store::Project,
-    query: &str,
-    limit: i64,
-) -> Result<String, RestError> {
+) -> Result<(String, String), RestError> {
     let tools = client(app)?;
-    let (session, path) = match &project.workspace {
+    Ok(match &project.workspace {
         Some(name) => (
             format!("{}{name}", neo_tools::client::PROJECT_FILES_PREFIX),
             ".".to_owned(),
@@ -409,7 +406,32 @@ pub(super) async fn search_documents(
             })?;
             (ROOT_SESSION.to_owned(), path)
         }
+    })
+}
+
+/// What the search by meaning makes of the documents of `project`: see `Semantic::folder`.
+pub(super) async fn semantic_scope(
+    app: &AppState,
+    project: &neo_store::Project,
+) -> Result<Value, RestError> {
+    let Some(s) = &app.semantic else {
+        return Ok(json!({"enabled": false}));
     };
+    let (session, path) = documents_of(app, project).await?;
+    s.folder(&session, &path)
+        .await
+        .map_err(|_| RestError::internal())
+}
+
+/// The passages of the documents of `project` that speak of `query`, as the agent gets them. Its files are in its
+/// shared workspace, else in the folder of the host that is its own; a project without either has none here.
+pub(super) async fn search_documents(
+    app: &AppState,
+    project: &neo_store::Project,
+    query: &str,
+    limit: i64,
+) -> Result<String, RestError> {
+    let (session, path) = documents_of(app, project).await?;
     let mut args = json!({"target": "documents", "pattern": query, "path": path, "limit": limit});
     let said = match &app.semantic {
         Some(s) => neo_tools::proxy::ByMeaning::rank(&**s, &session, &mut args).await,

@@ -38,8 +38,11 @@ ajoutez une `NetworkPolicy` d'egress.
 
 **Les commandes des serveurs.** L'image embarque `node`, `npm`, `npx`, `uv`, `uvx` et `python3` (versions : arguments de
 construction `NODE_VERSION` et `UV_VERSION`), et le chart lance le démon avec `--allow-launchers` : un serveur se déclare
-tel quel, par exemple `command: npx` + `args: ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]`, ou `command: uvx` +
+tel quel, par exemple `command: npx` + `args: ["-y", "@modelcontextprotocol/server-everything"]`, ou `command: uvx` +
 `args: ["mcp-server-fetch"]`.
+
+Chaque serveur n'écrit que dans son propre dossier, comme sur un VPS :
+[isolation entre serveurs](../administration/mcp-servers.md#8-isolation-entre-serveurs), par le noyau du nœud.
 
 Ajoutez `allow_launchers: true` au bloc `mcp:` de `config.yaml` (le serveur applique aussi la
 règle). Ces lanceurs téléchargent le paquet à chaque démarrage du pod (caches dans un `emptyDir` de 512 Mi) : le démon n'a

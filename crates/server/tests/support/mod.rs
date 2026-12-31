@@ -520,3 +520,39 @@ pub fn offered(req: &Value) -> Vec<String> {
             .collect()
     })
 }
+
+// ------------------------------------------------------------ chat
+
+/// Links an account the short way (the long one has its own test).
+pub async fn link(srv: &Srv, platform: &str, team: &str, account: &str, login: &str) {
+    let who = neo_store::ChatAccount {
+        platform: platform.into(),
+        team: team.into(),
+        account: account.into(),
+        name: "Someone".into(),
+    };
+    let store = &srv.state.store;
+    let hash = format!("{login}{account}");
+    store.chat_code_new(login, &hash, 60_000).await.unwrap();
+    store.chat_code_claim(&hash, &who).await.unwrap().unwrap();
+    let (_, waiting) = store.chat_links(login).await.unwrap();
+    let done = store.chat_link_confirm(login, &waiting[0].id).await;
+    assert!(done.unwrap().is_some());
+}
+
+pub fn ran(srv: &Srv, tool: &str) -> usize {
+    let all = srv.daemon.execs();
+    all.iter().filter(|(_, t, _)| t == tool).count()
+}
+
+pub fn writes_a_file() -> Vec<Scripted> {
+    vec![
+        tool_call("t1", "write_file", write("a.txt")),
+        text("Finished."),
+    ]
+}
+
+pub fn can_write(srv: &Srv) {
+    let mut scripted = srv.daemon.runner.scripted.lock().unwrap();
+    scripted.insert("write_file".into(), (true, "written".into()));
+}

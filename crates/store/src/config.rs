@@ -1711,7 +1711,10 @@ pub const DEFAULT_MAX_ROUNDS: usize = 50;
 pub const MAX_ROUNDS_RANGE: std::ops::RangeInclusive<usize> = 1..=200;
 /// Default and bounds of `tools.max_concurrent_turns`: turns running at once, process-wide.
 pub const DEFAULT_MAX_CONCURRENT_TURNS: usize = 2;
-pub const MAX_CONCURRENT_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=8;
+pub const MAX_CONCURRENT_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=64;
+/// Default and bounds of `tools.max_waiting_turns`: turns accepted beyond those that run.
+pub const DEFAULT_MAX_WAITING_TURNS: usize = 100;
+pub const MAX_WAITING_TURNS_RANGE: std::ops::RangeInclusive<usize> = 1..=1000;
 /// Default and bounds of `tools.max_turn_s`: the longest a turn may run, in seconds.
 pub const DEFAULT_MAX_TURN_S: u64 = 1800;
 pub const MAX_TURN_S_RANGE: std::ops::RangeInclusive<u64> = 60..=14_400;
@@ -1875,6 +1878,10 @@ pub struct ToolsSettings {
     /// is stopped when the profile is deleted. Absolute path (`/run/neo-provisioner/provision.sock`). Unset:
     /// profiles are provisioned by hand (`neo-provision-profile`).
     pub provisioner_socket: Option<PathBuf>,
+    /// The share service (`neo-share`, under the person's own account): the web interface lends folders of
+    /// their `~/neo-share` to the agents through it, and the root `share` is declared. Absolute path
+    /// (`/run/neo-share/share.sock`). Unset: no share folder.
+    pub share_socket: Option<PathBuf>,
     /// PHASE DE DÉVELOPPEMENT : socket du démon d'outils ROOT (`neo-tools-root.service`, docs/fr/contributing/security/root-tools.md),
     /// absolu. Inutile seul : les profils de `root_profiles` y sont envoyés, aucun autre.
     pub root_socket: Option<PathBuf>,
@@ -1887,9 +1894,12 @@ pub struct ToolsSettings {
     /// Tool rounds (model replies whose calls are executed) per turn, 1..=200. Default 50. A sub-agent
     /// follows `delegation.max_rounds`.
     pub max_rounds: usize,
-    /// Turns running at once on the whole server, 1..=8 (default 2): the chat, the Kanban, the scheduled
+    /// Turns running at once on the whole server, 1..=64 (default 2): the chat, the Kanban, the scheduled
     /// jobs and the rooms share these slots, a person's message first.
     pub max_concurrent_turns: usize,
+    /// Messages that may wait for one of these slots, 1..=1000 (default 100). Beyond, a new message is refused at once,
+    /// and kept by nobody. Scheduled jobs and the other background turns have as much room of their own.
+    pub max_waiting_turns: usize,
     /// Longest a turn may run before it is cancelled with "turn exceeded the maximum duration",
     /// seconds (60..=14400). Default 1800 (30 min). Time waiting for an approval counts.
     pub max_turn_s: u64,
@@ -1959,11 +1969,13 @@ impl Default for ToolsSettings {
             socket: PathBuf::from("/run/neo/tools.sock"),
             profile_socket: None,
             provisioner_socket: None,
+            share_socket: None,
             root_socket: None,
             root_profiles: Vec::new(),
             approval_timeout_s: 300,
             max_rounds: DEFAULT_MAX_ROUNDS,
             max_concurrent_turns: DEFAULT_MAX_CONCURRENT_TURNS,
+            max_waiting_turns: DEFAULT_MAX_WAITING_TURNS,
             max_turn_s: DEFAULT_MAX_TURN_S,
             shell: ShellToolSettings::default(),
             allow: ToolsAllow::default(),
@@ -2167,7 +2179,10 @@ impl ToolsSettings {
             return bad("tools.max_rounds must be in 1..=200".into());
         }
         if !MAX_CONCURRENT_TURNS_RANGE.contains(&self.max_concurrent_turns) {
-            return bad("tools.max_concurrent_turns must be in 1..=8".into());
+            return bad("tools.max_concurrent_turns must be in 1..=64".into());
+        }
+        if !MAX_WAITING_TURNS_RANGE.contains(&self.max_waiting_turns) {
+            return bad("tools.max_waiting_turns must be in 1..=1000".into());
         }
         if !MAX_TURN_S_RANGE.contains(&self.max_turn_s) {
             return bad("tools.max_turn_s must be in 60..=14400".into());
@@ -2190,6 +2205,9 @@ impl ToolsSettings {
             if self.profile_socket.is_none() {
                 return bad("tools.provisioner_socket needs tools.profile_socket".into());
             }
+        }
+        if self.share_socket.as_ref().is_some_and(|p| !p.is_absolute()) {
+            return bad("tools.share_socket must be an absolute path".into());
         }
         if let Some(p) = &self.root_socket {
             if !p.is_absolute() || p == &self.socket {
@@ -3347,6 +3365,9 @@ pub struct McpSettings {
     pub memory_max_mb: u64,
     /// Autorise npx, uvx, etc. comme `command`.
     pub allow_launchers: bool,
+    /// Refuse de lancer un serveur stdio que le noyau ne sépare pas entièrement des autres (Linux 6.12 ou plus).
+    /// Faux : il est lancé avec ce que le noyau permet, et l'interface dit quoi.
+    pub require_isolation: bool,
     /// Paquets npm que l'administrateur autorise à lancer par `npx -y <paquet>@x.y.z` sans `allow_launchers` (en plus de
     /// ceux que Neo connaît). Ajoutés depuis la WebUI (« Ajouter un serveur npm »), un par un.
     pub npm_packages: Vec<String>,
@@ -3496,6 +3517,7 @@ impl Default for McpSettings {
             call_timeout_s: 120,
             memory_max_mb: 128,
             allow_launchers: false,
+            require_isolation: false,
             npm_packages: Vec::new(),
             max_schema_bytes_per_session: 24576,
             socket: PathBuf::from("/run/neo/mcp.sock"),
@@ -3605,6 +3627,46 @@ fn yes(b: &bool) -> bool {
     *b
 }
 
+/// Les fichiers d'un serveur stdio en plus de son propre dossier, où il écrit toujours. Le dossier d'un autre
+/// serveur n'est jamais accordé (le démon MCP le refuse).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct McpServerFiles {
+    /// Absent : ce que le compte du service peut lire. Une liste : les dossiers du système et ceux-là seulement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read: Option<Vec<String>>,
+    /// Aussi en écriture, là où le service lui-même peut écrire.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub write: Vec<String>,
+}
+
+impl McpServerFiles {
+    pub fn is_default(&self) -> bool {
+        self.read.is_none() && self.write.is_empty()
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        for (key, list) in [("read", self.read.as_ref()), ("write", Some(&self.write))] {
+            let Some(list) = list else { continue };
+            if list.len() > 16 {
+                return Err(format!("MCP files.{key}: at most 16 folders"));
+            }
+            let ok = |p: &String| {
+                Path::new(p).is_absolute()
+                    && p.len() <= 1024
+                    && !p.chars().any(char::is_control)
+                    && !p.split('/').any(|part| part == "..")
+            };
+            if let Some(p) = list.iter().find(|p| !ok(p)) {
+                return Err(format!(
+                    "MCP files.{key}: {p:?} must be an absolute path without .."
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Une entrée de `mcp_servers`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -3632,6 +3694,9 @@ pub struct McpServerEntry {
     /// Faux : le programme (stdio) est lancé sans aucun réseau.
     #[serde(skip_serializing_if = "yes")]
     pub network: bool,
+    /// Les fichiers du programme (stdio).
+    #[serde(skip_serializing_if = "McpServerFiles::is_default")]
+    pub files: McpServerFiles,
 }
 
 impl Default for McpServerEntry {
@@ -3651,6 +3716,7 @@ impl Default for McpServerEntry {
             elicitation: false,
             sampling: false,
             network: true,
+            files: McpServerFiles::default(),
         }
     }
 }
@@ -3807,6 +3873,10 @@ pub fn validate_mcp_server(
     if !e.network && e.url.is_some() {
         return Err("network: false is only for stdio servers (command)".into());
     }
+    if !e.files.is_default() && e.url.is_some() {
+        return Err("files is only for stdio servers (command)".into());
+    }
+    e.files.validate()?;
     if let Some(url) = &e.url {
         if !url.starts_with("https://") {
             return Err("MCP url must use https".into());
@@ -4833,6 +4903,33 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_atomic_unlocked(path, bytes, Some(0o600), || Ok(()))
 }
 
+/// Makes a rename in `dir` durable: without it, a machine that stops can bring the previous file back after the write
+/// was acknowledged. A file system that cannot sync a directory is not an error.
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        let dir = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir
+        };
+        match fs::File::open(dir)?.sync_all() {
+            Err(e)
+                if !matches!(
+                    e.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+                ) =>
+            {
+                return Err(e)
+            }
+            _ => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
 /// Caller must hold the write lock.
 pub(crate) fn write_atomic_unlocked(
     path: &Path,
@@ -4863,7 +4960,8 @@ pub(crate) fn write_atomic_unlocked(
         f.sync_all()?;
         drop(f);
         before_rename()?;
-        fs::rename(&tmp, path)
+        fs::rename(&tmp, path)?;
+        sync_dir(dir)
     })();
     if result.is_err() {
         let _ = fs::remove_file(&tmp);

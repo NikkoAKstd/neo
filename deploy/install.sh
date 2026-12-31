@@ -7,6 +7,8 @@
 #   sudo ./install.sh update             remplace les binaires, relance les services
 #   sudo ./install.sh check              diagnostic seul, ne change rien
 #   sudo ./install.sh uninstall [--purge]
+#   sudo ./install.sh tools              le démon d'outils SEUL, pour la CLI d'un poste Linux (get.sh --cli) : ni serveur,
+#                                        ni démon MCP ; relancé, il se met à jour
 #   sudo ./install.sh revert-migration   annule la reprise d'une installation Hermes-rust (≤ 0.61)
 #
 # Une installation d'avant le changement de nom (services hermes-*, /var/lib/hermes-rust) est reprise par
@@ -14,6 +16,7 @@
 # (deploy/migrate-from-hermes.sh, docs/migration.md).
 #
 # Options :
+#   --for-user COMPTE         avec tools : le compte dont la CLI se sert du démon (défaut : celui qui lance sudo)
 #   --dry-run                 affiche ce qui serait fait, ne change rien
 #   --web-dir DIR             interface web (export de web/ : dossier avec index.html) ; sinon web/ de
 #                             l'archive, ou ../web/out d'une copie du dépôt compilée avec npm
@@ -66,23 +69,27 @@
 #                             (RestrictNamespaces=user net) : le mode Code et le panneau Git en ont
 #                             besoin. deny le refuse, et ce choix est gardé aux mises à jour. Coût :
 #                             docs/fr/contributing/security/threat-model-network-packages.md
-#   --per-profile-tools       (docs/fr/contributing/notes/workspaces.md) un démon d'outils PAR
-#                             profil, chacun sous son utilisateur Linux : prépare
-#                             /var/lib/neo-tools/profiles (root, 0711) et AFFICHE la ligne
-#                             `tools.profile_socket` de config.yaml à ajouter à la main. Les
-#                             unités modèles neo-tools@.service et .socket et la commande
-#                             /usr/local/bin/neo-provision-profile sont TOUJOURS installées
-#                             (elles ne font rien tant qu'aucun profil n'est provisionné)
+#   --per-profile-tools       (docs/fr/contributing/notes/workspaces.md) D'OFFICE : un démon d'outils PAR
+#                             agent, chacun sous son utilisateur Linux (neo-p-NOM, dossier
+#                             /var/lib/neo-tools/profiles/NOM), créé à sa première utilisation d'un outil
+#                             par neo-provisioner (--auto-provision, d'office aussi). Une installation à
+#                             démon unique est reprise une fois (deploy/neo-agent-accounts.sh)
 #   --provision-profile NOM   (répétable ; implique --per-profile-tools) crée l'utilisateur
 #                             neo-p-NOM, son dossier et active sa socket. NOM : a-z 0-9 _ -,
 #                             20 caractères au plus, pas `default` (qui garde le démon unique)
-#   --auto-provision          (implique --per-profile-tools) active le service de PROVISIONNEMENT
-#                             (neo-provisioner.socket, root) : un profil sans démon d'outils est
+#   --agent-homes UTILISATEUR  donne à chaque agent un dossier sous /home (/home/neo, /home/neo-p-NOM),
+#                             lisible (lecture seule) par UTILISATEUR ; demande bindfs
+#   --no-agent-homes          revient à /var/lib/neo-tools seul (aucun fichier supprimé)
+#   --share-folder UTILISATEUR  ~/neo-share : ce qu'UTILISATEUR y met, il le prête à un agent depuis
+#                             l'interface web ou avec `neo-share grant`, sans sudo
+#   --no-share-folder         le retire (aucun fichier supprimé)
+#   --single-tools-daemon     garde un seul démon d'outils pour tous les agents (sinon : un compte et un
+#                             démon par agent, d'office) ; sans effet sur une installation déjà séparée
+#   --auto-provision          (implique --per-profile-tools ; D'OFFICE) active le service de PROVISIONNEMENT
+#                             (neo-provisioner.socket, root) : un agent sans démon d'outils est
 #                             provisionné à son premier appel d'outil, et son démon est arrêté à sa
-#                             suppression (ni utilisateur ni fichier supprimé). Affiche les deux lignes
-#                             de config.yaml à ajouter à la main. Garde-fous et risque résiduel :
-#                             docs/fr/contributing/security/threat-model-provisioner.md. Sans cette option, le service
-#                             est installé mais INACTIF
+#                             suppression (ni utilisateur ni fichier supprimé). Garde-fous et risque
+#                             résiduel : docs/fr/contributing/security/threat-model-provisioner.md
 #   --ui-update               le bouton « Installer » de l'interface web marche : active neo-update.socket, qui
 #                             laisse le serveur (sans droits root) DÉCLENCHER `neo update`, sans rien
 #                             choisir (ni version, ni dépôt, ni option). Gardé aux mises à jour. Sans cette
@@ -167,10 +174,27 @@ UPDATE_DST=/usr/local/libexec/neo/neo-update
 PROVISION_SRC=neo-provision-profile.sh
 PROVISION_DST=neo-provision-profile
 PROVISION_MARK='# neo-provision-profile'
+# Dossiers des agents sous /home (--agent-homes) : commande installée toujours, inerte sans l'option.
+HOMES_SRC=neo-agent-homes.sh
+HOMES_DST=neo-agent-homes
+HOMES_MARK='# neo-agent-homes'
+HOMES_MARKER=/etc/neo/agent-homes
+# Le dossier de partage d'une personne (--share-folder).
+SHARE_SRC=neo-share-setup.sh
+SHARE_DST=neo-share-setup
+SHARE_BIN=neo-share
+SHARE_MARK='# neo-share-setup'
+SHARE_MARKER=/etc/neo/share-folder
+# Un compte par agent (d'office) : la reprise d'une installation à démon unique.
+ACCOUNTS_SRC=neo-agent-accounts.sh
+SINGLE_MARKER=/etc/neo/single-tools-daemon
 PROFILES_DIR=$TOOLS_MNT/profiles
 PROFILE_SOCK_TEMPLATE='/run/neo-tools/{profile}.sock'
 PROFILE_USER_PREFIX=neo-p-
 TEMPLATE_DROPIN_DIR=$UNIT_DIR/neo-tools@.service.d
+# Poste Linux (commande `tools`) : le socket du démon est au compte d'une personne, pas à celui du serveur.
+PERSON_DROPIN_DIR=$UNIT_DIR/neo-tools.socket.d
+PERSON_DROPIN=$PERSON_DROPIN_DIR/person.conf
 MAGICDNS_DROPIN_DIR=$UNIT_DIR/neo-tools.service.d
 MAGICDNS_DROPIN=$MAGICDNS_DROPIN_DIR/magicdns.conf # ancien nom, remplacé par resolver.conf
 RESOLVER_DROPIN=$MAGICDNS_DROPIN_DIR/resolver.conf
@@ -189,6 +213,7 @@ CMD=install
 DRY=0
 YES=0
 PURGE=0
+FOR_USER=""
 BIN_DIR=""
 DISK_SIZE=2G
 DISK_PATH=/var/lib/neo-tools.img
@@ -200,6 +225,11 @@ MCP_LAUNCHERS=0
 ENGINE=0
 # Racines de l'hôte des outils (NOM:MODE:CHEMIN), fichier du démon et drop-in.
 TOOLS_ROOTS=()
+AGENT_HOMES=""
+AGENT_HOMES_OFF=0
+SINGLE_DAEMON=0
+SHARE_USER=""
+SHARE_OFF=0
 CLEAR_ROOTS=0
 ROOTS_DIR=/etc/neo
 ROOTS_FILE=$ROOTS_DIR/tools-roots
@@ -313,6 +343,10 @@ as_neo() {
     fi
 }
 
+# Comme NEO_EXEC, pour le compte d'une personne (commande `tools`) : la même nouvelle session, sans terminal.
+PERSON_EXEC=(setsid -w runuser)
+as_person() { (cd / && timeout 40 "${PERSON_EXEC[@]}" -u "$FOR_USER" -- "$@" </dev/null); }
+
 refuse_unsafe_file() { # CHEMIN : die si lien symbolique ou pas un fichier ordinaire
     if [ -L "$1" ]; then
         die "$1 est un lien symbolique : refusé (dans un dossier de l'utilisateur neo, il pourrait rediriger une écriture de root). L'examiner puis le supprimer vous-même."
@@ -340,7 +374,7 @@ parse_args() {
     local seen_cmd=0
     while [ $# -gt 0 ]; do
         case $1 in
-            install | update | check | uninstall | revert-migration)
+            install | update | check | uninstall | revert-migration | tools)
                 [ "$seen_cmd" = 0 ] || die "une seule commande à la fois ($CMD, $1)"
                 CMD=$1
                 seen_cmd=1
@@ -355,6 +389,19 @@ parse_args() {
             --clear-tools-roots) CLEAR_ROOTS=1 ;;
             --clear-tools-network) CLEAR_NETWORK=1 ;;
             --per-profile-tools) PER_PROFILE=1 ;;
+            --no-agent-homes) AGENT_HOMES_OFF=1 ;;
+            --single-tools-daemon) SINGLE_DAEMON=1 ;;
+            --for-user)
+                [ "$#" -ge 2 ] || die "--for-user demande un compte"
+                FOR_USER=$2
+                shift
+                ;;
+            --share-folder)
+                [ "$#" -ge 2 ] || die "--share-folder demande un compte"
+                SHARE_USER=$2
+                shift
+                ;;
+            --no-share-folder) SHARE_OFF=1 ;;
             --ui-update) UI_UPDATE=1 ;;
             --no-ui-update) UI_UPDATE=0 ;;
             --auto-provision)
@@ -373,7 +420,7 @@ parse_args() {
                 fi
                 PER_PROFILE=1
                 ;;
-            --bin-dir | --web-dir | --tools-disk-size | --tools-disk-path | --tailscale-login | --cli-repo | --tools-root | --tools-network | --tools-network-allow | --tools-namespaces)
+            --bin-dir | --web-dir | --tools-disk-size | --tools-disk-path | --tailscale-login | --cli-repo | --tools-root | --tools-network | --tools-network-allow | --tools-namespaces | --agent-homes)
                 [ $# -ge 2 ] || die "$1 demande une valeur"
                 case $1 in
                     --tools-network)
@@ -397,6 +444,11 @@ parse_args() {
                         TOOLS_ROOTS+=("$2")
                         ;;
                     --bin-dir) BIN_DIR=$2 ;;
+                    --agent-homes)
+                        [[ $2 =~ ^[a-z_][a-z0-9_-]{0,31}$ && $2 != neo && $2 != neo-* && $2 != root ]] ||
+                            die "--agent-homes invalide : $2 (le compte d'une personne, pas root ni un compte de neo)"
+                        AGENT_HOMES=$2
+                        ;;
                     --web-dir) WEB_SRC=$2 ;;
                     --tools-disk-size) DISK_SIZE=$2 ;;
                     --tools-disk-path) DISK_PATH=$2 ;;
@@ -445,7 +497,34 @@ parse_args() {
     fi
     check_root_list
     check_network_options
+    if [ -n "$AGENT_HOMES" ] && [ "$AGENT_HOMES_OFF" = 1 ]; then
+        die "--agent-homes et --no-agent-homes s'excluent"
+    fi
+    case $SHARE_USER in
+        root | neo | neo-*) die "--share-folder : donnez le compte d'une personne" ;;
+    esac
+    if [ -n "$SHARE_USER" ]; then
+        [ "$SHARE_OFF" = 0 ] || die "--share-folder et --no-share-folder s'excluent"
+        [ "$SINGLE_DAEMON" = 0 ] || die "--share-folder demande un compte par agent : sans --single-tools-daemon"
+    fi
+    [ -z "$FOR_USER" ] || [ "$CMD" = tools ] || die "--for-user ne va qu'avec tools"
+    # Un poste n'a que le démon d'outils : le mettre à jour n'y installe pas le serveur.
+    if [ "$CMD" = update ] && workstation; then CMD=tools; fi
+    # Un compte et un démon d'outils par agent, sauf refus (ici ou lors d'une installation précédente).
+    if [ "$SINGLE_DAEMON" = 1 ]; then
+        [ "$PER_PROFILE" = 0 ] || die "--single-tools-daemon exclut --per-profile-tools, --provision-profile et --auto-provision"
+    elif [ "$CMD" = install ] || [ "$CMD" = update ]; then
+        if [ ! -f "$SINGLE_MARKER" ] || [ "$PER_PROFILE" = 1 ]; then
+            PER_PROFILE=1
+            AUTO_PROVISION=1
+        fi
+    fi
 }
+
+# Cette machine a-t-elle le démon d'outils d'un poste, sans le serveur ?
+workstation() { [ -f "$PERSON_DROPIN" ] && [ ! -f "$UNIT_DIR/neo.service" ]; }
+
+person_of_dropin() { [ ! -f "$PERSON_DROPIN" ] || sed -n 's/^SocketUser=//p' "$PERSON_DROPIN"; }
 
 valid_profile_name() { # NOM : mêmes règles que deploy/neo-provision-profile.sh
     [[ $1 =~ ^[a-z0-9][a-z0-9_-]{0,19}$ ]] && [ "$1" != default ]
@@ -850,6 +929,7 @@ preflight() {
     [ -z "$missing" ] || die "commandes absentes :$missing (Debian/Ubuntu : apt install util-linux e2fsprogs coreutils)"
     ok "commandes requises présentes"
     if have python3; then ok "python3 présent"; else warn "python3 absent : l'outil execute_code ne marchera pas, et config.yaml ne pourra pas être modifié automatiquement"; fi
+    if [ "$CMD" = tools ]; then return 0; fi
     if have tailscale; then ok "tailscale présent"; else warn "tailscale absent : le serveur ne sera pas exposé au tailnet (tailscale serve) ; un navigateur ne pourra pas s'y connecter"; fi
     have curl || warn "curl absent : la vérification de /api/status sera sautée"
 }
@@ -1434,6 +1514,12 @@ tools_mnt_mode() {
     fi
 }
 
+# `check` ne connaît pas les options de l'installation. Un compte par agent et aucun agent encore créé : le
+# mode est 0711 et $PROFILES_DIR est vide ; le drop-in posé à l'installation dit que ce 0711 est voulu.
+tools_mnt_mode_ok() { # « propriétaire mode » relevé
+    [ "$1" = "neo-tools $(tools_mnt_mode)" ] || { [ "$1" = "neo-tools 711" ] && [ -f "$STATE_MODE_DROPIN" ]; }
+}
+
 fix_tools_mnt_perms() {
     [ "$DRY" != 1 ] || return 0
     refuse_unsafe_dir "$TOOLS_MNT"
@@ -1451,10 +1537,9 @@ fix_tools_mnt_perms() {
 # ------------------------------------------------------------------- unités
 UNITS_CHANGED=0
 
-step_units() {
-    step "Unités systemd"
+install_units() { # UNITÉ...
     local u src dst
-    for u in $UNITS; do
+    for u in "$@"; do
         src=${DEPLOY_DIR:-}/$u
         dst=$UNIT_DIR/$u
         [ -f "$src" ] || [ "$DRY" = 1 ] || die "introuvable : $src"
@@ -1466,6 +1551,18 @@ step_units() {
             okr "$u installé"
         fi
     done
+}
+
+step_units() {
+    step "Unités systemd"
+    # shellcheck disable=SC2086
+    install_units $UNITS
+    if [ -e "$PERSON_DROPIN" ]; then
+        run rm -f -- "$PERSON_DROPIN"
+        run rmdir "$PERSON_DROPIN_DIR" 2>/dev/null || true
+        UNITS_CHANGED=1
+        warn "le démon d'outils servait au compte d'une personne : il sert maintenant au serveur (compte neo) ; la commande neo passe par lui"
+    fi
     step_template_units
     step_ui_update_units
     step_resolvers
@@ -1477,6 +1574,7 @@ step_units() {
     step_template_dropins
     step_tools_state_mode
     step_per_profile
+    step_agent_homes
     if [ "$UNITS_CHANGED" = 1 ]; then
         run systemctl daemon-reload
         okr "systemctl daemon-reload"
@@ -1491,6 +1589,101 @@ step_units() {
             warn "systemd-analyze verify signale des problèmes : sudo systemd-analyze verify $UNIT_DIR/neo-tools.service $UNIT_DIR/neo-mcp.service"
         fi
     fi
+}
+
+# ------------------------------------------- le démon d'outils d'un poste (commande `tools`)
+# Le même démon, les mêmes unités et le même disque borné que sur un serveur ; seul le socket change de
+# propriétaire. ProtectHome=yes de l'unité cache tous les dossiers personnels aux commandes de l'agent.
+person_dropin_content() { # COMPTE GROUPE
+    printf '[Socket]\n'
+    printf '# Écrit par deploy/install.sh tools : seul ce compte peut parler au démon.\n'
+    printf 'SocketUser=%s\nSocketGroup=%s\n' "$1" "$2"
+}
+
+check_person() {
+    local kept
+    if [ -f "$UNIT_DIR/neo.service" ]; then
+        die "le service complet de neo est installé ici : il a déjà son démon d'outils, et la commande neo s'en sert. Rien n'a été changé"
+    fi
+    kept=$(person_of_dropin)
+    [ -n "$FOR_USER" ] || FOR_USER=${kept:-${SUDO_USER:-}}
+    [ -n "$FOR_USER" ] || die "quel compte se servira des outils ? --for-user COMPTE"
+    [[ $FOR_USER =~ ^[a-z_][a-z0-9_-]{0,31}$ && $FOR_USER != neo && $FOR_USER != neo-* && $FOR_USER != root ]] ||
+        die "--for-user invalide : $FOR_USER (le compte d'une personne, pas root ni un compte de neo)"
+    # Un espace de travail est à une personne : il ne passe pas en silence à une autre.
+    if [ -n "$kept" ] && [ "$kept" != "$FOR_USER" ]; then
+        die "le démon d'outils sert déjà au compte $kept sur cette machine : un seul compte à la fois. Pour en changer : sudo ./install.sh uninstall --purge, puis recommencer"
+    fi
+    [ "$DRY" = 1 ] || id "$FOR_USER" >/dev/null 2>&1 || die "compte inconnu : $FOR_USER"
+}
+
+step_person_units() {
+    step "Unités systemd du démon d'outils"
+    local want group
+    install_units neo-tools.socket neo-tools.service
+    group=$(id -gn "$FOR_USER" 2>/dev/null || printf '%s' "$FOR_USER")
+    want=$(person_dropin_content "$FOR_USER" "$group")
+    if [ -f "$PERSON_DROPIN" ] && [ "$(cat "$PERSON_DROPIN")" = "$want" ]; then
+        skip "$PERSON_DROPIN déjà en place"
+    elif [ "$DRY" = 1 ]; then
+        plan "écrire $PERSON_DROPIN : SocketUser=$FOR_USER"
+        UNITS_CHANGED=1
+    else
+        install -d -m 0755 -o root -g root "$PERSON_DROPIN_DIR"
+        write_dropin "$PERSON_DROPIN" "$want" || die "écriture de $PERSON_DROPIN impossible"
+        UNITS_CHANGED=1
+        ok "socket réservé au compte $FOR_USER ($PERSON_DROPIN)"
+    fi
+    step_resolvers
+    step_tools_roots
+    step_tools_network
+    step_tools_namespaces
+    if [ "$UNITS_CHANGED" = 1 ]; then
+        run systemctl daemon-reload
+        okr "systemctl daemon-reload"
+    fi
+}
+
+restart_person() {
+    systemctl restart neo-tools.socket && systemctl try-restart neo-tools.service
+}
+
+step_person_start() {
+    step "Démarrage du démon d'outils"
+    if [ "$DRY" != 1 ] && systemctl is-active --quiet neo-tools.socket && [ "$BINS_CHANGED$UNITS_CHANGED" != 00 ]; then
+        restart_person || {
+            rollback_binaries
+            restart_person || true
+            unit_report neo-tools.service
+            die "le démon d'outils ne redémarre pas"
+        }
+        ok "démon redémarré sur les nouveaux fichiers"
+    fi
+    enable_unit neo-tools.socket
+}
+
+person_checks() {
+    step "Vérifications finales"
+    if [ "$DRY" = 1 ]; then
+        plan "$SOCK en srw------- $FOR_USER ; $TOOLS_MNT monté ; appel réel du démon par neo-toolprobe (compte $FOR_USER)"
+        return 0
+    fi
+    local out rc=0
+    if mountpoint -q "$TOOLS_MNT"; then ok "$TOOLS_MNT monté"; else bad "$TOOLS_MNT n'est pas monté : sudo mount $TOOLS_MNT"; fi
+    if [ "$(stat -c '%A %U' "$SOCK" 2>/dev/null)" = "srw------- $FOR_USER" ]; then
+        ok "$SOCK : au compte $FOR_USER seulement"
+    else
+        bad "$SOCK absent, ou pas au seul compte $FOR_USER"
+    fi
+    # Un appel réel, par le compte qui s'en servira.
+    out=$(as_person "$INST_BIN/neo-toolprobe" --socket "$SOCK" --session deploy-kit-check --command 'echo neo-probe-ok' --timeout 10 2>&1) || rc=$?
+    if [ "$(classify_probe "$rc" "$out")" = ok ]; then
+        ok "le démon d'outils répond (appel shell_exec réel)"
+    else
+        bad "le démon d'outils ne répond pas (code $rc) : $(printf '%s' "$out" | head -n 3 | tr '\n' ' ')"
+        unit_report neo-tools.service
+    fi
+    as_person "$INST_BIN/neo-toolprobe" --socket "$SOCK" --session deploy-kit-check --drop >/dev/null 2>&1 || true
 }
 
 # ------------------------------------- un démon d'outils par profil
@@ -1524,6 +1717,132 @@ step_template_units() {
         run install -m 0755 -o root -g root "$src" "$dst"
         okr "$dst installé"
     fi
+    src=${DEPLOY_DIR:-}/$HOMES_SRC
+    dst=$INST_BIN/$HOMES_DST
+    [ -f "$src" ] || [ "$DRY" = 1 ] || die "introuvable : $src"
+    if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+        skip "$dst déjà à jour"
+    else
+        if [ -e "$dst" ] && ! grep -qxF "$HOMES_MARK" "$dst" 2>/dev/null; then
+            die "$dst existe et n'est pas la commande de neo : non remplacé"
+        fi
+        run install -m 0755 -o root -g root "$src" "$dst"
+        okr "$dst installé"
+    fi
+}
+
+# Chaque agent a son démon. Le serveur écrit `profile_socket: null` dans un config.yaml neuf : seul un chemin compte.
+has_agent_accounts() {
+    [ -f "$STATE_DIR/config.yaml" ] \
+        && as_neo grep -qE "^[[:space:]]+profile_socket:[[:space:]]*[\"']?/" "$STATE_DIR/config.yaml"
+}
+
+# Le dossier de partage : binaire et script toujours installés, inertes sans --share-folder ; le réglage est
+# gardé et rafraîchi aux mises à jour.
+step_share_folder() {
+    local user=$SHARE_USER src=${DEPLOY_DIR:-}/$SHARE_SRC bsrc=$BIN_DIR/$SHARE_BIN dst=$INST_BIN/$SHARE_DST
+    if [ "$DRY" = 1 ]; then
+        plan "installer $INST_BIN/$SHARE_BIN et $dst (inertes sans --share-folder)"
+    else
+        if [ -f "$bsrc" ] && ! cmp -s "$bsrc" "$INST_BIN/$SHARE_BIN"; then
+            elf_native "$bsrc" || die "$bsrc n'est pas un ELF $(uname -m) 64 bits"
+            install_binary "$bsrc" "$INST_BIN/$SHARE_BIN"
+            okr "$INST_BIN/$SHARE_BIN installé (root:root 0755)"
+        fi
+        if [ -f "$src" ]; then
+            [ ! -e "$dst" ] || grep -qxF "$SHARE_MARK" "$dst" 2>/dev/null || die "$dst existe et n'est pas le nôtre"
+            install -m 0755 -o root -g root "$src" "$dst"
+        fi
+    fi
+    if [ "$SHARE_OFF" = 1 ]; then
+        [ -f "$SHARE_MARKER" ] || return 0
+        step "Dossier de partage"
+        run "$dst" disable || die "retrait du dossier de partage impossible"
+        UNITS_CHANGED=1
+        return 0
+    fi
+    if [ -z "$user" ] && [ -f "$SHARE_MARKER" ]; then
+        user=$(head -n 1 "$SHARE_MARKER")
+    fi
+    [ -n "$user" ] || return 0
+    step "Dossier de partage"
+    if [ "$DRY" = 1 ]; then
+        plan "$dst enable $user (~/neo-share, prêté aux agents depuis l'interface)"
+        return 0
+    fi
+    [ -x "$INST_BIN/$SHARE_BIN" ] || die "--share-folder demande $INST_BIN/$SHARE_BIN (archive sans ce binaire)"
+    id neo-tools >/dev/null 2>&1 || die "neo-tools absent"
+    has_agent_accounts \
+        || die "--share-folder demande un compte par agent (le démon d'outils est encore unique)"
+    "$dst" enable "$user" || die "dossier de partage refusé"
+    # Les démons prennent le groupe et le montage à leur démarrage.
+    systemctl try-restart neo-tools.service 'neo-tools@*.service' || warn "redémarrage des démons d'outils impossible"
+    CHANGED_CONFIG=1
+}
+
+# Un compte par agent : les dossiers que le démon unique tenait passent à chacun, et config.yaml dit au
+# serveur où sont les sockets. Ne fait rien une fois fait ; un prérequis manquant laisse le démon unique.
+step_agent_accounts() {
+    if [ "$SINGLE_DAEMON" = 1 ]; then
+        run install -d -m 0755 "$(dirname "$SINGLE_MARKER")"
+        run touch "$SINGLE_MARKER"
+        return 0
+    fi
+    [ "$PER_PROFILE" = 1 ] || return 0
+    step "Un compte par agent"
+    if [ "$DRY" = 1 ]; then
+        plan "arrêter neo et neo-tools, donner à chaque agent son compte et ses dossiers, compléter tools: de config.yaml"
+        return 0
+    fi
+    rm -f -- "$SINGLE_MARKER"
+    local cfg=$STATE_DIR/config.yaml cli=$INST_BIN/$CLI_REAL folders was_running=0 rc=0
+    if has_agent_accounts; then
+        skip "chaque agent a déjà son démon d'outils"
+        return 0
+    fi
+    if [ ! -x "$cli" ] || [ ! -f "${DEPLOY_DIR:-}/$ACCOUNTS_SRC" ]; then
+        warn "archive sans la CLI ou sans $ACCOUNTS_SRC : le démon d'outils reste unique"
+        return 0
+    fi
+    if systemctl is-active --quiet neo.service; then was_running=1; fi
+    systemctl stop neo.service neo-tools.socket neo-tools.service || die "arrêt de neo impossible"
+    if folders=$(as_neo env NEO_HOME="$STATE_DIR" "$cli" db agent-folders); then
+        printf '%s\n' "$folders" | bash "$DEPLOY_DIR/$ACCOUNTS_SRC" apply || rc=$?
+    else
+        rc=3
+    fi
+    systemctl start neo-tools.socket || true
+    case $rc in
+        0) CHANGED_CONFIG=1 ;;
+        3) warn "le démon d'outils reste unique (voir ci-dessus)" ;;
+        *) warn "reprise des dossiers des agents en échec : remis en place, le démon d'outils reste unique" ;;
+    esac
+    if [ "$was_running" = 1 ]; then
+        systemctl start neo.service || warn "neo.service n'a pas redémarré : journalctl -u neo"
+    fi
+}
+
+# Les dossiers des agents sous /home, lisibles par une personne. Rejoué à chaque mise à jour : le
+# drop-in reprend la ligne ExecStart= de l'unité qui vient d'être installée.
+step_agent_homes() {
+    local user=$AGENT_HOMES
+    if [ "$AGENT_HOMES_OFF" = 1 ]; then
+        [ -f "$HOMES_MARKER" ] || return 0
+        run "$INST_BIN/$HOMES_DST" disable || die "retrait des dossiers des agents impossible"
+        UNITS_CHANGED=1
+        return 0
+    fi
+    if [ -z "$user" ] && [ -f "$HOMES_MARKER" ]; then
+        user=$(head -n 1 "$HOMES_MARKER")
+    fi
+    [ -n "$user" ] || return 0
+    if [ "$DRY" = 1 ]; then
+        plan "$INST_BIN/$HOMES_DST enable $user (/home/neo, lisible par $user)"
+        return 0
+    fi
+    have bindfs || die "--agent-homes demande bindfs : sudo apt-get install bindfs"
+    "$INST_BIN/$HOMES_DST" enable "$user" || die "dossiers des agents sous /home refusés"
+    UNITS_CHANGED=1
 }
 
 # Le bouton « Installer » de l'interface web : la commande et ses unités, inertes tant que --ui-update ne les active pas.
@@ -1673,7 +1992,7 @@ step_per_profile() {
         if [ -d "$PROFILES_DIR" ] && [ -n "$(ls -A "$PROFILES_DIR" 2>/dev/null)" ]; then
             skip "démons d'outils par profil déjà en place ($PROFILES_DIR), conservés"
         else
-            skip "un seul démon d'outils (défaut) ; --per-profile-tools ou --provision-profile NOM pour un démon par profil"
+            skip "un seul démon d'outils pour tous les agents (--single-tools-daemon)"
         fi
         return 0
     fi
@@ -1705,12 +2024,6 @@ step_per_profile() {
             ok "service de provisionnement actif : $PROVISIONER_SOCK"
         fi
     fi
-    info "À AJOUTER À LA MAIN dans config.yaml, section tools: (le serveur envoie chaque profil, hors default, à sa socket) :"
-    info "    profile_socket: $PROFILE_SOCK_TEMPLATE"
-    if [ "$AUTO_PROVISION" = 1 ]; then
-        info "    provisioner_socket: $PROVISIONER_SOCK   # provisionnement automatique au premier appel d'outil"
-    fi
-    info "Puis : sudo systemctl restart neo. Autres profils : sudo $PROVISION_DST NOM (docs/fr/contributing/notes/workspaces.md)."
     info "Les dossiers de l'hôte (--tools-root) et leurs ACL restent ceux de l'utilisateur neo-tools : à étendre aux utilisateurs $PROFILE_USER_PREFIX* si un profil en a besoin."
 }
 
@@ -2957,10 +3270,11 @@ postchecks() {
     else
         bad "$TOOLS_MNT n'est PAS monté : neo-tools.service refuse de démarrer (ExecStartPre=mountpoint) alors que le socket reste joignable, d'où « the tool daemon did not answer in time ». Voir : findmnt $TOOLS_MNT ; grep neo-tools /etc/fstab ; sudo mount $TOOLS_MNT"
     fi
-    local want_mode
+    local want_mode found
     want_mode=$(tools_mnt_mode)
-    if [ "$(stat -c '%U %a' "$TOOLS_MNT" 2>/dev/null)" = "neo-tools $want_mode" ]; then
-        ok "$TOOLS_MNT : neo-tools 0$want_mode"
+    found=$(stat -c '%U %a' "$TOOLS_MNT" 2>/dev/null)
+    if tools_mnt_mode_ok "$found"; then
+        ok "$TOOLS_MNT : neo-tools 0${found##* }"
     else
         bad "$TOOLS_MNT : propriétaire ou mode inattendu (attendu neo-tools 0$want_mode$([ "$want_mode" = 711 ] && echo ' : des démons par profil existent, leurs utilisateurs doivent traverser ce dossier'))"
     fi
@@ -3143,6 +3457,10 @@ summary() {
     fi
     printf 'Terminé : 0 échec, %d avertissement(s).\n' "$WARNS"
     [ "$CMD" = check ] && return 0
+    if [ "$CMD" = tools ]; then
+        printf 'Pour que la CLI s'"'"'en serve : neo config set tools.enabled true\n'
+        return 0
+    fi
     cat <<EOF
 
 Suite :
@@ -3209,6 +3527,17 @@ step_uninstall() {
     run systemctl disable --now "$PROVISIONER_SOCKET_UNIT" 2>/dev/null || true
     run systemctl stop 'neo-provisioner@*.service' 2>/dev/null || true
     run systemctl disable --now "$UPDATE_SOCKET_UNIT" 2>/dev/null || true
+    if [ -e "$INST_BIN/$SHARE_DST" ] && grep -qxF "$SHARE_MARK" "$INST_BIN/$SHARE_DST" 2>/dev/null; then
+        run "$INST_BIN/$SHARE_DST" disable || warn "dossier de partage non retiré"
+        run rm -f -- "$INST_BIN/$SHARE_DST" "$INST_BIN/$SHARE_BIN"
+        okr "$INST_BIN/$SHARE_DST retiré"
+    fi
+    if [ -e "$INST_BIN/$HOMES_DST" ] && grep -qxF "$HOMES_MARK" "$INST_BIN/$HOMES_DST" 2>/dev/null; then
+        # Avant les unités : les vues sous /home sont démontées, aucun fichier n'est supprimé.
+        run "$INST_BIN/$HOMES_DST" disable || warn "dossiers des agents sous /home non retirés"
+        run rm -f -- "$INST_BIN/$HOMES_DST"
+        okr "$INST_BIN/$HOMES_DST retiré"
+    fi
     for u in $UNITS $TEMPLATE_UNITS $PROVISIONER_UNITS $UPDATE_UNITS; do
         if [ -e "$UNIT_DIR/$u" ]; then
             run rm -f -- "$UNIT_DIR/$u"
@@ -3235,6 +3564,11 @@ step_uninstall() {
         run rm -f -- "$MAGICDNS_DROPIN" "$RESOLVER_DROPIN"
         run rmdir "$MAGICDNS_DROPIN_DIR" 2>/dev/null || true
         okr "drop-in de résolveur retiré"
+    fi
+    if [ -e "$PERSON_DROPIN" ]; then
+        info "la CLI de $(person_of_dropin) n'a plus d'outils isolés ; dans son compte : neo config set tools.enabled false"
+        run rm -f -- "$PERSON_DROPIN"
+        run rmdir "$PERSON_DROPIN_DIR" 2>/dev/null || true
     fi
     if [ -e "$NAMESPACES_DROPIN" ]; then
         run rm -f -- "$NAMESPACES_DROPIN"
@@ -3399,6 +3733,8 @@ main() {
             step_first_launch
             step_secrets
             step_config
+            step_agent_accounts
+            step_share_folder
             step_cli_credentials
             if [ "$DRY" = 1 ]; then
                 plan "systemctl restart neo si config.yaml ou .env ont changé (retour arrière de config.yaml si le serveur ne tient pas)"
@@ -3426,6 +3762,8 @@ main() {
             step_disk
             step_units
             step_migrate_enable
+            step_agent_accounts
+            step_share_folder
             step_cli_credentials
             if [ "$DRY" = 1 ]; then
                 plan "redémarrage ordonné si binaires, unités ou config.yaml changés ; retour arrière automatique sur les .prev (et config.yaml) si le redémarrage ou les vérifications échouent"
@@ -3445,7 +3783,27 @@ main() {
                 rollback_and_exit "vérifications finales en échec après la mise à jour"
             fi
             ;;
+        tools)
+            check_person
+            BINARIES="neo-toolrunner neo-toolprobe" # ni serveur, ni CLI : elle est dans le compte de la personne
+            preflight
+            guard_service_users
+            step_users
+            step_binaries
+            step_rtk
+            step_disk
+            step_person_units
+            step_person_start
+            person_checks
+            ;;
         check)
+            if workstation; then
+                FOR_USER=$(person_of_dropin)
+                person_checks
+                summary
+                [ "$FAILS" -eq 0 ] || exit 1
+                exit 0
+            fi
             preflight
             if [ -n "${SCRIPTS_DIR:-}" ] && [ -f "$SCRIPTS_DIR/diagnose-vps.sh" ] && [ "$DRY" != 1 ]; then
                 run_diagnose || true

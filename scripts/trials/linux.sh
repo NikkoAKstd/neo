@@ -35,6 +35,23 @@ use_fake_model() {
     wait_server "$ORIGIN"
 }
 talk_tool() { NEO_TOOLS_UID=$(id -u neo-tools) talk tool "$1"; }
+# Un second agent : à l'installation, il reçoit son compte à son premier outil ; créé avant une mise à jour, elle le lui donne
+# et déplace ses fichiers.
+AGENT=trial-helper
+second_agent() { talk agent "$AGENT"; NEO_AGENT=$AGENT talk leave helper-before; }
+second_agent_apart() {
+    local file
+    NEO_AGENT=$AGENT NEO_TOOLS_UID=$(id -u "neo-p-$AGENT") talk tool "helper-$RANDOM"
+    NEO_AGENT=$AGENT talk left "helper-$RANDOM"
+    file=$(sudo find "/var/lib/neo-tools/profiles/$AGENT" -name trial-left.txt | head -1)
+    [ -n "$file" ] || { echo "son fichier n'est pas dans son dossier"; return 1; }
+    ! sudo -u neo-tools cat "$file" || { echo "l'autre agent lit son fichier"; return 1; }
+    echo "$file : à lui, illisible pour neo-tools"
+}
+# Les préversions 1.23.0-rc.1 à rc.9 laissaient tous les agents dans le même compte.
+accounts() { # TITRE COMMANDE
+    if [[ $TAG =~ ^v1\.23\.0-rc\.[1-9]$ ]]; then row skipped "$1" "known to fail in $TAG, fixed in the next version"; else try "$@"; fi
+}
 versions() { is_version "$1" neo; is_version "$1" neo-server; }
 update_to() { neo update --tag "$1" -- --yes; wait_server "$ORIGIN"; versions "${1#v}"; }
 first_talk() { use_fake_model; talk page; talk say first; }
@@ -115,6 +132,8 @@ if [ "$SCENARIO" = fresh ]; then
     try "Approved command, run as another user" talk_tool with-tools
     try "install.sh check" installer_check
     try "neo doctor" sudo neo doctor
+    try "Second agent, with a file of its own" second_agent
+    accounts "Second agent: own account, file closed to the other" second_agent_apart
     isolation
     try "Backup, then restore --check" backup new
     try "Uninstall and erase everything" purge
@@ -126,9 +145,12 @@ else
     try "Install $PREVIOUS" install_version "$PREVIOUS"
     try "Web page and conversation" first_talk
     try "Approved command, run as another user" talk_tool with-tools
+    try "Second agent, with a file of its own" second_agent
     try "Update to $TAG with neo update" update_to "$TAG"
     try "Conversations kept, tools work" all_back
+    accounts "Second agent: own account, file moved, closed to the other" second_agent_apart
     try "Roll back to $PREVIOUS" roll_back
     try "Conversations of before the update are there, tools work" all_back
+    accounts "Second agent keeps its account and its file" second_agent_apart
 fi
 printf '\nTout est passé : %s\n' "$TRIAL_REPORT"

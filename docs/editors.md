@@ -40,24 +40,29 @@ Only neo's entry is added or replaced: your comments and the rest of the file ke
 | `neo acp --tools …` | Files and commands |
 |---|---|
 | `auto` (default) | the tools daemon if it is enabled (`tools.enabled`), otherwise `editor` |
-| `editor` | the folder open in the editor, on your machine: works on a Mac, without a daemon |
+| `editor` (or `local`) | the folder open in the editor, on your machine: works on a Mac, without a daemon |
 | `sandbox` | the tools daemon only; an error if it is not enabled |
 | `none` | nothing: conversation only |
 
-In `editor` mode, the agent has `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` and `shell_exec`, plus web search (if a key is set), skills, memory and the to-do list. It has no sub-agents (so no Matrix mode), no `web_fetch` and no `execute_code`: they need the daemon.
+In `editor` mode, the agent has `read_file`, `list_dir`, `search_files`, `write_file`, `patch_file` and `shell_exec`, plus `web_search` (if a [provider](config/web-and-screen.md#web--web-tools) is set), `web_fetch` (one card per site), sub-agents and [Matrix mode](web/sub-agents.md#matrix-mode), skills, memory and the to-do list. If the machine has a `python3`, it also has `execute_code`, for scripts that call these tools.
+
+The terminal can work the same way, in the current folder: [`neo --tools local`](cli.md#tools-on-your-machine---tools-local).
+
+Sub-agents work **in the same folder**, at the same time. One that is about to write over a file another has just changed is refused and reads it again first, but neo does not separate their work: give them distinct files, or keep your project under Git. Their commands ask for your approval like the agent's.
 
 **This mode isolates nothing.** A command you approve runs under your account, with your files and your network. What protects you:
 
-- the same approval policy as everywhere (`approvals.*`, floor included): by default, a card for each write and each command;
+- the same approval policy as everywhere (`approvals.*`, floor included): by default, a card for each write, each command and each script; the tools a script calls ask in their turn, but what it does by itself (a file it opens, a program it starts) does not ask again: read it before you approve;
 - the file tools do not leave the open folder, symbolic links followed, and refuse credential files (`.env`, keys, `.git/config`…);
-- commands receive neither the model keys nor the `NEO_*` variables when neo starts them. In the editor's terminal, they have the editor's environment.
+- commands and scripts receive neither the model keys nor the `NEO_*` variables when neo starts them. In the editor's terminal, they have the editor's environment. A command can still read the files your account can read, `~/.neo/.env` included;
+- a script is stopped after 5 minutes of its own work, and what it started with it.
 
 ## What the editor shows
 
 - **Diffs**: the card for a change shows the diff before you approve. If the editor can read and write (`fs`), neo sees your unsaved text and writes to its buffer; otherwise it goes through the disk.
 - **Terminal**: if the editor offers one, the command runs there and can be followed there; otherwise neo starts it.
 - **Modes**: *Default* (one card per action), *Accept edits* (file changes go through without a card, commands do not), *Plan* (read-only until a plan is approved).
-- **Settings**: model, reasoning effort and, with the daemon, Matrix mode (below).
+- **Settings**: model, reasoning effort and Matrix mode (below).
 - **`/` commands**: `/review`, `/init`, `/matrix`, `/fast`, `/compact`, `/context`, `/usage`, `/status`, `/btw`, `/title`, `/retry`, `/yolo`, `/permissions`, `/skills`, `/agents`, `/mcp`, `/memory`, `/learn`, `/doctor`, and those of the enabled skills.
 - **Conversations**: the editor's history lists those of the folder; opening one again replays it. They are also in the CLI and the web interface. Deleting one in the editor deletes it everywhere.
 - **Images**: when `routing.vision` names a model that sees (`supports_vision: true`).
@@ -65,8 +70,8 @@ In `editor` mode, the agent has `read_file`, `list_dir`, `search_files`, `write_
 
 Without a key for the model, the editor offers to run the setup (`neo acp --setup`), if it can open a terminal for it; otherwise it shows the error.
 
-- **Sub-agents** (daemon only): the turn stays open while they work, then neo answers with their synthesis. A report that arrives for a conversation you have closed is kept in it.
-- **Matrix mode** (daemon only, unless `delegation.fan_out.enabled` is off): the switch in the VS Code panel, the *Matrix mode* setting in other editors, `/matrix`, or "Matrix mode" written in a message. The progress of each dispatch is a tool call, updated as the agents finish; the VS Code panel draws one square per agent. Stopping the turn stops the wait, not agents already started.
+- **Sub-agents**: the turn stays open while they work, then neo answers with their synthesis. A report that arrives for a conversation you have closed is kept in it. In `editor` mode, closing the conversation stops them.
+- **Matrix mode** (unless `delegation.fan_out.enabled` is off): the switch in the VS Code panel, the *Matrix mode* setting in other editors, `/matrix`, or "Matrix mode" written in a message. The progress of each dispatch is a tool call, updated as the agents finish; the VS Code panel draws one square per agent. Stopping the turn stops the wait, not agents already started.
 - **Questions**: the VS Code extension takes free text and several choices. Other editors only offer a single choice among those proposed; neo asks the other questions in its answer.
 - **Approvals**: neo waits for your answer as long as `tools.approval_timeout_s` (see [`tools`](config/tools.md#tools--isolated-tools)).
 

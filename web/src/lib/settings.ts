@@ -163,6 +163,11 @@ export type McpGrants = {
   source: string;
   runs: "local" | "remote";
   network: boolean;
+  /** Un serveur local : les dossiers en plus du sien ; `files_read` nul ou absent = ce que lit le compte du service. */
+  files_read?: string[] | null;
+  files_write?: string[];
+  /** Ce qui sépare un serveur local des autres, tel que mesuré à son lancement ; nul : distant, ou jamais lancé. */
+  isolation?: "full" | "partial" | "shared" | null;
   approval: "ask" | "allow";
   credentials: string[];
   oauth: boolean;
@@ -446,14 +451,28 @@ export const apiKeys = () => apiJson<{ enabled: boolean; keys: ApiKey[] }>("/api
 export const createApiKey = (body: NewApiKey) => apiJson<{ key: string; row: ApiKey }>("/api/api-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 export const deleteApiKey = (id: string) => apiJson(`/api/api-keys/${encodeURIComponent(id)}`, { method: "DELETE" });
 
-/** L'index de la recherche par le sens. `host` : la machine qui reçoit le texte des documents. */
+/** Ce qu'un administrateur garde hors de la recherche par le sens. */
+export type SemanticScope = { local_only: boolean; exclude: string[]; exclude_workspaces: string[]; exclude_marked: string[] };
+/** Ce que ferait le fichier de configuration au prochain démarrage : rien n'est encore envoyé. */
+export type SemanticOutlook = {
+  enabled: boolean; provider: string; model: string; host: string | null; local: boolean | null; problem: string | null; scope: SemanticScope;
+};
+/** L'index de la recherche par le sens. `host` : la machine qui reçoit le texte des documents. `looked_at` : secondes. */
 export type SemanticStatus = {
-  enabled: boolean; model: string; host: string | null; local: boolean | null; paused: boolean; working: boolean;
+  enabled: boolean; next?: SemanticOutlook; provider: string; left_out: number; looked_at: number | null; scope: SemanticScope;
+  model: string; host: string | null; local: boolean | null; paused: boolean; working: boolean;
   documents: number; passages: number; bytes: number; waiting: number; budget_reached: boolean;
   tokens_today: number; max_tokens_per_day: number; problem: string | null;
 };
 export const semanticStatus = () => apiJson<SemanticStatus>("/api/semantic");
 export const pauseSemantic = (paused: boolean) => apiJson<SemanticStatus>("/api/semantic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paused }) });
+export const eraseSemantic = () => apiJson<SemanticStatus>("/api/semantic", { method: "DELETE" });
+/** La même chose, pour les documents d'un projet. Sans `documents` : le dossier n'a pas pu être lu. */
+export type SemanticFolder = {
+  enabled: boolean; model?: string; host?: string | null; local?: boolean | null; paused?: boolean;
+  documents?: number; indexed?: number; left_out?: number;
+};
+export const projectSemantic = (id: string) => apiJson<SemanticFolder>(`/api/projects/${encodeURIComponent(id)}/semantic`);
 
 /** Un compte Slack ou Teams. `created_at` : lié ; `expires_at` : attend d'être confirmé. En secondes. */
 export type ChatAccount = { id: string; platform: string; name: string; account: string; created_at?: number; expires_at?: number };

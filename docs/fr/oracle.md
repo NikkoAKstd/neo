@@ -25,7 +25,7 @@ Deux agents sont réglés à part (engrenage de la page) :
 | Réglage | Défaut | Ce qu'il décide |
 |---|---|---|
 | **Agent d'Oracle** (`profile`) | `oracle` | sa conversation, le brief, la passe de nuit : personnalité, modèle, mémoire |
-| **Agent de travail** (`work_profile`) | `default` | les projets et les sessions qu'Oracle consulte, reprend et ouvre, avec les droits de cet agent |
+| **Agent de travail** (`work_profile`) | `neo` | les projets et les sessions qu'Oracle consulte, reprend et ouvre, avec les droits de cet agent |
 
 Oracle ne contourne jamais le plancher de sécurité ni les droits d'un agent.
 

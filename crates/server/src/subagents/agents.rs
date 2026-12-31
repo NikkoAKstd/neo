@@ -320,9 +320,8 @@ pub fn save(dir: &Path, name: &str, text: &str) -> Result<(), String> {
     if !path.exists() && load(dir).agents.len() >= MAX_AGENTS {
         return Err(format!("at most {MAX_AGENTS} agents"));
     }
-    let tmp = agents.join(format!(".{name}.md.tmp"));
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    neo_store::config::write_atomic_with(&path, text.as_bytes(), || Ok(()))
+        .map_err(|e| e.to_string())
 }
 
 /// Supprime `<dossier>/agents/<name>.md`. `Ok(false)` : il n'existait pas.

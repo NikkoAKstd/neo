@@ -8,6 +8,7 @@ pub mod image_api;
 pub mod stt_api;
 pub mod tts_api;
 pub mod video_api;
+pub mod web_fetch;
 pub mod web_search;
 pub mod wire;
 pub mod x_search;
@@ -41,6 +42,8 @@ mod own_folder;
 pub mod provision;
 pub mod proxy;
 pub mod sandbox;
+#[cfg(target_os = "linux")]
+pub mod share;
 
 /// En-têtes fixes d'un provider en `HeaderMap` ; les noms ou valeurs invalides sont ignorés.
 pub fn extra_headers(list: &[(String, String)]) -> reqwest::header::HeaderMap {

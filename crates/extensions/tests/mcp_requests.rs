@@ -254,6 +254,8 @@ fn a_plugin_definition_cannot_enable_oauth_elicitation_or_sampling() {
         ask: vec![],
         allow: vec![],
         network: true,
+        files_read: None,
+        files_write: Vec::new(),
         config_hash: config_hash(&json!({})),
         secrets: vec![],
         error: None,

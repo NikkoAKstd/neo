@@ -121,17 +121,17 @@ pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: U
     let ext = app.sessions.extensions.as_ref();
     let skills_on = ext.is_some_and(|e| e.skills_enabled());
     let memory_on = ext.is_some_and(|e| e.memory_enabled());
-    let search_key = ext.is_some_and(|e| e.web_search_configured());
+    let served = app.agent.tools();
     let rows: Vec<Value> = GROUPS
         .iter()
         .map(|g| {
             let enabled = match g.name {
                 "skills" => skills_on,
                 "memory" => memory_on,
+                // Without the tool daemon, the server may search and read the web by itself.
+                "web" => tools_on || g.tools.iter().any(|t| served.get(t).is_some()),
                 _ => tools_on,
             };
-            // `web` works with the Tavily key or through `web_fetch` (offered with the tools).
-            let configured = g.name != "web" || search_key || tools_on;
             // `code_intel` is only offered when its setting is on: not listed otherwise.
             let intel = app.config.tools.code_intel.enabled;
             let tools: Vec<&str> = g
@@ -152,7 +152,7 @@ pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: U
                 "platform_label": "CLI",
                 "enabled": enabled,
                 "available": enabled,
-                "configured": configured,
+                "configured": g.name != "web" || enabled,
                 "tools": tools,
             })
         })

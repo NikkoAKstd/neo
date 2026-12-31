@@ -40,8 +40,8 @@ pub(crate) const SHELL_MAX_TIMEOUT_S: u64 = 300;
 const FILE_TIMEOUT_S: u64 = 30;
 const CODE_INTEL_TIMEOUT_S: u64 = 90;
 /// `web_fetch`: time limit and output cap (start and end kept).
-const WEB_TIMEOUT_S: u64 = 20;
-const WEB_MAX_OUTPUT: usize = 50 * 1024;
+pub(crate) const WEB_TIMEOUT_S: u64 = 20;
+pub(crate) const WEB_MAX_OUTPUT: usize = 50 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {

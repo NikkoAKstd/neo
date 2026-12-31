@@ -52,7 +52,10 @@ journalctl -u neo -n 50 --no-pager  # the server's log
 | Symptom | Cause | What to do |
 |---|---|---|
 | `web_search` is not offered | no usable provider | add the key (`TAVILY_API_KEY` by default) to `.env`, or choose another [provider](config/web-and-screen.md#web--web-tools) |
-| `web_fetch` is not offered | the tools are off | `tools.enabled: true` |
+| `web_fetch` is not offered | `tools.enabled` is `true` but the daemon does not answer | start the daemon, or set `tools.enabled: false` (on a Mac, where there is none) |
+| In the terminal, the agent says it has no files or commands | there is no tools daemon, and neo does not use your machine without being asked | `neo --tools local`: [what it does and does not protect](cli.md#tools-on-your-machine---tools-local) |
+| `neo --tools local`: `execute_code` is not offered | no `python3` found; on a Mac, the one Apple shows only offers to install its developer tools | `xcode-select --install`, or `brew install python`, then a new conversation |
+| `web_fetch` asks for each site | there is no tools daemon | [why, and how to be asked less](config/web-and-screen.md#web--web-tools) |
 | Code mode: "A setting is missing on the server", or "cannot start /bin/sh with the network isolation the policy requires" | the tools service is not allowed to cut neo's git off from the network | [Allow the isolation](#code-mode-cannot-isolate-its-commands) |
 | `tar: … Cannot open: Function not implemented` | the `tar` of Ubuntu 26.04 needs the `openat2` system call, which the protection of the tool service (`RestrictSUIDSGID=`) refuses | Code mode: update neo, which no longer uses `tar`. Commands of the agent: `python3 -m tarfile -e archive.tar folder` does the same work |
 | "the installer failed: tar: …" when updating from Settings | version 1.14 or earlier: the server has no right to install itself | run `neo update` in a terminal, then [turn the button on](installation/vps-linux.md#from-the-web-interface) |

@@ -30,7 +30,7 @@ echo "bonjour" | neo -q -                 # le message vient de stdin
 | [Dans les scripts et les éditeurs](cli/scripting.md) | sortie JSON, rejouer une panne, plafonds, `neo acp` |
 | [Serveur distant](cli/remote.md) | piloter le neo de votre serveur depuis votre terminal |
 
-Sur cette page : [ce qui est partagé avec le serveur](#ce-qui-est-partagé-avec-le-serveur), [options](#options-neo-et-neo-chat), [mode plan](#mode-plan), [approbations](#approbations-dans-le-terminal), [outils](#outils), [sur le VPS](#sur-le-vps-kit-de-déploiement), [écarts et limites](#écarts-et-limites).
+Sur cette page : [ce qui est partagé avec le serveur](#ce-qui-est-partagé-avec-le-serveur), [options](#options-neo-et-neo-chat), [mode plan](#mode-plan), [approbations](#approbations-dans-le-terminal), [outils](#outils), [outils sur votre machine](#outils-sur-votre-machine---tools-local), [sur le VPS](#sur-le-vps-kit-de-déploiement), [écarts et limites](#écarts-et-limites).
 
 ## Ce qui est partagé avec le serveur
 
@@ -56,7 +56,8 @@ Ce qui change : l'interface. Les cartes d'approbation et les questions de `clari
 | `--max-turns <N>`, `--max-tokens <N>`, `--max-budget-usd <USD>` | [plafonds](cli/scripting.md#plafonds-dun-tour) d'un tour |
 | `-Q, --quiet` | uniquement la réponse sur stdout : ni bannière, ni lignes d'outils, ni notes |
 | `--show-reasoning` | affiche le raisonnement quand le modèle le diffuse |
-| `--cwd <DOSSIER>` | dossier de travail de la session (racine d'hôte déclarée, ou simple étiquette) |
+| `--tools auto\|local\|sandbox\|none` | où se lisent les fichiers et tournent les commandes ; `local` : le dossier courant, sur votre machine, [sans isolation](#outils-sur-votre-machine---tools-local) |
+| `--cwd <DOSSIER>` | dossier de travail de la session (racine d'hôte déclarée, ou simple étiquette) ; avec `--tools local`, le dossier où travailler |
 
 Sorties : la **réponse** va sur stdout (au fil de l'eau), tout le reste (outils, notes, erreurs, cartes) sur stderr ; `neo -q … | cmd` ne reçoit donc que la réponse. Couleurs seulement sur un terminal et sans `NO_COLOR`.
 
@@ -82,9 +83,31 @@ Seul ce qui est offert par la carte est accepté (`s`, `a` seulement si la polit
 
 ## Outils
 
-Les outils (`shell_exec`, fichiers, web, `execute_code`) viennent du démon `neo-toolrunner` : `tools.enabled: true` et le démon joignable, comme pour le serveur ([isolation](administration/isolated-tools.md), [installation](installation/vps-linux.md)). Le démon sert le serveur et la CLI en même temps (quatre connexions au plus, quatre appels à la fois en tout) ; en quittant, la CLI n'arrête que les processus qu'elle a lancés. Sans démon, la CLI discute sans outils (skills et mémoire marchent quand même). Les outils sont figés à la création de la session.
+Les outils (`shell_exec`, fichiers, web, `execute_code`) viennent du démon `neo-toolrunner` : `tools.enabled: true` et le démon joignable, comme pour le serveur ([isolation](administration/isolated-tools.md), [installation](installation/vps-linux.md)). Le démon sert le serveur et la CLI en même temps (quatre connexions au plus, quatre appels à la fois en tout) ; en quittant, la CLI n'arrête que les processus qu'elle a lancés. Sans démon, la CLI n'a ni fichiers ni commandes, sauf si vous demandez [ceux de votre machine](#outils-sur-votre-machine---tools-local) ; les skills, la mémoire, `web_search` (une fois un [fournisseur](config/web-and-screen.md#web--outils-web) réglé) et `web_fetch` (une carte par site) marchent quand même. Les outils sont figés à la création de la session.
 
 `search_files` cherche aussi dans les PDF, documents Office et notes du dossier, et l'agent cite la page : [Interroger vos documents](documents.md).
+
+### Outils sur votre machine (`--tools local`)
+
+```bash
+cd mon-projet
+neo --tools local
+```
+
+L'agent lit, écrit et lance des commandes dans le dossier courant (ou celui donné par `--cwd`), sur un Mac comme sur Linux, sans démon. Il a les mêmes outils que [dans un éditeur](editors.md#où-lagent-travaille) : fichiers, `shell_exec`, `execute_code` si la machine a un `python3`, sous-agents et [mode Matrix](cli/repl.md#effort-et-mode-matrix).
+
+![CLI : travailler dans un dossier de la machine, avec la carte d'un changement](../assets/screenshots/cli/local.png)
+
+**Rien n'est isolé** : ce que vous approuvez tourne sous votre compte, avec vos fichiers et votre réseau. neo ne l'active donc jamais de lui-même, et le dit au début de la conversation. Ce qui vous protège est décrit pour l'éditeur et vaut ici aussi : [une carte pour chaque écriture, commande et script](editors.md#où-lagent-travaille), des outils de fichiers qui restent dans le dossier, et des commandes sans les clés de vos modèles.
+
+- **La carte montre le changement** avant votre accord, sous forme de diff. `[v]iew all` affiche la fin d'un long diff.
+- **Ce qu'il a lancé s'arrête avec lui.** `Ctrl-C` arrête la commande ou le script en cours et tout ce qu'il avait lancé, sous-agents compris ; fermer le terminal aussi, sauf avec `nohup`. Quand une commande se termine normalement, un programme qu'elle a volontairement laissé en arrière-plan continue.
+- **Un script trop long est arrêté** au bout de 5 minutes de travail propre, avec ce qu'il a lancé. Le temps passé dans les outils qu'il appelle, ou à attendre votre réponse, ne compte pas, dans la limite d'une heure en tout.
+- **Aucune copie de vos fichiers n'est gardée** : `/diff` et `/rollback` ne marchent pas ici. Gardez le projet sous Git.
+- `--yolo` et `approvals.mode: off` suppriment les cartes ici aussi, sauf celle d'un script : l'agent change alors vos fichiers et lance des commandes sans demander.
+- Refusé avec `--server` : un neo installé ailleurs n'atteint pas votre dossier. `/` est refusé aussi comme dossier.
+
+Les autres valeurs : `auto` (par défaut) prend le démon d'outils si `tools.enabled` est actif, et rien sinon ; `sandbox` veut le démon, ou échoue ; `none` ne donne aucun outil.
 
 ## Sur le VPS (kit de déploiement)
 

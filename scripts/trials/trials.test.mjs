@@ -51,6 +51,18 @@ test("the fake model hands a command to a subagent, which runs it, once", () => 
   assert.deepEqual(decide({ messages: user("Task « child-run: id -u »: 991"), tools: parent }), { text: "child said: Task « child-run: id -u »: 991" });
 });
 
+test("the fake model writes, runs a script and dispatches agents, once", () => {
+  const user = (content) => [{ role: "user", content }];
+  const tools = ["shell_exec", "write_file", "execute_code", "fan_out"].map((name) => ({ function: { name } }));
+  assert.deepEqual(decide({ messages: user("write: a.txt b c"), tools }), { call: ["write_file", { path: "a.txt", content: "b c\n" }] });
+  assert.deepEqual(decide({ messages: user("script: a = 1\\nprint(a)"), tools }), { call: ["execute_code", { code: "a = 1\nprint(a)" }] });
+  const { call } = decide({ messages: user("matrix: id -u | id -g"), tools });
+  assert.equal(call[0], "fan_out");
+  assert.deepEqual(call[1].phases[0].items, ["id -u", "id -g"]);
+  assert.deepEqual(decide({ messages: user("Report: tool said: 0"), tools }), { text: "the report came back" });
+  assert.deepEqual(decide({ messages: user("script: 1"), tools: tools.slice(0, 1) }), { text: "no execute_code tool" });
+});
+
 test("nothing is installed on a machine that was not declared throwaway", () => {
   for (const s of ["linux.sh", "kubernetes.sh", "macos.sh"]) {
     const r = spawnSync(`${here}${s}`, ["v1.0.0", "v0.9.0"], { env: { PATH: process.env.PATH, WHERE: "x" }, encoding: "utf8" });

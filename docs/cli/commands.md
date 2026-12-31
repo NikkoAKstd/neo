@@ -36,6 +36,7 @@ A summary follows, and nothing is written before you confirm. On a terminal the 
 | `neo sessions list [-n N] [--all]` | recent sessions, in the machine's time (cron runs and board work excluded, as in the web interface; `--all`: archived ones included) |
 | `neo sessions show <ID> [-n N]` | a session's latest messages |
 | `neo sessions trace <ID> [TRACE] [--otlp]` | the [traces](../tracing.md) of a session, or one of them as a tree |
+| `neo sessions trace <ID> --timeline <WORK> [--otlp]` | all that a run, a workflow, a Matrix run or a sub-agent went through, [restarts included](../tracing.md#work-that-outlives-its-trace) |
 | `neo sessions runs <ID>` | the last turns and their calls; which one was [cut off](../runs.md) |
 | `neo sessions reconcile <ID> <CALL> --done` \| `--not-done` | says whether a call of unknown outcome took effect |
 | `neo sessions resume <ID>` \| `abandon <ID>` | goes on with the turn that was cut off, or gives it up |
@@ -76,6 +77,7 @@ A summary follows, and nothing is written before you confirm. On a terminal the 
 | `neo restore ARCHIVE [--force]` | restores into the data folder (empty, or set aside as `<folder>.avant-restauration-<date>` with `--force`); each entry is judged (no `..`, link or special file) and compared with the manifest of the archive; a failure changes nothing |
 | `neo restore ARCHIVE --check` | says whether the archive can be restored: tried in a temporary folder, the data folder is not touched ([Disaster recovery](../recovery.md)) |
 | `neo db copy-to-postgres` | copies the data folder's SQLite database into the empty PostgreSQL database of `database.url_env` (server stopped; see [`high-availability.md`](../high-availability.md)) |
+| `neo db use-this-folder` | binds the PostgreSQL database to this data folder, after either was restored or moved (servers stopped; see [`high-availability.md`](../high-availability.md#the-folder-and-the-database-go-together)) |
 | `neo import-home PATH [--dry-run] [--sessions] [-p PROFILE]` | carries over from hermes-agent's `~/.hermes` the skills (scanned, without overwriting) and the memory (if it is empty here); `--sessions`: conversations too, put in the profile of `-p`; neither cron nor secrets |
 
 ## Plugins and Studio

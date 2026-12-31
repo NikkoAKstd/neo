@@ -43,7 +43,7 @@ tools:
   profiles: [dev, juridique]
 ```
 
-- Chaque [profil](../administration/isolated-tools.md#6-un-démon-doutils-par-profil) de la liste a son pod (`neo-tools-dev`) et son volume (`neo-tools-work-dev`), chacun avec la taille et la mémoire réglées sous `tools`. Le profil `default` a toujours les siens, `neo-tools`.
+- Chaque [profil](../administration/isolated-tools.md#6-un-compte-par-agent) de la liste a son pod (`neo-tools-dev`) et son volume (`neo-tools-work-dev`), chacun avec la taille et la mémoire réglées sous `tools`. Le profil `default` a toujours les siens, `neo-tools`.
 - **Un profil absent de la liste n'a pas d'outils** : ses commandes sont refusées avec un message qui nomme `tools.profiles`. Ajoutez-le à la liste, puis `helm upgrade`.
 - Noms : `a-z`, `0-9` et `-`, 20 caractères au plus.
 - **En venant d'un autre mode**, les fichiers de ces profils restent dans `neo-tools-work` ; leur nouveau volume est vide au départ. Poussez ou copiez d'abord ce qui compte.

@@ -100,6 +100,20 @@ T1 (un processus local joint le port du serveur) et le résiduel « réseau des 
 #### Complément : modes d'approbation, yolo, plancher
 Les cartes ne sont plus la seule réponse à T5 : `approvals.mode` (`manual` par défaut, `smart`, `off`), le yolo par session et `approvals.allow` peuvent les sauter, sous un plancher (hardline + `approvals.deny`) qu'aucun de ces réglages ne contourne, et que l'agent ne peut pas éditer (section `approvals` au plancher de l'outil `config`). Voir `threat-model-approvals.md`.
 
+#### Complément : outils sans démon, sur la machine de la personne
+
+`neo acp` (dossier ouvert dans l'éditeur) et `neo --tools local` (dossier courant du terminal) donnent des outils **sans** les frontières de la section 3 : `crates/tools/src/local` tourne dans le processus de neo, sous le compte de la personne. Une commande approuvée peut tout ce que peut ce compte, lire `~/.neo/.env` comprise. Ce mode est donc réservé à la machine de la personne, jamais proposé dans l'interface web, et dans le terminal il ne vient que de l'option, jamais d'un réglage : la bannière et `/status` le disent.
+
+| Ce qui reste | Comment |
+|---|---|
+| Accord avant d'agir | même politique et même plancher (T5) ; une carte par écriture, commande et script. Un script n'est approuvé que pour une fois, jamais « toujours » : son texte est le seul contrôle de ce qu'il fait lui-même. Les outils qu'il appelle repassent par la politique |
+| Fichiers | outils confinés au dossier, liens suivis ; fichiers d'identifiants refusés |
+| Secrets | ni les clés des modèles ni les variables `NEO_*` dans l'environnement des commandes et des scripts |
+| Durée | commande : `tools.shell.timeout_s` ; script : 5 minutes hors appels d'outils, une heure en tout, et une limite de temps processeur par processus |
+| Arrêt | chaque appel a sa session (`setsid`) et une marque dans son environnement ; à l'arrêt, neo tue la session, puis les descendants et les processus marqués trouvés dans la table des processus |
+
+**Résiduel accepté** : un programme qui se détache *et* efface son environnement *et* a perdu tout ancêtre connu entre deux relevés (100 ms) échappe à l'arrêt : sans cgroup, rien ne le rattache à l'appel. `kill -9` de neo laisse tourner ce qu'il avait lancé. Le confinement par `sandbox-exec` sur macOS a été étudié et écarté : voir [Installer neo sur votre poste](../../installation/local.md#sur-un-mac--ce-qui-marche-ce-qui-ne-marche-pas).
+
 ### État d'implémentation
 
 « Banc » = `scripts/linux-verify-isolation.sh` : conteneur Linux privilégié qui reproduit à la main les unités (utilisateurs, cgroup délégué, socket 0600, disque borné, pare-feu par uid émulé par iptables) puis lance le vrai `verify-isolation.sh` avec `SYSTEMD=0`. Il ne reproduit PAS `ProtectProc=invisible`, `ProtectSystem=strict`, `InaccessiblePaths`, le pare-feu BPF de systemd ni l'activation par socket (en-tête du script).

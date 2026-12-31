@@ -359,9 +359,11 @@ async fn saved(chat: &Chat) -> Option<Vec<Saved>> {
         }
         Ok(Some(rows)) => Some(rows),
         Ok(None) => {
-            chat.note(
-                "the files are not saved before the agent writes them: turn on tools.enabled and tools.checkpoints.enabled",
-            );
+            chat.note(if layer.local_tools.is_some() {
+                "neo saves no copy of the files of this folder: look with !git diff"
+            } else {
+                "the files are not saved before the agent writes them: turn on tools.enabled and tools.checkpoints.enabled"
+            });
             None
         }
         Err(e) => {
@@ -605,7 +607,7 @@ pub async fn status(chat: &Chat, fan_out: bool) -> Result<()> {
         ("version", format!("neo {}", neo_server::VERSION)),
         ("session", s.id.0.clone()),
         ("title", s.title.clone().unwrap_or_else(|| "(none)".into())),
-        ("agent", s.profile.clone()),
+        ("agent", shown(&s.profile)),
         (
             "model",
             format!(
@@ -619,7 +621,12 @@ pub async fn status(chat: &Chat, fan_out: bool) -> Result<()> {
         ("folder", folder),
         (
             "tools",
-            if layer.tools.is_some() { "on" } else { "off" }.to_owned(),
+            match (&layer.tools, &layer.local_tools) {
+                (Some(_), _) => "on",
+                (None, Some(_)) => "on this machine, not isolated",
+                (None, None) => "off",
+            }
+            .to_owned(),
         ),
         ("data", chat.engine.home.display().to_string()),
     ];
@@ -785,6 +792,16 @@ pub async fn learn(chat: &Chat) {
     }
 }
 
+/// An agent's name as shown: the root profile is called `neo`.
+pub(crate) fn shown(profile: &str) -> String {
+    use neo_store::profile::{DEFAULT_PROFILE, DEFAULT_PROFILE_NAME};
+    if profile == DEFAULT_PROFILE {
+        DEFAULT_PROFILE_NAME.to_owned()
+    } else {
+        profile.to_owned()
+    }
+}
+
 /// The agents to talk to (`/new <name>`), then the sub-agents defined for the delegations.
 pub fn agents(chat: &Chat) -> Result<()> {
     let st = chat.style();
@@ -798,7 +815,7 @@ pub fn agents(chat: &Chat) -> Result<()> {
         let about = one_line(&clean(&p.meta.description));
         chat.emit(&format!(
             "{mark} {} {}",
-            st.hot(&format!("{:<20}", p.name)),
+            st.hot(&format!("{:<20}", shown(&p.name))),
             st.dim(&truncate(&about, 70))
         ));
     }

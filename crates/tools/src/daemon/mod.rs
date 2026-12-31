@@ -34,6 +34,7 @@ pub mod envs;
 pub mod files;
 pub mod library;
 pub mod mcp;
+mod mcp_isolation;
 pub mod net;
 #[cfg(target_os = "linux")]
 pub mod netns;
@@ -609,6 +610,20 @@ pub async fn run_mcp(config: McpConfig) -> Result<(), String> {
         opts.max_live = config.max_live;
         opts.allow_launchers = config.allow_launchers;
         let daemon = mcp::McpDaemon::new(opts, confinement)?;
+        use crate::wire::McpIsolation;
+        match daemon.isolation() {
+            McpIsolation::Full => {
+                eprintln!("neo-toolrunner: MCP servers are isolated from each other")
+            }
+            McpIsolation::Partial => eprintln!(
+                "neo-toolrunner: warning: MCP servers cannot read each other's files and secrets, \
+                 but can send each other signals (this needs Linux 6.12)"
+            ),
+            McpIsolation::Shared => eprintln!(
+                "neo-toolrunner: warning: MCP servers are NOT isolated from each other: this kernel \
+                 has no Landlock, so one server can read the files and secrets of the others"
+            ),
+        }
         let listener = match activation::take_listener()? {
             Some(l) => tokio::net::UnixListener::from_std(l)
                 .map_err(|e| format!("cannot use the socket passed by systemd: {e}"))?,

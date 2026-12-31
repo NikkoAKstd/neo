@@ -61,6 +61,9 @@ struct Editor {
     buffers: HashMap<PathBuf, String>,
     /// The option picked on every card.
     picks: &'static str,
+    /// Cards are answered once this many wait together.
+    together: usize,
+    waiting: Vec<Value>,
     /// A terminal never ends by itself.
     stuck: bool,
     seen: Vec<Value>,
@@ -83,7 +86,10 @@ fn call(id: &str, name: &str, args: Value) -> Scripted {
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 async fn editor(script: Vec<Scripted>, caps: Value, change: impl FnOnce(&mut Config)) -> Editor {
-    let fake = FakeLlm::start(script);
+    editor_on(FakeLlm::start(script), caps, change).await
+}
+
+async fn editor_on(fake: FakeLlm, caps: Value, change: impl FnOnce(&mut Config)) -> Editor {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     let root = dir.path().join("project");
@@ -99,6 +105,10 @@ async fn editor(script: Vec<Scripted>, caps: Value, change: impl FnOnce(&mut Con
     let out: Sink = sink(Lines(Vec::new(), sent));
     let client = Client::new(out, Default::default());
     let local = Local::new(client.clone(), 60, FilePolicy::default());
+    local.allow_delegation();
+    if let Some(scripts) = neo_tools::local::Scripts::find(vec![]) {
+        local.allow_scripts(scripts);
+    }
     let engine = Engine::with_tools(cfg, &home, Arc::new(NoTerm), Tools::Local(local));
     let engine = Arc::new(engine.await.unwrap());
     let (tx, input) = tokio::io::duplex(1 << 20);
@@ -118,6 +128,8 @@ async fn editor(script: Vec<Scripted>, caps: Value, change: impl FnOnce(&mut Con
         next: 0,
         buffers: HashMap::new(),
         picks: "once",
+        together: 1,
+        waiting: Vec::new(),
         stuck: false,
         seen: Vec::new(),
         root,
@@ -161,6 +173,18 @@ impl Editor {
         let v = tokio::time::timeout(Duration::from_secs(20), self.rx.recv());
         let v = v.await.expect("the agent went silent").unwrap();
         self.seen.push(v.clone());
+        if v["method"] == "session/request_permission" && self.together > 1 {
+            self.waiting.push(v["id"].clone());
+            if self.waiting.len() == self.together {
+                let picked = self.answer("session/request_permission", &v["params"]);
+                let picked = picked.unwrap().unwrap();
+                for id in std::mem::take(&mut self.waiting) {
+                    self.send(json!({"jsonrpc": "2.0", "id": id, "result": picked}))
+                        .await;
+                }
+            }
+            return v;
+        }
         if let (Some(m), Some(id)) = (v["method"].as_str(), v.get("id")) {
             if let Some(answer) = self.answer(m, &v["params"]) {
                 let mut r = json!({"jsonrpc": "2.0", "id": id});
@@ -337,6 +361,23 @@ async fn a_command_runs_in_the_terminal_of_the_editor_and_a_stuck_one_is_killed(
     assert!(e.told().contains("time limit of 1 s"), "{}", e.told());
     assert_eq!(e.asked("terminal/kill").len(), 1);
     assert_eq!(e.asked("terminal/release").len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_script_asks_and_what_it_writes_goes_through_the_editor() {
+    if neo_tools::local::Scripts::find(vec![]).is_none() {
+        return neo_testkit::skip("python3 is missing");
+    }
+    let code = "import neo_tools\nneo_tools.write_file('b.txt', 'made')";
+    let script = vec![
+        call("c1", "execute_code", json!({"code": code})),
+        text("ok"),
+    ];
+    let mut e = editor(script, all_caps(), |_| ()).await;
+    let sid = e.open().await;
+    e.say(&sid, "go").await.unwrap();
+    assert_eq!(e.buffers[&e.root.join("b.txt")], "made", "{}", e.told());
+    assert_eq!(e.asked("session/request_permission").len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -525,11 +566,137 @@ async fn an_editor_that_takes_questions_gets_them_and_others_only_single_choices
     assert_eq!(asked["params"]["choices"], json!(["a", "b"]));
     assert_eq!(e.updates("tool_call")[0]["title"], "Ask: Which ones?");
     assert!(e.fake.requests()[1].to_string().contains("a, b"));
-    // Without the tools of the daemon, there is no Matrix mode to offer.
-    assert!(!e.commands().await.contains("matrix"));
+    assert!(e.commands().await.contains("matrix"));
 
     let mut e = editor(script(), all_caps(), |_| ()).await;
     let sid = e.open().await;
     e.say(&sid, "ask me").await.unwrap();
     assert!(!e.seen.iter().any(|v| v["method"] == "_neo/ask"));
+}
+
+fn agents_at_work() -> Vec<(&'static str, Vec<Scripted>)> {
+    let handle = |n: &str, more: Scripted| {
+        let write = json!({"path": format!("{n}.txt"), "content": n});
+        vec![call("w", "write_file", write), more, text("done")]
+    };
+    let read = call("r", "read_file", json!({"path": "a.txt"}));
+    let run = call("r", "shell_exec", json!({"command": "make"}));
+    let plan = json!({"title": "Audit", "phases": [
+        {"name": "do", "goal": "Handle {item}", "items": ["one", "two"]},
+        {"name": "report", "goal": "Write the synthesis"},
+    ]});
+    vec![
+        ("Handle one", handle("one", read)),
+        ("Handle two", handle("two", run)),
+        ("Write the synthesis", vec![text("Both are done.")]),
+        (
+            "go",
+            vec![
+                call("c1", "fan_out", plan),
+                text("Launched."),
+                text("All is well."),
+            ],
+        ),
+    ]
+}
+
+/// Matrix mode on the folder of the editor, with no tool daemon.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agents_work_side_by_side_in_the_folder_and_each_card_shows_its_own_diff() {
+    let fake = FakeLlm::start_routed(agents_at_work());
+    let mut e = editor_on(fake, all_caps(), |_| ()).await;
+    let sid = e.open().await;
+    let on = json!({"sessionId": sid, "configId": "matrix", "value": "on"});
+    e.request("session/set_config_option", on).await.unwrap();
+    // Both writes are on the screen before either is answered; the command comes after.
+    e.together = 2;
+    let go = json!({"sessionId": sid, "prompt": [{"type": "text", "text": "go"}]});
+    e.next += 1;
+    let id = e.next;
+    e.send(json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": go}))
+        .await;
+    while e.asked("session/request_permission").len() < 2 {
+        e.receive().await;
+    }
+    e.together = 1;
+    let done = loop {
+        let v = e.receive().await;
+        if v["id"] == id && v.get("method").is_none() {
+            break v;
+        }
+    };
+    assert_eq!(done["result"]["stopReason"], "end_turn");
+    let cards: Vec<Value> = e
+        .asked("session/request_permission")
+        .iter()
+        .map(|c| c["toolCall"].clone())
+        .collect();
+    assert_eq!(cards.len(), 3, "two writes and a command: {cards:?}");
+    let mut ids: Vec<_> = cards.iter().map(|c| c["toolCallId"].to_string()).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 3, "an editor keeps one card per id: {ids:?}");
+    for card in &cards[..2] {
+        let diff = &card["content"][0];
+        let name = diff["newText"].as_str().unwrap();
+        assert_eq!(diff["path"], json!(e.root.join(format!("{name}.txt"))));
+    }
+    assert_ne!(cards[0]["content"], cards[1]["content"]);
+    for n in ["one", "two"] {
+        assert_eq!(e.buffers[&e.root.join(format!("{n}.txt"))], n);
+    }
+    assert_eq!(e.asked("terminal/create").len(), 1);
+    // Nothing is said of calls the editor was never told of.
+    let known: Vec<_> = e
+        .updates("tool_call")
+        .iter()
+        .map(|u| u["toolCallId"].clone())
+        .collect();
+    for u in e.updates("tool_call_update") {
+        assert!(known.contains(&u["toolCallId"]), "{u}");
+    }
+    let said: String = e
+        .updates("agent_message_chunk")
+        .iter()
+        .filter_map(|u| u["content"]["text"].as_str())
+        .collect();
+    assert!(said.ends_with("All is well."), "{said}");
+    // The agents are told where they are.
+    let requests = e.fake.requests();
+    let child = requests
+        .iter()
+        .find(|r| r.to_string().contains("Handle one"))
+        .unwrap()
+        .to_string();
+    assert!(child.contains("in the folder they opened"));
+}
+
+/// The folder of a closed conversation is no one's: its agents stop, and what was done is kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_a_conversation_stops_its_agents() {
+    let fake = FakeLlm::start_routed(agents_at_work());
+    let mut e = editor_on(fake, all_caps(), |_| ()).await;
+    let sid = e.open().await;
+    let on = json!({"sessionId": sid, "configId": "matrix", "value": "on"});
+    e.request("session/set_config_option", on).await.unwrap();
+    // Nobody answers the two cards.
+    e.together = 9;
+    let go = json!({"sessionId": sid, "prompt": [{"type": "text", "text": "go"}]});
+    e.send(json!({"jsonrpc": "2.0", "id": 99, "method": "session/prompt", "params": go}))
+        .await;
+    while e.asked("session/request_permission").len() < 2 {
+        e.receive().await;
+    }
+    e.request("session/close", json!({"sessionId": sid}))
+        .await
+        .unwrap();
+    let runs = e.engine.state.sessions.fan_out().unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while runs.running(&sid) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the agents stopped");
+    assert!(e.buffers.is_empty(), "{:?}", e.buffers);
 }

@@ -60,9 +60,9 @@ It needs an **embedding model**, which turns a text into numbers that can be com
      provider: local
      model: bge-m3
    ```
-3. Restart neo. *Settings › System* shows the index, and pauses it.
+3. Restart neo. *Settings › System* shows the index, and pauses it. Set `provider` and `model` first and leave `enabled: false`: the same panel tells where the text would go and what would be left out, before anything is sent.
 
-![Settings, System: the model, what is indexed and the pause button](assets/screenshots/web/semantic-en.png)
+![Settings, System: the model, what is indexed, what is left out and the pause button](assets/screenshots/web/semantic-en.png)
 
 ### With a model on another machine
 
@@ -79,12 +79,51 @@ semantic:
 
 The secrets neo knows are masked before sending.
 
+### What must not leave
+
+An administrator says what stays out of the index. **What is left out is never sent to the model**, on this machine or another, and has no vector. It is still found by its words, which are searched on neo's machine.
+
+```yaml
+semantic:
+  local_only: true                                   # refuse any model on another machine
+  exclude: ["*.csv", "hr/", "@legal/contracts"]      # files, folders, host folders
+  exclude_workspaces: ["accounting"]                 # agents and shared workspaces
+  exclude_marked: ["Confidential"]                   # documents that bear this mention
+```
+
+- **`local_only`** refuses every model that is not on `localhost`, even the one `send_to` names. Without a local model that answers, the search goes by words: neo never turns to another provider by itself.
+- **`exclude`** names files and folders at any depth, whatever the capitals and the accents; a folder takes all it holds with it. `*` stops at a `/`, `**` does not; `@name` is a [host folder](administration/host-folders.md); if it can be reached under two names, leave out both. A rule that could never apply (`/srv/hr`, `!hr/open.md`, a brace left open) stops neo at the start rather than being ignored.
+- **`exclude_workspaces`** names agents, for their own folder, and shared workspaces. Host folders searched from there are left out of that search too, but not of those of others: name them in `exclude`.
+- **`exclude_marked`** reads the text of the document, on neo's machine, before anything is sent. The mention counts anywhere in what neo can read, even inside a longer word. A scanned page read without character recognition has no text, so no mention, but nothing of it is sent either.
+
+When everything a search could compare is left out by `exclude` or `exclude_workspaces`, the question is not sent either.
+
+**What it does not do.** These rules are about the search by meaning only. The agent may still read a document left out, and gives the passages it finds to its own model: to stop that, take the folder away from it. "This machine" is where the model's address leads: a gateway on `localhost` that passes texts on to an online service counts as local, and so does an online model served through Ollama.
+
+### What is kept, and how to remove it
+
+neo keeps, in its database, one row per document: a hash of its place and of its version, the provider and the name of the model, and for each passage a hash and a vector. Neither the text nor the names of the files. The list of the folders searched is kept beside it.
+
+| What happens | What becomes of the vectors |
+|---|---|
+| The document changes | the passages that changed are sent again; the former ones go |
+| It is deleted, moved or renamed | they go at the next pass, ten minutes at most; in its new place it is indexed again |
+| It is now left out | no search uses them after the restart; they go at the first pass |
+| `exclude_marked` changes | every document is read again on neo's machine before it serves; what stays is not sent again |
+| It is no longer left out | it is indexed at the next pass |
+| Another model, or another `document_prefix` | all go, and the index is made again |
+| *Erase the index* in *Settings › System* | all go at once, and the index is paused; once resumed, it is made again from the next searches |
+| `enabled: false` | all go at the next start |
+
+A folder that does not answer (a disk that is not mounted) keeps its vectors until it does, 30 days at most after its last search. What the provider of a remote model keeps is up to its own terms: neo cannot erase it.
+
 ### What happens then
 
 - **The index is made in the background**, folder by folder, from the first search in a folder. Until a document is in it, it is searched by words, and the result says so.
 - **It follows your files**: every ten minutes, and at each search that meets a new document. Only the passages that changed are sent again. A deleted document leaves the index at the next pass. So do the documents only a deleted conversation or account led to, and the folders nobody searched for 30 days.
 - **Rights come first**: a search only compares the documents that its conversation may read.
 - **The model is down, slow or changed?** The words answer, and the result says that the meaning was not used. A change of model makes the index again.
+- **Everyone can see where their documents go**: a project's Documents area says which machine receives the text, how many documents are indexed and how many are left out. A search says how many it left out, without naming them.
 - **Spending** appears with the rest, under the model's name followed by "(search by meaning)". The index stops at `max_tokens_per_day` and goes on the next day.
 - **Backups** leave the index out, and say so: neo makes it again. Turning the option off erases it at the next start.
 - Conversations and memory are still searched by words, and so are documents in a terminal or an editor that works on your own machine.

@@ -33,7 +33,7 @@ use crate::engine::home_dir;
 use crate::render::{put, Sink};
 use crate::{cli_err, CliError, Result};
 
-const DB_FILE: &str = "neo.db";
+pub(crate) const DB_FILE: &str = "neo.db";
 /// La même dans une sauvegarde d'avant le renommage : la base est renommée au premier lancement qui suit
 /// (`neo_store::legacy`).
 const OLD_DB_FILE: &str = "hermes.db";
@@ -954,6 +954,7 @@ pub async fn copy_to_postgres_in(home: &Path, out: Sink) -> Result<u8> {
     let src = Store::open_sqlite(&db).map_err(cli_err)?;
     let dst = Store::open_postgres(&url).map_err(cli_err)?;
     let report = src.copy_into_postgres(&dst).await.map_err(cli_err)?;
+    dst.use_folder(home).await.map_err(cli_err)?;
     let mut total = 0u64;
     for (table, rows) in &report.tables {
         if *rows > 0 {
@@ -968,6 +969,31 @@ pub async fn copy_to_postgres_in(home: &Path, out: Sink) -> Result<u8> {
             report.tables.len(),
             db.display()
         ),
+    );
+    Ok(0)
+}
+
+/// `neo db use-this-folder`: the PostgreSQL database and this data folder go together.
+pub async fn use_this_folder(out: Sink) -> Result<u8> {
+    let home = home_dir()?;
+    // Without its configuration, this is more likely a volume that is not mounted.
+    if !home.join(CONFIG_FILE).is_file() {
+        return Err(CliError(format!(
+            "{} has no {CONFIG_FILE}: is the data folder mounted?",
+            home.display()
+        )));
+    }
+    let config = Config::load(&home).map_err(cli_err)?;
+    let Some(url) = config.database.postgres_url(&home).map_err(cli_err)? else {
+        return Err(CliError(
+            "the database is SQLite, inside the data folder: there is nothing to bind".into(),
+        ));
+    };
+    let store = Store::open_postgres(&url).map_err(cli_err)?;
+    store.use_folder(&home).await.map_err(cli_err)?;
+    put(
+        &out,
+        &format!("the PostgreSQL database now goes with {}\n", home.display()),
     );
     Ok(0)
 }

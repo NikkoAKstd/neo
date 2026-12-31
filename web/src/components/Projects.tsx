@@ -1,6 +1,7 @@
 "use client";
 
 import { askConfirm } from "./Dialogs";
+import { agentName } from "@/lib/agentName";
 import { TAB_GONE_EVENT } from "@/lib/sessionTabs";
 import { tr } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
@@ -254,7 +255,7 @@ function Share({ project, onDone }: { project: Project; onDone: () => void }) {
               checked={chosen.includes(p.name)}
               onChange={(e) => setChosen(e.target.checked ? [...chosen, p.name] : chosen.filter((x) => x !== p.name))}
             />{" "}
-            {p.display_name || p.name}
+            {agentName(p.name, p.display_name)}
           </label>
         ))}
       {!all && others.length === 0 && <div className="muted small">{tr("Aucun autre agent.")}</div>}
@@ -263,7 +264,7 @@ function Share({ project, onDone }: { project: Project; onDone: () => void }) {
           <div className="card-title">{tr("Fichiers de l'espace « {0} »", ws.name)} <Info>{tr("Le droit sur les fichiers se donne agent par agent, et il est indépendant du partage ci-dessus. En lecture et écriture, l'agent peut lancer des commandes sous votre utilisateur : ne l'accordez qu'à un agent de confiance.")}</Info></div>
           {others.map((p) => (
             <label key={p.name} className="member-row">
-              <span className="grow">{p.display_name || p.name}</span>
+              <span className="grow">{agentName(p.name, p.display_name)}</span>
               <select className="input narrow" aria-label={tr("Droit de {0} sur les fichiers", p.name)} value={files[p.name] ?? ""} onChange={(e) => setFiles({ ...files, [p.name]: e.target.value as FileAccess })}>
                 {FILE_ACCESS.map((o) => (
                   <option key={o.value} value={o.value}>
@@ -458,7 +459,7 @@ export function Projects() {
             >
               {profiles.map((p) => (
                 <option key={p.name} value={p.name}>
-                  {tr("Agent :")}{" "}{p.display_name || p.name}
+                  {tr("Agent :")}{" "}{agentName(p.name, p.display_name)}
                 </option>
               ))}
             </select>
@@ -732,7 +733,7 @@ export function Projects() {
                 </span>
               </div>
             )}
-            {projectFiles(current) && <ProjectDocuments key={current.id} files={projectFiles(current)!} readOnly={!!current.read_only} />}
+            {projectFiles(current) && <ProjectDocuments key={current.id} project={current.id} files={projectFiles(current)!} readOnly={!!current.read_only} />}
             <h2 className="section-title">{tr("Conversations")}</h2>
             <ul className="rows">
               {!sessions && <li className="muted pad">{tr("Chargement…")}</li>}

@@ -47,6 +47,21 @@ export async function fakeFan(context, run) {
   });
 }
 
+/** La démo n'a pas de service de partage : on répond à sa place (deux dossiers, des droits différents). */
+async function fakeShares(context) {
+  const result = { enabled: true, path: "/home/camille/neo-share", folders: [{ name: "site-vitrine", agents: { default: "rw", coder: "ro" } }, { name: "comptabilite", agents: {} }] };
+  await context.routeWebSocket(/\/api\/ws/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => ws.send(m));
+    ws.onMessage((m) => {
+      let req;
+      try { req = JSON.parse(String(m)); } catch { return server.send(m); }
+      if (req.method !== "share.list") return server.send(m);
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }));
+    });
+  });
+}
+
 export const VIEWPORT = { width: 1280, height: 800 };
 /** Facteur de pixels : 1 garde les images légères (le dépôt les versionne) ; 2 pour une netteté « rétine ». */
 export const SCALE = 1;
@@ -238,6 +253,8 @@ const fakeSemantic = (context) =>
         enabled: true, model: "bge-m3", host: "127.0.0.1", local: true, paused: false, working: true,
         documents: 412, passages: 3187, bytes: 3_290_000, waiting: 36, budget_reached: false,
         tokens_today: 418_000, max_tokens_per_day: 5_000_000, problem: null,
+        provider: "local", left_out: 9, looked_at: Math.floor(Date.now() / 1000) - 120,
+        scope: { local_only: true, exclude: ["*.csv", "@archives/2019"], exclude_workspaces: [], exclude_marked: ["Confidentiel"] },
       },
     }));
 
@@ -260,14 +277,18 @@ const fakeWorkflow = () => async ({ context }) => {
   const task = (id, needs, status, extra = {}) => ({ id, needs, status, attempts: status === "pending" ? 0 : 1, verified: false, error: null, ...extra });
   await context.routeWebSocket(/\/api\/ws/, (ws) => {
     const server = ws.connectToServer();
-    const asked = new Set();
+    const asked = new Set(), passages = new Set();
     ws.onMessage((m) => {
-      try { const q = JSON.parse(String(m)); if (q.method === "workflow.list") asked.add(q.id); } catch { /* pas du JSON */ }
+      try { const q = JSON.parse(String(m)); if (q.method === "workflow.list") asked.add(q.id); if (q.method === "trace.timeline") passages.add(q.id); } catch { /* pas du JSON */ }
       server.send(m);
     });
     server.onMessage((m) => {
       let r;
       try { r = JSON.parse(String(m)); } catch { return ws.send(m); }
+      if (passages.delete(r.id)) return ws.send(JSON.stringify({ jsonrpc: r.jsonrpc, id: r.id, result: { timeline: { segments: [
+        { kind: "workflow", work_id: "demo", start_us: Date.parse("2026-03-02T09:12:00Z") * 1000, duration_us: null, status: "interrupted", after_restart: false, before: null },
+        { kind: "workflow", work_id: "demo", start_us: Date.parse("2026-03-02T09:31:00Z") * 1000, duration_us: 95e6, status: "interrupted", after_restart: true, before: { state: "linked" } },
+      ] } } }));
       if (!asked.delete(r.id)) return ws.send(m);
       ws.send(JSON.stringify({ jsonrpc: r.jsonrpc, id: r.id, result: { runs: [
         { run_id: "demo", title: "Préparer la version 2.0", status: "interrupted", seconds: 214, tokens: 48200, note: null, tasks: [
@@ -469,7 +490,7 @@ export const fakeMcp = (oauth = false, approveAfter = Infinity, base = "https://
     });
   }
   const tool = (name, description, enabled = true) => ({ name, description, enabled });
-  const grants = { source: "config", runs: "local", network: false, files: "own_folder", approval: "ask", credentials: ["CARNET_TOKEN"], oauth: false, elicitation: false, sampling: false, limits: { timeout_s: 60, output_bytes: 51_200, memory_mb: 128, processes: 64 }, tools: [], limited_agents: [{ agent: "coder", tools: ["chercher_contact"] }] };
+  const grants = { source: "config", runs: "local", network: false, files: "own_folder", files_read: null, files_write: [], isolation: "full", approval: "ask", credentials: ["CARNET_TOKEN"], oauth: false, elicitation: false, sampling: false, limits: { timeout_s: 60, output_bytes: 51_200, memory_mb: 128, processes: 64 }, tools: [], limited_agents: [{ agent: "coder", tools: ["chercher_contact"] }] };
   await context.route("**/api/mcp/servers", (route) => route.request().method() !== "GET" ? route.continue() : route.fulfill({ json: { servers: [
     { name: "drawio", transport: "http", url: "https://mcp.exemple.fr/mcp", enabled: true, connected: true, health: "healthy", status: "connected", grants: { ...grants, runs: "remote", credentials: ["DRAWIO_TOKEN"], tools: [], limited_agents: [] } },
     { name: "carnet", transport: "stdio", command: "/usr/local/bin/carnet-mcp", enabled: true, connected: false, health: "idle", status: "idle", grants },
@@ -880,7 +901,10 @@ export const WEB_SHOTS = [
       await page.waitForSelector(".changes-list .diff");
     }, settleMs: 600 },
   { id: "web/chat-interrupted", title: "Chat : un tour coupé par un redémarrage, ce qu'on sait de ses appels et ce qu'on peut en faire", path: "/", waitFor: ".run-recovery", before: fakeInterrupted(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
-  { id: "web/chat-workflow", title: "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre", path: "/", waitFor: ".card.workflow", before: fakeWorkflow(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
+  { id: "web/chat-workflow", title: "Chat : un graphe de sous-agents coupé en route, l'état de chaque tâche et de quoi le reprendre", path: "/", waitFor: ".card.workflow", before: fakeWorkflow(), prepare: async ({ page }) => {
+      await openSession("Test instable (verrou)", "course")({ page });
+      await page.locator(".workflow-passages summary").click();
+    }, settleMs: 700 },
   { id: "web/chat-subagents", title: "Chat : suivre un sous-agent dans le volet, ses outils avec leurs arguments et leur sortie", path: "/", waitFor: ".sub-bar", before: fakeSubagents(), prepare: async ({ page }) => {
       await openSession("Test instable (verrou)", "course")({ page });
       await page.locator(".sub-bar .btn").click();
@@ -1052,11 +1076,15 @@ export const WEB_SHOTS = [
   } },
   { id: "web/api-keys", title: "Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre", path: "/settings/", viewport: { width: 1280, height: 1000 }, before: ({ context }) => fakeApiKeys(context), prepare: ({ page }) => newApiKey(page), settleMs: 600 },
   { id: "web/chat-accounts", title: "Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié", path: "/settings/", viewport: { width: 1280, height: 620 }, before: ({ context }) => fakeChatAccounts(context), prepare: ({ page }) => chatPanel(page), settleMs: 600 },
-  { id: "web/semantic", title: "Réglages › Système : la recherche par le sens, avec un modèle local, et son index", path: "/settings/", viewport: { width: 1280, height: 420 }, before: ({ context }) => fakeSemantic(context), prepare: ({ page }) => semanticPanel(page), settleMs: 600 },
+  { id: "web/semantic", title: "Réglages › Système : la recherche par le sens, avec un modèle local, et son index", path: "/settings/", viewport: { width: 1280, height: 520 }, before: ({ context }) => fakeSemantic(context), prepare: ({ page }) => semanticPanel(page), settleMs: 600 },
   { id: "web/settings-voices", title: "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement", path: "/settings/", viewport: { width: 1280, height: 900 }, before: ({ context }) => context.route("**/api/voices", (route) => route.fulfill({ json: { available: true, models: ["fish-audio/s2.1-pro", "heygen/heygen-voice-1"], voices: [{ id: "voice_demo", name: "ma voix", model: "fish-audio/s2.1-pro", created_at: 1790000000 }] } })), prepare: async ({ page }) => {
     await more(page);
     await page.getByRole("region", { name: "Voix" }).evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -12); });
     await page.waitForTimeout(400);
+  } },
+  { id: "web/settings-sharing", title: "Réglages › Partage : les dossiers de ~/neo-share, et les agents à qui chacun est ouvert", path: "/settings/", viewport: { width: 1280, height: 760 }, before: ({ context }) => fakeShares(context), prepare: async ({ page }) => {
+    await page.getByRole("tab", { name: /^(Partage|Sharing)$/ }).click();
+    await page.waitForSelector("text=@share/site-vitrine, text=@share/showcase-site").catch(() => page.waitForSelector('code:has-text("@share/")'));
   } },
   { id: "web/settings-appearance", title: "Réglages › Apparence : langue, thème, densité, largeur du texte et raisonnement du modèle", path: "/settings/", viewport: { width: 1280, height: 760 }, prepare: async ({ page }) => {
     await page.getByRole("tab", { name: "Apparence" }).click();
@@ -1417,6 +1445,17 @@ export const CLI_SHOTS = [
       { expect: "next message", pause: 0.4, send: "Résume le dépôt d'après @docs/arch\t" },
       { pause: 0.5, send: "\r" },
       { expect: "out tokens", pause: 0.6 },
+    ],
+  },
+  {
+    id: "cli/local",
+    title: "CLI : neo --tools local, l'agent dans un dossier de la machine ; une carte pour chaque changement et chaque commande",
+    cols: 100, rows: 40, open: true,
+    cmd: ["{bin}", "--tools", "local"],
+    steps: [
+      { expect: PROMPT, send: "Change le message d'accueil du programme\r" },
+      { expect: "(default) >", pause: 0.5, send: "o\r" },
+      { expect: "(default) >", fresh: true, pause: 0.5 },
     ],
   },
   {

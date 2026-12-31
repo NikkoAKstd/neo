@@ -426,7 +426,8 @@ impl MemoryCurator {
 fn backup(root: &Path, profile: &str, t: MemoryTarget, text: &str) -> std::io::Result<()> {
     let dir = root.join(BACKUPS).join(profile);
     std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join(format!("{}-{}.md", now_ms(), t.file_name())), text)
+    let file = dir.join(format!("{}-{}.md", now_ms(), t.file_name()));
+    neo_store::config::write_atomic_with(&file, text.as_bytes(), || Ok(()))
 }
 
 #[cfg(test)]

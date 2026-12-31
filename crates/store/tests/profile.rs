@@ -68,13 +68,22 @@ fn empty_name_is_rejected() {
 
 #[test]
 fn reserved_names_are_rejected_but_default_is_valid() {
-    for r in RESERVED_NAMES {
+    for r in RESERVED_NAMES.into_iter().filter(|r| *r != "neo") {
         assert_eq!(
             canonical_profile_name(r),
             Err(ProfileError::Reserved(r.to_string()))
         );
     }
     assert!(validate_profile_name("default").is_ok());
+}
+
+#[test]
+fn neo_is_the_name_of_the_root_profile() {
+    for typed in ["neo", " Neo ", "NEO"] {
+        assert_eq!(canonical_profile_name(typed).unwrap(), "default");
+    }
+    // The strict form stays reserved: nobody can have a directory of that name.
+    assert!(validate_profile_name("neo").is_err());
 }
 
 #[test]

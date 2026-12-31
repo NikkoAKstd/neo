@@ -212,7 +212,7 @@ async fn the_index_by_meaning_stays_out_of_a_backup() {
     std::fs::create_dir_all(&home).unwrap();
     let count = |home: &std::path::Path| {
         let store = neo_store::Store::open_sqlite(&home.join("neo.db")).unwrap();
-        async move { store.semantic_totals("m").await.unwrap().documents }
+        async move { store.semantic_totals("m", "").await.unwrap().documents }
     };
     let store = neo_store::Store::open_sqlite(&home.join("neo.db")).unwrap();
     let doc = neo_store::SemanticDoc {
@@ -220,8 +220,9 @@ async fn the_index_by_meaning_stays_out_of_a_backup() {
         dims: 2,
         ids: vec![0; 8],
         vectors: vec![1, 2],
+        marked: false,
     };
-    store.semantic_put("m", "here", doc, 1).await.unwrap();
+    store.semantic_put("m", "", "here", doc, 1).await.unwrap();
     drop(store);
     let archive = root.path().join("b.tar.gz");
     let (ok, out, err) = neo(&home, &["backup", "-o", archive.to_str().unwrap()]);

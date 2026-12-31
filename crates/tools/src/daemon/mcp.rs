@@ -13,12 +13,14 @@
 //! A server process: an absolute, executable path, never a package launcher
 //! (`npx`, `uvx`, ...) unless `--allow-launchers`; its own session and
 //! process group; `HOME` and working directory `<state>/servers/<server>`
-//! (0700); an environment of exactly `PATH`, `LANG`, `HOME` and the
-//! variables of the request (secrets included, which are never logged);
+//! (0700); an environment of exactly `PATH`, `LANG`, `HOME`, `TMPDIR`
+//! (`tmp` in `HOME`) and the variables of the request (secrets included, which are never logged);
 //! stdin and stdout pipes; stderr kept in a ring of [`MCP_STDERR_TAIL`]
 //! bytes; no descriptor above 2; no core dump; its cgroup joined before
 //! exec. At most `max_live` servers at once (defence in depth: the
-//! server applies it too).
+//! server applies it too). Servers share the daemon's uid, so each is also
+//! kept from the others by the kernel ([`super::mcp_isolation`]); what this
+//! kernel gives is said at the start of the daemon and in `McpStarted`.
 //!
 //! Stopping (`McpStop`, the connection closing): `SIGTERM` to the process
 //! group, `stop_grace` (5 s) for the process to exit, then `cgroup.kill`,
@@ -48,10 +50,11 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use super::cgroup::{Cgroup, CgroupLimits, Delegation};
+use super::mcp_isolation;
 use super::server::{call_id_of, clamp, error, refuse, send, Out};
 use crate::wire::{
-    encode, read_frame, FrameError, McpLimits, Request, Response, MAX_FRAME, MCP_MAX_MESSAGE_BYTES,
-    MCP_STDERR_TAIL,
+    encode, read_frame, FrameError, McpFiles, McpIsolation, McpLimits, Request, Response,
+    MAX_FRAME, MCP_MAX_MESSAGE_BYTES, MCP_STDERR_TAIL,
 };
 
 /// How long a stopped server gets between `SIGTERM` and the kill.
@@ -126,6 +129,9 @@ pub struct McpOptions {
     pub max_live: usize,
     pub allow_launchers: bool,
     pub stop_grace: Duration,
+    /// The version of Landlock used, this kernel's at most (0: none). Tests lower it to play an older kernel.
+    #[doc(hidden)]
+    pub landlock: i64,
 }
 
 impl McpOptions {
@@ -137,6 +143,7 @@ impl McpOptions {
             max_live: MCP_MAX_LIVE,
             allow_launchers: false,
             stop_grace: MCP_STOP_GRACE,
+            landlock: mcp_isolation::landlock_version(),
         }
     }
 }
@@ -166,6 +173,9 @@ pub fn valid_server_name(n: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_' || *c == b'-')
 }
 
+/// The folder of `HOME` that is a server's `TMPDIR`: `/tmp` is shared, so not writable.
+const TMP: &str = "tmp";
+
 /// `^[A-Z_][A-Z0-9_]{0,63}$`, and none of `PATH`, `HOME`, `LANG`, `LD_*`.
 pub fn valid_env_name(n: &str) -> bool {
     let b = n.as_bytes();
@@ -190,7 +200,12 @@ struct StartReq {
     env: BTreeMap<String, String>,
     limits: McpLimits,
     network: bool,
+    files: McpFiles,
+    require_isolation: bool,
 }
+
+/// Bounds of `files` (defence in depth).
+const MAX_FILES: usize = 32;
 
 fn check_request(r: &StartReq) -> Result<(), &'static str> {
     const BAD: &str = "mcp_bad_request";
@@ -210,6 +225,14 @@ fn check_request(r: &StartReq) -> Result<(), &'static str> {
         || r.env
             .iter()
             .any(|(k, v)| !valid_env_name(k) || v.len() > MAX_ENV_VALUE || v.contains('\0'))
+    {
+        return Err(BAD);
+    }
+    let named = r.files.read.iter().flatten().chain(&r.files.write);
+    if named.clone().count() > MAX_FILES
+        || named
+            .into_iter()
+            .any(|p| p.len() > MAX_ARG_BYTES || p.contains('\0'))
     {
         return Err(BAD);
     }
@@ -329,9 +352,21 @@ impl McpDaemon {
         lock(&self.live).len()
     }
 
+    /// What keeps the servers from each other here.
+    pub fn isolation(&self) -> McpIsolation {
+        mcp_isolation::level(self.opts.landlock)
+    }
+
     /// Starts a server; on success its name is reserved until its exit.
     async fn start(self: &Arc<Self>, r: StartReq) -> Result<Running, &'static str> {
         check_request(&r)?;
+        // Asked for and not possible here: refused, never started with less.
+        let level = self.isolation();
+        if (r.require_isolation && level != McpIsolation::Full)
+            || (!r.files.is_default() && level == McpIsolation::Shared)
+        {
+            return Err("mcp_isolation_refused");
+        }
         let program = check_command(&r.command, &r.args, self.opts.allow_launchers)?;
         let stop = CancellationToken::new();
         let (stdin_tx, stdin_rx) = mpsc::channel(STDIN_QUEUE);
@@ -354,9 +389,10 @@ impl McpDaemon {
         match self.spawn(&r, &program).await {
             Ok((child, cgroup)) => {
                 eprintln!(
-                    "neo-toolrunner: MCP server `{}` started ({})",
+                    "neo-toolrunner: MCP server `{}` started ({}, isolation: {})",
                     r.server,
-                    program.display()
+                    program.display(),
+                    level.as_str()
                 );
                 Ok(Running {
                     name: r.server,
@@ -406,13 +442,28 @@ impl McpDaemon {
         // From here on, a failure removes the cgroup.
         let guard = CgGuard(cgroup);
         let home = self.servers_dir.join(&r.server);
-        if let Err(e) = private_dir(&home) {
+        let tmp = home.join(TMP);
+        if let Err(e) = private_dir(&home).and_then(|()| private_dir(&tmp)) {
             eprintln!(
                 "neo-toolrunner: cannot prepare the directory of MCP server `{}`: {e}",
                 r.server
             );
             return Err("mcp_spawn_failed");
         }
+        #[cfg(target_os = "linux")]
+        let domain = match self.isolation() {
+            McpIsolation::Shared => None,
+            _ => Some(mcp_isolation::prepare(
+                self.opts.landlock,
+                &mcp_isolation::Wanted {
+                    state_dir: &self.opts.state_dir,
+                    home: &home,
+                    program,
+                    cgroup: guard.0.as_ref().map(|c| c.path()),
+                    files: &r.files,
+                },
+            )?),
+        };
         let procs = match &guard.0 {
             Some(cg) => match std::fs::OpenOptions::new()
                 .write(true)
@@ -429,6 +480,7 @@ impl McpDaemon {
             .env("PATH", MCP_PATH)
             .env("LANG", MCP_LANG)
             .env("HOME", &home)
+            .env("TMPDIR", &tmp)
             .envs(&r.env)
             .current_dir(&home)
             .stdin(Stdio::piped())
@@ -437,15 +489,19 @@ impl McpDaemon {
             .kill_on_drop(true);
         let procs_fd = procs.as_ref().map(std::os::fd::AsRawFd::as_raw_fd);
         let network = r.network;
-        // SAFETY: `child_setup` and `child_net` only make async-signal-safe system calls
-        // and do not allocate.
+        // SAFETY: `child_setup`, `child_net` and `Domain::enter` only make async-signal-safe
+        // system calls and do not allocate.
         unsafe {
             cmd.pre_exec(move || {
                 child_setup(procs_fd)?;
-                if network {
-                    return Ok(());
+                if !network {
+                    without_network()?;
                 }
-                without_network()
+                #[cfg(target_os = "linux")]
+                if let Some(d) = &domain {
+                    d.enter()?;
+                }
+                Ok(())
             });
         }
         let spawned = cmd.spawn();
@@ -966,6 +1022,8 @@ async fn handle(stream: UnixStream, daemon: Arc<McpDaemon>) {
                 env,
                 limits,
                 network,
+                files,
+                require_isolation,
             } => {
                 let req = StartReq {
                     server,
@@ -974,13 +1032,20 @@ async fn handle(stream: UnixStream, daemon: Arc<McpDaemon>) {
                     env,
                     limits,
                     network,
+                    files,
+                    require_isolation,
                 };
                 let name = req.server.clone();
                 match daemon.start(req).await {
                     Ok(running) => {
                         // `McpStarted` goes out before any message of the
                         // server: its stdout is read from here on.
-                        send(&out, &Response::McpStarted { server: name, seq }).await;
+                        let started = Response::McpStarted {
+                            server: name,
+                            seq,
+                            isolation: Some(daemon.isolation()),
+                        };
+                        send(&out, &started).await;
                         servers.spawn(run_server(daemon.clone(), running, out.clone()));
                     }
                     Err(code) => send(&out, &mcp_error(name, code, "start", seq)).await,

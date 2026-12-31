@@ -329,6 +329,12 @@ async fn the_effective_grants_are_shown_with_what_decides_them_and_no_secret() {
     }
     assert_eq!(g["source"], "config");
     assert_eq!(g["credentials"], json!(["API_KEY"]));
+    // What the kernel of this machine really gives, as the daemon said it.
+    assert_eq!(g["isolation"], srv.mcp.isolation().as_str());
+    assert_eq!(
+        (&g["files_read"], &g["files_write"]),
+        (&Value::Null, &json!([]))
+    );
     assert_eq!(g["limits"]["timeout_s"], 30);
     assert_eq!(g["limits"]["memory_mb"], 128);
     assert_eq!(
@@ -341,6 +347,7 @@ async fn the_effective_grants_are_shown_with_what_decides_them_and_no_secret() {
         (&json!("remote"), &json!("none"))
     );
     assert_eq!(gh["credentials"], json!(["GH_TOKEN"]));
+    assert_eq!(gh["isolation"], Value::Null, "a remote server is not here");
 }
 
 #[tokio::test]
@@ -383,6 +390,45 @@ async fn a_server_without_network_reaches_nothing() {
             .unwrap();
         assert_eq!(fake["grants"]["network"], network);
     }
+}
+
+#[tokio::test]
+async fn a_server_reads_the_folders_it_was_given_and_no_other() {
+    let dir = tempfile::Builder::new().prefix("hm").tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let file = |name: &str| root.join(name).join("note");
+    for name in ["given", "other"] {
+        std::fs::create_dir(root.join(name)).unwrap();
+        std::fs::write(file(name), name).unwrap();
+    }
+    let read = |name: &str| tool("read", json!({"path": file(name)}));
+    let script = vec![read("given"), text("done"), read("other"), text("done")];
+    let program = std::path::PathBuf::from(fake_mcp());
+    let folders = vec![
+        program.parent().unwrap().to_string_lossy().into_owned(),
+        root.join("given").to_string_lossy().into_owned(),
+    ];
+    let srv = start(vec![("go", script)], |c| {
+        free(c);
+        c.mcp_servers.get_mut("fake").unwrap().files.read = Some(folders.clone());
+    })
+    .await;
+    let (_, t) = srv.send("POST", "/api/mcp/servers/fake/test", None).await;
+    if srv.mcp.isolation() == neo_tools::wire::McpIsolation::Shared {
+        // Refused, not started with all the files it must not read.
+        assert!(t.to_string().contains("cannot isolate the server"), "{t}");
+        neo_testkit::skip("this kernel has no Landlock");
+        return;
+    }
+    assert_eq!(t["ok"], true, "{t}");
+    let mut c = ws(&srv).await;
+    let (rt, _) = create(&mut c).await;
+    assert_eq!(turn(&mut c, &rt, "once").await.0["result"], "given");
+    assert_eq!(turn(&mut c, &rt, "once").await.0["result"], "EACCES");
+    let (_, l) = srv.send("GET", "/api/mcp/servers", None).await;
+    let all = l["servers"].as_array().unwrap();
+    let fake = all.iter().find(|s| s["name"] == "fake").unwrap();
+    assert_eq!(fake["grants"]["files_read"], json!(folders));
 }
 
 #[tokio::test]

@@ -77,7 +77,7 @@ Each turn is traced: model calls, tools, approvals, retries, sub-agents. The tra
 |-----|------|--------|-------------|
 | `traces` | `bool` | `true` | Keep the traces in the local database |
 | `sample_percent` | `u32` | `100` | Share of the turns traced (0..=100); `0` turns tracing off |
-| `retention_days` | `u32` | `7` | Local spans older than this are removed (1..=365) |
+| `retention_days` | `u32` | `7` | Local spans, and the segments that link them, older than this are removed (1..=365) |
 | `max_spans_per_trace` | `u32` | `1000` | Spans of one turn at most (10..=10000) |
 | `otlp_endpoint` | `String?` | `null` | Base of a collector (`https://collector:4318`), to export the spans; `http://` only to loopback |
 | `headers` | `Map` | `{}` | Headers sent to the collector (token, tenant); `${NAME}` is replaced with a secret |

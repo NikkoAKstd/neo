@@ -258,6 +258,9 @@ pub struct Vault {
     path: PathBuf,
     key: Result<[u8; 32], String>,
     write: Mutex<()>,
+    /// The file as last read or written, still encrypted: a vault that existed and is gone is an outage (the shared
+    /// folder is not there), not an empty vault.
+    last: Mutex<Option<Vec<u8>>>,
 }
 
 impl std::fmt::Debug for Vault {
@@ -319,6 +322,7 @@ impl Vault {
             path: data_dir.join(VAULT_FILE),
             key,
             write: Mutex::new(()),
+            last: Mutex::new(None),
         }
     }
 
@@ -354,12 +358,28 @@ impl Vault {
 
     /// Lit et déchiffre le coffre ; fichier absent : vide.
     fn load(&self) -> Result<Secrets, VaultError> {
-        let cipher = self.cipher()?;
+        self.cipher()?;
         let bytes = match read_vault_file(&self.path) {
             Ok(Some(b)) => b,
+            Ok(None) if self.last().is_some() => {
+                return Err(VaultError::Unavailable(
+                    "the vault file is gone: is the data folder still mounted?".into(),
+                ))
+            }
             Ok(None) => return Ok(Secrets::new()),
             Err(m) => return Err(VaultError::Unavailable(m)),
         };
+        let secrets = self.decrypt(&bytes)?;
+        *self.last() = Some(bytes);
+        Ok(secrets)
+    }
+
+    fn last(&self) -> std::sync::MutexGuard<'_, Option<Vec<u8>>> {
+        self.last.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn decrypt(&self, bytes: &[u8]) -> Result<Secrets, VaultError> {
+        let cipher = self.cipher()?;
         let corrupt = || {
             VaultError::Unavailable(
                 "the vault file cannot be decrypted with the configured key (wrong key or damaged file)"
@@ -417,7 +437,10 @@ impl Vault {
         if let Some(dir) = self.path.parent() {
             crate::create_private_dir_all(dir).map_err(|_| VaultError::Io)?;
         }
-        write_atomic_unlocked(&self.path, &out, Some(0o600), || Ok(())).map_err(|_| VaultError::Io)
+        write_atomic_unlocked(&self.path, &out, Some(0o600), || Ok(()))
+            .map_err(|_| VaultError::Io)?;
+        *self.last() = Some(out);
+        Ok(())
     }
 
     /// La valeur du secret, `None` si absent ou si le coffre est indisponible.
@@ -444,9 +467,14 @@ impl Vault {
             .unwrap_or_default()
     }
 
-    /// Toutes les valeurs, pour le masquage des sorties (jamais pour une réponse).
+    /// Toutes les valeurs, pour le masquage des sorties (jamais pour une réponse). A vault that cannot be read any
+    /// more still masks the values it last had.
     pub fn values(&self) -> Vec<String> {
         self.load()
+            .or_else(|e| match self.last().as_deref() {
+                Some(bytes) => self.decrypt(bytes),
+                None => Err(e),
+            })
             .map(|m| m.into_values().collect())
             .unwrap_or_default()
     }

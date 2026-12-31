@@ -826,3 +826,55 @@ async fn the_files_of_a_project_are_those_of_its_shared_workspace() {
     let (_, body) = send(&srv, "GET", "/api/fs/list?path=/workspace/w_bail", None).await;
     assert_eq!(body["error"], "ENOENT", "{body}");
 }
+
+/// Whoever drops documents in a project may know which machine receives their text, and what is kept from it.
+#[tokio::test]
+async fn a_project_tells_where_its_documents_go() {
+    for (exclude, workspaces, out) in [("*.csv", "other", 1), ("*.xls", "Bail", 2)] {
+        let srv = support::start_with(vec![], |c| {
+            c.semantic.enabled = true;
+            c.semantic.provider = "far".into();
+            c.semantic.model = "m".into();
+            c.semantic.send_to = "models.example.com".into();
+            c.semantic.exclude = vec![exclude.into()];
+            c.semantic.exclude_workspaces = vec![workspaces.into()];
+            let far = neo_store::config::ProviderEntry {
+                base_url: "https://models.example.com/v1".into(),
+                ..Default::default()
+            };
+            c.providers.insert("far".into(), far);
+        })
+        .await;
+        let mut c = connect(&srv).await;
+        let made = json!({"profile": "default", "name": "bail"});
+        call(&mut c, 101, "workspaces.shared.create", made).await;
+        let new = json!({"name": "Bail", "folders": [], "workspace": "bail"});
+        let r = call(&mut c, 102, "projects.create", new).await;
+        let id = r["result"]["project"]["id"].as_str().unwrap().to_owned();
+        let listing = json!({"documents": [["bail.pdf", "a", "a"], ["loyers.csv", "b", "b"]]});
+        script(&srv, "search_files", true, &listing.to_string());
+        let uri = format!("/api/projects/{id}/semantic");
+        let (st, v) = send(&srv, "GET", &uri, None).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(
+            (
+                &v["host"],
+                &v["local"],
+                &v["documents"],
+                &v["indexed"],
+                &v["left_out"]
+            ),
+            (
+                &json!("models.example.com"),
+                &json!(false),
+                &json!(2),
+                &json!(0),
+                &json!(out)
+            ),
+            "{v}"
+        );
+        assert_eq!(srv.daemon.execs().pop().unwrap().0, "s_bail");
+        let none = send(&srv, "GET", "/api/projects/p_none/semantic", None).await;
+        assert_eq!(none.0, StatusCode::NOT_FOUND);
+    }
+}

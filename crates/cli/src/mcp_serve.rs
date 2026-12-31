@@ -881,7 +881,12 @@ pub async fn serve(served: Served, mut input: impl AsyncBufRead + Unpin) -> Resu
 /// `neo mcp serve`.
 pub async fn run(args: McpServeArgs, term: Arc<dyn Terminal>, out: Sink) -> Result<u8> {
     let stdin = tokio::io::BufReader::new(tokio::io::stdin());
-    let profile = args.profile.as_deref().unwrap_or("default");
+    // `neo` désigne le profil racine : les lectures comparent l'identifiant enregistré.
+    let profile = match args.profile.as_deref() {
+        None => "default".to_owned(),
+        Some(p) => neo_store::profile::canonical_profile_name(p).unwrap_or_else(|_| p.to_owned()),
+    };
+    let profile = profile.as_str();
     if let Some(to) = &args.server {
         let home = neo_store::config::resolve_home(|k| std::env::var(k).ok()).ok();
         let api = Api::There(Box::new(Server::new(address(to)?, home, term)?));

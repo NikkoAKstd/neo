@@ -9,7 +9,8 @@
 # 3, LISTEN_FDS=1); the daemon never owns the socket file. Only the server's
 # user can connect (SocketUser=neo, SocketMode=0600). This matters: the
 # MCP daemon does NOT check its peer (no SO_PEERCRED), and the stdio MCP
-# servers it runs share its uid (neo-mcp). Were the socket reachable by
+# servers it runs share its uid (neo-mcp); Landlock, which keeps them apart,
+# does not cover the connection to a unix socket. Were the socket reachable by
 # neo-mcp, a hostile MCP server could start other commands through it;
 # reachable by neo-tools, a shell_exec command could. IPAddressDeny= does
 # not cover unix sockets: the file mode is the only barrier

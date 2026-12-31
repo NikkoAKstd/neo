@@ -582,3 +582,23 @@ fn declared_secrets_cover_the_oauth_client_of_an_mcp_server() {
         Some(false)
     );
 }
+
+#[test]
+fn a_vault_that_disappears_is_an_outage_not_an_empty_vault() {
+    let data = tempfile::tempdir().unwrap();
+    let v = vault(data.path(), 7);
+    v.set("FIRST_TOKEN", "first-secret-value").unwrap();
+    let (file, away) = (data.path().join(VAULT_FILE), data.path().join("away"));
+    fs::rename(&file, &away).unwrap();
+
+    // Nothing is written next to the real vault, and outputs are still masked.
+    let refused = v.set("SECOND_TOKEN", "second-secret-value");
+    assert!(matches!(refused, Err(VaultError::Unavailable(_))));
+    assert!(v.ready().is_err());
+    assert!(!file.exists());
+    assert_eq!(v.values(), ["first-secret-value"]);
+
+    fs::rename(&away, &file).unwrap();
+    v.set("SECOND_TOKEN", "second-secret-value").unwrap();
+    assert_eq!(v.get("FIRST_TOKEN").as_deref(), Some("first-secret-value"));
+}

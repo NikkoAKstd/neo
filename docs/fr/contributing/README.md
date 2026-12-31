@@ -25,5 +25,6 @@ Pour qui modifie neo, humain ou agent. Pour **utiliser** neo, voir la [documenta
 
 - [Vérifications et releases](ci-cd.md) : `scripts/ci-local.sh`, workflows, publication.
 - [Essais en conditions réelles](real-conditions.md) : ce que traverse chaque version publiée, et les vérifications à la main.
+- [Tests avec Slack, Teams et les programmes de l'API](connector-tests.md) : ce qui est imité, ce qui tourne contre les vrais services, et les comptes de test à préparer.
 - [Vérification manuelle de la CLI](cli-checks.md) : ce que les tests ne couvrent pas.
 - [Banc de test SSO local](../../../deploy/local-sso/README.md) : essayer la connexion d'entreprise sur son poste.

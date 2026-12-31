@@ -377,7 +377,7 @@ async fn list(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Valu
 ///
 /// `workspace` : un workspace partagé dont `profile` (défaut `default`) est owner ou membre. Le salon y
 /// est rattaché : la session cachée de chaque membre y travaille (mêmes fichiers pour tous). Sans
-/// `members`, les membres sont l'owner et les membres du workspace (handle = nom du profil).
+/// `members`, les membres sont l'owner et les membres du workspace (handle = nom du profil, `neo` pour le profil racine).
 async fn create(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Value, RpcError> {
     require_enabled(&layer)?;
     let p = params_object(&params)?;
@@ -418,7 +418,15 @@ async fn create(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Va
         if !given {
             let list: Vec<Value> = std::iter::once(shared.owner.clone())
                 .chain(shared.members.iter().map(|(m, _)| m.clone()))
-                .map(|prof| json!({"member_id": prof, "profile": prof, "handle": prof}))
+                .map(|prof| {
+                    // Le profil racine se cite `@neo`.
+                    let handle = if prof == neo_store::profile::DEFAULT_PROFILE {
+                        neo_store::profile::DEFAULT_PROFILE_NAME
+                    } else {
+                        &prof
+                    };
+                    json!({"member_id": handle, "profile": prof, "handle": handle})
+                })
                 .collect();
             p.insert("members".into(), Value::Array(list));
         }

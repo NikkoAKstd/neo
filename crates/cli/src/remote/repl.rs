@@ -468,7 +468,7 @@ fn status(talk: &Talk) {
     let rows = [
         ("server", talk.server.shown()),
         ("session", format!("{} {}", talk.id, talk.title)),
-        ("profile", text("profile_name")),
+        ("profile", crate::talk::shown(&text("profile_name"))),
         ("model", text("model")),
         ("modes", modes.join(", ")),
         ("folder", text("cwd")),

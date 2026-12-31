@@ -1150,7 +1150,7 @@ impl ToolClient {
 
     /// Provisions the daemon of `profile` through the provisioning service when its socket is missing. No-op
     /// without a service, for `default`, or when the daemon exists. A refusal is remembered for a minute.
-    async fn ensure_daemon(&self, profile: &str) -> Result<(), ToolError> {
+    pub async fn ensure_daemon(&self, profile: &str) -> Result<(), ToolError> {
         // The root daemon is never provisioned: it is installed by hand (neo-tools-root.socket).
         if self
             .root

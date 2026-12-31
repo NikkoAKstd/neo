@@ -1,4 +1,4 @@
-//! The index of the search by meaning (tables `semantic_*`, migration 107): the vectors of the documents, the folders
+//! The index of the search by meaning (tables `semantic_*`, migrations 107 and 109): the vectors of the documents, the folders
 //! they are in, and whether it is paused.
 
 use std::collections::HashSet;
@@ -21,6 +21,8 @@ pub struct SemanticDoc {
     pub ids: Vec<u8>,
     /// `dims` signed bytes per passage.
     pub vectors: Vec<u8>,
+    /// Its text bears a mention that keeps it out (`semantic.exclude_marked`): it has no vector.
+    pub marked: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -28,7 +30,11 @@ pub struct SemanticTotals {
     pub documents: u64,
     pub passages: u64,
     pub bytes: u64,
+    /// Documents kept out for a mention in their text, not counted in `documents`.
+    pub marked: u64,
 }
+
+const COLUMNS: &str = "identity, dims, ids, vectors, marked";
 
 fn doc(r: &Row<'_>) -> crate::sql::Result<SemanticDoc> {
     Ok(SemanticDoc {
@@ -36,12 +42,13 @@ fn doc(r: &Row<'_>) -> crate::sql::Result<SemanticDoc> {
         dims: r.get::<_, i64>(1)?.max(0) as usize,
         ids: r.get(2)?,
         vectors: r.get(3)?,
+        marked: r.get::<_, i64>(4)? != 0,
     })
 }
 
-/// `?2, ?3, …` for `n` values after the first one.
-fn marks(n: usize) -> String {
-    let all: Vec<String> = (0..n).map(|i| format!("?{}", i + 2)).collect();
+/// `?3, ?4, …` for `n` values after the first `before` ones.
+fn marks(before: usize, n: usize) -> String {
+    let all: Vec<String> = (1..=n).map(|i| format!("?{}", before + i)).collect();
     all.join(", ")
 }
 
@@ -69,28 +76,32 @@ impl Store {
         .await
     }
 
-    /// Which of these documents have vectors of `model`; they are noted as still there in this `pass`.
+    /// Which of these documents are done for `model` and `rules`; all are noted as still there in this `pass`.
     pub async fn semantic_known(
         &self,
         model: &str,
+        rules: &str,
         identities: Vec<String>,
         pass: i64,
     ) -> Result<HashSet<String>> {
-        let model = model.to_owned();
+        let (model, rules) = (model.to_owned(), rules.to_owned());
         self.write(move |conn| {
             let mut known = HashSet::new();
             for some in identities.chunks(BATCH) {
-                let marks = marks(some.len());
-                let mut values: Vec<&dyn ToSql> = vec![&model];
+                let marks = marks(2, some.len());
+                let mut values: Vec<&dyn ToSql> = vec![&model, &rules];
                 values.extend(some.iter().map(|s| s as &dyn ToSql));
                 let mut st = conn.prepare(&format!(
-                    "SELECT identity FROM semantic_docs WHERE model = ?1 AND identity IN ({marks})"
+                    "SELECT identity FROM semantic_docs \
+                     WHERE model = ?1 AND rules = ?2 AND identity IN ({marks})"
                 ))?;
                 let rows = st.query_map(values.as_slice(), |r| r.get::<_, String>(0))?;
                 for id in rows {
                     known.insert(id?);
                 }
                 drop(st);
+                let marks = self::marks(1, some.len());
+                values.remove(0);
                 values[0] = &pass;
                 conn.execute(
                     &format!("UPDATE semantic_docs SET seen_at = ?1 WHERE identity IN ({marks})"),
@@ -102,20 +113,21 @@ impl Store {
         .await
     }
 
-    /// The vectors of `model` for these documents.
+    /// The vectors of `model` for these documents, read against `rules`.
     pub async fn semantic_docs(
         &self,
         model: &str,
+        rules: &str,
         identities: Vec<String>,
     ) -> Result<Vec<SemanticDoc>> {
-        let model = model.to_owned();
+        let (model, rules) = (model.to_owned(), rules.to_owned());
         self.read(move |conn| {
-            let marks = marks(identities.len());
-            let mut values: Vec<&dyn ToSql> = vec![&model];
+            let marks = marks(2, identities.len());
+            let mut values: Vec<&dyn ToSql> = vec![&model, &rules];
             values.extend(identities.iter().map(|s| s as &dyn ToSql));
             let mut st = conn.prepare(&format!(
-                "SELECT identity, dims, ids, vectors FROM semantic_docs \
-                 WHERE model = ?1 AND identity IN ({marks})"
+                "SELECT {COLUMNS} FROM semantic_docs \
+                 WHERE model = ?1 AND rules = ?2 AND identity IN ({marks})"
             ))?;
             let rows = st.query_map(values.as_slice(), doc)?;
             Ok(rows.collect::<crate::sql::Result<Vec<_>>>()?)
@@ -123,13 +135,55 @@ impl Store {
         .await
     }
 
-    /// What is kept for this place, even of a former version of the document.
+    /// Of these documents, how many are indexed for `model` and `rules`, and how many are kept out for a mention.
+    pub async fn semantic_count(
+        &self,
+        model: &str,
+        rules: &str,
+        identities: Vec<String>,
+    ) -> Result<(u64, u64)> {
+        let (model, rules) = (model.to_owned(), rules.to_owned());
+        self.read(move |conn| {
+            let (mut indexed, mut marked) = (0, 0);
+            for some in identities.chunks(BATCH) {
+                let marks = marks(2, some.len());
+                let mut values: Vec<&dyn ToSql> = vec![&model, &rules];
+                values.extend(some.iter().map(|s| s as &dyn ToSql));
+                let (all, out) = conn.query_row(
+                    &format!(
+                        "SELECT COUNT(*), COUNT(CASE WHEN marked = 1 THEN 1 END) FROM semantic_docs \
+                         WHERE model = ?1 AND rules = ?2 AND identity IN ({marks})"
+                    ),
+                    values.as_slice(),
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+                )?;
+                indexed += (all - out).max(0) as u64;
+                marked += out.max(0) as u64;
+            }
+            Ok((indexed, marked))
+        })
+        .await
+    }
+
+    /// Drops what is kept for these places, and gives how many documents.
+    pub async fn semantic_forget(&self, places: Vec<String>) -> Result<u64> {
+        self.write(move |conn| {
+            let mut n = 0;
+            for place in &places {
+                n += conn.execute("DELETE FROM semantic_docs WHERE place = ?1", params![place])?;
+            }
+            Ok(n as u64)
+        })
+        .await
+    }
+
+    /// What is kept for this place, even of a former version of the document or read against other rules.
     pub async fn semantic_at(&self, model: &str, place: &str) -> Result<Option<SemanticDoc>> {
         let (model, place) = (model.to_owned(), place.to_owned());
         self.read(move |conn| {
             Ok(conn
                 .query_row(
-                    "SELECT identity, dims, ids, vectors FROM semantic_docs WHERE model = ?1 AND place = ?2",
+                    &format!("SELECT {COLUMNS} FROM semantic_docs WHERE model = ?1 AND place = ?2"),
                     params![model, place],
                     doc,
                 )
@@ -142,11 +196,12 @@ impl Store {
     pub async fn semantic_put(
         &self,
         model: &str,
+        rules: &str,
         place: &str,
         d: SemanticDoc,
         pass: i64,
     ) -> Result<()> {
-        let (model, place) = (model.to_owned(), place.to_owned());
+        let (model, rules, place) = (model.to_owned(), rules.to_owned(), place.to_owned());
         self.write(move |conn| {
             let tx = conn.transaction()?;
             tx.execute(
@@ -154,8 +209,9 @@ impl Store {
                 params![place, d.identity],
             )?;
             tx.execute(
-                "INSERT INTO semantic_docs (identity, place, model, dims, ids, vectors, seen_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO semantic_docs \
+                 (identity, place, model, dims, ids, vectors, seen_at, rules, marked) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     d.identity,
                     place,
@@ -163,7 +219,9 @@ impl Store {
                     d.dims as i64,
                     d.ids,
                     d.vectors,
-                    pass
+                    pass,
+                    rules,
+                    i64::from(d.marked)
                 ],
             )?;
             tx.commit()?;
@@ -231,21 +289,22 @@ impl Store {
         .await
     }
 
-    pub async fn semantic_totals(&self, model: &str) -> Result<SemanticTotals> {
-        let model = model.to_owned();
+    pub async fn semantic_totals(&self, model: &str, rules: &str) -> Result<SemanticTotals> {
+        let (model, rules) = (model.to_owned(), rules.to_owned());
         self.read(move |conn| {
             Ok(conn.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(LENGTH(ids)), 0), COALESCE(SUM(LENGTH(vectors)), 0) \
-                 FROM semantic_docs WHERE model = ?1",
-                params![model],
+                "SELECT COUNT(*), COALESCE(SUM(LENGTH(ids)), 0), COALESCE(SUM(LENGTH(vectors)), 0), \
+                 COUNT(CASE WHEN marked = 1 THEN 1 END) FROM semantic_docs WHERE model = ?1 AND rules = ?2",
+                params![model, rules],
                 |r| {
                     let n = |i: usize| -> crate::sql::Result<u64> {
                         Ok(r.get::<_, i64>(i)?.max(0) as u64)
                     };
                     Ok(SemanticTotals {
-                        documents: n(0)?,
+                        documents: n(0)?.saturating_sub(n(3)?),
                         passages: n(1)? / 8,
                         bytes: n(1)? + n(2)?,
+                        marked: n(3)?,
                     })
                 },
             )?)

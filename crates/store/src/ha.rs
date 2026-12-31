@@ -13,6 +13,7 @@
 //! actifs.
 
 use crate::sql::pg::{PgTarget, LEADER_LOCK};
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 use tokio_postgres::error::SqlState;
 
@@ -25,6 +26,25 @@ pub const RETRY_EVERY: Duration = Duration::from_secs(3);
 /// Le temps passé dans la file du verrou avant de s'y remettre : une requête qui attend sans fin empêcherait PostgreSQL
 /// de nettoyer ses tables.
 const QUEUE_FOR: Duration = Duration::from_secs(30);
+
+/// The PostgreSQL process of the connection that holds the lock of this server; 0 when it never took it (the CLI, a
+/// server alone on its database).
+static LEADER_PID: AtomicI32 = AtomicI32::new(0);
+
+/// Refuses a new connection to a server that was active and has lost the lock: another one may write by now.
+pub(crate) async fn still_active(client: &tokio_postgres::Client) -> Result<(), String> {
+    let pid = LEADER_PID.load(Ordering::SeqCst);
+    if pid == 0 {
+        return Ok(());
+    }
+    let held = "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted \
+                AND pid = $1 AND (classid::bigint << 32) | objid::bigint = $2 AND objsubid = 1)";
+    let row = client.query_one(held, &[&pid, &LEADER_LOCK]).await;
+    match row.map_err(|e| e.to_string())?.get(0) {
+        true => Ok(()),
+        false => Err("this server is not the active one any more".to_owned()),
+    }
+}
 
 /// Le verrou du serveur actif, tenu tant que cette valeur vit.
 pub struct Leadership {
@@ -72,7 +92,7 @@ impl Leadership {
             .map_err(|e| format!("PostgreSQL: {e}"))?
             .get(0);
         if got {
-            return Ok(Leadership { client, closed });
+            return Leadership::held(client, closed).await;
         }
         waiting("another server is active");
         loop {
@@ -80,12 +100,22 @@ impl Leadership {
             // Le délai de PostgreSQL ne revient pas si le réseau est coupé : le nôtre, plus long, si.
             let turn = tokio::time::timeout(QUEUE_FOR + PING_TIMEOUT, client.batch_execute(&lock));
             match turn.await {
-                Ok(Ok(())) => return Ok(Leadership { client, closed }),
+                Ok(Ok(())) => return Leadership::held(client, closed).await,
                 Ok(Err(e)) if e.code() == Some(&SqlState::LOCK_NOT_AVAILABLE) => {}
                 Ok(Err(e)) => return Err(format!("PostgreSQL: {e}")),
                 Err(_) => return Err("PostgreSQL: the connection stopped answering".to_owned()),
             }
         }
+    }
+
+    async fn held(
+        client: tokio_postgres::Client,
+        closed: tokio::task::JoinHandle<()>,
+    ) -> Result<Leadership, String> {
+        let row = client.query_one("SELECT pg_backend_pid()", &[]).await;
+        let pid: i32 = row.map_err(|e| format!("PostgreSQL: {e}"))?.get(0);
+        LEADER_PID.store(pid, Ordering::SeqCst);
+        Ok(Leadership { client, closed })
     }
 
     /// Rend la main quand le verrou n'est plus sûr : la connexion se ferme (aussitôt : PostgreSQL

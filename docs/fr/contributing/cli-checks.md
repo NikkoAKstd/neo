@@ -28,6 +28,14 @@
 - [ ] `echo "ls" | neo -q "lance ls"` sans `--yolo` : refus (« input is not a terminal »), avec `--yolo` : exécuté.
 - [ ] Un sous-agent (`delegate_task`) qui demande une approbation : la carte apparaît dans le terminal. (Non couvert par les tests.)
 
+### Sur la machine (`neo --tools local`, dans un dossier de projet jetable)
+
+- [ ] La bannière dit que rien n'est isolé, et dans quel dossier l'agent travaille ; sans l'option, pas de fichiers ni de commandes.
+- [ ] Demander un changement : la carte montre le diff ; `v` affiche la fin d'un long diff ; `o` écrit le fichier.
+- [ ] Demander un fichier hors du dossier, puis `.env` : refusés sans carte.
+- [ ] Un script (`execute_code`) qui appelle `write_file` : une carte pour le script, une autre pour l'écriture.
+- [ ] `/matrix`, un travail en plusieurs parties, puis Ctrl-C pendant que des commandes tournent : `ps` n'en montre plus aucune. De même en fermant la fenêtre du terminal.
+
 ## 4. Sessions partagées avec l'app
 
 - [ ] Une session créée par `neo` apparaît dans la WebUI (titre = début du premier message) ; la reprendre avec `neo -r <id>` continue la même conversation.

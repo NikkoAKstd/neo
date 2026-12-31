@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use neo_tools::daemon::mcp::{serve_mcp, Confinement, McpDaemon, McpOptions, MCP_STOP_GRACE};
-use neo_tools::mcp_client::{McpClientCaps, McpDaemonClient};
+use neo_tools::mcp_client::{McpClientCaps, McpDaemonClient, McpPolicy};
 use neo_tools::wire::{McpLimits, Response, MCP_STDERR_TAIL};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -100,6 +100,11 @@ impl Daemon {
     }
 }
 
+/// `McpStarted` for this start, whatever isolation this machine gives.
+fn is_started(r: &Response, name: &str, of: u64) -> bool {
+    matches!(r, Response::McpStarted { server, seq, .. } if server == name && *seq == of)
+}
+
 fn start_req(server: &str, command: &str, args: &[&str], env: &[(&str, &str)]) -> Value {
     json!({
         "op": "mcp_start",
@@ -141,7 +146,8 @@ impl Conn {
     async fn start_ok(&mut self, req: Value) {
         let server = req["server"].as_str().unwrap().to_string();
         let seq = req["seq"].as_u64().unwrap_or(0);
-        assert_eq!(self.start(req).await, Response::McpStarted { server, seq });
+        let started = self.start(req).await;
+        assert!(is_started(&started, &server, seq), "{started:?}");
     }
     async fn start_fake(&mut self, server: &str, env: &[(&str, &str)]) {
         let (py, fake) = (python(), fake_mcp());
@@ -350,11 +356,13 @@ async fn the_environment_is_exactly_the_whitelist_and_the_declared_variables() {
         got.remove("LC_CTYPE");
     }
     let home = d.home("envy").to_string_lossy().into_owned();
+    let tmp = format!("{home}/tmp");
     let want: BTreeMap<String, String> = [
         ("API_TOKEN", "t0k"),
         ("HOME", home.as_str()),
         ("LANG", "C.UTF-8"),
         ("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        ("TMPDIR", tmp.as_str()),
         ("_X1", "a=b c"),
     ]
     .into_iter()
@@ -849,7 +857,7 @@ async fn the_client_starts_talks_to_and_stops_a_server() {
             &["-I".into(), fake_mcp(), "--stdio".into()],
             &BTreeMap::new(),
             limits(),
-            true,
+            &McpPolicy::default(),
         )
         .await
         .unwrap();
@@ -864,7 +872,14 @@ async fn the_client_starts_talks_to_and_stops_a_server() {
     assert!(h.exited().is_none());
     // A second start of the same name is refused by the client itself.
     let again = client
-        .start("cli", "/bin/cat", &[], &BTreeMap::new(), limits(), true)
+        .start(
+            "cli",
+            "/bin/cat",
+            &[],
+            &BTreeMap::new(),
+            limits(),
+            &McpPolicy::default(),
+        )
         .await;
     assert_eq!(again.err().as_deref(), Some("mcp_exists"));
     let info = h.stop().await.expect("the exit is reported");
@@ -880,12 +895,26 @@ async fn the_client_reports_the_daemons_refusals() {
     let client = McpDaemonClient::connect_with(&d.path, client_caps());
     assert!(client.wait_ready(Duration::from_secs(5)).await);
     let e = client
-        .start("r", "python3", &[], &BTreeMap::new(), limits(), true)
+        .start(
+            "r",
+            "python3",
+            &[],
+            &BTreeMap::new(),
+            limits(),
+            &McpPolicy::default(),
+        )
         .await
         .err();
     assert_eq!(e.as_deref(), Some("mcp_not_absolute"));
     let e = client
-        .start("n", "/usr/bin/npx", &[], &BTreeMap::new(), limits(), true)
+        .start(
+            "n",
+            "/usr/bin/npx",
+            &[],
+            &BTreeMap::new(),
+            limits(),
+            &McpPolicy::default(),
+        )
         .await
         .err();
     assert_eq!(e.as_deref(), Some("mcp_launcher_refused"));
@@ -906,7 +935,7 @@ async fn the_client_sees_a_server_exit_by_itself() {
             ],
             &BTreeMap::new(),
             limits(),
-            true,
+            &McpPolicy::default(),
         )
         .await
         .unwrap();
@@ -923,7 +952,14 @@ async fn the_client_fails_fast_without_a_daemon_then_reconnects() {
     let path = dir.path().join("late.sock");
     let client = McpDaemonClient::connect_with(&path, client_caps());
     let e = client
-        .start("a", "/bin/cat", &[], &BTreeMap::new(), limits(), true)
+        .start(
+            "a",
+            "/bin/cat",
+            &[],
+            &BTreeMap::new(),
+            limits(),
+            &McpPolicy::default(),
+        )
         .await
         .err()
         .unwrap();
@@ -938,7 +974,14 @@ async fn the_client_fails_fast_without_a_daemon_then_reconnects() {
     tokio::spawn(serve_mcp(listener, Arc::new(d)));
     assert!(client.wait_ready(Duration::from_secs(5)).await);
     let h = client
-        .start("a", "/bin/cat", &[], &BTreeMap::new(), limits(), true)
+        .start(
+            "a",
+            "/bin/cat",
+            &[],
+            &BTreeMap::new(),
+            limits(),
+            &McpPolicy::default(),
+        )
         .await
         .unwrap();
     h.send(json!({"k": 1})).unwrap();
@@ -960,7 +1003,7 @@ async fn dropping_a_handle_stops_its_server() {
             ],
             &BTreeMap::new(),
             limits(),
-            true,
+            &McpPolicy::default(),
         )
         .await
         .unwrap();
@@ -975,7 +1018,14 @@ async fn the_client_refuses_an_oversized_message() {
     let client = McpDaemonClient::connect_with(&d.path, client_caps());
     assert!(client.wait_ready(Duration::from_secs(5)).await);
     let h = client
-        .start("big", "/bin/cat", &[], &BTreeMap::new(), limits(), true)
+        .start(
+            "big",
+            "/bin/cat",
+            &[],
+            &BTreeMap::new(),
+            limits(),
+            &McpPolicy::default(),
+        )
         .await
         .unwrap();
     let big = Value::String("x".repeat(neo_tools::wire::MCP_MAX_MESSAGE_BYTES));
@@ -1028,6 +1078,8 @@ async fn toolprobe_plays_initialize_and_calls() {
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
+    assert!(lines[0]["isolation"].is_string(), "{stdout}");
+    let lines = &lines[1..];
     assert_eq!(lines.len(), 3, "{stdout}");
     assert_eq!(lines[0]["tool"], "echo");
     assert_eq!(lines[0]["result"]["content"][0]["text"], "hi");
@@ -1094,10 +1146,7 @@ async fn toolprobe_also_takes_places_and_the_third_start_is_refused() {
         let r = c
             .start(start_req("a", &py, &["-I", &fake, "--stdio"], &[]))
             .await;
-        if r == (Response::McpStarted {
-            server: "a".into(),
-            seq: 0,
-        }) {
+        if is_started(&r, "a", 0) {
             c.start_ok(start_req("b", &py, &["-I", &fake, "--stdio"], &[]))
                 .await;
             break;
@@ -1227,7 +1276,7 @@ mod privileged {
             "/bin/sh",
             &[
                 "-c",
-                r#"echo "{\"cg\":\"$(cat /proc/self/cgroup)\"}"; sleep 1000"#,
+                r#"read -r cg </proc/self/cgroup; echo "{\"cg\":\"$cg\"}"; sleep 1000"#,
             ],
             &[],
         );
@@ -1326,6 +1375,57 @@ time.sleep(1000)
             .unwrap();
         assert!(hits > 0);
         c.stop("pids").await;
+    }
+
+    /// Tries to leave its cgroup, to raise its own limits and to lower those of another server.
+    const ESCAPE: &str = r#"
+import errno, json, os, sys
+def write(path, what):
+    try:
+        with open(path, "w") as f: f.write(what)
+        return "ok"
+    except OSError as e: return errno.errorcode[e.errno]
+base = sys.argv[1]
+mine, other = base + "/mcp-escape", base + "/mcp-victim"
+print(json.dumps({
+    "leave": write(base + "/supervisor/cgroup.procs", str(os.getpid())),
+    "memory": write(mine + "/memory.max", "max"),
+    "pids": write(mine + "/pids.max", "max"),
+    "kill": write(other + "/cgroup.kill", "1"),
+    "freeze": write(other + "/cgroup.freeze", "1"),
+}), flush=True)
+sys.stdin.read()
+"#;
+
+    #[tokio::test]
+    #[ignore = "needs cgroup v2 delegated in a privileged container"]
+    async fn a_server_changes_neither_its_limits_nor_those_of_another() {
+        let d = confined().await;
+        let probe = McpDaemon::new(
+            options(&d.dir.path().join("probe")),
+            Confinement::UnconfinedForTests,
+        );
+        if probe.unwrap().isolation() == neo_tools::wire::McpIsolation::Shared {
+            neo_testkit::skip("this kernel has no Landlock");
+            return;
+        }
+        let mut c = d.connect().await;
+        let sleeper = start_req("victim", "/bin/sh", &["-c", "sleep 1000"], &[]);
+        c.start_ok(sleeper).await;
+        let (py, base) = (python(), delegation().base().to_path_buf());
+        let args = ["-I", "-c", ESCAPE, base.to_str().unwrap()];
+        c.start_ok(start_req("escape", &py, &args, &[])).await;
+        let m = c.message("escape").await;
+        for (what, r) in m.as_object().unwrap() {
+            assert_eq!(r, "EACCES", "{what}: {m}");
+        }
+        assert_ne!(read(&base.join("mcp-escape/memory.max")), "max");
+        assert_eq!(read(&base.join("mcp-victim/cgroup.freeze")), "0");
+        // Each one has its own life: the end of one leaves the other running.
+        c.stop("escape").await;
+        assert!(!base.join("mcp-escape").exists());
+        assert!(!read(&base.join("mcp-victim/cgroup.procs")).is_empty());
+        c.stop("victim").await;
     }
 }
 

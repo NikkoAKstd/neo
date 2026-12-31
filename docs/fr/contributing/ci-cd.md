@@ -14,7 +14,8 @@ Les mêmes vérifications tournent sur votre poste et sur GitHub.
 | `attest-files.yml`, `attest-image.yml` | appelés par une release : [signent et vérifient](supply-chain.md) ce qu'elle publie | GitHub |
 | `reproducibility.yml` | chaque mois et à la main : construit deux fois le même commit et compare | GitHub |
 | `trials.yml` | après chaque version, appelé par `release.yml`, et à la main : [installe et utilise les fichiers publiés](real-conditions.md) | GitHub |
-| `nightly.yml` | chaque nuit et à la main : endurance et mémoire | GitHub |
+| `connectors.yml` | chaque mercredi et à la main : [neo avec les vrais Slack, Teams et un vrai modèle](connector-tests.md), si des comptes de test sont réglés | GitHub |
+| `nightly.yml` | chaque nuit et à la main : endurance, mémoire et charge | GitHub |
 | `docker.yml` | à la main (*Actions › Run workflow*) | GitHub |
 
 ## Vérifier en local
@@ -151,6 +152,7 @@ Compiler directement sur le serveur : `deploy/build-on-vps.sh`, à lancer en roo
 | `scripts/release-wait-ci.sh` | attend la CI du commit avant de publier |
 | `scripts/sbom.mjs`, `scripts/check-npm.mjs` | liste des composants d'une archive ; licences et failles connues des paquets npm |
 | `scripts/security-tests.mjs` | matrice des tests de sécurité, et leur lancement |
+| `scripts/connectors.mjs` | [tests avec Slack, Teams et les programmes de l'API](connector-tests.md), avec un tableau par fournisseur |
 | `scripts/trials/` | [essais en conditions réelles](real-conditions.md) |
 | `scripts/check-pr.sh` | titre et branche visée d'une pull request |
 | `.github/dependabot.yml` | mises à jour des dépendances |

@@ -15,6 +15,7 @@ Relier l'agent à d'autres services. [Toutes les sections](../config.md).
 | `call_timeout_s` | `u32` | `120` | Timeout appel outil (5..600) |
 | `memory_max_mb` | `u32` | `128` | RAM max par serveur stdio (64..256) |
 | `allow_launchers` | `bool` | `false` | Autoriser `npx`, `uvx`, etc. (hygiène, pas frontière) |
+| `require_isolation` | `bool` | `false` | `true` = un serveur stdio ne démarre que si le noyau le sépare [entièrement des autres](../administration/mcp-servers.md#8-isolation-entre-serveurs) (Linux 6.12) |
 | `npm_packages` | `[string]` | `[]` | Paquets npm permis par `npx -y <paquet>@x.y.z` (version `x.y.z` stricte, rien d'autre) sans `allow_launchers` ; se remplit depuis Réglages › MCP › « Ajouter un serveur npm » (`POST /api/mcp/npm-install`). Le démon MCP ne voit pas cette liste : il accepte cette forme exacte, la liste est appliquée par le serveur |
 | `max_schema_bytes_per_session` | `u32` | `24576` | Ce que les schémas d'outils MCP envoyés à chaque tour peuvent peser par session (4096..65536). Les serveurs se servent dans l'ordre alphabétique ; **un serveur qui ne tient plus est chargé à la demande** : ses outils ne sont pas envoyés, l'agent les trouve avec `tool_search` et les appelle avec `tool_call` (mêmes approbations). Le relever évite ce détour mais coûte des jetons à chaque tour. Ne touche que les nouvelles conversations. |
 
@@ -61,6 +62,8 @@ mcp_servers:
 | `tools.ask` | `Vec<String>` | non | Outils qui affichent une carte à chaque appel, quoi que dise `require_approval` ; « toujours » n'est pas proposé |
 | `tools.allow` | `Vec<String>` | non | Outils appelés sans carte (`exclude`, puis `ask`, l'emportent ; ignoré pour un plugin) |
 | `network` | `bool` | non | stdio seulement : `false` = lancé sans aucun réseau, ou pas du tout (`true` par défaut) |
+| `files.read` | `Vec<String>` | non | stdio seulement : les seuls [dossiers](../administration/mcp-servers.md#les-dossiers-dun-serveur) qu'il lit en plus du sien et de ceux du système (absent = ce que lit le compte du service) |
+| `files.write` | `Vec<String>` | non | stdio seulement : dossiers où il écrit aussi, là où le service peut écrire (jamais pour un plugin) |
 
 Quelle règle l'emporte, et ce qui se passe quand un droit est retiré : [droits des serveurs et des outils MCP](../administration/mcp-permissions.md).
 
