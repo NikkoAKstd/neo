@@ -124,5 +124,28 @@ check "public sans nom : refus" not render "${IN[@]}" --set publicIngress.enable
 check "public au même nom que l'interface : refus" not render "${IN[@]}" --set publicIngress.enabled=true --set publicIngress.host=neo.example.com
 check "public avec Tailscale : refus" not render "${TS[@]}" --set publicIngress.enabled=true --set publicIngress.host=bot.example.com
 
+# L'identité du pod : un jeton projeté, pour le serveur seulement.
+ID=(--set identity.enabled=true --set identity.clientId=cid --set identity.tenantId=tid)
+render "${IN[@]}" --set identity.enabled=false >"$T/off.yaml"
+check "identité éteinte : le rendu ne change pas" cmp -s "$T/in.yaml" "$T/off.yaml"
+# Les conteneurs d'un rendu qui montent le jeton.
+holders() { awk '/^        - name: /{c=$3} /identity-token, mountPath/{print c}' "$1" | sort -u | tr '\n' ' '; }
+ALL=(--set tools.enabled=true --set mcp.enabled=true --set engine.enabled=true)
+render "${IN[@]}" "${ID[@]}" "${ALL[@]}" >"$T/id.yaml"
+check "identité : le jeton n'est monté que dans neo (ni tools, ni mcp, ni engine)" test "$(holders "$T/id.yaml")" = "neo "
+check "identité : audience d'Azure, une heure" bash -c "grep -q 'audience: \"api://AzureADTokenExchange\"' '$T/id.yaml' && grep -q 'expirationSeconds: 3600' '$T/id.yaml'"
+check "identité : le serveur sait où est le jeton" grep -q 'AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/neo-identity/token' "$T/id.yaml"
+check "identité : son compte est créé et porté" bash -c "grep -q 'serviceAccountName: neo-identity' '$T/id.yaml' && grep -q '^  name: neo-identity' '$T/id.yaml'"
+render "${MODE[@]}" "${ID[@]}" --set tools.mode=agents --set tools.workspace.accessMode=ReadWriteMany >"$T/id.yaml"
+check "identité et agents : ni agents ni les pods d'outils n'ont le jeton" test "$(holders "$T/id.yaml")" = "neo "
+check "identité et agents : un seul compte, neo-agents" bash -c "grep -q 'serviceAccountName: neo-agents' '$T/id.yaml' && ! grep -q '^  name: neo-identity' '$T/id.yaml'"
+SSOID=("${ID[@]}" --set sso.env.OAUTH2_PROXY_PROVIDER=entra-id --set-string sso.env.OAUTH2_PROXY_ENTRA_ID_FEDERATED_TOKEN_AUTH=true)
+render "${IN[@]}" "${SSOID[@]}" --set secrets.sso.clientSecret= >"$T/id.yaml"
+check "identité et connexion : neo et oauth2-proxy, sans secret du client" bash -c "test \"$(holders "$T/id.yaml")\" = 'neo oauth2-proxy ' && ! grep -q OAUTH2_PROXY_CLIENT_SECRET '$T/id.yaml'"
+check "connexion sans secret mais sans identité : refus" not render "${IN[@]}" --set-string sso.env.OAUTH2_PROXY_ENTRA_ID_FEDERATED_TOKEN_AUTH=true
+check "identité à moitié : refus" not render "${IN[@]}" --set identity.enabled=true --set identity.clientId=cid
+render "${IN[@]}" --set identity.enabled=true --set 'identity.annotations.iam\.gke\.io/gcp-service-account=neo@p.iam' >"$T/id.yaml"
+check "identité sans clientId (Google) : un compte annoté, aucun jeton projeté" bash -c "grep -q 'gcp-service-account: neo@p.iam' '$T/id.yaml' && ! grep -q identity-token '$T/id.yaml'"
+
 printf '\n%d ok, %d échec(s)\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

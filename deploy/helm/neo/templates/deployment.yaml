@@ -37,7 +37,7 @@ spec:
       automountServiceAccountToken: false
       # Toujours écrit : sans cela, quitter le mode agents garderait l'ancien compte, qui n'existe plus, et aucun pod ne partirait.
       # Le jeton n'est monté que dans le conteneur `agents`.
-      serviceAccountName: {{ and .Values.tools.enabled (eq .Values.tools.mode "agents") | ternary "neo-agents" "default" }}
+      serviceAccountName: {{ include "neo.serviceAccount" . }}
       terminationGracePeriodSeconds: 60
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
@@ -151,9 +151,12 @@ spec:
               drop: [ALL]
           {{- $kept := include "neo.workspaceKept" . }}
           {{- $pods := and .Values.tools.enabled (ne .Values.tools.mode "sidecar") }}
-          {{- if or .Values.postgresHa.enabled $kept (and $pods .Values.tools.profiles) (and $pods (eq .Values.tools.mode "agents")) }}
+          {{- if or .Values.postgresHa.enabled $kept (and $pods .Values.tools.profiles) (and $pods (eq .Values.tools.mode "agents")) (include "neo.identityToken" .) }}
           env:
           {{- end }}
+            {{- if include "neo.identityToken" . }}
+            {{- include "neo.identityEnv" . | nindent 12 }}
+            {{- end }}
             {{- if and $pods .Values.tools.profiles }}
             - { name: NEO_TOOLS_PROFILE_SOCKET, value: "/run/neo/profile-{profile}.sock" }
             {{- end }}
@@ -177,6 +180,10 @@ spec:
           resources: {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - { name: data, mountPath: /data }
+            {{- if include "neo.identityToken" . }}
+            # Le jeton de l'identité : ici, et dans oauth2-proxy si la connexion s'en sert. Nulle part ailleurs.
+            - { name: identity-token, mountPath: /var/run/secrets/neo-identity, readOnly: true }
+            {{- end }}
             {{- if .Values.tools.enabled }}
             - { name: tools-run, mountPath: /run/neo }
             {{- end }}
@@ -248,11 +255,18 @@ spec:
             # poser les siens (c'est la valeur par défaut ; la mettre à false laisserait n'importe qui se dire quelqu'un).
             - { name: OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS, value: "true" }
             - { name: OAUTH2_PROXY_SILENCE_PING_LOGGING, value: "true" }
+            {{- if include "neo.ssoIdentity" . }}
+            {{- include "neo.identityEnv" . | nindent 12 }}
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: neo-sso
             - secretRef:
                 name: {{ .Values.secrets.sso.existingSecret | default "neo-sso" }}
+          {{- if include "neo.ssoIdentity" . }}
+          volumeMounts:
+            - { name: identity-token, mountPath: /var/run/secrets/neo-identity, readOnly: true }
+          {{- end }}
           securityContext:
             runAsUser: 65532
             runAsGroup: 65532
@@ -396,6 +410,15 @@ spec:
         - name: seed
           configMap:
             name: neo-config
+        {{- if include "neo.identityToken" . }}
+        - name: identity-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ .Values.identity.audience | quote }}
+                  expirationSeconds: 3600
+        {{- end }}
         {{- if eq .Values.variant "tailscale" }}
         - name: tailscale-state
           persistentVolumeClaim:

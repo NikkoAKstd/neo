@@ -12,7 +12,10 @@ pub use client::{
     ChatRequest, ErrorClass, KeyList, KeyPool, KeySource, LlmChunk, LlmClient, LlmConfig, LlmError,
     ProviderDetail, VarSource, PROVIDER_DETAIL_MAX,
 };
-pub use oauth::{ClientCredentials, Grant, OAuthParams, SecretSource, TokenError, TokenSource};
+pub use oauth::{
+    AzureWorkload, ClientCredentials, Grant, OAuthParams, SecretSource, TokenError, TokenSource,
+    AZURE_TOKEN_FILE_ENV,
+};
 pub use provider::{
     FallbackEvent, FallbackObserver, FallbackReason, FallbackSettings, LlmProvider, ModelCaps,
     ModelRoute, ModelRouter, ReloadableProvider, RouteCtx, RouteObserver, RoutePolicy, RouterError,

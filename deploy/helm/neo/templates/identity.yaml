@@ -1,0 +1,12 @@
+{{- /* Le compte du pod, quand le chart le crée : en mode agents c'est neo-agents (tools-pods.yaml), sinon celui-ci. */}}
+{{- if and .Values.identity.enabled (not .Values.identity.serviceAccountName) (not (and .Values.tools.enabled (eq .Values.tools.mode "agents"))) }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: neo-identity
+  labels: {{- include "neo.labels" . | nindent 4 }}
+  {{- with .Values.identity.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+{{- end }}

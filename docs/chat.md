@@ -117,7 +117,7 @@ neo cannot check by itself that Microsoft reaches its address: the screen says w
 1. In the [Teams Developer Portal](https://dev.teams.microsoft.com), or with an *Azure Bot* resource, register a **single-tenant** bot. Write down the application id and the directory (tenant) id, and make a client secret.
 2. Give it the address above as the *messaging endpoint*, and turn on the Teams channel.
 3. Copy the folder [`examples/teams`](examples/teams/manifest.json): in `manifest.json`, replace the two `00000000-…` with the application id, and `neo.example.com` with your address. Zip the three files, without a folder, and add the app in the Teams admin center (*Teams apps → Manage apps → Upload*).
-4. Give the secret to neo, in the vault or in `.env`: `TEAMS_APP_SECRET=…`
+4. Give the secret to neo, in the vault or in `.env`: `TEAMS_APP_SECRET=…` (on Kubernetes, [the pod's identity](installation/kubernetes-identity.md) can replace it)
 5. In `config.yaml`, then restart:
 
    ```yaml

@@ -77,8 +77,22 @@ publicIngress:
     # Contre l'inondation, par adresse source (ingress-nginx) :
     nginx.ingress.kubernetes.io/limit-rps: "20"
 
+# L'identité du pod, à la place de secrets gardés (docs/installation/kubernetes-identity.md) : Kubernetes écrit un jeton
+# qui ne vaut qu'une heure, que le fournisseur de cloud échange contre ses propres jetons.
+identity:
+  enabled: false
+  # Azure : l'application (ou l'identité managée) et son annuaire. Le jeton n'est projeté que si les deux sont donnés.
+  clientId: ""
+  tenantId: ""
+  audience: api://AzureADTokenExchange
+  authorityHost: https://login.microsoftonline.com/
+  # Un compte de service déjà créé ; vide : le chart crée `neo-identity` (en mode `agents`, c'est `neo-agents`).
+  serviceAccountName: ""
+  # Annotations du compte créé (Google : iam.gke.io/gcp-service-account).
+  annotations: {}
+
 sso:
-  image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+  image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
   # Configuration non secrète d'oauth2-proxy (variables OAUTH2_PROXY_<OPTION>), docs/installation/kubernetes-sso.md.
   env:
     OAUTH2_PROXY_PROVIDER: oidc

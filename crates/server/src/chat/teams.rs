@@ -63,11 +63,21 @@ struct Key {
     endorsed: Vec<String>,
 }
 
+/// What neo shows Microsoft to get a token.
+pub enum Proof {
+    /// The client secret of the bot.
+    Secret(String),
+    /// The token of the pod's identity (workload identity): no secret to keep.
+    Identity(String),
+}
+
 pub struct Teams {
     http: reqwest::Client,
     app_id: String,
     tenant: String,
     secret_env: String,
+    /// The file of the pod's identity, used when there is no secret.
+    identity_file: Option<PathBuf>,
     home: PathBuf,
     keys_url: String,
     login_url: String,
@@ -86,6 +96,13 @@ enum Refused {
     Forged(&'static str),
     /// The keys cannot be read: nothing can be believed.
     Unavailable,
+}
+
+/// The token file of the pod's identity, when the pod has one.
+pub fn identity_file() -> Option<PathBuf> {
+    std::env::var_os(neo_core::llm::AZURE_TOKEN_FILE_ENV)
+        .map(PathBuf::from)
+        .filter(|p| !p.as_os_str().is_empty())
 }
 
 fn b64(s: &str) -> Option<Vec<u8>> {
@@ -111,6 +128,7 @@ impl Teams {
             app_id: cfg.app_id.to_ascii_lowercase(),
             tenant: cfg.tenant_id.to_ascii_lowercase(),
             secret_env: cfg.secret_env.clone(),
+            identity_file: identity_file(),
             home: home.to_path_buf(),
             keys_url: or(&cfg.keys_url, KEYS),
             login_url: or(&cfg.login_url, LOGIN),
@@ -220,12 +238,14 @@ impl Teams {
                 return Ok(t.clone());
             }
         }
-        let secret = read_secret(&self.home, &self.secret_env)
-            .ok_or_else(|| format!("{} is not set", self.secret_env))?;
-        let (t, life) = self
-            .ask_token(&secret)
-            .await
-            .map_err(|(why, status)| format!("Microsoft gives no token ({why}, HTTP {status})"))?;
+        let proof = self.proof(read_secret(&self.home, &self.secret_env))?;
+        let (t, life) = self.ask_token(&proof).await.map_err(|(why, status)| {
+            let who = match proof {
+                Proof::Secret(_) => String::new(),
+                Proof::Identity(_) => format!(" to the pod's identity for app {}", self.app_id),
+            };
+            format!("Microsoft gives no token{who} ({why}, HTTP {status})")
+        })?;
         // Renewed five minutes before its end.
         let until = Instant::now() + Duration::from_secs(life.saturating_sub(300).max(30));
         *lock(&self.token) = Some((until, t.clone()));
@@ -237,14 +257,42 @@ impl Teams {
         Some(self.heard.load(Ordering::Relaxed)).filter(|t| *t > 0)
     }
 
+    /// The secret when there is one, the pod's identity otherwise.
+    pub fn proof(&self, secret: Option<String>) -> Result<Proof, String> {
+        if let Some(secret) = secret.filter(|s| !s.trim().is_empty()) {
+            return Ok(Proof::Secret(secret));
+        }
+        let Some(file) = &self.identity_file else {
+            return Err(format!("{} is not set", self.secret_env));
+        };
+        // Read at each request: Kubernetes renews it.
+        std::fs::read_to_string(file)
+            .ok()
+            .map(|t| t.trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .map(Proof::Identity)
+            .ok_or_else(|| "the token file of the pod's identity cannot be read".to_owned())
+    }
+
     /// A token and how long it lives, seconds; or why Microsoft gives none, and the HTTP status.
-    pub async fn ask_token(&self, secret: &str) -> Result<(String, u64), (String, u16)> {
-        let form = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("grant_type", "client_credentials")
-            .append_pair("client_id", &self.app_id)
-            .append_pair("client_secret", secret)
-            .append_pair("scope", SCOPE)
-            .finish();
+    pub async fn ask_token(&self, proof: &Proof) -> Result<(String, u64), (String, u16)> {
+        // In a block: the serializer must be gone before the request is awaited.
+        let form = {
+            let mut form = url::form_urlencoded::Serializer::new(String::new());
+            form.append_pair("grant_type", "client_credentials")
+                .append_pair("client_id", &self.app_id)
+                .append_pair("scope", SCOPE);
+            match proof {
+                Proof::Secret(secret) => form.append_pair("client_secret", secret),
+                Proof::Identity(assertion) => form
+                    .append_pair(
+                        "client_assertion_type",
+                        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+                    )
+                    .append_pair("client_assertion", assertion),
+            };
+            form.finish()
+        };
         let r = self
             .http
             .post(format!(
@@ -902,5 +950,54 @@ mod tests {
         ] {
             assert!(file_of(&json!({"contentType": other}), true).is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn without_a_secret_the_pods_identity_is_shown_to_microsoft() {
+        let sent = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let kept = sent.clone();
+        let app = Router::new().fallback(move |body: String| {
+            let kept = kept.clone();
+            async move {
+                lock(&kept).push(body);
+                Json(json!({"access_token": "bot-token", "expires_in": 3600}))
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let login_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = tempfile::tempdir().unwrap();
+        let cfg = TeamsSettings {
+            app_id: "bot-app".into(),
+            tenant_id: "tenant".into(),
+            login_url,
+            ..TeamsSettings::default()
+        };
+        let mut teams = Teams::new(&cfg, dir.path());
+        teams.identity_file = None;
+        let none = teams.proof(None).err().unwrap();
+        assert_eq!(none, "TEAMS_APP_SECRET is not set");
+
+        let file = dir.path().join("token");
+        std::fs::write(&file, "projected\n").unwrap();
+        teams.identity_file = Some(file.clone());
+        // A secret still wins: existing installations do not change.
+        assert!(matches!(
+            teams.proof(Some("hush".into())),
+            Ok(Proof::Secret(_))
+        ));
+        let proof = teams.proof(None).unwrap();
+        assert_eq!(teams.ask_token(&proof).await.unwrap().0, "bot-token");
+        let body = lock(&sent).pop().unwrap();
+        assert!(body.contains("client_assertion=projected&") || body.ends_with("=projected"));
+        assert!(body.contains("client_id=bot-app") && !body.contains("client_secret"));
+
+        std::fs::remove_file(&file).unwrap();
+        assert!(teams.proof(None).err().unwrap().contains("cannot be read"));
     }
 }

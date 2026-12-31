@@ -6,9 +6,11 @@
 
 use super::translate::{bind, translate};
 use super::{ffi, Error, Result};
+use neo_core::llm::{AzureWorkload, ClientCredentials, Grant, OAuthParams, TokenSource};
 use rusqlite::types::Value;
 use std::future::Future;
 use std::sync::Arc;
+use tokio_postgres::config::{Host, SslMode};
 use tokio_postgres::{SimpleQueryMessage, SimpleQueryRow};
 
 /// Le verrou consultatif des changements de schéma (migrations, extensions) : deux serveurs qui
@@ -55,30 +57,100 @@ impl Drop for PgRuntime {
     }
 }
 
+/// Whether the identity named by `url` (`neo_identity`) gets a token: `None` when the URL names
+/// none. Ok carries who it is.
+pub async fn check_identity(url: &str) -> Option<std::result::Result<String, String>> {
+    if !url.contains("neo_identity=") {
+        return None;
+    }
+    let id = match PgTarget::parse(url) {
+        Ok(target) => target.identity?,
+        Err(e) => return Some(Err(e)),
+    };
+    Some(match id.token.token().await {
+        Ok(_) => Ok(id.who.clone()),
+        Err(e) => Err(format!("{}: {e}", id.who)),
+    })
+}
+
 /// Les réglages de connexion, tirés d'une URL `postgres://…`. En plus des options de
 /// `tokio-postgres`, `sslrootcert=<fichier PEM>` ajoute une autorité de certification (une base
-/// gérée dont le certificat n'est pas signé par une autorité publique).
+/// gérée dont le certificat n'est pas signé par une autorité publique), et `neo_identity=azure` (ou
+/// `google`) remplace le mot de passe par un jeton de l'identité de la machine, redemandé quand il
+/// expire.
 #[derive(Clone)]
 pub struct PgTarget {
     config: tokio_postgres::Config,
     root_cert: Option<std::path::PathBuf>,
     schema: Option<String>,
+    identity: Option<Arc<Identity>>,
+}
+
+/// The identity that stands for the password.
+struct Identity {
+    /// Said in errors, never the token.
+    who: String,
+    token: ClientCredentials,
+}
+
+/// What Azure Database for PostgreSQL wants a token for.
+const AZURE_PG_SCOPE: &str = "https://ossrdbms-aad.database.windows.net/.default";
+/// The metadata server of Google Cloud, asked for a token Cloud SQL accepts.
+const GOOGLE_PG_TOKEN: &str = "http://metadata.google.internal/computeMetadata/v1/instance/\
+     service-accounts/default/token?scopes=https://www.googleapis.com/auth/sqlservice.login";
+
+impl Identity {
+    fn new(kind: &str) -> std::result::Result<Identity, String> {
+        let (who, params) = match kind {
+            "azure" => {
+                let w = AzureWorkload::from_env(|n| std::env::var(n).ok())
+                    .map_err(|e| format!("neo_identity=azure: {e}"))?;
+                (
+                    format!("Azure identity {} (tenant {})", w.client_id, w.tenant_id),
+                    w.oauth(AZURE_PG_SCOPE),
+                )
+            }
+            "google" => (
+                "Google identity of this machine".to_owned(),
+                OAuthParams {
+                    grant: Grant::GoogleMetadata,
+                    token_url: GOOGLE_PG_TOKEN.into(),
+                    ..OAuthParams::default()
+                },
+            ),
+            other => {
+                return Err(format!(
+                    "neo_identity is `azure` or `google`, not {other:?}"
+                ))
+            }
+        };
+        Ok(Identity {
+            who,
+            token: ClientCredentials::new(params, Arc::new(|| None)),
+        })
+    }
 }
 
 impl PgTarget {
     pub fn parse(url: &str) -> std::result::Result<PgTarget, String> {
         let mut root_cert = None;
+        let mut identity = None;
         let mut cleaned = url.to_owned();
         if let Ok(mut u) = url::Url::parse(url) {
             let pairs: Vec<(String, String)> = u
                 .query_pairs()
                 .map(|(k, v)| (k.into_owned(), v.into_owned()))
                 .collect();
-            if pairs.iter().any(|(k, _)| k == "sslrootcert") {
+            if pairs
+                .iter()
+                .any(|(k, _)| k == "sslrootcert" || k == "neo_identity")
+            {
                 u.query_pairs_mut().clear();
                 for (k, v) in &pairs {
                     if k == "sslrootcert" {
                         root_cert = Some(std::path::PathBuf::from(v));
+                    } else if k == "neo_identity" {
+                        identity = Some(Arc::new(Identity::new(v)?));
                     } else {
                         u.query_pairs_mut().append_pair(k, v);
                     }
@@ -89,13 +161,19 @@ impl PgTarget {
                 cleaned = u.to_string();
             }
         }
-        let config: tokio_postgres::Config = cleaned
+        let mut config: tokio_postgres::Config = cleaned
             .parse()
             .map_err(|e| format!("invalid PostgreSQL URL: {e}"))?;
+        // A token is a password anyone can replay for an hour: it only travels encrypted, except to
+        // this very machine (a local proxy of the provider).
+        if identity.is_some() && !config.get_hosts().iter().all(on_this_machine) {
+            config.ssl_mode(SslMode::Require);
+        }
         Ok(PgTarget {
             config,
             root_cert,
             schema: None,
+            identity,
         })
     }
 
@@ -150,7 +228,26 @@ impl PgTarget {
         &self,
     ) -> std::result::Result<(tokio_postgres::Client, tokio::task::JoinHandle<()>), String> {
         let tls = self.tls()?;
-        let (client, conn) = self.config.connect(tls).await.map_err(|e| describe(&e))?;
+        let (client, conn) = match &self.identity {
+            None => self.config.connect(tls).await.map_err(|e| describe(&e))?,
+            Some(id) => {
+                let token = id
+                    .token
+                    .token()
+                    .await
+                    .map_err(|e| format!("{}: {e}", id.who))?;
+                let mut config = self.config.clone();
+                config.password(token);
+                match config.connect(tls).await {
+                    Ok(connected) => connected,
+                    Err(e) => {
+                        // Refused by the database: the next try asks for a new token.
+                        id.token.invalidate().await;
+                        return Err(format!("{}: {}", id.who, describe(&e)));
+                    }
+                }
+            }
+        };
         let task = tokio::spawn(async move {
             let _ = conn.await;
         });
@@ -187,6 +284,14 @@ impl PgTarget {
             }
         }
         Ok(client)
+    }
+}
+
+fn on_this_machine(host: &Host) -> bool {
+    match host {
+        Host::Tcp(h) => h == "localhost" || h == "127.0.0.1" || h == "::1",
+        #[cfg(unix)]
+        Host::Unix(_) => true,
     }
 }
 

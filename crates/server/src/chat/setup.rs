@@ -99,10 +99,14 @@ pub async fn check_slack(
     tokio::time::timeout(PATIENCE, asked).await.map_err(late)?
 }
 
-/// Asks Microsoft for a token with the ids and the secret.
+/// Asks Microsoft for a token with the ids and the secret, or with the pod's identity when the
+/// secret is empty.
 pub async fn check_teams(cfg: &TeamsSettings, home: &Path, secret: &str) -> Result<(), Rejected> {
     let teams = teams::Teams::new(cfg, home);
-    let got = tokio::time::timeout(PATIENCE, teams.ask_token(secret)).await;
+    let proof = teams
+        .proof(Some(secret.to_owned()))
+        .map_err(|why| rejected("secret", code_of(&why)))?;
+    let got = tokio::time::timeout(PATIENCE, teams.ask_token(&proof)).await;
     let why = match got {
         Ok(Ok(_)) => return Ok(()),
         Ok(Err((why, _))) => why,

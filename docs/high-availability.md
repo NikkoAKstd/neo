@@ -114,6 +114,8 @@ And in the data folder's `.env` (mode 0600) or the service's environment:
 NEO_DATABASE_URL=postgres://neo:PASSWORD@db.example.internal:5432/neo?sslmode=require
 ```
 
+Without a password, with the identity of the pod or machine (`neo_identity=azure` or `google` in the URL): [Pod identity](installation/kubernetes-identity.md).
+
 - **TLS**: `sslmode=require` encrypts the connection (public authorities are recognized). A private authority is added with `sslrootcert=/path/ca.pem` in the URL. Keep `sslmode=disable` for a local database only.
 - Without `url_env`, nothing changes: SQLite, a single server.
 - `neo doctor` opens the database named by `url_env` and reports a missing or unreachable URL.

@@ -77,7 +77,13 @@ fn state(app: &AppState, c: &ChatSettings) -> Value {
     ]);
     let mut t = part(plain(&c.teams), plain(&running.teams), teams);
     t["heard_at"] = json!(app.chat.teams_heard());
-    t["secrets"] = json!([secret("secret", &c.teams.secret_env)]);
+    let mut teams_secret = secret("secret", &c.teams.secret_env);
+    // The pod's identity stands for the secret: nothing is missing.
+    if teams_secret["set"] == false && crate::chat::teams::identity_file().is_some() {
+        teams_secret["set"] = json!(true);
+        teams_secret["from_env"] = json!(true);
+    }
+    t["secrets"] = json!([teams_secret]);
     json!({
         "vault": app.secrets.vault.is_available(), "public_url": c.public_url, "language": c.language,
         "slack": s, "teams": t,
@@ -221,7 +227,16 @@ async fn check(
             return Err(rejected(field, "guid"));
         }
     }
-    let secret = take("secret", &cfg.secret_env)?;
+    // Without a secret, typed or kept, the pod's identity is what is checked.
+    let kept = resolve_secret_source(home(app), &cfg.secret_env)
+        .is_some_and(|(v, _)| !v.trim().is_empty());
+    let identity = crate::chat::teams::identity_file().is_some();
+    let typed = body.get("secret").and_then(Value::as_str).unwrap_or("");
+    let secret = if !kept && typed.trim().is_empty() && identity {
+        String::new()
+    } else {
+        take("secret", &cfg.secret_env)?
+    };
     setup::check_teams(&cfg, home(app), &secret).await?;
     Ok((None, keep))
 }

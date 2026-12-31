@@ -13,6 +13,7 @@ const GROUPS = [
     ["installation/kubernetes-tailscale", "Kubernetes and Tailscale", "Kubernetes et Tailscale"],
     ["installation/kubernetes-sso", "Kubernetes and SSO", "Kubernetes et SSO"],
     ["installation/kubernetes-private", "Private network", "Réseau privé"],
+    ["installation/kubernetes-identity", "Pod identity", "Identité du pod"],
     ["installation/kubernetes-options", "Kubernetes options", "Options de Kubernetes"],
     ["installation/kubernetes-tools", "Kubernetes: enabling the tools", "Kubernetes : activer les outils"],
     ["installation/kubernetes-tools-pods", "Kubernetes: tools in other pods", "Kubernetes : outils dans d'autres pods"],

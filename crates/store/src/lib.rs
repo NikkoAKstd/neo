@@ -73,6 +73,7 @@ pub mod skills_config;
 pub use skill_lifecycle::{SkillEvent, SkillRecord};
 mod skills_state;
 pub mod sql;
+pub use sql::pg::check_identity as check_database_identity;
 mod subagent_tasks;
 mod todos;
 mod workflow_runs;
