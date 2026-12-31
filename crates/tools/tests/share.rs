@@ -66,10 +66,8 @@ fn names_and_folders_are_checked() {
 }
 
 #[test]
+#[ignore = "needs root: scripts/linux-test.sh --privileged"]
 fn a_folder_opens_to_one_agent_and_closes_again() {
-    if !rustix::process::geteuid().is_root() {
-        return;
-    }
     let tmp = tempfile::tempdir().unwrap();
     let s = share(tmp.path());
     let site = s.root.join("site");

@@ -9,11 +9,13 @@
 #   PLATFORM=linux/amd64 scripts/linux-test.sh # production arch (x86_64); needs
 #                                              # the amd64 rust image, emulated
 #                                              # on an arm64 host (slow)
-#   scripts/linux-test.sh --privileged [args]  # also the #[ignore]d shell_exec,
-#                                              # execute_code and MCP daemon
-#                                              # confinement
-#                                              # tests and the
-#                                              # end-to-end test (real daemon)
+#   scripts/linux-test.sh --privileged         # the tests that need root or a
+#                                              # delegated cgroup, #[ignore]d
+#                                              # elsewhere: confinement of
+#                                              # shell_exec, execute_code and
+#                                              # the MCP daemon, end-to-end
+#                                              # test (real daemon)
+#   scripts/linux-test.sh --privileged [args]  # `cargo test [args]` first
 #
 # --privileged is a local test-harness flag, never a deployment setting: the
 # container runs privileged with its own cgroup namespace so the tests can
@@ -52,7 +54,7 @@ if [ -n "$PLATFORM" ]; then
     suffix=${PLATFORM//\//-}
 fi
 
-if [ $# -eq 0 ]; then
+if [ $# -eq 0 ] && ! $privileged; then
     set -- --workspace
 fi
 
@@ -80,9 +82,9 @@ if ! $privileged; then
 fi
 
 # Privileged: move every process of the container into `harness`, enable the
-# controllers for the children of the container's cgroup, run the tests, then
-# the #[ignore]d confinement tests of shell_exec and execute_code (python3
-# comes with the rust image) and the end-to-end test of
+# controllers for the children of the container's cgroup, run the tests asked
+# for, then the #[ignore]d confinement tests of shell_exec and execute_code
+# (python3 comes with the rust image) and the end-to-end test of
 # the tools (server + real neo-toolrunner, crates/server/tests/e2e_tools.rs).
 exec docker run --rm ${plat_args[@]+"${plat_args[@]}"} "${common[@]}" \
     --privileged --cgroupns=private \
@@ -100,7 +102,9 @@ exec docker run --rm ${plat_args[@]+"${plat_args[@]}"} "${common[@]}" \
         # what the next ones would show).
         rc=0
         # Without NEO_REQUIRE_ALL_TESTS: this image has no desktop and no OCR, the `test` job of the CI does.
-        env -u NEO_REQUIRE_ALL_TESTS cargo test --locked --no-fail-fast "$@" || rc=1
+        if [ $# -gt 0 ]; then
+            env -u NEO_REQUIRE_ALL_TESTS cargo test --locked --no-fail-fast "$@" || rc=1
+        fi
         # One command, on the workspace: with `-p`, the features differ and neo-server is compiled again.
         # `browser` needs a Chromium, which the image lacks. Without the network, that test says SKIP; with
         # NEO_REQUIRE_ALL_TESTS set (CI), it fails.
@@ -110,6 +114,7 @@ exec docker run --rm ${plat_args[@]+"${plat_args[@]}"} "${common[@]}" \
         fi
         cargo test --locked --no-fail-fast --workspace \
             --test shell_limits --test execute_code --test browser --test mcp_daemon --test e2e_tools \
+            --test daemon_server --test share \
             -- --ignored || rc=1
         exit $rc
     ' sh "$@"

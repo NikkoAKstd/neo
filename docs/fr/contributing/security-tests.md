@@ -4,9 +4,11 @@ Chaque menace ci-dessous a un test qui échoue quand la frontière cède. **Ce t
 
 ```sh
 node scripts/security-tests.mjs --check      # chaque test existe, dans les deux langues
-node scripts/security-tests.mjs --run fast   # quelques minutes, à chaque pull request (job `security`)
+node scripts/security-tests.mjs --run fast   # quelques minutes
 node scripts/security-tests.mjs --run all    # avec ceux qui demandent des espaces de noms, chaque semaine et avant une release
 ```
+
+Ils passent tous à chaque pull request, avec les autres tests ; le contrôle `security` dit ce qu'ils sont devenus.
 
 Ce qu'ils ont en commun :
 

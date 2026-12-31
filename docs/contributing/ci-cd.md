@@ -10,7 +10,7 @@ The same checks run on your machine and on GitHub.
 | `release.yml` | on each merge: release candidate from `develop`, stable version from `main` | GitHub |
 | `release-retry.yml` | every hour and by hand: runs a release again when GitHub had no Mac for it | GitHub |
 | `site.yml` | on each merge on `main` that touches the documentation: publishes the site | GitHub |
-| `security.yml` | every Monday and by hand: [all the security tests](security-tests.md); `ci.yml` runs the quick ones | GitHub |
+| `security.yml` | every Monday and by hand: [all the security tests](security-tests.md), on their own; `ci.yml` runs them with the other tests | GitHub |
 | `attest-files.yml`, `attest-image.yml` | called by a release: [sign and check](supply-chain.md) what it publishes | GitHub |
 | `reproducibility.yml` | every month and by hand: builds the same commit twice and compares | GitHub |
 | `trials.yml` | after each version, called by `release.yml`, and by hand: [installs and uses the published files](real-conditions.md) | GitHub |
@@ -36,11 +36,15 @@ scripts/ci-local.sh --keep-going        # goes to the end and sums up the failur
 | `shell` | the installation scripts, without network or root |
 | `supply` | licences and known flaws of the npm packages, list of components of the releases, matrix of the security tests |
 | `deny`, `audit` | licenses and vulnerabilities (skipped if `cargo-deny` or `cargo-audit` is missing) |
-| `privileged` | confinement of the tools daemon (Linux, cgroup v2) |
+| `privileged` | confinement of the tools daemon (Linux, cgroup v2), with the tests that need root |
 
 On GitHub, `ci.yml` also checks the code specific to macOS, from Linux (`macos` job), and runs the tests of the database and the server on PostgreSQL, shared between two machines (`scripts/test-shard.sh`); the `postgres` check sums them up.
 
-A test that lacks something on your machine (a browser, `Xvfb` and `xterm`, `tesseract`, user namespaces) prints `SKIP` and passes. The CI installs what they need and sets `NEO_REQUIRE_ALL_TESTS=1`, which makes such a test fail instead. In a new test, use `neo_testkit::skip`.
+A test that lacks something on your machine (a browser, `Xvfb` and `xterm`, `tesseract`, user namespaces) prints `SKIP` and passes. The CI installs what they need and runs them again with `scripts/test-shard.sh --equipped`, where such a test fails instead. In a new test, use `neo_testkit::skip`: its file is then taken by itself.
+
+`cargo test --workspace` runs all the tests. With [cargo-nextest](https://nexte.st) installed, `scripts/ci-local.sh` uses it, as the CI does: the files run together instead of one after the other, about twice as fast. A failing test is never tried again by itself.
+
+On GitHub, the `security` check compiles nothing: it reads in the report of `test` what became of each [security test](security-tests.md). One that is missing or skipped itself counts as a failure.
 
 You need the version of Rust in `rust-toolchain.toml` and Node 22. `target/` can exceed 50 GB: see [`CLAUDE.md`](../../CLAUDE.md).
 
@@ -147,13 +151,14 @@ Compiling directly on the server: `deploy/build-on-vps.sh`, to run as root on th
 | File | Role |
 |---|---|
 | `scripts/ci-local.sh` | all the checks |
+| `scripts/test-shard.sh`, `.config/nextest.toml` | the Rust tests, whole or shared between machines |
 | `scripts/check-doc-links.mjs` | links, anchors, translations and vocabulary of the documentation |
 | `scripts/screenshots/capture.mjs --check` | consistency of the screenshots |
 | `scripts/next-version.sh` | computes the next version from the commit titles |
 | `scripts/release-notes.sh`, `scripts/bump-version.sh` | release notes; writes the version in the files |
 | `scripts/release-wait-ci.sh` | waits for the CI of the commit before publishing |
 | `scripts/sbom.mjs`, `scripts/check-npm.mjs` | list of components of an archive; licences and known flaws of the npm packages |
-| `scripts/security-tests.mjs` | matrix of the security tests, and running them |
+| `scripts/security-tests.mjs` | matrix of the security tests: running them, or reading their results |
 | `scripts/connectors.mjs` | [tests with Slack, Teams and API programs](connector-tests.md), with a table per provider |
 | `scripts/trials/` | [trials in real conditions](real-conditions.md) |
 | `scripts/check-pr.sh` | title and target branch of a pull request |

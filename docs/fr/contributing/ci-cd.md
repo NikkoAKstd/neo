@@ -10,7 +10,7 @@ Les mêmes vérifications tournent sur votre poste et sur GitHub.
 | `release.yml` | à chaque merge : préversion depuis `develop`, version stable depuis `main` | GitHub |
 | `release-retry.yml` | toutes les heures et à la main : relance une publication quand GitHub n'avait pas de Mac pour elle | GitHub |
 | `site.yml` | à chaque merge sur `main` qui touche la documentation : publie le site | GitHub |
-| `security.yml` | chaque lundi et à la main : [tous les tests de sécurité](security-tests.md) ; `ci.yml` lance les rapides | GitHub |
+| `security.yml` | chaque lundi et à la main : [tous les tests de sécurité](security-tests.md), à part ; `ci.yml` les lance avec les autres tests | GitHub |
 | `attest-files.yml`, `attest-image.yml` | appelés par une release : [signent et vérifient](supply-chain.md) ce qu'elle publie | GitHub |
 | `reproducibility.yml` | chaque mois et à la main : construit deux fois le même commit et compare | GitHub |
 | `trials.yml` | après chaque version, appelé par `release.yml`, et à la main : [installe et utilise les fichiers publiés](real-conditions.md) | GitHub |
@@ -36,11 +36,15 @@ scripts/ci-local.sh --keep-going        # va au bout et résume les échecs
 | `shell` | les scripts d'installation, sans réseau ni root |
 | `supply` | licences et failles connues des paquets npm, liste des composants des releases, matrice des tests de sécurité |
 | `deny`, `audit` | licences et vulnérabilités (sautées si `cargo-deny` ou `cargo-audit` manque) |
-| `privileged` | confinement du démon d'outils (Linux, cgroup v2) |
+| `privileged` | confinement du démon d'outils (Linux, cgroup v2), avec les tests qui demandent root |
 
 Sur GitHub, `ci.yml` vérifie aussi le code propre à macOS, depuis Linux (tâche `macos`), et lance les tests de la base et du serveur sur PostgreSQL, répartis entre deux machines (`scripts/test-shard.sh`) ; le contrôle `postgres` en fait le bilan.
 
-Un test à qui il manque quelque chose sur votre machine (un navigateur, `Xvfb` et `xterm`, `tesseract`, les espaces de noms) affiche `SKIP` et passe. La CI installe ce qu'il faut et pose `NEO_REQUIRE_ALL_TESTS=1` : un tel test échoue alors. Dans un nouveau test, utilisez `neo_testkit::skip`.
+Un test à qui il manque quelque chose sur votre machine (un navigateur, `Xvfb` et `xterm`, `tesseract`, les espaces de noms) affiche `SKIP` et passe. La CI installe ce qu'il faut et les relance avec `scripts/test-shard.sh --equipped`, où un tel test échoue. Dans un nouveau test, utilisez `neo_testkit::skip` : son fichier est alors pris tout seul.
+
+`cargo test --workspace` lance tous les tests. Si [cargo-nextest](https://nexte.st) est installé, `scripts/ci-local.sh` s'en sert, comme la CI : les fichiers passent ensemble au lieu de l'un après l'autre, environ deux fois plus vite. Un test en échec n'est jamais relancé tout seul.
+
+Sur GitHub, le contrôle `security` ne compile rien : il lit dans le compte rendu de `test` ce que chaque [test de sécurité](security-tests.md) est devenu. Un test absent ou qui s'est sauté lui-même compte comme un échec.
 
 Il faut la version de Rust de `rust-toolchain.toml` et Node 22. `target/` peut dépasser 50 Go : voir [`CLAUDE.md`](../../../CLAUDE.md).
 
@@ -145,13 +149,14 @@ Compiler directement sur le serveur : `deploy/build-on-vps.sh`, à lancer en roo
 | Fichier | Rôle |
 |---|---|
 | `scripts/ci-local.sh` | toutes les vérifications |
+| `scripts/test-shard.sh`, `.config/nextest.toml` | les tests Rust, en entier ou répartis entre plusieurs machines |
 | `scripts/check-doc-links.mjs` | liens, ancres, traductions et vocabulaire de la documentation |
 | `scripts/screenshots/capture.mjs --check` | cohérence des captures |
 | `scripts/next-version.sh` | calcule la prochaine version d'après les titres des commits |
 | `scripts/release-notes.sh`, `scripts/bump-version.sh` | notes de version ; écrit la version dans les fichiers |
 | `scripts/release-wait-ci.sh` | attend la CI du commit avant de publier |
 | `scripts/sbom.mjs`, `scripts/check-npm.mjs` | liste des composants d'une archive ; licences et failles connues des paquets npm |
-| `scripts/security-tests.mjs` | matrice des tests de sécurité, et leur lancement |
+| `scripts/security-tests.mjs` | matrice des tests de sécurité : les lancer, ou lire leurs résultats |
 | `scripts/connectors.mjs` | [tests avec Slack, Teams et les programmes de l'API](connector-tests.md), avec un tableau par fournisseur |
 | `scripts/trials/` | [essais en conditions réelles](real-conditions.md) |
 | `scripts/check-pr.sh` | titre et branche visée d'une pull request |

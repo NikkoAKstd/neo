@@ -4,9 +4,11 @@ Each threat below has a test that fails when the boundary gives way. **This tabl
 
 ```sh
 node scripts/security-tests.mjs --check      # every test is there, in both languages
-node scripts/security-tests.mjs --run fast   # a few minutes, on every pull request (job `security`)
+node scripts/security-tests.mjs --run fast   # a few minutes
 node scripts/security-tests.mjs --run all    # with those that need namespaces, every week and before a release
 ```
+
+They all run on every pull request, with the other tests; the `security` check says what became of them.
 
 What they have in common:
 

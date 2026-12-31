@@ -2,14 +2,16 @@
 // The security tests named by the matrix of docs/contributing/security-tests.md, which is their only list.
 //
 //   node scripts/security-tests.mjs --check       every test of the matrix exists, both languages list the same ones
-//   node scripts/security-tests.mjs --run fast    runs the fast subset (every pull request)
+//   node scripts/security-tests.mjs --run fast    runs the fast subset
 //   node scripts/security-tests.mjs --run all     runs all of them (scheduled, before a release)
+//   node scripts/security-tests.mjs --results FILE...  runs nothing: reads what became of them in the JUnit reports of
+//                                                 cargo-nextest (ci.yml, whose other jobs have just run them all)
 //
 // A row of the matrix is `| threat | what is checked | `crate/file::test` | fast or slow |`; `file` is a file of
 // `crates/<crate>/tests/`, or `src/<path>` for a unit test.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -85,10 +87,54 @@ function run(set) {
   if (failed.length || !passed) process.exit(1);
 }
 
-const [mode, set] = process.argv.slice(2);
-if (mode === "--check") check();
-else if (mode === "--run" && (set === "fast" || set === "all")) run(set);
-else {
-  console.error("usage: security-tests.mjs --check | --run fast|all");
-  process.exit(2);
+/** What became of each test of the reports, by `<binary>::<test>`: "failed" if it failed once, "passed" if it really ran. */
+export function outcomes(reports) {
+  const out = new Map();
+  for (const xml of reports) {
+    for (const [, suite, cases] of xml.matchAll(/<testsuite name="([^"]+)"[^>]*>([\s\S]*?)<\/testsuite>/g)) {
+      for (const [, name, body = ""] of cases.matchAll(/<testcase name="([^"]+)"[^>]*?(?:\/>|>([\s\S]*?)<\/testcase>)/g)) {
+        const id = `${suite}::${name}`;
+        // A test that lacked something passes after saying so (neo_testkit::skip): it proves nothing.
+        const now = /<(failure|error)\b/.test(body) ? "failed" : /<skipped\b|^(?:.*>)?SKIP: /m.test(body) ? "skipped" : "passed";
+        const before = out.get(id);
+        if (!before || now === "failed" || (now === "passed" && before === "skipped")) out.set(id, now);
+      }
+    }
+  }
+  return out;
+}
+
+/** The tests of the matrix that did not pass in these reports. */
+export function verdict(wanted, reports) {
+  const all = outcomes(reports);
+  const problems = [];
+  let passed = 0;
+  for (const r of wanted) {
+    const unit = r.file.startsWith("src/");
+    const suite = unit ? `neo-${r.crate}` : `neo-${r.crate}::${r.file.split("/").at(-1)}`;
+    // The path of the modules is not in the matrix. Several tests of the same name must all pass.
+    const mine = [...all].filter(([id]) => id.startsWith(`${suite}::`) && id.endsWith(`::${r.test}`)).map(([, o]) => o);
+    if (mine.includes("failed")) problems.push(`${id(r)}: failed`);
+    else if (mine.length && !mine.includes("skipped")) passed += 1;
+    else problems.push(`${id(r)}: ${mine.length ? "skipped itself" : "did not run"}`);
+  }
+  return { passed, problems };
+}
+
+function results(files) {
+  const { passed, problems } = verdict(rows(PAGES[0]), files.map((f) => readFileSync(f, "utf8")));
+  for (const p of problems) console.error(`security test ${p}`);
+  console.log(`security tests: ${passed} passed, ${problems.length} failed or did not run`);
+  if (problems.length || !passed) process.exit(1);
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [mode, ...rest] = process.argv.slice(2);
+  if (mode === "--check") check();
+  else if (mode === "--run" && (rest[0] === "fast" || rest[0] === "all")) run(rest[0]);
+  else if (mode === "--results" && rest.length) results(rest);
+  else {
+    console.error("usage: security-tests.mjs --check | --run fast|all | --results FILE...");
+    process.exit(2);
+  }
 }

@@ -100,7 +100,8 @@ export function read(dirs) {
 /** Lance `cargo test`, sans jamais laisser passer un secret à l'écran. */
 function cargo(args, env) {
   return new Promise((done) => {
-    const p = spawn("cargo", ["test", "-p", "neo-server", ...args], { cwd: ROOT, env, stdio: ["inherit", "pipe", "pipe"] });
+    // `--workspace` : avec `-p`, les options des dépendances changent, et neo-server se recompile.
+    const p = spawn("cargo", ["test", "--workspace", ...args], { cwd: ROOT, env, stdio: ["inherit", "pipe", "pipe"] });
     let all = "";
     const leaked = new Set();
     for (const s of [p.stdout, p.stderr]) {
