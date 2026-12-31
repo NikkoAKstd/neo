@@ -22,6 +22,6 @@ it("says what the server writes in English, and leaves the rest", () => {
   expect(serverSaid("account balance")).toBe("solde du compte");
   expect(serverSaid("the provider answers 502")).toBe("le provider répond 502");
   expect(serverSaid("anything else")).toBe("anything else");
-  expect(feedTitle({ event: "cron.run_finished", title: "Scheduled task finished: j1", status: "ok", data: { job_id: "j1" } } as unknown as FeedEntry)).toContain("Tâche planifiée terminée");
+  expect(feedTitle({ event: "cron.run_finished", title: "Scheduled task finished: j1", status: "ok", data: { job_id: "abc" } } as unknown as FeedEntry)).toBe("Tâche planifiée terminée\u00a0: j1");
   expect(feedTitle({ event: "custom", title: "Build #4", status: "", data: {} } as unknown as FeedEntry)).toBe("Build #4");
 });

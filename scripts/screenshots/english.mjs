@@ -371,8 +371,8 @@ const TEXTS = {
   "---\ndescription: Rédiger les notes d'une version depuis le journal Git\nargument-hint: <version>\n---\nRédige les notes de la version $1 à partir des commits depuis la version précédente.\n\n- une ligne par changement visible, sans jargon ;\n- les ruptures en premier ;\n- rien d'inventé : cite le commit.": "---\ndescription: Write the release notes from the Git log\nargument-hint: <version>\n---\nWrite the notes of version $1 from the commits since the previous version.\n\n- one line per visible change, no jargon;\n- breaking changes first;\n- nothing made up: quote the commit.",
   "Installer les outils d'un dépôt avant de lancer ses tests": "Install the tools of a repository before running its tests",
   "Relire une pull request : lire le diff, lancer les tests": "Review a pull request: read the diff, run the tests",
-  "Tâche planifiée terminée : Alerte de production": "Scheduled task finished: Production alert",
-  "Tâche planifiée terminée : Veille des dépendances": "Scheduled task finished: Dependency watch",
+  "Scheduled task finished: Alerte de production": "Scheduled task finished: Production alert",
+  "Scheduled task finished: Veille des dépendances": "Scheduled task finished: Dependency watch",
   // Oracle
   ", dans": ", in",
   "est rédigé : 820 mots dans": "is written: 820 words in",

@@ -387,8 +387,9 @@ function eventTitle(e: FeedEntry): string | null {
   };
   const label = labels[e.event]?.();
   if (!label) return null;
-  const id = ["job_id", "task_id", "session_id", "name", "id"].map((k) => str(e.data[k])).find(Boolean);
-  return id ? `${label}${colon()}${id.slice(0, 80)}` : label;
+  // Ce qu'elle désigne n'est que dans le titre : le serveur y écrit le nom d'une tâche, les données son identifiant.
+  const what = /^[^:]*?\s?:\s(.+)$/s.exec(e.title)?.[1];
+  return what ? `${label}${colon()}${what}` : label;
 }
 
 /** Une action proposée sur une ligne du Journal. `run` reçoit la conversation et le routeur de l'interface. */
