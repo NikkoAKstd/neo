@@ -1067,13 +1067,14 @@ async fn a_file_of_a_private_chat_of_teams_and_one_taken_back() {
     );
     let quick = Duration::from_millis(100);
     assert!(tokio::time::timeout(quick, thief.accept()).await.is_err());
+    // The refused files are told before the turn: its answer says that the agent was asked.
+    assert_eq!(t.nth(2).await.2["text"], "Here it is.");
     let asked = asked_of(&t.srv);
     assert!(
         asked.contains("[Attached file: report.pdf — @file:uploads/")
             && asked.contains("[Attached image: image — Examine it"),
         "{asked}"
     );
-    assert_eq!(t.nth(2).await.2["text"], "Here it is.");
 
     // Teams asks the person before anything goes to their OneDrive.
     let card = t.nth(3).await.2["attachments"][0].clone();
