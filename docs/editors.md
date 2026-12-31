@@ -10,7 +10,9 @@ The extension is in [`editors/vscode`](../editors/vscode/README.md): chat panel,
 
 It is on the Visual Studio Marketplace: search for "Neo Agent" by `nikkoakstd` in the Extensions view, or run `code --install-extension nikkoakstd.neo-vscode`; VS Code then keeps it up to date.
 
-For a release candidate, or an editor without the Marketplace, each release also attaches `neo-vscode.vsix`:
+Editors that use [Open VSX](https://open-vsx.org/extension/nikkoakstd/neo-vscode), such as VSCodium or Cursor, find it the same way in their Extensions view.
+
+For a release candidate, or an editor with neither, each release also attaches `neo-vscode.vsix`:
 
 ```bash
 gh release download -R NikkoAKstd/neo -p neo-vscode.vsix
