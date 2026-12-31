@@ -97,7 +97,7 @@ Whoever knows this address can read the calendar: neo keeps it in the vault and 
 - work started afterwards carries a mark: its approval cards say that it comes from a conversation that read e-mail, and `security.taint: strict` then asks for each approval again;
 - invisible characters are removed from the messages.
 
-**Where this data goes**: the appointments and message excerpts Oracle reads go to the provider of its agent's model, and stay in its conversation, on your server. Attachments are not opened (their name is given). In enterprise mode, Oracle's conversation is shared: do not connect a personal mailbox to it.
+**Where this data goes**: the appointments and message excerpts Oracle reads go to the provider of its agent's model, and stay in its conversation, on your server. Attachments are not opened (their name is given). In enterprise mode, Oracle's conversation is shared: the mailbox of a person (an address that is a login of the server) is refused, and one connected earlier is no longer read. A team mailbox can be connected.
 
 ## What it costs
 

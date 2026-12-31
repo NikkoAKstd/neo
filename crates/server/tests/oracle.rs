@@ -816,6 +816,24 @@ async fn a_mailbox_that_does_not_open_is_not_kept() {
 }
 
 #[tokio::test]
+async fn the_mailbox_of_a_person_is_refused_on_a_shared_oracle() {
+    let srv = start_with(vec![], vault_key).await;
+    srv.state
+        .store
+        .user_set_disabled("Alice@ex.com", false)
+        .await
+        .unwrap();
+    srv.state.oracle.bind_shared(&[]);
+    let body = json!({"host": "localhost", "port": 1, "user": "alice@EX.com", "password": "x"});
+    let (st, v) = rest(&srv, "PUT", "/api/oracle/settings/mail", Some(body)).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(
+        v["detail"].as_str().unwrap().contains("team mailbox"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
 async fn without_a_vault_key_nothing_is_asked_of_the_source() {
     let srv = start(vec![]).await;
     let body = json!({"name": "Perso", "url": "https://127.0.0.1:1/x.ics"});
