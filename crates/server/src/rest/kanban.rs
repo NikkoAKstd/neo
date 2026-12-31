@@ -1940,22 +1940,22 @@ pub(super) async fn events(
     if app.auth.tokens.consume_ticket(&ticket, now_secs()).is_err() {
         return invalid_ticket().into_response();
     }
-    ws.on_upgrade(move |socket| stream_events(socket, app, q.board, q.since))
-}
-
-async fn stream_events(
-    mut socket: WebSocket,
-    app: AppState,
-    board: Option<String>,
-    since: Option<i64>,
-) {
-    let slug = match board.filter(|b| !b.is_empty()) {
+    let slug = match q.board.filter(|b| !b.is_empty()) {
         Some(b) => b,
         None => match app.store.kanban_boards(false).await {
             Ok((_, current)) => current,
             Err(_) => KANBAN_DEFAULT_BOARD.to_owned(),
         },
     };
+    // Read before the client hears that it is connected: what happens from then on is after this cursor.
+    let cursor = match q.since {
+        Some(n) => n,
+        None => app.store.kanban_latest_event(&slug).await.unwrap_or(0),
+    };
+    ws.on_upgrade(move |socket| stream_events(socket, app, slug, cursor))
+}
+
+async fn stream_events(mut socket: WebSocket, app: AppState, slug: String, mut cursor: i64) {
     // An unknown or archived board never streams (the app reads 1008 as final).
     if !app.store.kanban_board_is_live(&slug).await.unwrap_or(false) {
         let _ = socket
@@ -1966,10 +1966,6 @@ async fn stream_events(
             .await;
         return;
     }
-    let mut cursor = match since {
-        Some(n) => n,
-        None => app.store.kanban_latest_event(&slug).await.unwrap_or(0),
-    };
     let mut tick = tokio::time::interval(POLL);
     loop {
         tokio::select! {
