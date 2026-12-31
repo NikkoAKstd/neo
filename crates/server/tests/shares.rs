@@ -190,3 +190,21 @@ async fn a_link_ends_with_its_date_with_its_conversation_and_when_links_are_turn
     let (st, _) = http(&srv, "GET", &url, Some(&secret), Value::Null).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn disabling_an_account_closes_its_links_and_removes_its_sign_ins() {
+    let srv = start(vec![]).await;
+    let mut c = connect(&srv).await;
+    let (_, id) = create(&mut c).await;
+    say(&srv, &id, Role::User, "hello", None).await;
+    let me = token(&srv, LOGIN).await;
+    let links = format!("/api/sessions/{id}/shares");
+    let (st, link) = http(&srv, "POST", &links, Some(&me), json!({"days": 7})).await;
+    assert_eq!(st, StatusCode::OK, "{link}");
+    let (url, secret) = parts(&link);
+
+    srv.state.close_access("admin", LOGIN).await.unwrap();
+    let (st, _) = http(&srv, "GET", &url, Some(&secret), Value::Null).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    assert!(srv.state.store.shares_of(&id, 0).await.unwrap().is_empty());
+}

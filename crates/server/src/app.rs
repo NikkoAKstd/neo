@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::code::forge::Forge;
+use crate::code::CodeMode;
 use crate::log::{Logger, RateLimitedWarn};
 use crate::methods::{SHARE_PATH, SHARE_ROOT};
 use crate::profile_tool::{ProfileCreateTool, ProfileUpdateTool};
@@ -250,6 +252,32 @@ impl AppState {
             models,
             Journal::default(),
         )
+    }
+
+    /// Closes what would outlive an account: the links it shared, and its GitHub and GitLab sign-ins in the vault.
+    /// Returns the forges whose sign-in was removed: the access has to be revoked there too.
+    pub async fn close_access(&self, by: &str, login: &str) -> Result<Vec<&'static str>, String> {
+        let shares = self
+            .store
+            .close_shares_of(login)
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut signed_out = Vec::new();
+        for forge in [Forge::GitHub, Forge::GitLab] {
+            if CodeMode::forget_sign_in(&self.secrets, login, forge)? {
+                signed_out.push(forge.label());
+            }
+        }
+        if shares > 0 || !signed_out.is_empty() {
+            self.governance.audit(
+                by,
+                "user.close_access",
+                login,
+                "ok",
+                serde_json::json!({"shared_links": shares, "signed_out": signed_out}),
+            );
+        }
+        Ok(signed_out)
     }
 
     fn with_secrets(

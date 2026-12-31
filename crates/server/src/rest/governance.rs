@@ -264,7 +264,15 @@ pub(super) async fn set_disabled(
     }
     app.governance
         .audit(&me, &format!("user.{action}"), &login, "ok", json!({}));
-    Json(json!({"login": login, "disabled": disabled})).into_response()
+    // The account is cut off whatever happens next; a failure here is said, and disabling again retries.
+    let mut out = json!({"login": login, "disabled": disabled});
+    if disabled {
+        match app.close_access(&me, &login).await {
+            Ok(signed_out) => out["signed_out"] = json!(signed_out),
+            Err(_) => return RestError::internal().into_response(),
+        }
+    }
+    Json(out).into_response()
 }
 
 #[derive(Deserialize)]
@@ -370,6 +378,10 @@ pub(super) async fn purge_user(
             return RestError::internal().into_response();
         }
     }
+    // Their shared links and sign-ins: before the sessions go, so that links others made to them go too.
+    let Ok(signed_out) = app.close_access(&me, &login).await else {
+        return RestError::internal().into_response();
+    };
     // Their phones: nothing more is sent to them.
     if let Some(p) = app.sessions.push.get() {
         if p.web().forget_person(&login).is_err() {
@@ -382,7 +394,7 @@ pub(super) async fn purge_user(
             app.governance.sessions_moved(&login);
             app.governance
                 .audit(&me, "user.purge", &login, "ok", json!({"sessions": n}));
-            Json(json!({"deleted_sessions": n})).into_response()
+            Json(json!({"deleted_sessions": n, "signed_out": signed_out})).into_response()
         }
         Err(_) => RestError::internal().into_response(),
     }

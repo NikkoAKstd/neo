@@ -163,7 +163,7 @@ Un login peut être **désactivé** (Réglages › Organisation, ou `POST /api/u
 (403) même si l'IdP l'admet encore. **L'effet est immédiat** : ses onglets et terminaux ouverts sont déconnectés, et
 les agents au travail dans ses conversations s'arrêtent avant leur prochain appel d'outil. Un changement de rôle ou un
 transfert de conversations déconnecte le login de la même façon : il revient avec ce qu'il a désormais. Un administrateur ne
-peut pas se désactiver lui-même.
+peut pas se désactiver lui-même. Désactiver **ferme aussi ce qui survivrait au compte** : les liens qu'il a partagés, et les liens vers ses conversations, cessent de fonctionner et leurs copies sont effacées ; ses connexions GitHub et GitLab sont retirées du coffre (révoquez aussi l'accès chez GitHub ou GitLab : neo ne le leur demande pas). Un compte réactivé refait ses liens et se reconnecte.
 
 À qui appartient chaque sorte de données, et où c'est appliqué : [Isolation entre comptes](contributing/tenant-isolation.md).
 
@@ -260,7 +260,7 @@ jamais les conversations.
   avec le profil du login, ses sessions et leurs messages, sa consommation, et ce que les agents retiennent de la
   personne (`memory`).
 - **Effacement** : `DELETE /api/users/{login}` (administrateur) supprime ses sessions, leurs messages, sa
-  consommation, sa fiche, son `USER.md` et les abonnements de ses téléphones. Le `MEMORY.md` de l'équipe n'est pas fouillé : vérifiez que rien n'y nomme
+  consommation, sa fiche, son `USER.md`, ses liens partagés, ses connexions GitHub et GitLab et les abonnements de ses téléphones. Le `MEMORY.md` de l'équipe n'est pas fouillé : vérifiez que rien n'y nomme
   la personne. Les entrées d'audit restent (obligation de traçabilité) ; leur durée de vie est
   `audit.retention_days`.
 - **Minimisation** : la rétention des conversations (`retention.sessions_days`) et de l'audit se règle.
