@@ -140,8 +140,10 @@ export function workGroups(work: OracleWork[]): Array<{ key: string; label: stri
 
 export type ReportHead = { n: number; title: string; status: string };
 
-const REPORT = /^\[Rapport #(\d+) — « (.*?) » — ([^\]]+)\]/;
-const BRIEF = /^\[Brief du matin — ([^\]]+)\]/;
+// Le serveur écrit en anglais ; les messages plus anciens d'une conversation sont en français.
+const REPORT = /^\[(?:Report|Rapport) #(\d+) — (?:“|« )(.*?)(?:”| ») — ([^\]]+)\]/;
+const BRIEF = /^\[(?:Morning brief|Brief du matin) — ([^\]]+)\]/;
+const reportStatus = (s: string) => (s === "answered" ? tr("a répondu") : s === "failed" ? tr("a échoué") : s);
 
 /**
  * Un message `user` posé par Oracle lui-même : rapports de sessions (un ou plusieurs, séparés par `---`) ou demande de
@@ -163,7 +165,7 @@ export function systemMessage(text: string): { kind: "reports"; heads: ReportHea
 export function reportSummary(heads: ReportHead[]): string {
   if (heads.length === 1) {
     const h = heads[0]!;
-    return tr("Rapport #{0} · {1} · {2}", h.n, h.title, h.status);
+    return tr("Rapport #{0} · {1} · {2}", h.n, h.title, reportStatus(h.status));
   }
   return tr("{0} rapports · {1}", heads.length, heads.map((h) => h.title).join(", "));
 }

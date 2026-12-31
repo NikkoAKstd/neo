@@ -40,7 +40,7 @@ async fn events_are_listed_newest_first_filtered_and_marked_seen() {
     s.feed_add(
         "cron.run_finished",
         "ok",
-        "Tâche planifiée terminée : j1",
+        "Scheduled task finished: j1",
         &json!({"job_id": "j1"}),
     )
     .await
@@ -48,7 +48,7 @@ async fn events_are_listed_newest_first_filtered_and_marked_seen() {
     s.feed_add(
         "kanban.task_done",
         "",
-        "Tâche Kanban terminée : t1",
+        "Kanban task done: t1",
         &json!({"task_id": "t1"}),
     )
     .await

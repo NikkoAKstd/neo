@@ -67,11 +67,11 @@ use tokio_util::sync::CancellationToken;
 use crate::methods::SessionLayer;
 
 /// Error of a run interrupted by a restart (the process died meanwhile).
-pub const INTERRUPTED_BY_RESTART: &str = "interrompu par redémarrage";
+pub const INTERRUPTED_BY_RESTART: &str = "interrupted by a server restart";
 /// Error of a run interrupted by a clean shutdown.
-pub const INTERRUPTED_BY_SHUTDOWN: &str = "interrompu par l'arrêt du serveur";
+pub const INTERRUPTED_BY_SHUTDOWN: &str = "interrupted by a server shutdown";
 /// Error of a run interrupted by `session.interrupt`.
-pub const INTERRUPTED_BY_USER: &str = "interrompu";
+pub const INTERRUPTED_BY_USER: &str = "interrupted by a user";
 /// Error of an occurrence skipped because the job's previous run was live.
 pub const SKIPPED_STILL_RUNNING: &str = "skipped: the previous run is still in progress";
 /// Error of an occurrence missed by more than the catch-up window.

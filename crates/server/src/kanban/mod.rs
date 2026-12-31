@@ -62,9 +62,9 @@ use crate::methods::{
 use crate::tracing::Why;
 
 /// Error of a run interrupted by a restart.
-pub const INTERRUPTED_BY_RESTART: &str = "interrompu par redémarrage";
+pub const INTERRUPTED_BY_RESTART: &str = "interrupted by a server restart";
 /// Error of a run interrupted by a clean shutdown.
-pub const INTERRUPTED_BY_SHUTDOWN: &str = "interrompu par l'arrêt du serveur";
+pub const INTERRUPTED_BY_SHUTDOWN: &str = "interrupted by a server shutdown";
 /// Longest `result` kept for a task (the store caps it at 64 KiB).
 const MAX_RESULT_CHARS: usize = 60_000;
 /// Longest `summary` taken from the final answer.

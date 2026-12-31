@@ -321,7 +321,7 @@ const REPORT_FOOTER: &str = "\n\n---\n(Work given by Oracle. End your answer wit
      what needs a decision. Put anything long in a file and give its path. Write in the language of the request above.)";
 
 /// Début du message du brief (la page le replie, voir `web/src/lib/oracle.ts`).
-const BRIEF_MARK: &str = "[Brief du matin — ";
+const BRIEF_MARK: &str = "[Morning brief — ";
 
 /// Ce qu'une conversation a lu de l'extérieur ([`Oracle::outside_read`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -361,7 +361,7 @@ fn brief_prompt(day: &str, sources: &day::Sources, drafts: bool) -> String {
     )
 }
 
-const NIGHT_PROMPT: &str = "[Passe de nuit]\n\
+const NIGHT_PROMPT: &str = "[Night pass]\n\
      Read what moved (oracle_overview: work, recent sessions, projects) and your current notes (oracle_notes action=read). \
      Then rewrite your notes in full (oracle_notes action=replace), in the language they are in: where each project stands, \
      the work in progress, the person's lasting preferences and the language they write in. Remove what is out of date. Do \
@@ -1300,7 +1300,7 @@ impl Oracle {
             Some(Terminal::Complete { text, .. }) if expired => (
                 "failed",
                 format!(
-                    "Une carte d'approbation n'a pas eu de réponse à temps ; la session a continué sans.\n\n{text}"
+                    "An approval card got no answer in time; the session went on without it.\n\n{text}"
                 ),
             ),
             Some(Terminal::Complete { text, .. }) => ("answered", text),
@@ -1311,8 +1311,8 @@ impl Oracle {
                     .await;
                 return;
             }
-            Some(Terminal::Error(m)) => ("failed", format!("Le tour a échoué : {m}")),
-            None => ("failed", "Le tour s'est arrêté sans réponse.".to_owned()),
+            Some(Terminal::Error(m)) => ("failed", format!("The turn failed: {m}")),
+            None => ("failed", "The turn stopped without an answer.".to_owned()),
         };
         let Ok(Some(w)) = self
             .store
@@ -1391,7 +1391,7 @@ impl Oracle {
                     .oracle_work_set_status(
                         w.id,
                         "failed",
-                        Some("Interrompu par un redémarrage du serveur.".into()),
+                        Some("Interrupted by a server restart.".into()),
                     )
                     .await;
             }
@@ -1514,11 +1514,11 @@ impl Oracle {
         for r in batch {
             sched.report_seq += 1;
             let label = match r.status {
-                "answered" => "a répondu",
-                _ => "a échoué",
+                "answered" => "answered",
+                _ => "failed",
             };
             parts.push(format!(
-                "[Rapport #{} — « {} » — {label}]\nTravail {} · session {}\n\n{}",
+                "[Report #{} — “{}” — {label}]\nWork {} · session {}\n\n{}",
                 sched.report_seq,
                 r.work.title,
                 r.work.id,

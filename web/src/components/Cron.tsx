@@ -1,5 +1,6 @@
 "use client";
 
+import { serverSaid } from "@/lib/serverText";
 import { tr } from "@/lib/i18n";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -443,7 +444,7 @@ export function Cron() {
                 {j.workspace ? tr(" · espace partagé : {0}", j.workspace) : ""}
                 {j.last_status ? ` (${LAST[j.last_status] ?? j.last_status})` : ""}
               </div>
-              {j.last_error && <div className="error small">{providerErrorText(j.last_error)}</div>}
+              {j.last_error && <div className="error small">{providerErrorText(serverSaid(j.last_error))}</div>}
               {j.prompt && <div className="muted small clamp">{j.prompt}</div>}
               <TaskOwner task={j} base={cronOwnerBase(j.id)} onChanged={() => void refresh()} />
               {j.schedule_display === "webhook" && j.webhook === false && hook !== j.id && (

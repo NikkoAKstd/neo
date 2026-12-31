@@ -2267,20 +2267,20 @@ fn feed_title(event: &str, data: &Value) -> String {
         .find_map(|k| data.get(*k).and_then(Value::as_str))
         .unwrap_or("");
     let label = match event {
-        "cron.run_finished" => "Tâche planifiée terminée",
-        "kanban.task_done" => "Tâche Kanban terminée",
-        "kanban.task_blocked" => "Tâche Kanban bloquée",
-        "subagent.finished" => "Sous-agent terminé",
-        "turn.failed" => "Tour en échec",
-        "skill.created" => "Skill créé",
-        "automation.skipped" => "Automatisation non lancée",
-        "limit.near" => "Limite du serveur bientôt atteinte",
+        "cron.run_finished" => "Scheduled task finished",
+        "kanban.task_done" => "Kanban task done",
+        "kanban.task_blocked" => "Kanban task blocked",
+        "subagent.finished" => "Sub-agent finished",
+        "turn.failed" => "Turn failed",
+        "skill.created" => "Skill created",
+        "automation.skipped" => "Automation not run",
+        "limit.near" => "Server limit nearly reached",
         other => other,
     };
     if id.is_empty() {
         label.to_owned()
     } else {
-        format!("{label} : {}", id.chars().take(80).collect::<String>())
+        format!("{label}: {}", id.chars().take(80).collect::<String>())
     }
 }
 

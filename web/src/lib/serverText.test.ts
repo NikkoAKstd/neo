@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { doctorText, toolsetLabel } from "./serverText";
+import { doctorText, serverSaid, toolsetLabel } from "./serverText";
+import { feedTitle, type FeedEntry } from "./settings";
 
 it("says the doctor's findings in the language of the interface", () => {
   expect(doctorText("the tool daemon answers")).toBe("le démon d'outils répond");
@@ -15,4 +16,12 @@ it("says what the real try of an account saw", () => {
 it("keeps an unknown text as the server wrote it", () => {
   expect(doctorText("disk is almost full")).toBe("disk is almost full");
   expect(toolsetLabel("plugin-x", "Plugin X")).toBe("Plugin X");
+});
+
+it("says what the server writes in English, and leaves the rest", () => {
+  expect(serverSaid("account balance")).toBe("solde du compte");
+  expect(serverSaid("the provider answers 502")).toBe("le provider répond 502");
+  expect(serverSaid("anything else")).toBe("anything else");
+  expect(feedTitle({ event: "cron.run_finished", title: "Scheduled task finished: j1", status: "ok", data: { job_id: "j1" } } as unknown as FeedEntry)).toContain("Tâche planifiée terminée");
+  expect(feedTitle({ event: "custom", title: "Build #4", status: "", data: {} } as unknown as FeedEntry)).toBe("Build #4");
 });

@@ -817,12 +817,7 @@ impl Governance {
             self.audit("system", "limit.near", "images", "ok", detail.clone());
             let _ = self
                 .store
-                .feed_add(
-                    "limit.near",
-                    "",
-                    "Images du serveur : volume élevé",
-                    &detail,
-                )
+                .feed_add("limit.near", "", "Server images: large volume", &detail)
                 .await;
         }
         if !large {

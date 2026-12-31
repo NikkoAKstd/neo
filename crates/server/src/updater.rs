@@ -389,21 +389,22 @@ async fn report_failure(app: &AppState, message: &str) {
     let data = serde_json::json!({"status": "failed", "message": message});
     let _ = app
         .store
-        .feed_add(
-            "update.failed",
-            "failed",
-            "Mise à jour automatique en échec",
-            &data,
-        )
+        .feed_add("update.failed", "failed", "Automatic update failed", &data)
         .await;
     app.sessions.notify_webhook("update.failed", data, None);
 }
 
 /// `update.installed` dans le journal.
-async fn report_installed(app: &AppState, title: &str) {
+async fn report_installed(app: &AppState, restart: bool) {
+    let title = if restart {
+        "Update installed, restarting"
+    } else {
+        "Update installed"
+    };
+    let data = serde_json::json!({"restart": restart});
     let _ = app
         .store
-        .feed_add("update.installed", "ok", title, &serde_json::json!({}))
+        .feed_add("update.installed", "ok", title, &data)
         .await;
 }
 
@@ -415,7 +416,7 @@ pub fn spawn(app: AppState) {
         let app = app.clone();
         tokio::spawn(async move {
             match RootUpdate::here().wait().await {
-                Ok(()) => report_installed(&app, "Mise à jour installée").await,
+                Ok(()) => report_installed(&app, false).await,
                 Err(m) => report_failure(&app, &m).await,
             }
         });
@@ -440,7 +441,7 @@ pub fn spawn(app: AppState) {
                     .feed_add(
                         "update.available",
                         "available",
-                        &format!("Nouvelle version : {tag}"),
+                        &format!("New version: {tag}"),
                         &data,
                     )
                     .await;
@@ -468,7 +469,7 @@ pub fn spawn(app: AppState) {
                 }
                 match install(&cfg.repo).await {
                     Ok(Installed::Restart) => {
-                        report_installed(&app, "Mise à jour installée, redémarrage").await;
+                        report_installed(&app, true).await;
                         crate::app::request_restart(&app.shutdown);
                         return;
                     }

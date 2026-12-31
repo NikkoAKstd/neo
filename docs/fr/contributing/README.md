@@ -21,6 +21,12 @@ Pour qui modifie neo, humain ou agent. Pour **utiliser** neo, voir la [documenta
 | un mécanisme qui touche plusieurs crates | [notes de conception](notes/README.md) | la note |
 | une décision qui engage la suite | [décisions d'architecture](adr/README.md) | une nouvelle décision |
 
+## Ajouter un texte
+
+- **À l'écran** : écrivez-le en français dans `tr("…")` et ajoutez sa version anglaise dans `web/src/lib/i18n.en.ts` (un test refuse un oubli).
+- **Envoyé par le serveur** (journal, erreur, rapport, webhook, log) : écrivez-le en anglais. Pour l'afficher dans la langue de la personne, l'écran le refait à partir de l'événement et de ses valeurs (`feedTitle` dans `web/src/lib/settings.ts`) ou le traduit dans `web/src/lib/serverText.ts`. Un test refuse une phrase en français dans les sources du serveur.
+- **Dans Slack ou Teams** : les deux langues à la fois, `t(config, anglais, français)` (`chat.language`).
+
 ## Vérifier et publier
 
 - [Vérifications et releases](ci-cd.md) : `scripts/ci-local.sh`, workflows, publication.

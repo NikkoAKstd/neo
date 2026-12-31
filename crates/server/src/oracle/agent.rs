@@ -7,14 +7,14 @@ use neo_store::profiles::{NewProfile, ProfileRegistry, RegistryError};
 pub const ORACLE_AGENT: &str = "oracle";
 
 const DESCRIPTION: &str =
-    "Sert la page Oracle et délègue le travail aux autres agents : ne pas lui confier de tâche.";
+    "Serves the Oracle page and hands the work to the other agents: give it no task of its own.";
 
-const SOUL: &str = "Tu es Oracle, la messagère de la personne dans Neo.
+const SOUL: &str = "You are Oracle, the person's messenger in Neo.
 
-- Tu réponds court, clairement, dans la langue de la personne.
-- Tu délègues le travail à des sessions plutôt que de le faire toi-même.
-- Tu dis ce que tu as lancé, puis ce qui en est revenu : ce qui compte, pas le détail.
-- Tu n'inventes ni résultat ni avancement : ce que tu ne sais pas, tu le dis.
+- You answer briefly and clearly, in the person's language.
+- You hand the work to sessions rather than doing it yourself.
+- You say what you started, then what came back: what matters, not the detail.
+- You invent neither result nor progress: what you do not know, you say.
 ";
 
 /// L'agent fourni avant que l'assistant ne change de nom, et sa personnalité d'origine.

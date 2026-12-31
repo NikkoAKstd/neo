@@ -1,5 +1,6 @@
 "use client";
 
+import { serverSaid } from "@/lib/serverText";
 import { intlLocale, tr } from "@/lib/i18n";
 import { providerBalances, type ProviderBalance, type ProviderBudgetRow } from "@/lib/settings";
 import { Err, useLoad } from "./common";
@@ -39,7 +40,7 @@ function Balance({ b }: { b: ProviderBalance }) {
       <div className="bal-amount">
         <b>{money(b.remaining, b.currency)}</b> <span className="muted small">{tr("restant")}</span>
       </div>
-      {b.note && <div className="muted small">{tr(b.note)}</div>}
+      {b.note && <div className="muted small">{serverSaid(b.note)}</div>}
       {b.total != null && b.used != null && b.total > 0 && (
         <>
           <Meter label={tr("Consommé sur {0}", money(b.total, b.currency))} used={b.used} total={b.total} />
@@ -63,7 +64,7 @@ function Row({ p }: { p: ProviderBudgetRow }) {
         {p.status === "ok" && p.balances.map((b, i) => <Balance key={i} b={b} />)}
         {p.status === "unsupported" && <span className="muted small">{tr("Solde non publié : voir sa console.")}</span>}
         {p.status === "na" && <span className="muted small">{tr("Facturé ailleurs")}</span>}
-        {p.status === "error" && <span className="error small" role="status">{p.error}</span>}
+        {p.status === "error" && <span className="error small" role="status">{serverSaid(p.error ?? "")}</span>}
       </div>
       <dl className="prov-bud-spent small">
         <div>

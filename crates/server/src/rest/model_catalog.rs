@@ -351,9 +351,9 @@ pub(crate) fn manual_suggestions(kind: &str) -> &'static [(&'static str, &'stati
     match kind {
         // Les alias de `claude --model` : toujours la dernière version de chaque famille.
         neo_store::config::PROVIDER_KIND_ENGINE_CLAUDE => &[
-            ("sonnet", "Claude Sonnet (dernière version)"),
-            ("opus", "Claude Opus (dernière version)"),
-            ("haiku", "Claude Haiku (dernière version)"),
+            ("sonnet", "Claude Sonnet (latest)"),
+            ("opus", "Claude Opus (latest)"),
+            ("haiku", "Claude Haiku (latest)"),
         ],
         _ => &[],
     }
