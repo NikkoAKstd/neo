@@ -7,13 +7,15 @@
 //         node talk.mjs delegate TITRE   un sous-agent lance une commande : dans son propre pod, sur les mêmes fichiers
 //         node talk.mjs kept TITRE...    ces conversations sont là, avec leurs messages
 //         node talk.mjs page             la page web est servie
+//         node talk.mjs agent NOM        crée un agent
 // NEO_ORIGIN (http://127.0.0.1:9119), NEO_LOGIN, NEO_IDENTITY_HEADER (l'en-tête que pose Tailscale ou le SSO) ;
-// NEO_TOOLS_UID : l'utilisateur attendu des outils (neo-tools).
+// NEO_TOOLS_UID : l'utilisateur attendu des outils (neo-tools) ; NEO_AGENT : l'agent à qui parler (celui d'office sinon).
 import { connect } from "../screenshots/client.mjs";
 import { REPLY } from "./fake-model.mjs";
 
 const origin = process.env.NEO_ORIGIN ?? "http://127.0.0.1:9119";
 const [action, ...titles] = process.argv.slice(2);
+const profile = process.env.NEO_AGENT || undefined;
 const check = (ok, why) => {
   if (!ok) throw new Error(why);
 };
@@ -28,14 +30,18 @@ async function main() {
   const neo = await connect(origin, process.env.NEO_LOGIN ?? "trial@example.com", { approve: ["tool", "leave", "left", "delegate"].includes(action), header: process.env.NEO_IDENTITY_HEADER });
   try {
     const spoken = async (id) => JSON.stringify((await neo.rest(`/api/sessions/${id}/messages`)).messages);
+    if (action === "agent") {
+      await neo.call("profiles.create", { name: titles[0] });
+      return `agent « ${titles[0]} » créé`;
+    }
     if (action === "say") {
-      const { stored } = await neo.conversation(["hello"], { title: titles[0] });
+      const { stored } = await neo.conversation(["hello"], { title: titles[0], profile });
       check((await spoken(stored)).includes(REPLY), "la réponse du modèle n'est pas dans la conversation");
       return `conversation « ${titles[0]} » : réponse reçue et gardée`;
     }
     if (action === "tool") {
       // 6 fois 7 : la réponse n'est nulle part dans la question.
-      const { stored } = await neo.conversation(["run: echo neo-$((6*7))-$(id -u)"], { title: titles[0] });
+      const { stored } = await neo.conversation(["run: echo neo-$((6*7))-$(id -u)"], { title: titles[0], profile });
       const said = await spoken(stored);
       const uid = /neo-42-(\d+)/.exec(said)?.[1];
       check(uid, `la commande n'a pas rendu ce qui était attendu : ${said.slice(-600)}`);
@@ -45,13 +51,13 @@ async function main() {
     if (action === "leave" || action === "left") {
       // Comme plus haut, la réponse n'est nulle part dans la question.
       const run = action === "leave" ? "echo file-$((6*7)) > trial-left.txt && cat trial-left.txt" : "cat trial-left.txt";
-      const { stored } = await neo.conversation([`run: ${run}`], { title: titles[0] });
+      const { stored } = await neo.conversation([`run: ${run}`], { title: titles[0], profile });
       const said = await spoken(stored);
       check(said.includes("file-42"), `le fichier n'est pas dans l'espace de travail : ${said.slice(-600)}`);
       return action === "leave" ? "fichier écrit dans l'espace de travail" : "fichier retrouvé dans l'espace de travail";
     }
     if (action === "delegate") {
-      const { live, stored } = await neo.conversation(["delegate: cat /etc/hostname && echo child-$((6*7)) > trial-child.txt"], { title: titles[0] });
+      const { live, stored } = await neo.conversation(["delegate: cat /etc/hostname && echo child-$((6*7)) > trial-child.txt"], { title: titles[0], profile });
       let pod;
       for (let i = 0; i < 120 && !pod; i++) {
         pod = /neo-agent-[0-9a-f]{16}/.exec(await spoken(stored))?.[0];

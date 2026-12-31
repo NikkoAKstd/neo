@@ -35,6 +35,18 @@ use_fake_model() {
     wait_server "$ORIGIN"
 }
 talk_tool() { NEO_TOOLS_UID=$(id -u neo-tools) talk tool "$1"; }
+# Un second agent, créé avant la mise à jour : elle lui donne son compte et déplace ses fichiers.
+AGENT=trial-helper
+second_agent() { talk agent "$AGENT"; NEO_AGENT=$AGENT talk leave helper-before; }
+second_agent_moved() {
+    local file
+    NEO_AGENT=$AGENT NEO_TOOLS_UID=$(id -u "neo-p-$AGENT") talk tool "helper-$RANDOM"
+    NEO_AGENT=$AGENT talk left "helper-$RANDOM"
+    file=$(sudo find "/var/lib/neo-tools/profiles/$AGENT" -name trial-left.txt | head -1)
+    [ -n "$file" ] || { echo "son fichier n'est pas dans son dossier"; return 1; }
+    ! sudo -u neo-tools cat "$file" || { echo "l'autre agent lit son fichier"; return 1; }
+    echo "$file : à lui, illisible pour neo-tools"
+}
 versions() { is_version "$1" neo; is_version "$1" neo-server; }
 update_to() { neo update --tag "$1" -- --yes; wait_server "$ORIGIN"; versions "${1#v}"; }
 first_talk() { use_fake_model; talk page; talk say first; }
@@ -126,9 +138,12 @@ else
     try "Install $PREVIOUS" install_version "$PREVIOUS"
     try "Web page and conversation" first_talk
     try "Approved command, run as another user" talk_tool with-tools
+    try "Second agent, with a file of its own" second_agent
     try "Update to $TAG with neo update" update_to "$TAG"
     try "Conversations kept, tools work" all_back
+    try "Second agent: own account, file moved, closed to the other" second_agent_moved
     try "Roll back to $PREVIOUS" roll_back
     try "Conversations of before the update are there, tools work" all_back
+    try "Second agent keeps its account and its file" second_agent_moved
 fi
 printf '\nTout est passé : %s\n' "$TRIAL_REPORT"
