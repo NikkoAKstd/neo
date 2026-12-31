@@ -804,7 +804,7 @@ async fn running_tasks_left_by_a_dead_process_are_put_back_to_ready_at_startup()
     let runs = srv.state.store.kanban_detail(&id).await.unwrap().runs;
     assert_eq!(runs.len(), 2, "{runs:?}");
     assert_eq!(runs[0].outcome.as_deref(), Some("interrupted"));
-    assert!(runs[0].error.as_deref().unwrap().contains("redémarrage"));
+    assert!(runs[0].error.as_deref().unwrap().contains("restart"));
     assert_eq!(runs[1].outcome.as_deref(), Some("completed"));
 }
 
@@ -939,5 +939,8 @@ async fn a_clean_shutdown_puts_the_running_task_back_to_ready_without_a_failure(
     assert_eq!(back.consecutive_failures, 0);
     let run = &srv.state.store.kanban_detail(&t.id).await.unwrap().runs[0];
     assert_eq!(run.outcome.as_deref(), Some("interrupted"));
-    assert!(run.error.as_deref().unwrap().contains("arrêt"), "{run:?}");
+    assert!(
+        run.error.as_deref().unwrap().contains("shutdown"),
+        "{run:?}"
+    );
 }
