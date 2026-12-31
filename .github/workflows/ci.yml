@@ -1,6 +1,8 @@
 name: CI
 
 # À chaque pull request et à chaque merge sur `develop` ou `main`. Les mêmes contrôles se lancent chez soi : scripts/ci-local.sh.
+# Un contenu déjà testé ne l'est pas deux fois (job `plan`) : après un merge, la CI de la pull request sert presque toujours.
+# Pour tout relancer : Actions > CI > Run workflow.
 # Sur un dépôt privé, les minutes sont facturées : tout est alors sauté, sauf lancement manuel.
 on:
   push:
@@ -26,8 +28,30 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  fmt:
+  # Ce contenu exact a-t-il déjà passé toute la CI ? Si oui, les jobs qui ne dépendent que de lui sont sautés, et un job
+  # sauté compte comme réussi. D'où leur condition : `reuse != 'true'`, avec `!cancelled()`, les lance aussi quand ce job-ci
+  # échoue ou ne répond rien (et si la CI est annulée : voir `postgres`). Ceux qui dépendent du monde extérieur (failles connues : deny, audit, supply-chain) tournent
+  # toujours.
+  plan:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.plan.outputs.reuse }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        run: scripts/ci-green.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  fmt:
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,7 +61,8 @@ jobs:
       - run: cargo fmt --check
 
   clippy:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -45,12 +70,15 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   # Le code propre à macOS, vérifié depuis Linux (zig fournit la chaîne C) : une erreur se voit dans la PR, et non à la
   # publication, sans attendre une machine Mac. L'édition de liens, elle, n'est faite que par release.yml.
   macos:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,12 +96,15 @@ jobs:
       - run: cargo-zigbuild clippy --target aarch64-apple-darwin -p neo-server -p neo-cli -- -D warnings
 
   test:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.94.1
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: test
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -119,8 +150,8 @@ jobs:
   # voie pour ce qu'il est. Rien n'est relancé : le job `test` vient de tous les passer, et son compte rendu dit ce que
   # chacun est devenu. Un test absent ou qui s'est sauté lui-même est un échec.
   security:
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
-    needs: test
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: [plan, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -140,7 +171,8 @@ jobs:
   # (scripts/pg-slot.sh). Deux machines se partagent les fichiers de tests (scripts/test-shard.sh), et le job `postgres`
   # en fait le bilan.
   postgres-tests:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -185,17 +217,19 @@ jobs:
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/scripts/pg-slot.sh
 
-  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si les deux parts le sont.
+  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si les deux parts le sont. `always()` : si la CI
+  # est annulée pendant `plan`, les autres jobs sont sautés, donc réputés réussis ; celui-ci tourne, échoue et bloque la fusion.
   postgres:
-    if: always() && (github.event_name == 'workflow_dispatch' || !github.event.repository.private)
-    needs: postgres-tests
+    if: ${{ always() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: [plan, postgres-tests]
     runs-on: ubuntu-latest
     steps:
       - run: test "${{ needs.postgres-tests.result }}" = success
 
   # Interface web (web/ : Next.js, export statique servi par neo-server).
   web:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -218,7 +252,8 @@ jobs:
 
   # Scripts d'installation et de publication, sans réseau ni root.
   shell:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -229,7 +264,8 @@ jobs:
 
   # Extension VS Code (editors/vscode) : types, protocole contre un faux agent, paquet .vsix.
   vscode:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -283,9 +319,57 @@ jobs:
   # exercer, y compris sur les PR de l'agent (docs/fr/contributing/notes/self-improvement.md). Les autres
   # tests sont l'affaire du job `test`.
   privileged:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - run: NEO_REQUIRE_ALL_TESTS=1 scripts/linux-test.sh --privileged
+
+  # La preuve que ce contenu a passé toute la CI, lue par scripts/ci-green.sh. Ce job ne tourne que si tous les autres ont
+  # tourné et réussi : une CI réutilisée, en échec ou incomplète n'en dépose pas.
+  green:
+    if: success() && needs.plan.outputs.reuse == 'false' && !contains(needs.*.result, 'skipped')
+    needs: [plan, fmt, clippy, macos, test, security, postgres, web, shell, vscode, deny, supply-chain, audit, privileged]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "$TREE" > ci-green
+        env:
+          TREE: ${{ needs.plan.outputs.tree }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-green-${{ needs.plan.outputs.tree }}
+          path: ci-green
+          retention-days: 7
+          overwrite: true
+
+  # Les pull requests partent des dépendances compilées sur `develop` : GitHub ne leur montre pas le cache d'une autre pull
+  # request. Quand la CI d'un merge est réutilisée, ce job remplit ce cache s'il a changé ; sinon, il s'arrête aussitôt.
+  cache:
+    if: needs.plan.outputs.reuse == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # les mêmes options que les jobs du même nom, sans les fichiers de tests
+          - key: test
+            build: cargo test --workspace --lib --no-run
+          - key: postgres
+            build: cargo test -p neo-store -p neo-server --lib --no-run
+          - key: clippy
+            build: cargo clippy --workspace --all-targets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        id: cache
+        with:
+          shared-key: ${{ matrix.key }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: ${{ matrix.build }}

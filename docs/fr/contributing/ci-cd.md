@@ -44,6 +44,8 @@ Un test à qui il manque quelque chose sur votre machine (un navigateur, `Xvfb` 
 
 `cargo test --workspace` lance tous les tests. Si [cargo-nextest](https://nexte.st) est installé, `scripts/ci-local.sh` s'en sert, comme la CI : les fichiers passent ensemble au lieu de l'un après l'autre, environ deux fois plus vite. Un test en échec n'est jamais relancé tout seul.
 
+**Le même contenu n'est pas testé deux fois.** Quand une CI a déjà réussi sur exactement les mêmes fichiers, le plus souvent celle de la pull request qui vient d'être fusionnée, son résultat est réutilisé : le *Summary* de l'exécution nomme la précédente, et les contrôles apparaissent comme sautés. Les failles connues et les licences (`deny`, `audit`, `supply-chain`) sont toujours revérifiées, car elles changent sans que le code change. Un résultat sert pendant 7 jours. Au moindre doute, tout tourne. Pour tout relancer quand même : *Actions › CI › Run workflow*.
+
 Sur GitHub, le contrôle `security` ne compile rien : il lit dans le compte rendu de `test` ce que chaque [test de sécurité](security-tests.md) est devenu. Un test absent ou qui s'est sauté lui-même compte comme un échec.
 
 Il faut la version de Rust de `rust-toolchain.toml` et Node 22. `target/` peut dépasser 50 Go : voir [`CLAUDE.md`](../../../CLAUDE.md).
@@ -95,7 +97,7 @@ Avant : regardez comment la dernière préversion s'est comportée [en condition
 
 `release.yml` publie les archives Linux (x86_64 et arm64), les archives macOS (Apple Silicon et Intel), l'extension VS Code, `get.sh` et les sommes de contrôle. Chaque fichier et chaque image part avec la liste de ses composants et une signature, que l'exécution vérifie : voir [Vérifier une version](supply-chain.md). Les notes sont les titres des commits, rangés par type.
 
-Rien n'est publié avant que la CI du même commit soit verte (`scripts/release-wait-ci.sh`) ; les archives se compilent pendant ce temps. Si la CI échoue, rien ne sort : une fois relancée avec succès, utilisez *Re-run failed jobs* sur l'exécution de Release.
+Rien n'est publié avant que la CI du même commit soit verte (`scripts/release-wait-ci.sh`), ce qui prend une minute ou deux quand la pull request a déjà testé le même contenu ; les archives se compilent pendant ce temps. Si la CI échoue, rien ne sort : une fois relancée avec succès, utilisez *Re-run failed jobs* sur l'exécution de Release.
 
 C'est aussi le moment de rafraîchir ce que Neo sait des modèles, avec `scripts/model-table/gen_efforts.py` (niveaux d’effort), `gen_vision.py` (modèles sans vision) et `gen_prices.py` (prix) : le serveur ne va jamais les chercher lui-même.
 
@@ -150,6 +152,7 @@ Compiler directement sur le serveur : `deploy/build-on-vps.sh`, à lancer en roo
 |---|---|
 | `scripts/ci-local.sh` | toutes les vérifications |
 | `scripts/test-shard.sh`, `.config/nextest.toml` | les tests Rust, en entier ou répartis entre plusieurs machines |
+| `scripts/ci-green.sh` | dit si ce contenu exact a déjà passé la CI |
 | `scripts/check-doc-links.mjs` | liens, ancres, traductions et vocabulaire de la documentation |
 | `scripts/screenshots/capture.mjs --check` | cohérence des captures |
 | `scripts/next-version.sh` | calcule la prochaine version d'après les titres des commits |

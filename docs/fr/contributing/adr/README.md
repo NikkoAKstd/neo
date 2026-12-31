@@ -25,6 +25,7 @@ Chaque ADR suit ce modèle :
 | [0003](0003-canal-approbation.md) | Canal d'approbation unifié (WebSocket + CLI) | Proposé | 2026-12-13 |
 | [0004](0004-mode-plan.md) | Mode plan (lecture seule, proposition, validation) | Proposé | 2026-12-13 |
 | [0006](0006-ci-sur-pr.md) | CI sur les pull requests | Accepté | 2026-12-25 |
+| [0007](0007-reutiliser-ci.md) | Ne pas retester un contenu déjà testé | Proposé | 2026-12-31 |
 
 ## Conventions
 
