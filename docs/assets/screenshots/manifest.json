@@ -638,6 +638,13 @@
       "theme": "dark",
       "viewport": "1280x620"
     },
+    "web/chat-setup": {
+      "file": "web/chat-setup.png",
+      "title": "Réglages › Agents : relier Slack, étape par étape",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1160"
+    },
     "web/semantic": {
       "file": "web/semantic.png",
       "title": "Réglages › Système : la recherche par le sens, avec un modèle local, et son index",
@@ -1645,6 +1652,13 @@
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x620"
+    },
+    "web/chat-setup-en": {
+      "file": "web/chat-setup-en.png",
+      "title": "En anglais. Réglages › Agents : relier Slack, étape par étape",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x1160"
     },
     "web/semantic-en": {
       "file": "web/semantic-en.png",

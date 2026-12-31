@@ -5,6 +5,7 @@
 //! that the address to answer at is the one that was signed. Then the tenant: the one of the company, no other.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -75,6 +76,8 @@ pub struct Teams {
     keys: Mutex<Option<(Instant, Vec<Key>)>>,
     /// The token neo answers with, and until when it is good.
     token: Mutex<Option<(Instant, String)>>,
+    /// When Microsoft last called, seconds; 0: never.
+    heard: AtomicI64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -114,6 +117,7 @@ impl Teams {
             real,
             keys: Mutex::new(None),
             token: Mutex::new(None),
+            heard: AtomicI64::new(0),
         }
     }
 
@@ -218,10 +222,27 @@ impl Teams {
         }
         let secret = read_secret(&self.home, &self.secret_env)
             .ok_or_else(|| format!("{} is not set", self.secret_env))?;
+        let (t, life) = self
+            .ask_token(&secret)
+            .await
+            .map_err(|(why, status)| format!("Microsoft gives no token ({why}, HTTP {status})"))?;
+        // Renewed five minutes before its end.
+        let until = Instant::now() + Duration::from_secs(life.saturating_sub(300).max(30));
+        *lock(&self.token) = Some((until, t.clone()));
+        Ok(t)
+    }
+
+    /// When Microsoft last called this app, since the start.
+    pub fn heard(&self) -> Option<i64> {
+        Some(self.heard.load(Ordering::Relaxed)).filter(|t| *t > 0)
+    }
+
+    /// A token and how long it lives, seconds; or why Microsoft gives none, and the HTTP status.
+    pub async fn ask_token(&self, secret: &str) -> Result<(String, u64), (String, u16)> {
         let form = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("grant_type", "client_credentials")
             .append_pair("client_id", &self.app_id)
-            .append_pair("client_secret", &secret)
+            .append_pair("client_secret", secret)
             .append_pair("scope", SCOPE)
             .finish();
         let r = self
@@ -235,7 +256,7 @@ impl Teams {
             .body(form)
             .send()
             .await
-            .map_err(|_| "Microsoft gives no token (no answer)".to_owned())?;
+            .map_err(|_| ("unreachable".to_owned(), 0))?;
         let status = r.status().as_u16();
         let v: Value = r
             .bytes()
@@ -244,15 +265,14 @@ impl Teams {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let Some(t) = v["access_token"].as_str() else {
-            // `error` is a name (`invalid_client`); the description may repeat what was sent.
-            let why = v["error"].as_str().unwrap_or("no reason").to_owned();
-            return Err(format!("Microsoft gives no token ({why}, HTTP {status})"));
+            // `error` is a name (`invalid_client`), and the numbers say more; the description may repeat what was sent.
+            let why = match v["error_codes"][0].as_u64() {
+                Some(n) => format!("AADSTS{n}"),
+                None => v["error"].as_str().unwrap_or("no reason").to_owned(),
+            };
+            return Err((why, status));
         };
-        let life = v["expires_in"].as_u64().unwrap_or(3600);
-        // Renewed five minutes before its end.
-        let until = Instant::now() + Duration::from_secs(life.saturating_sub(300).max(30));
-        *lock(&self.token) = Some((until, t.to_owned()));
-        Ok(t.to_owned())
+        Ok((t.to_owned(), v["expires_in"].as_u64().unwrap_or(3600)))
     }
 
     /// Sends or changes an activity of the conversation; gives its id. As for Slack, only what was surely not taken is
@@ -583,6 +603,7 @@ async fn called(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     if !tenant.is_some_and(|t| t.eq_ignore_ascii_case(&teams.tenant)) {
         return refuse(StatusCode::FORBIDDEN, "not this organization");
     }
+    teams.heard.store(crate::app::now_secs(), Ordering::Relaxed);
     match v["type"].as_str() {
         Some("message") => {
             if let Some(m) = message(&v, &teams.tenant) {

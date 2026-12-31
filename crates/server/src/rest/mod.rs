@@ -18,6 +18,7 @@ pub(crate) mod audio;
 mod automations;
 mod backup;
 mod chat;
+mod chat_setup;
 mod commands;
 mod cron;
 mod doctor;
@@ -345,6 +346,12 @@ pub fn routes() -> Router<AppState> {
             "/api/chat/accounts/{id}",
             axum::routing::post(chat::confirm).delete(chat::remove),
         )
+        .route("/api/chat/setup", get(chat_setup::get))
+        .route(
+            "/api/chat/setup/{platform}",
+            put(chat_setup::put).delete(chat_setup::close),
+        )
+        .route("/api/chat/setup/teams/package", get(chat_setup::package))
         .route(
             "/api/semantic",
             get(semantic::status)

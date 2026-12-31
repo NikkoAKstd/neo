@@ -57,6 +57,20 @@ Quand l'agent pose une question, répondez dans le fil, avec vos mots ou le num�
 
 C'est neo qui ouvre la connexion (le *Socket Mode* de Slack) : **rien n'a besoin d'être joignable depuis Internet**. Le serveur doit pouvoir joindre `slack.com` et `*.slack.com` en https.
 
+Dans neo, **Réglages → Agents → Slack et Teams**, choisissez **Connecter** à côté de Slack (administrateur seulement) :
+
+1. **Créer dans Slack** ouvre Slack avec l'application déjà remplie : choisissez l'espace de travail et validez.
+2. Collez ses deux jetons. Le premier (`xapp-…`) se crée dans **Basic Information → App-Level Tokens**, avec le droit `connections:write`. Le second (`xoxb-…`) apparaît dans **Install App**, une fois l'application installée.
+3. Choisissez l'agent des messages directs et, si vous voulez, des canaux.
+4. **Vérifier et enregistrer** : neo demande à Slack si les jetons sont bons. S'il refuse, la raison s'affiche et rien n'est écrit. Sinon les jetons vont dans le coffre ; redémarrez avec le bouton proposé.
+
+![Réglages : relier Slack, étape par étape](../assets/screenshots/web/chat-setup.png)
+
+Le même écran dit ensuite si neo est connecté, ou pourquoi il ne l'est pas. Il faut un [coffre](config/mcp.md) pour y garder les jetons ; sans lui, mettez-les dans `.env`.
+
+<details>
+<summary>Sans l'interface</summary>
+
 1. Sur [api.slack.com/apps](https://api.slack.com/apps) : **Create New App → From a manifest**, choisissez l'espace de travail et collez [`slack-app.yaml`](../examples/slack-app.yaml).
 2. **Basic Information → App-Level Tokens** : créez un jeton avec le droit `connections:write`. Il commence par `xapp-`.
 3. **Install App** : installez l'application dans l'espace de travail. Le jeton du bot commence par `xoxb-`.
@@ -78,6 +92,8 @@ C'est neo qui ouvre la connexion (le *Socket Mode* de Slack) : **rien n'a besoin
        agent: default                        # qui répond aux messages directs
    ```
 
+</details>
+
 Le journal du serveur dit `slack: connected`, ou pourquoi la connexion échoue.
 
 **Une application reliée avant les fichiers** continue de marcher. Quand quelqu'un envoie un fichier, neo dit quel droit manque. Pour les donner : sur api.slack.com, *OAuth & Permissions → Bot Token Scopes*, ajoutez `files:read` (lire les fichiers envoyés) et `files:write` (envoyer ceux de l'agent), puis **Reinstall to Workspace**. Rien à changer dans neo si le jeton reste le même.
@@ -85,6 +101,18 @@ Le journal du serveur dit `slack: connected`, ou pourquoi la connexion échoue.
 ## Relier Teams
 
 C'est Microsoft qui appelle neo : **une adresse doit être joignable depuis Internet**, en https : `https://<votre adresse>/api/chat/teams`.
+
+Dans neo, **Réglages → Agents → Slack et Teams**, choisissez **Connecter** à côté de Teams (administrateur seulement) :
+
+1. Vérifiez l'adresse de neo : c'est celle que Microsoft appellera.
+2. Dans le [Developer Portal de Teams](https://dev.teams.microsoft.com), ou avec une ressource *Azure Bot*, enregistrez un bot **single tenant**. Donnez-lui l'adresse affichée comme *messaging endpoint*, activez le canal Teams et créez un secret client. Recopiez dans neo l'identifiant d'application, celui de l'annuaire et la **valeur** du secret.
+3. **Télécharger l'application** donne un zip déjà rempli : ajoutez-le dans le centre d'administration de Teams (*Applications Teams → Gérer les applications → Charger*).
+4. Choisissez qui répond, puis **Vérifier et enregistrer** : neo demande à Microsoft si les identifiants et le secret sont bons. Redémarrez avec le bouton proposé.
+
+neo ne peut pas vérifier lui-même que Microsoft joint son adresse : l'écran dit quand il a reçu un message de Teams pour la dernière fois.
+
+<details>
+<summary>Sans l'interface</summary>
 
 1. Dans le [Developer Portal de Teams](https://dev.teams.microsoft.com), ou avec une ressource *Azure Bot*, enregistrez un bot **single tenant**. Notez l'identifiant d'application et celui de l'annuaire (tenant), et créez un secret client.
 2. Donnez-lui l'adresse ci-dessus comme *messaging endpoint*, et activez le canal Teams.
@@ -102,9 +130,11 @@ C'est Microsoft qui appelle neo : **une adresse doit être joignable depuis Inte
        agent: default
    ```
 
+</details>
+
 Chaque appel doit porter un jeton signé par Microsoft pour votre application, et venir de votre annuaire. Tout le reste est refusé.
 
-**Une application ajoutée avant les fichiers** : dans son `manifest.json`, mettez `supportsFiles` à `true`, augmentez `version`, et envoyez-la de nouveau. D'ici là, Teams ne propose pas de joindre un fichier.
+**Une application ajoutée avant les fichiers** : téléchargez-la de nouveau depuis neo et mettez-la à jour dans Teams. Ou, à la main, dans son `manifest.json`, mettez `supportsFiles` à `true`, augmentez `version`, et envoyez-la de nouveau. D'ici là, Teams ne propose pas de joindre un fichier.
 
 **Rendre l'adresse joignable.** Le serveur doit joindre `login.botframework.com`, `login.microsoftonline.com` l'adresse d'où Teams répond (`smba.trafficmanager.net`), et `*.sharepoint.com` pour les fichiers. N'ouvrez que ce chemin, comme pour les [webhooks](webhooks.md#rendre-ladresse-joignable). Derrière un SSO :
 
@@ -114,7 +144,7 @@ OAUTH2_PROXY_SKIP_AUTH_ROUTES=POST=^/api/chat/teams$
 
 ## Ouvrir un canal
 
-Un canal est lu par tous ses membres, qui n'ont pas forcément les droits de la personne qui demande. Il reste donc fermé tant qu'un administrateur ne l'a pas mis dans la liste, avec l'agent qui y répond :
+Un canal est lu par tous ses membres, qui n'ont pas forcément les droits de la personne qui demande. Il reste donc fermé tant qu'un administrateur ne l'a pas mis dans la liste, avec l'agent qui y répond : dans **Réglages → Agents → Slack et Teams → Modifier**, collez le lien du canal ou son identifiant. Dans `config.yaml` :
 
 ```yaml
 chat:

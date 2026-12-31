@@ -22,7 +22,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::files::{capped, TRANSFER};
 use super::{
-    click, lock, receive, Card, Given, Incoming, Message, Missed, Outgoing, Place, Platform, Sent,
+    click, lock, receive, setup, Card, Given, Incoming, Message, Missed, Outgoing, Place, Platform,
+    Sent,
 };
 use crate::app::AppState;
 
@@ -63,6 +64,8 @@ pub struct Slack {
     /// The rights of the bot, as Slack repeats them with each answer.
     rights: Mutex<Option<String>>,
     connected: AtomicBool,
+    /// Why the last connection failed.
+    problem: Mutex<Option<String>>,
 }
 
 /// What a connection brings.
@@ -92,11 +95,39 @@ impl Slack {
             me: OnceLock::new(),
             rights: Mutex::new(None),
             connected: AtomicBool::new(false),
+            problem: Mutex::new(None),
         }
     }
 
     pub fn connected(&self) -> bool {
         self.connected.load(Ordering::Relaxed)
+    }
+
+    pub fn problem(&self) -> Option<String> {
+        let why = lock(&self.problem).clone();
+        why.map(|w| setup::code_of(&w))
+            .filter(|_| !self.connected())
+    }
+
+    /// Whether Slack takes these tokens, before they are kept.
+    pub async fn check(
+        &self,
+        app_token: &str,
+        bot_token: &str,
+    ) -> Result<setup::Workspace, setup::Rejected> {
+        let no = |field| move |why: String| setup::rejected(field, setup::code_of(&why));
+        let v = self
+            .ask_as(bot_token, "auth.test", true, JSON, "{}".into())
+            .await
+            .map_err(no("bot_token"))?;
+        self.ask_as(app_token, "apps.connections.open", false, JSON, "{}".into())
+            .await
+            .map_err(no("app_token"))?;
+        let missing = setup::slack_rights().into_iter().filter(|r| self.lacks(r));
+        Ok(setup::Workspace {
+            name: v["team"].as_str().unwrap_or_default().to_owned(),
+            missing: missing.collect(),
+        })
     }
 
     /// A method of the API. Only what Slack surely did not take is sent again: a message is never posted twice.
@@ -107,12 +138,25 @@ impl Slack {
     async fn ask(&self, method: &str, token_env: &str, kind: &str, body: String) -> Sent<Value> {
         let token =
             read_secret(&self.home, token_env).ok_or_else(|| format!("{token_env} is not set"))?;
+        self.ask_as(&token, method, token_env == self.bot_env, kind, body)
+            .await
+    }
+
+    /// The same with this token; `bot`: it is the one whose rights matter.
+    async fn ask_as(
+        &self,
+        token: &str,
+        method: &str,
+        bot: bool,
+        kind: &str,
+        body: String,
+    ) -> Sent<Value> {
         for turn in 1..=TRIES {
             let got = self
                 .http
                 .post(format!("{}/{method}", self.api))
                 .timeout(TIMEOUT)
-                .bearer_auth(&token)
+                .bearer_auth(token)
                 .header(header::CONTENT_TYPE, kind)
                 .body(body.clone())
                 .send()
@@ -129,7 +173,7 @@ impl Slack {
                     let status = r.status().as_u16();
                     let rights = r.headers().get("x-oauth-scopes");
                     if let Some(s) = rights.and_then(|v| v.to_str().ok()) {
-                        if token_env == self.bot_env {
+                        if bot {
                             *lock(&self.rights) = Some(s.to_owned());
                         }
                     }
@@ -267,6 +311,7 @@ impl Slack {
             let mut ws = match ws {
                 Ok(ws) => ws,
                 Err(why) => {
+                    *lock(&self.problem) = Some(why.clone());
                     // The same reason is written once.
                     if why != said {
                         log.warn(&format!("slack: not connected ({why})"));
@@ -284,6 +329,7 @@ impl Slack {
                 log.info("slack: connected");
             }
             said.clear();
+            *lock(&self.problem) = None;
             let since = tokio::time::Instant::now();
             match pump(&mut ws, &tx, &shutdown).await {
                 None => {

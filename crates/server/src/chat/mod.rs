@@ -17,10 +17,11 @@
 
 mod files;
 pub mod format;
+pub(crate) mod setup;
 mod slack;
 pub mod teams;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -150,6 +151,8 @@ pub struct ChatState {
     offers: Mutex<HashMap<String, files::Offer>>,
     rates: Rates,
     notices: Rates,
+    /// The platforms whose secrets changed since the start: what runs may still use the former ones.
+    renewed: Mutex<HashSet<String>>,
     slack: Option<Arc<slack::Slack>>,
     pub(crate) teams: Option<Arc<teams::Teams>>,
 }
@@ -180,6 +183,24 @@ impl ChatState {
             teams::NAME => self.teams.clone().map(|t| t as Arc<dyn Platform>),
             _ => None,
         }
+    }
+
+    pub(crate) fn renew(&self, name: &str) {
+        lock(&self.renewed).insert(name.to_owned());
+    }
+
+    pub(crate) fn renewed(&self, name: &str) -> bool {
+        lock(&self.renewed).contains(name)
+    }
+
+    /// Why Slack is not connected, as a code.
+    pub(crate) fn slack_problem(&self) -> Option<String> {
+        self.slack.as_ref()?.problem()
+    }
+
+    /// When Microsoft last called, seconds.
+    pub(crate) fn teams_heard(&self) -> Option<i64> {
+        self.teams.as_ref()?.heard()
     }
 
     /// `(name, open, connected)` of each platform.

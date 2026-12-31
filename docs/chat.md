@@ -57,6 +57,20 @@ When the agent asks a question, answer in the thread, with your words or the num
 
 neo opens the connection (Slack's *Socket Mode*): **nothing has to be reachable from the Internet**. The server must be able to reach `slack.com` and `*.slack.com` over https.
 
+In neo, **Settings → Agents → Slack and Teams**, choose **Connect** next to Slack (administrators only):
+
+1. **Create in Slack** opens Slack with the app already filled in: choose the workspace and confirm.
+2. Paste its two tokens. The first (`xapp-…`) is made in **Basic Information → App-Level Tokens**, with the scope `connections:write`. The second (`xoxb-…`) appears in **Install App**, once the app is installed.
+3. Choose the agent of the direct messages and, if you want, some channels.
+4. **Check and save**: neo asks Slack whether the tokens are good. If it refuses, the reason is shown and nothing is written. If not, the tokens go to the vault; restart with the button offered.
+
+![Settings: connecting Slack, step by step](assets/screenshots/web/chat-setup-en.png)
+
+The same screen then says whether neo is connected, or why it is not. It takes a [vault](config/mcp.md) to keep the tokens there; without one, put them in `.env`.
+
+<details>
+<summary>Without the interface</summary>
+
 1. On [api.slack.com/apps](https://api.slack.com/apps): **Create New App → From a manifest**, choose the workspace, and paste [`slack-app.yaml`](examples/slack-app.yaml).
 2. **Basic Information → App-Level Tokens**: make a token with the scope `connections:write`. It starts with `xapp-`.
 3. **Install App**: install it in the workspace. The token of the bot starts with `xoxb-`.
@@ -78,6 +92,8 @@ neo opens the connection (Slack's *Socket Mode*): **nothing has to be reachable 
        agent: default                        # who answers direct messages
    ```
 
+</details>
+
 The server's log says `slack: connected`, or why not.
 
 **An app connected before files were supported** keeps working. When someone sends a file, neo says which right is missing. To give them: on api.slack.com, *OAuth & Permissions → Bot Token Scopes*, add `files:read` (read the files sent) and `files:write` (send those of the agent), then **Reinstall to Workspace**. Nothing to change in neo if the token stays the same.
@@ -85,6 +101,18 @@ The server's log says `slack: connected`, or why not.
 ## Connecting Teams
 
 Microsoft calls neo: **one address must be reachable from the Internet**, over https: `https://<your address>/api/chat/teams`.
+
+In neo, **Settings → Agents → Slack and Teams**, choose **Connect** next to Teams (administrators only):
+
+1. Check the address of neo: it is the one Microsoft will call.
+2. In the [Teams Developer Portal](https://dev.teams.microsoft.com), or with an *Azure Bot* resource, register a **single tenant** bot. Give it the address shown as its *messaging endpoint*, turn on the Teams channel, and make a client secret. Copy into neo the application id, the directory id and the **value** of the secret.
+3. **Download the app** gives a zip already filled in: add it in the Teams admin center (*Teams apps → Manage apps → Upload*).
+4. Choose who answers, then **Check and save**: neo asks Microsoft whether the ids and the secret are good. Restart with the button offered.
+
+neo cannot check by itself that Microsoft reaches its address: the screen says when it last received a message from Teams.
+
+<details>
+<summary>Without the interface</summary>
 
 1. In the [Teams Developer Portal](https://dev.teams.microsoft.com), or with an *Azure Bot* resource, register a **single-tenant** bot. Write down the application id and the directory (tenant) id, and make a client secret.
 2. Give it the address above as the *messaging endpoint*, and turn on the Teams channel.
@@ -102,9 +130,11 @@ Microsoft calls neo: **one address must be reachable from the Internet**, over h
        agent: default
    ```
 
+</details>
+
 Each call must carry a token signed by Microsoft for your application, and come from your directory. Everything else is refused.
 
-**An app added before files were supported**: in its `manifest.json`, set `supportsFiles` to `true`, raise `version`, and upload it again. Until then, Teams does not offer to join a file.
+**An app added before files were supported**: download it again from neo and update it in Teams. Or, by hand, in its `manifest.json`, set `supportsFiles` to `true`, raise `version`, and upload it again. Until then, Teams does not offer to join a file.
 
 **Making the address reachable.** The server must reach `login.botframework.com`, `login.microsoftonline.com` the address Teams answers from (`smba.trafficmanager.net`), and `*.sharepoint.com` for the files. Only open this path, as for [webhooks](webhooks.md#making-the-address-reachable). Behind an SSO:
 
@@ -114,7 +144,7 @@ OAUTH2_PROXY_SKIP_AUTH_ROUTES=POST=^/api/chat/teams$
 
 ## Opening a channel
 
-A channel is read by all its members, who may not have the rights of the person asking. So it stays closed until an administrator puts it in the list, with the agent that answers there:
+A channel is read by all its members, who may not have the rights of the person asking. So it stays closed until an administrator puts it in the list, with the agent that answers there: in **Settings → Agents → Slack and Teams → Edit**, paste the link of the channel or its id. In `config.yaml`:
 
 ```yaml
 chat:

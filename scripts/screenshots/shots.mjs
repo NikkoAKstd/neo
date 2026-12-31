@@ -232,9 +232,23 @@ async function newApiKey(page, t = { panel: "Clés d'API", add: "Nouvelle clé",
   await panel.evaluate((el) => el.scrollIntoView({ block: "start" }));
 }
 
+/** Slack et Teams : le vrai état du serveur (rien de relié), ou les deux connectés ; l'adresse ne change pas d'une fois à l'autre. */
+const fakeChatSetup = (context, on) =>
+  context.route(/\/api\/chat\/setup$/, async (route) => {
+    const v = await (await route.fetch()).json();
+    v.public_url = "https://neo.example.com";
+    v.vault = true;
+    if (on) {
+      for (const p of [v.slack, v.teams]) Object.assign(p, { enabled: true, running: true, connected: true, pending: false, secrets: p.secrets.map((s) => ({ ...s, set: true })) });
+      v.teams.heard_at = Math.floor(Date.now() / 1000) - 540;
+    }
+    return route.fulfill({ json: v });
+  });
+
 /** Slack et Teams : un compte lié, et un autre qui vient d'envoyer son code. */
-const fakeChatAccounts = (context) =>
-  context.route(/\/api\/chat\/accounts$/, (route) => {
+const fakeChatAccounts = async (context) => {
+  await fakeChatSetup(context, true);
+  await context.route(/\/api\/chat\/accounts$/, (route) => {
     const now = Math.floor(Date.now() / 1000);
     return route.fulfill({
       json: {
@@ -244,6 +258,7 @@ const fakeChatAccounts = (context) =>
       },
     });
   });
+};
 
 /** La recherche par le sens, allumée avec un modèle local, pendant que l'index se fait. */
 const fakeSemantic = (context) =>
@@ -1076,6 +1091,13 @@ export const WEB_SHOTS = [
   } },
   { id: "web/api-keys", title: "Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre", path: "/settings/", viewport: { width: 1280, height: 1000 }, before: ({ context }) => fakeApiKeys(context), prepare: ({ page }) => newApiKey(page), settleMs: 600 },
   { id: "web/chat-accounts", title: "Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié", path: "/settings/", viewport: { width: 1280, height: 620 }, before: ({ context }) => fakeChatAccounts(context), prepare: ({ page }) => chatPanel(page), settleMs: 600 },
+  { id: "web/chat-setup", title: "Réglages › Agents : relier Slack, étape par étape", path: "/settings/", viewport: { width: 1280, height: 1160 }, before: ({ context }) => fakeChatSetup(context, false), prepare: async ({ page }) => {
+    await chatPanel(page);
+    const panel = page.getByRole("region", { name: "Slack et Teams" });
+    await panel.locator("ul.rows li button").first().click();
+    await panel.locator("form").waitFor();
+    await panel.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  }, settleMs: 600 },
   { id: "web/semantic", title: "Réglages › Système : la recherche par le sens, avec un modèle local, et son index", path: "/settings/", viewport: { width: 1280, height: 520 }, before: ({ context }) => fakeSemantic(context), prepare: ({ page }) => semanticPanel(page), settleMs: 600 },
   { id: "web/settings-voices", title: "Réglages : voix clonées, à enregistrer au micro ou depuis un fichier, avec consentement", path: "/settings/", viewport: { width: 1280, height: 900 }, before: ({ context }) => context.route("**/api/voices", (route) => route.fulfill({ json: { available: true, models: ["fish-audio/s2.1-pro", "heygen/heygen-voice-1"], voices: [{ id: "voice_demo", name: "ma voix", model: "fish-audio/s2.1-pro", created_at: 1790000000 }] } })), prepare: async ({ page }) => {
     await more(page);

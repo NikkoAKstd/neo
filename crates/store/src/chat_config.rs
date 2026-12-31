@@ -129,7 +129,7 @@ fn channels(key: &str, all: &[ChatChannel]) -> Result<(), ConfigError> {
 }
 
 /// A tenant or application id: goes into an address.
-fn is_guid(s: &str) -> bool {
+pub fn is_guid(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
