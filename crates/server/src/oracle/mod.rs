@@ -405,6 +405,8 @@ pub struct Oracle {
     approval_wait: std::sync::atomic::AtomicU64,
     /// Où sont l'adresse des agendas et le mot de passe de la boîte.
     vault: OnceLock<Arc<Vault>>,
+    /// Set in enterprise mode, where the one Oracle is read by everyone: the logins known from the configuration.
+    shared: OnceLock<Vec<String>>,
     /// Brouillons déposés le jour dit.
     drafts: Mutex<(chrono::NaiveDate, u32)>,
 }
@@ -448,6 +450,7 @@ impl Oracle {
                 u64::try_from(APPROVAL_WAIT.as_millis()).unwrap_or(u64::MAX),
             ),
             vault: OnceLock::new(),
+            shared: OnceLock::new(),
             drafts: Mutex::default(),
         })
     }
@@ -458,6 +461,30 @@ impl Oracle {
 
     pub fn bind_vault(&self, vault: &Arc<Vault>) {
         let _ = self.vault.set(vault.clone());
+    }
+
+    /// The Oracle of this server is shared: nobody's own mailbox may be connected to it.
+    pub fn bind_shared(&self, configured: &[String]) {
+        let _ = self.shared.set(configured.to_vec());
+    }
+
+    /// Refuses the mailbox of a person on a shared Oracle: an address that is a login of this server.
+    async fn team_mailbox(&self, address: &str) -> Result<(), String> {
+        let Some(configured) = self.shared.get() else {
+            return Ok(());
+        };
+        let users = self.store.users_list().await.map_err(serr)?;
+        let person = users
+            .iter()
+            .map(|u| u.login.as_str())
+            .chain(configured.iter().map(String::as_str))
+            .any(|l| l.eq_ignore_ascii_case(address.trim()));
+        if person {
+            return Err("this is the mailbox of a person, and Oracle's conversation is read by everyone on this \
+                        server: connect a team mailbox instead"
+                .to_owned());
+        }
+        Ok(())
     }
 
     fn layer(&self) -> Result<Arc<SessionLayer>, String> {
@@ -635,6 +662,7 @@ impl Oracle {
     /// Ouvre la boîte une fois, puis garde l'accès ; rend le nombre de messages non lus depuis hier.
     pub async fn set_mail(&self, account: &day::imap::Account) -> Result<usize, String> {
         let _g = self.creating.lock().await;
+        self.team_mailbox(&account.user).await?;
         self.vault()?.ready().map_err(|e| e.to_string())?;
         let tz = self.settings().await.tz();
         let found = day::inbox(account, 24, true, tz).await?.len();
@@ -670,6 +698,8 @@ impl Oracle {
             .await
             .mail
             .ok_or("no mailbox is set up: the person can add one in Oracle's settings")?;
+        // One connected before this rule, or whose owner has signed in since, is not read either.
+        self.team_mailbox(&m.user).await?;
         let password = self
             .vault()?
             .get(day::MAIL_SECRET)

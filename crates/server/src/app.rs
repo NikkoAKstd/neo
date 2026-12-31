@@ -462,6 +462,9 @@ impl AppState {
         let oracle = crate::oracle::Oracle::new(store.clone(), shutdown.clone());
         oracle.bind(&sessions);
         oracle.bind_vault(&secrets.vault);
+        if config.deployment.mode.is_enterprise() {
+            oracle.bind_shared(&config.enterprise.admins);
+        }
         let _ = sessions.oracle.set(oracle.clone());
         if let Some(c) = link.computers() {
             let _ = sessions.computers.set(c);

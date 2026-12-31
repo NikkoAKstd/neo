@@ -149,7 +149,7 @@ e-mail. Vous relisez le brouillon dans votre messagerie habituelle, le changez e
 
 **Où vont ces données** : les rendez-vous et les extraits de messages qu'Oracle lit partent au fournisseur du modèle de
 son agent, et restent dans sa conversation, sur votre serveur. Les pièces jointes ne sont pas ouvertes (leur nom est
-donné). En mode entreprise, la conversation d'Oracle est commune : n'y branchez pas une boîte personnelle.
+donné). En mode entreprise, la conversation d'Oracle est partagée : la boîte d'une personne (une adresse qui est un login du serveur) est refusée, et une boîte connectée auparavant n'est plus lue. Une boîte d'équipe peut être connectée.
 
 ## Ce que ça coûte
 
