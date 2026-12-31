@@ -136,6 +136,7 @@ Certains appels ne viennent pas d'un navigateur : ils prouvent leur droit à neo
 | Un autre agent, [`neo mcp serve --server`](../mcp-serve.md), en plus de la ligne du terminal | `GET=^/api/sessions(/search\|/[A-Za-z0-9_-]+/messages)?$,GET=^/api/files/read$,GET=^/api/projects(/[A-Za-z0-9_-]+/documents)?$,GET=^/api/plugins/kanban/(board\|tasks/[A-Za-z0-9_-]+)$` |
 | Les [webhooks entrants](../webhooks.md) | `POST=^/api/hooks/` |
 | Le [provisionnement SCIM](../enterprise.md) | `^/scim/` |
+| [Microsoft Teams](../chat.md) ([réseau privé](kubernetes-private.md)) | `POST=^/api/chat/teams$` |
 
 (Dans ce tableau, `\|` se copie `|`.) N'ouvrez rien d'autre, et gardez `OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS=true` : sans lui, une requête qui passe par ces routes pourrait se donner l'identité de son choix.
 

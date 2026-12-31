@@ -106,5 +106,23 @@ check "variante absente : refus" not render
 check "personne d'autorisé : refus" not render "${TS[@]}" --set 'allowedLogins=null'
 check "sans clé de modèle : refus" not render "${TS[@]}" --set secrets.llm.existingSecret=
 check "ingress sans hôte : refus" not render "${IN[@]}" --set ingress.host=
+# Le second Ingress, le seul ouvert à Internet (publicIngress).
+PUB=("${IN[@]}" --set publicIngress.enabled=true --set publicIngress.host=bot.example.com)
+render "${IN[@]}" --set publicIngress.enabled=false >"$T/off.yaml"
+check "public éteint : le rendu ne change pas" cmp -s "$T/in.yaml" "$T/off.yaml"
+public() { awk '/^  name: neo-public$/{p=1} /^---/{p=0} p' "$1"; }
+paths() { public "$1" | awk '$1=="-"&&$2=="path:"{print $3}' | tr '\n' ' '; }
+render "${PUB[@]}" >"$T/pub.yaml"
+check "public : deux Ingress" test "$(grep -c '^kind: Ingress' "$T/pub.yaml")" = 2
+check "public : seule l'adresse de Teams" test "$(paths "$T/pub.yaml")" = "/api/chat/teams "
+check "public : chemin exact" test "$(public "$T/pub.yaml" | grep -c 'pathType: Exact')" = 1
+check "public : le SSO laisse passer cet appel" grep -qF 'OAUTH2_PROXY_SKIP_AUTH_ROUTES: "POST=^/api/chat/teams$"' "$T/pub.yaml"
+render "${PUB[@]}" --set publicIngress.hooks=true --set 'sso.env.OAUTH2_PROXY_SKIP_AUTH_ROUTES=^/scim/' >"$T/pub.yaml"
+check "public : les webhooks si demandés" test "$(paths "$T/pub.yaml")" = "/api/chat/teams /api/hooks/ "
+check "public : les routes déjà ouvertes restent" grep -qF 'OAUTH2_PROXY_SKIP_AUTH_ROUTES: "^/scim/,POST=^/api/chat/teams$,POST=^/api/hooks/"' "$T/pub.yaml"
+check "public sans nom : refus" not render "${IN[@]}" --set publicIngress.enabled=true
+check "public au même nom que l'interface : refus" not render "${IN[@]}" --set publicIngress.enabled=true --set publicIngress.host=neo.example.com
+check "public avec Tailscale : refus" not render "${TS[@]}" --set publicIngress.enabled=true --set publicIngress.host=bot.example.com
+
 printf '\n%d ok, %d échec(s)\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

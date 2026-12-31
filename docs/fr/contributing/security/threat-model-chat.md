@@ -7,6 +7,7 @@ Code : `crates/server/src/chat/` (`mod.rs` : identité, fils, cartes, limites ; 
 | Menace | Parade | Test |
 |---|---|---|
 | Appel qui ne vient pas de Microsoft | jeton vérifié avant tout effet : signature RS256 par une clé publiée et approuvée pour Teams, émetteur, audience, validité, `serviceUrl` égale à celle du jeton ; clés illisibles : refus | `only_a_token_of_microsoft_for_this_app_is_believed` |
+| Adresse ouverte à Internet (réseau privé) : inondation, autres chemins | second Ingress limité au chemin exact de Teams (et aux webhooks si demandés), tout le reste 404 ; limite par adresse (`limit-rps`) ; un filtre par adresses de Microsoft n'est qu'une barrière de plus, jamais une preuve | `scripts/test-helm-chart.sh` (rendu seulement) |
 | Jeton volé et rejoué avec une autre adresse de réponse | `serviceUrl` est dans le jeton signé ; https exigé | idem |
 | Application ajoutée dans l'annuaire d'une autre entreprise | tenant comparé à chaque appel | idem |
 | Faux messages Slack | reçus sur la connexion que neo a ouverte avec le jeton de l'application, vers `*.slack.com` seulement | (par construction) |

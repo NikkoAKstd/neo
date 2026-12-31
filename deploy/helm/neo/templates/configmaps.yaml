@@ -27,6 +27,14 @@ metadata:
   labels: {{- include "neo.labels" . | nindent 4 }}
 data:
   {{- $env := merge (deepCopy .Values.sso.env) (dict "OAUTH2_PROXY_REDIRECT_URL" (printf "https://%s/oauth2/callback" .Values.ingress.host)) }}
+  {{- if .Values.publicIngress.enabled }}
+  {{- /* Ces appels prouvent leur droit à neo, pas au SSO. Ajoutés à ce que sso.env ouvre déjà. */}}
+  {{- $routes := list }}
+  {{- with $env.OAUTH2_PROXY_SKIP_AUTH_ROUTES }}{{- $routes = splitList "," . }}{{- end }}
+  {{- $routes = append $routes "POST=^/api/chat/teams$" }}
+  {{- if .Values.publicIngress.hooks }}{{- $routes = append $routes "POST=^/api/hooks/" }}{{- end }}
+  {{- $_ := set $env "OAUTH2_PROXY_SKIP_AUTH_ROUTES" ($routes | uniq | join ",") }}
+  {{- end }}
   {{- range $k, $v := $env }}
   {{- if $v }}
   {{ $k }}: {{ $v | toString | quote }}

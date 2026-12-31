@@ -8,6 +8,7 @@ There are six ways to install neo. Answer two questions: **where** should it run
 | I have a server and a domain name, and nothing else | **docker compose**, signing in with a passkey | [docker-compose.md](docker-compose.md) |
 | I have a Kubernetes cluster and my team uses Tailscale | **Kubernetes + Tailscale** | [kubernetes-tailscale.md](kubernetes-tailscale.md) |
 | I have a Kubernetes cluster and a company directory (Okta, Entra ID, Keycloak, Google…) | **Kubernetes + SSO** | [kubernetes-sso.md](kubernetes-sso.md) |
+| …and the interface must stay on a private network, with Teams still reaching it | **Private network** | [kubernetes-private.md](kubernetes-private.md) |
 | I want everything on my own machine, isolated tools included | **Docker Sandboxes** (Mac, Windows, Linux) | [docker-sandboxes.md](docker-sandboxes.md) |
 | I want neo in my terminal or my editor, without a server | **Local machine** (Mac, Linux) | [local.md](local.md) |
 
