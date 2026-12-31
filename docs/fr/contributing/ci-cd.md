@@ -99,7 +99,7 @@ L'extension est aussi publiée sur le Visual Studio Marketplace (éditeur `nikko
 
 En cas d'échec, relancez le job `marketplace` seul. L'extension s'y appelle « Neo Agent » : le Marketplace refuse un nom affiché déjà utilisé, et « Neo » l'est.
 
-Open VSX n'est pas utilisé pour le moment : son étape est sautée tant que le secret `OVSX_PAT` n'existe pas.
+Elle est publiée de la même façon sur [Open VSX](https://open-vsx.org/extension/nikkoakstd/neo-vscode) : le job `openvsx` n'enregistre aucun jeton, Open VSX fait confiance à ce dépôt et à `release.yml`. En cas d'échec, relancez ce job seul.
 
 Les versions stables publient aussi :
 
