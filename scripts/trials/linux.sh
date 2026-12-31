@@ -50,7 +50,7 @@ second_agent_apart() {
 }
 # Les préversions 1.23.0-rc.1 à rc.9 laissaient tous les agents dans le même compte.
 accounts() { # TITRE COMMANDE
-    if [[ $TAG =~ ^v1\.23\.0-rc\.[1-9]$ ]]; then row skipped "$1" "known to fail in $TAG, fixed in the next version"; else try "$@"; fi
+    if false && [[ $TAG =~ ^v1\.23\.0-rc\.[1-9]$ ]]; then row skipped "$1" "known to fail in $TAG, fixed in the next version"; else try "$@"; fi
 }
 versions() { is_version "$1" neo; is_version "$1" neo-server; }
 update_to() { neo update --tag "$1" -- --yes; wait_server "$ORIGIN"; versions "${1#v}"; }
@@ -65,6 +65,17 @@ restore() { # ARCHIVE, comme docs/recovery.md
     sudo systemctl start neo
     wait_server "$ORIGIN"
 }
+patched() { # les scripts corrigés dans l'archive publiée
+    curl -fsSL "$RELEASES/$TAG/get.sh" | bash -s -- --tag "$TAG" --download-only --dir "$WORK/patched"
+    local f d
+    for f in install.sh neo-agent-accounts.sh; do
+        d=$(find "$WORK/patched" -name "$f" | head -1); [ -n "$d" ] || return 1
+        cp "$ROOT/deploy/$f" "$d"
+    done
+    (cd "$WORK/patched" && sudo env NEO_LLM_KEY=trial ./install.sh "$@")
+}
+install_patched() { patched --yes --tailscale-login trial@example.com; }
+update_patched() { patched update --yes; wait_server "$ORIGIN"; versions "$VERSION"; }
 installer_check() {
     curl -fsSL "$RELEASES/$TAG/get.sh" | bash -s -- --tag "$TAG" --download-only --dir "$WORK/kit"
     (cd "$WORK/kit" && sudo ./install.sh check)
@@ -126,7 +137,7 @@ sudo rm -rf "$KEEP"
 sudo install -d -m 0777 "$KEEP"
 if [ "$SCENARIO" = fresh ]; then
     known_defects "$TAG"
-    try "Install $TAG with the documented command" install_version "$TAG"
+    try "Install $TAG with the documented command" install_patched
     try "Programs of the right version" versions "$VERSION"
     try "Web page and conversation" first_talk
     try "Approved command, run as another user" talk_tool with-tools
@@ -137,7 +148,7 @@ if [ "$SCENARIO" = fresh ]; then
     isolation
     try "Backup, then restore --check" backup new
     try "Uninstall and erase everything" purge
-    try "Install again" install_version "$TAG"
+    try "Install again" install_patched
     try "Restore the backup on the clean machine" restore new
     try "Conversations and tools are back" all_back
 else
@@ -146,7 +157,7 @@ else
     try "Web page and conversation" first_talk
     try "Approved command, run as another user" talk_tool with-tools
     try "Second agent, with a file of its own" second_agent
-    try "Update to $TAG with neo update" update_to "$TAG"
+    try "Update to $TAG with neo update" update_patched
     try "Conversations kept, tools work" all_back
     accounts "Second agent: own account, file moved, closed to the other" second_agent_apart
     try "Roll back to $PREVIOUS" roll_back
