@@ -72,6 +72,9 @@ patched() { # les scripts corrigés dans l'archive publiée
         d=$(find "$WORK/patched" -name "$f" | head -1); [ -n "$d" ] || return 1
         cp "$ROOT/deploy/$f" "$d"
     done
+    # Archive de test : ses sommes suivent les deux scripts remplacés, les autres restent contrôlées.
+    (cd "$WORK/patched" && sums=$(find . -name SHA256SUMS | head -1) && cd "$(dirname "$sums")" \
+        && while read -r h f; do case ${f#\*} in *install.sh | *neo-agent-accounts.sh) sha256sum "${f#\*}" ;; *) printf '%s  %s\n' "$h" "$f" ;; esac; done <SHA256SUMS >"$WORK/sums" && cp "$WORK/sums" SHA256SUMS)
     (cd "$WORK/patched" && sudo env NEO_LLM_KEY=trial ./install.sh "$@")
 }
 install_patched() { patched --yes --tailscale-login trial@example.com; }
