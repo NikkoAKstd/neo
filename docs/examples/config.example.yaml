@@ -115,6 +115,7 @@ db_backup:
 
 # --- Conservation des conversations. Les sessions épinglées ne sont jamais supprimées. ---
 retention:
+  images_warn_mb: 5120                   # prévenir les administrateurs au-delà de ce volume d'images (aucune image montrée n'est supprimée)
   sessions_days: 0                       # 0 : tout garder ; sinon 7..=36500 jours sans activité
 
 # --- Réglages qui ne valent qu'en deployment.mode: enterprise. ---

@@ -44,6 +44,7 @@ pub mod hooks_config;
 pub mod http_tools;
 mod inspect;
 pub mod interface_config;
+mod uploads;
 pub use inspect::{database_in_use, inspect_database, leave_out_index, DatabaseReport};
 mod interviews;
 mod kanban;

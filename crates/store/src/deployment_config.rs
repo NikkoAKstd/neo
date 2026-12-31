@@ -177,6 +177,9 @@ impl DbBackupSettings {
 #[serde(default, deny_unknown_fields)]
 pub struct RetentionSettings {
     pub sessions_days: u32,
+    /// Volume des images envoyées à partir duquel les administrateurs sont prévenus, en Mio (absent : 5120).
+    /// Aucune image montrée n'est supprimée pour autant.
+    pub images_warn_mb: Option<u32>,
 }
 
 impl RetentionSettings {

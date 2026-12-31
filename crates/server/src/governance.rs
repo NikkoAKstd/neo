@@ -300,7 +300,12 @@ pub struct Governance {
     changes: tokio::sync::watch::Sender<u64>,
     file: Option<Mutex<std::fs::File>>,
     log: Logger,
+    /// The administrators were told that the images take much room.
+    images_warned: std::sync::atomic::AtomicBool,
 }
+
+/// `retention.images_warn_mb` when not set.
+const IMAGES_WARN_MB: u32 = 5120;
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
@@ -344,6 +349,7 @@ impl Governance {
                 }
             });
         Arc::new(Governance {
+            images_warned: Default::default(),
             store,
             config,
             metrics: Metrics::default(),
@@ -773,10 +779,54 @@ impl Governance {
                 Err(e) => self.log.warn(&format!("retention: purge failed: {e}")),
             }
         }
+        self.sweep_images().await;
         if c.audit.retention_days > 0 {
             let cutoff =
                 crate::app::now_secs() * 1000 - i64::from(c.audit.retention_days) * 86_400_000;
             let _ = self.store.audit_prune(cutoff).await;
+        }
+    }
+
+    /// Removes the images nothing shows any more, and warns the administrators when what is left grows large.
+    async fn sweep_images(&self) {
+        let shown = match self.store.shown_images().await {
+            Ok(s) => s,
+            Err(e) => return self.log.warn(&format!("images: not swept: {e}")),
+        };
+        let dir = self.config.data_dir.clone();
+        let keep = Duration::from_secs(crate::uploads::UNSHOWN_DAYS * 86_400);
+        let Ok(swept) =
+            tokio::task::spawn_blocking(move || crate::uploads::sweep(&dir, &shown, keep)).await
+        else {
+            return;
+        };
+        let max = u64::from(
+            self.config
+                .retention
+                .images_warn_mb
+                .unwrap_or(IMAGES_WARN_MB),
+        );
+        let used = swept.bytes_left / (1024 * 1024);
+        let large = used >= max;
+        if large && !self.images_warned.swap(true, Ordering::Relaxed) {
+            let detail =
+                json!({"name": "MB of images sent to the server", "used": used, "max": max});
+            self.log.warn(&format!(
+                "images: {used} MB kept, over retention.images_warn_mb ({max})"
+            ));
+            self.audit("system", "limit.near", "images", "ok", detail.clone());
+            let _ = self
+                .store
+                .feed_add(
+                    "limit.near",
+                    "",
+                    "Images du serveur : volume élevé",
+                    &detail,
+                )
+                .await;
+        }
+        if !large {
+            self.images_warned.store(false, Ordering::Relaxed);
         }
     }
 
