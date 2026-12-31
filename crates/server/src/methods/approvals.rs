@@ -1165,6 +1165,8 @@ impl TurnInteraction for ParkingInteraction {
         if self.inner.standing(session, spec) {
             return ApprovalDecision::Once;
         }
+        // The slot first: whoever reads that the run waits can count on it.
+        self.inner.park(session);
         self.state.waiting(true).await;
         let decision = self
             .inner
@@ -1173,7 +1175,8 @@ impl TurnInteraction for ParkingInteraction {
         if decision == ApprovalDecision::Expired {
             self.expired.store(true, Ordering::SeqCst);
         }
-        if cancel.is_cancelled() {
+        // Decided without a card after all: the slot was not taken back yet.
+        if !self.inner.take_back(session, cancel).await || cancel.is_cancelled() {
             return ApprovalDecision::Deny;
         }
         self.state.waiting(false).await;
