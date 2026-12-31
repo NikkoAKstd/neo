@@ -31,10 +31,11 @@ const MAX_MESSAGE: usize = 256 * 1024;
 /// What opens the text of a command in a message.
 const MARK: &str = "[command: ";
 /// What a terminal, an editor or the page puts after the text of a message.
-const ADDED: [&str; 6] = [
+const ADDED: [&str; 7] = [
     MARK,
     "[file: ",
     "[folder: ",
+    "[FILES FROM A CHAT",
     "[Attached image: ",
     "[Attached file: ",
     "[Commands I ran myself ",

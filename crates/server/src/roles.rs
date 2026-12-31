@@ -22,6 +22,7 @@ const OPEN: &[&str] = &[
 const ADMIN_ALL: &[&str] = &[
     "/api/env",
     "/api/server-config",
+    "/api/chat/setup",
     "/api/provider",
     "/api/backup",
     "/api/doctor",

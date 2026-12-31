@@ -200,6 +200,7 @@ const ROUTES: &[(&str, &str)] = &[
         "/api/chat/accounts",
         "accounts of Slack and Teams: the login who asks",
     ),
+    ("/api/chat/setup", "administrator"),
     (
         "/api/chat",
         "images: known by their random name; Teams: the token of Microsoft",

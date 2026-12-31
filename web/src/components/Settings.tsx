@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnalyticsTab } from "./settings/AnalyticsTab";
 import { AppearanceTab } from "./settings/AppearanceTab";
 import { ConfigTab } from "./settings/ConfigTab";
+import { IntegrationsTab } from "./settings/IntegrationsTab";
 import { McpTab } from "./settings/McpTab";
 import { OrganizationTab } from "./settings/OrganizationTab";
 import { ModelsTab } from "./settings/ModelsTab";
@@ -24,6 +25,7 @@ const VIEWS = {
   profiles: ProfilesTab,
   skills: SkillsTab,
   mcp: McpTab,
+  integrations: IntegrationsTab,
   shares: ShareFolderTab,
   plugins: PluginsTab,
   config: ConfigTab,

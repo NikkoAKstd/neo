@@ -5,6 +5,7 @@
 //! that the address to answer at is the one that was signed. Then the tenant: the one of the company, no other.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -23,7 +24,11 @@ use reqwest::{header, Method};
 use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use serde_json::{json, Value};
 
-use super::{card_for, click, lock, receive, Card, Message, Place, Platform, Sent};
+use super::files::{capped, TRANSFER};
+use super::{
+    card_for, click, lock, receive, Card, Given, Incoming, Message, Missed, Outgoing, Place,
+    Platform, Sent,
+};
 use crate::app::AppState;
 
 pub const NAME: &str = "teams";
@@ -43,6 +48,10 @@ const TRIES: usize = 4;
 const MAX_RETRY_AFTER: u64 = 60;
 /// Teams takes about 80 KB in UTF-16.
 const MAX_CHARS: usize = 20_000;
+/// A file someone sent in a private chat, the question whether they want one, and where it went.
+const FILE_HERE: &str = "application/vnd.microsoft.teams.file.download.info";
+const FILE_ASKED: &str = "application/vnd.microsoft.teams.card.file.consent";
+const FILE_THERE: &str = "application/vnd.microsoft.teams.card.file.info";
 
 /// A key Microsoft signs with.
 #[derive(Clone)]
@@ -67,6 +76,8 @@ pub struct Teams {
     keys: Mutex<Option<(Instant, Vec<Key>)>>,
     /// The token neo answers with, and until when it is good.
     token: Mutex<Option<(Instant, String)>>,
+    /// When Microsoft last called, seconds; 0: never.
+    heard: AtomicI64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -106,6 +117,7 @@ impl Teams {
             real,
             keys: Mutex::new(None),
             token: Mutex::new(None),
+            heard: AtomicI64::new(0),
         }
     }
 
@@ -210,10 +222,27 @@ impl Teams {
         }
         let secret = read_secret(&self.home, &self.secret_env)
             .ok_or_else(|| format!("{} is not set", self.secret_env))?;
+        let (t, life) = self
+            .ask_token(&secret)
+            .await
+            .map_err(|(why, status)| format!("Microsoft gives no token ({why}, HTTP {status})"))?;
+        // Renewed five minutes before its end.
+        let until = Instant::now() + Duration::from_secs(life.saturating_sub(300).max(30));
+        *lock(&self.token) = Some((until, t.clone()));
+        Ok(t)
+    }
+
+    /// When Microsoft last called this app, since the start.
+    pub fn heard(&self) -> Option<i64> {
+        Some(self.heard.load(Ordering::Relaxed)).filter(|t| *t > 0)
+    }
+
+    /// A token and how long it lives, seconds; or why Microsoft gives none, and the HTTP status.
+    pub async fn ask_token(&self, secret: &str) -> Result<(String, u64), (String, u16)> {
         let form = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("grant_type", "client_credentials")
             .append_pair("client_id", &self.app_id)
-            .append_pair("client_secret", &secret)
+            .append_pair("client_secret", secret)
             .append_pair("scope", SCOPE)
             .finish();
         let r = self
@@ -227,7 +256,7 @@ impl Teams {
             .body(form)
             .send()
             .await
-            .map_err(|_| "Microsoft gives no token (no answer)".to_owned())?;
+            .map_err(|_| ("unreachable".to_owned(), 0))?;
         let status = r.status().as_u16();
         let v: Value = r
             .bytes()
@@ -236,15 +265,14 @@ impl Teams {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         let Some(t) = v["access_token"].as_str() else {
-            // `error` is a name (`invalid_client`); the description may repeat what was sent.
-            let why = v["error"].as_str().unwrap_or("no reason").to_owned();
-            return Err(format!("Microsoft gives no token ({why}, HTTP {status})"));
+            // `error` is a name (`invalid_client`), and the numbers say more; the description may repeat what was sent.
+            let why = match v["error_codes"][0].as_u64() {
+                Some(n) => format!("AADSTS{n}"),
+                None => v["error"].as_str().unwrap_or("no reason").to_owned(),
+            };
+            return Err((why, status));
         };
-        let life = v["expires_in"].as_u64().unwrap_or(3600);
-        // Renewed five minutes before its end.
-        let until = Instant::now() + Duration::from_secs(life.saturating_sub(300).max(30));
-        *lock(&self.token) = Some((until, t.to_owned()));
-        Ok(t.to_owned())
+        Ok((t.to_owned(), v["expires_in"].as_u64().unwrap_or(3600)))
     }
 
     /// Sends or changes an activity of the conversation; gives its id. As for Slack, only what was surely not taken is
@@ -310,6 +338,62 @@ impl Teams {
             tokio::time::sleep(Duration::from_secs(wait)).await;
         }
         Err("too many requests".into())
+    }
+
+    /// An address of the company's files at Microsoft (OneDrive, SharePoint), which holds its own right to be used.
+    fn drive(&self, url: &str) -> Option<url::Url> {
+        let u = url::Url::parse(url).ok()?;
+        let ok = if self.real {
+            let host = u.host_str().unwrap_or_default();
+            u.scheme() == "https" && u.port().is_none() && host.ends_with(".sharepoint.com")
+        } else {
+            url::Url::parse(&self.login_url).is_ok_and(|a| a.origin() == u.origin())
+        };
+        (ok && u.username().is_empty()).then_some(u)
+    }
+
+    /// An address of the service that signed the call: the only one that gets neo's token.
+    fn service(&self, at: &Place, url: &str) -> Option<url::Url> {
+        let u = url::Url::parse(url).ok()?;
+        let same = url::Url::parse(&at.service).is_ok_and(|s| s.origin() == u.origin());
+        (same && (!self.real || u.scheme() == "https") && u.username().is_empty()).then_some(u)
+    }
+
+    /// Puts an accepted file where Teams said, then shows it in the chat.
+    async fn put(&self, to: &Place, info: &Value, name: &str, data: Vec<u8>) -> Sent<()> {
+        let word = |k: &str| info[k].as_str().unwrap_or_default();
+        let (Some(url), Some(shown)) = (
+            self.drive(word("uploadUrl")),
+            self.drive(word("contentUrl")),
+        ) else {
+            return Err("the address of the file is not one of Microsoft".into());
+        };
+        let n = data.len();
+        let r = self
+            .http
+            .put(url)
+            .timeout(TRANSFER)
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .header(
+                header::CONTENT_RANGE,
+                format!("bytes 0-{}/{n}", n.saturating_sub(1)),
+            )
+            .body(data)
+            .send()
+            .await
+            .map_err(|_| "Microsoft does not take the file (no answer)".to_owned())?;
+        if !r.status().is_success() {
+            return Err(format!(
+                "Microsoft does not take the file (HTTP {})",
+                r.status().as_u16()
+            ));
+        }
+        let card = json!({
+            "contentType": FILE_THERE, "contentUrl": shown.as_str(), "name": name,
+            "content": {"uniqueId": info["uniqueId"], "fileType": info["fileType"]},
+        });
+        let activity = json!({"type": "message", "attachments": [card]});
+        self.send(to, None, activity).await.map(drop)
     }
 }
 
@@ -438,6 +522,43 @@ impl Platform for Teams {
         self.send(to, Some(posted), attached(card)).await.map(drop)
     }
 
+    async fn fetch(&self, at: &Place, file: &Incoming, max: usize) -> Result<Vec<u8>, Missed> {
+        let ask = if file.signed {
+            let url = self.service(at, &file.url).ok_or(Missed::NotGiven)?;
+            let token = self.bearer().await.map_err(|_| Missed::Failed)?;
+            self.http.get(url).bearer_auth(token)
+        } else {
+            self.http
+                .get(self.drive(&file.url).ok_or(Missed::NotGiven)?)
+        };
+        let r = ask
+            .timeout(TRANSFER)
+            .send()
+            .await
+            .map_err(|_| Missed::Failed)?;
+        match r.status().as_u16() {
+            200 => capped(r, max).await,
+            300..=399 | 401 | 403 | 404 | 410 => Err(Missed::NotGiven),
+            _ => Err(Missed::Failed),
+        }
+    }
+
+    /// Teams keeps the files in the person's own OneDrive: they are asked first ([`consented`]).
+    async fn give(&self, to: &Place, file: &Outgoing) -> Result<Given, Missed> {
+        let context = json!({"key": file.key});
+        let card = json!({
+            "contentType": FILE_ASKED, "name": file.name,
+            "content": {
+                "description": file.name, "sizeInBytes": file.data.len(),
+                "acceptContext": context, "declineContext": context,
+            },
+        });
+        self.send(to, None, json!({"type": "message", "attachments": [card]}))
+            .await
+            .map(|_| Given::Asked)
+            .map_err(|_| Missed::Failed)
+    }
+
     async fn working(&self, to: &Place, _: &str, on: bool) {
         if on {
             let _ = self.send(to, None, json!({"type": "typing"})).await;
@@ -482,6 +603,7 @@ async fn called(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
     if !tenant.is_some_and(|t| t.eq_ignore_ascii_case(&teams.tenant)) {
         return refuse(StatusCode::FORBIDDEN, "not this organization");
     }
+    teams.heard.store(crate::app::now_secs(), Ordering::Relaxed);
     match v["type"].as_str() {
         Some("message") => {
             if let Some(m) = message(&v, &teams.tenant) {
@@ -491,6 +613,10 @@ async fn called(State(app): State<AppState>, headers: HeaderMap, body: Bytes) ->
         }
         Some("invoke") if v["name"] == "adaptiveCard/action" => {
             Json(pressed(&app, &v, &teams.tenant).await).into_response()
+        }
+        Some("invoke") if v["name"] == "fileConsent/invoke" => {
+            consented(&app, teams, v);
+            Json(json!({})).into_response()
         }
         // Another kind of invoke: said so, or Teams shows an error to nobody's benefit.
         Some("invoke") => StatusCode::NOT_IMPLEMENTED.into_response(),
@@ -555,10 +681,9 @@ fn message(v: &Value, tenant: &str) -> Option<Message> {
             text = text.replacen(t, "", 1);
         }
     }
-    let files = v["attachments"].as_array().is_some_and(|a| {
-        // The same text again, as HTML, comes as an attachment.
-        a.iter().any(|x| x["contentType"] != "text/html")
-    });
+    // The same text again, as HTML, comes as an attachment; so do the cards and the messages someone quotes.
+    let files = v["attachments"].as_array().into_iter().flatten();
+    let files = files.filter_map(|x| file_of(x, place.private)).collect();
     Some(Message {
         event: format!("{}/{id}", place.thread),
         id,
@@ -567,6 +692,71 @@ fn message(v: &Value, tenant: &str) -> Option<Message> {
         place,
         files,
     })
+}
+
+/// The file an attachment is, if it is one. In a channel, Teams gives none to an app: only its name is known.
+fn file_of(x: &Value, private: bool) -> Option<Incoming> {
+    let word = |p: &str| x.pointer(p).and_then(Value::as_str).unwrap_or_default();
+    let kind = word("/contentType");
+    let picture = kind.starts_with("image/");
+    let url = match kind {
+        FILE_HERE => word("/content/downloadUrl"),
+        _ if picture => word("/contentUrl"),
+        "reference" => "",
+        _ => return None,
+    };
+    let name = match word("/name") {
+        "" if picture => "image",
+        n => n,
+    };
+    Some(Incoming {
+        name: name.to_owned(),
+        mime: if picture {
+            kind.to_owned()
+        } else {
+            String::new()
+        },
+        size: None,
+        url: if private || picture { url } else { "" }.to_owned(),
+        signed: picture,
+    })
+}
+
+/// The person takes a file neo offered, or not. Teams waits a few seconds for the answer: the bytes follow it.
+fn consented(app: &AppState, teams: std::sync::Arc<Teams>, v: Value) {
+    let app = app.clone();
+    tokio::spawn(async move {
+        let Some((who, place)) = origin(&v, &teams.tenant) else {
+            return;
+        };
+        let word = |p: &str| v.pointer(p).and_then(Value::as_str).unwrap_or_default();
+        let yes = word("/value/action") == "accept";
+        let key = word("/value/context/key");
+        let got = super::files::taken(&app, &who, &place, key, yes).await;
+        if !yes {
+            return;
+        }
+        let sent = match got {
+            Some((name, data)) => {
+                teams
+                    .put(&place, &v["value"]["uploadInfo"], &name, data)
+                    .await
+            }
+            None => Err(String::new()),
+        };
+        let Err(why) = sent else { return };
+        if !why.is_empty() {
+            app.sessions
+                .log
+                .warn(&format!("teams: a file was not given ({why})"));
+        }
+        let text = super::t(
+            &app.config.chat,
+            "This file could not be given here. You find it in neo.",
+            "Ce fichier n'a pas pu être donné ici. Vous le trouverez dans neo.",
+        );
+        let _ = teams.say(&place, text).await;
+    });
 }
 
 /// A button, or Teams asking for the card of a person.
@@ -642,7 +832,7 @@ mod tests {
             (m.from.account.as_str(), m.from.name.as_str()),
             ("aaaa-1", "Ann b")
         );
-        assert!(!m.place.private && !m.files);
+        assert!(!m.place.private && m.files.is_empty());
         // Nobody of the directory: nobody.
         let mut guest = v.clone();
         guest["from"]["aadObjectId"] = Value::Null;
@@ -661,5 +851,56 @@ mod tests {
         assert_eq!(card["body"][1]["inlines"][0]["text"], "rm **x** [a](b)");
         assert_eq!(card["body"][2]["text"], "[See](https://neo)");
         assert_eq!(card["actions"][0]["data"]["key"], "k");
+    }
+
+    #[test]
+    fn a_file_comes_from_sharepoint_and_the_token_goes_to_the_service_alone() {
+        let t = Teams::new(&TeamsSettings::default(), Path::new("/nowhere"));
+        assert!(t
+            .drive("https://acme-my.sharepoint.com/personal/ann/_layouts/15/download.aspx?x=1")
+            .is_some());
+        for bad in [
+            "http://acme.sharepoint.com/a",
+            "https://sharepoint.com.evil.example/a",
+            "https://evilsharepoint.com/a",
+            "https://acme.sharepoint.com:444/a",
+            "https://169.254.169.254/latest",
+        ] {
+            assert!(t.drive(bad).is_none(), "{bad}");
+        }
+        let at = Place {
+            team: String::new(),
+            channel: String::new(),
+            thread: String::new(),
+            private: true,
+            service: "https://smba.trafficmanager.net/emea/".into(),
+            person: String::new(),
+        };
+        assert!(t
+            .service(
+                &at,
+                "https://smba.trafficmanager.net/emea/v3/attachments/1/views/original"
+            )
+            .is_some());
+        assert!(t
+            .service(&at, "https://evil.trafficmanager.net/emea/v3")
+            .is_none());
+        assert!(t
+            .service(&at, "http://smba.trafficmanager.net/emea/v3")
+            .is_none());
+    }
+
+    #[test]
+    fn a_channel_gives_only_the_name_of_a_file() {
+        let f = json!({"contentType": FILE_HERE, "name": "a.pdf", "content": {"downloadUrl": "https://x"}});
+        assert_eq!(file_of(&f, true).unwrap().url, "https://x");
+        assert_eq!(file_of(&f, false).unwrap().url, "");
+        for other in [
+            "text/html",
+            "messageReference",
+            "application/vnd.microsoft.card.adaptive",
+        ] {
+            assert!(file_of(&json!({"contentType": other}), true).is_none());
+        }
     }
 }

@@ -19,6 +19,8 @@ pub const PERSON: &str = "99999999-0000-0000-0000-000000000001";
 pub const TEAM: &str = "19:team@thread.tacv2";
 pub const CHANNEL: &str = "19:channel@thread.tacv2";
 pub const SECRET: &str = "hush";
+/// The conversation of the person with the app.
+pub const PRIVATE: &str = "a:person";
 const BEARER: &str = "Bearer connector";
 
 #[derive(Default)]
@@ -27,6 +29,8 @@ struct Inside {
     activities: BTreeMap<String, String>,
     conversations: Vec<String>,
     count: usize,
+    /// What is in the OneDrive of the person.
+    drive: Vec<Vec<u8>>,
 }
 
 #[derive(Clone)]
@@ -36,7 +40,22 @@ pub struct Double {
 }
 
 /// What Teams refuses in an activity.
-fn bad(v: &Value) -> bool {
+fn bad(v: &Value, private: bool) -> bool {
+    // The cards of the files only exist in a private chat.
+    let file = |x: &Value| {
+        let c = &x["content"];
+        let named = x["name"].as_str().is_some_and(|n| !n.is_empty());
+        let ok = match x["contentType"].as_str() {
+            Some("application/vnd.microsoft.teams.card.file.consent") => {
+                c["sizeInBytes"].as_u64().is_some_and(|n| n > 0) && c["acceptContext"].is_object()
+            }
+            Some("application/vnd.microsoft.teams.card.file.info") => {
+                x["contentUrl"].is_string() && c["uniqueId"].is_string()
+            }
+            _ => false,
+        };
+        private && named && ok
+    };
     let card = |c: &Value| {
         c["type"] == "AdaptiveCard"
             && matches!(c["version"].as_str(), Some("1.2" | "1.3" | "1.4" | "1.5"))
@@ -50,8 +69,8 @@ fn bad(v: &Value) -> bool {
             Some("typing") => false,
             Some("message") => match v["attachments"].as_array() {
                 Some(a) => a.iter().any(|x| {
-                    x["contentType"] != "application/vnd.microsoft.card.adaptive"
-                        || !card(&x["content"])
+                    let adaptive = x["contentType"] == "application/vnd.microsoft.card.adaptive";
+                    !(file(x) || adaptive && card(&x["content"]))
                 }),
                 None => v["text"].as_str().is_none_or(str::is_empty),
             },
@@ -80,6 +99,26 @@ impl Double {
         self.inside.lock().unwrap().activities.len()
     }
 
+    /// The last file put in the OneDrive of the person.
+    pub fn given(&self) -> Option<Vec<u8>> {
+        self.inside.lock().unwrap().drive.last().cloned()
+    }
+
+    /// OneDrive: the address holds its own right, and a token of something else is refused.
+    fn drive(&self, put: bool, auth: bool, range: &str, body: &[u8]) -> Response {
+        if auth {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        if !put {
+            return "The total is 42.".into_response();
+        }
+        if body.is_empty() || range != format!("bytes 0-{}/{}", body.len() - 1, body.len()) {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        self.inside.lock().unwrap().drive.push(body.to_vec());
+        StatusCode::CREATED.into_response()
+    }
+
     fn connector(&self, method: &str, path: &str, v: &Value) -> (u16, Value) {
         let mut g = self.inside.lock().unwrap();
         g.count += 1;
@@ -96,7 +135,7 @@ impl Double {
             ("POST", ["v3", "conversations"]) => {
                 if v["isGroup"] != true
                     || v["channelData"]["channel"]["id"] != CHANNEL
-                    || bad(&v["activity"])
+                    || bad(&v["activity"], false)
                 {
                     return no(400, "BadSyntax");
                 }
@@ -106,11 +145,11 @@ impl Double {
                 (201, json!({"id": c, "activityId": id}))
             }
             (m, ["v3", "conversations", c, "activities", rest @ ..]) => {
-                if !g.conversations.iter().any(|x| x == c) {
+                if *c != PRIVATE && !g.conversations.iter().any(|x| x == c) {
                     return no(404, "ConversationNotFound");
                 }
                 match (m, rest) {
-                    ("POST" | "PUT", _) if bad(v) => no(400, "BadSyntax"),
+                    ("POST" | "PUT", _) if bad(v, *c == PRIVATE) => no(400, "BadSyntax"),
                     ("POST", []) => {
                         if v["type"] != "typing" {
                             g.activities.insert(id.clone(), (*c).to_owned());
@@ -134,7 +173,15 @@ async fn called(State(d): State<Double>, req: Request<Body>) -> Response {
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
+    let range = req.headers().get("content-range");
+    let range = range
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
     let body = req.into_body().collect().await.unwrap().to_bytes();
+    if path.starts_with("/drive/") {
+        return d.drive(method == "PUT", auth.is_some(), &range, &body);
+    }
     if path == "/keys" {
         return Json(json!({"keys": [public_key("published", "msteams")]})).into_response();
     }

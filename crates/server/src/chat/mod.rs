@@ -15,11 +15,13 @@
 //! - **A card is answered by someone who could answer it in neo**, judged when they click, once or not at all: nothing
 //!   lasting is granted from a thread.
 
+mod files;
 pub mod format;
+pub(crate) mod setup;
 mod slack;
 pub mod teams;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -41,6 +43,7 @@ use crate::methods::{
     Terminal,
 };
 use crate::tracing::Why;
+pub use files::{Given, Incoming, Missed, Outgoing};
 
 /// How long a code can be sent, then confirmed.
 pub const CODE_TTL: Duration = Duration::from_secs(600);
@@ -80,8 +83,8 @@ pub struct Message {
     pub from: ChatAccount,
     pub place: Place,
     pub text: String,
-    /// Files came with it (not read).
-    pub files: bool,
+    /// The files that came with it, not downloaded yet.
+    pub files: Vec<Incoming>,
 }
 
 /// An approval as the platform shows it.
@@ -111,6 +114,10 @@ pub trait Platform: Send + Sync {
     async fn card(&self, to: &Place, account: &str, card: &Card) -> Sent<String>;
     /// The card does not wait any more.
     async fn card_end(&self, to: &Place, posted: &str, text: &str) -> Sent<()>;
+    /// The bytes of a file of a message, `max` at most: from the platform's own addresses, or not at all.
+    async fn fetch(&self, at: &Place, file: &Incoming, max: usize) -> Result<Vec<u8>, Missed>;
+    /// Gives a file to the person of a private chat.
+    async fn give(&self, to: &Place, file: &Outgoing) -> Result<Given, Missed>;
     /// The message is being worked on, or not any more.
     async fn working(&self, to: &Place, message: &str, on: bool);
 }
@@ -140,8 +147,12 @@ pub struct ChatState {
     /// The approvals on show, by what their buttons send back.
     cards: Mutex<HashMap<String, Shown>>,
     questions: Mutex<HashMap<ChatThread, Asking>>,
+    /// The files that wait for the person to take them, by what their button sends back.
+    offers: Mutex<HashMap<String, files::Offer>>,
     rates: Rates,
     notices: Rates,
+    /// The platforms whose secrets changed since the start: what runs may still use the former ones.
+    renewed: Mutex<HashSet<String>>,
     slack: Option<Arc<slack::Slack>>,
     pub(crate) teams: Option<Arc<teams::Teams>>,
 }
@@ -172,6 +183,24 @@ impl ChatState {
             teams::NAME => self.teams.clone().map(|t| t as Arc<dyn Platform>),
             _ => None,
         }
+    }
+
+    pub(crate) fn renew(&self, name: &str) {
+        lock(&self.renewed).insert(name.to_owned());
+    }
+
+    pub(crate) fn renewed(&self, name: &str) -> bool {
+        lock(&self.renewed).contains(name)
+    }
+
+    /// Why Slack is not connected, as a code.
+    pub(crate) fn slack_problem(&self) -> Option<String> {
+        self.slack.as_ref()?.problem()
+    }
+
+    /// When Microsoft last called, seconds.
+    pub(crate) fn teams_heard(&self) -> Option<i64> {
+        self.teams.as_ref()?.heard()
     }
 
     /// `(name, open, connected)` of each platform.
@@ -337,18 +366,18 @@ fn how_to_link(app: &AppState, platform: &str) -> String {
         t(c, "In neo", "Dans neo").to_owned()
     } else {
         format!(
-            "{} {url}/settings/?tab=agents",
+            "{} {url}/settings/?tab=integrations",
             t(c, "In neo:", "Dans neo :")
         )
     };
     let p = named(platform);
     match c.language.as_str() {
         "fr" => format!(
-            "Ce compte {p} n'est pas encore lié à neo. {there}, Réglages › Agents › Slack et Teams, demandez un code, \
+            "Ce compte {p} n'est pas encore lié à neo. {there}, Réglages › Intégrations › Slack et Teams, demandez un code, \
              puis envoyez-le-moi en message direct : `lier CODE`."
         ),
         _ => format!(
-            "This {p} account is not linked to neo yet. {there}, Settings › Agents › Slack and Teams, ask for a code, \
+            "This {p} account is not linked to neo yet. {there}, Settings › Integrations › Slack and Teams, ask for a code, \
              then send it to me in a direct message: `link CODE`."
         ),
     }
@@ -472,15 +501,8 @@ async fn took(app: &AppState, m: Message) -> Option<String> {
         );
     }
     let text = m.text.trim();
-    if text.is_empty() {
-        return if m.files {
-            say(
-                "Files are not read here. Add them in neo.",
-                "Les fichiers ne sont pas lus ici. Ajoutez-les dans neo.",
-            )
-        } else {
-            say("What can I do for you?", "Que puis-je faire pour vous ?")
-        };
+    if text.is_empty() && m.files.is_empty() {
+        return say("What can I do for you?", "Que puis-je faire pour vous ?");
     }
     if text.chars().count() > MAX_TEXT || text.contains('\0') {
         return say("This message is too long.", "Ce message est trop long.");
@@ -508,8 +530,20 @@ async fn took(app: &AppState, m: Message) -> Option<String> {
                 "C'est fait : votre prochain message commence une autre conversation.",
             );
         }
-        if let Some(told) = answered(app, &thread, &s.0, text) {
-            return Some(told);
+        // Files alone answer no question: they wait for their turn.
+        let told = (!text.is_empty()).then(|| answered(app, &thread, &s.0, text));
+        if let Some(mut told) = told.flatten() {
+            if !m.files.is_empty() {
+                told = format!(
+                    "{}\n\n{told}",
+                    t(
+                        c,
+                        "Your answer is taken, not the files: send them in another message.",
+                        "Votre réponse est prise, pas les fichiers : envoyez-les dans un autre message.",
+                    )
+                );
+            }
+            return Some(told.trim_end().to_owned());
         }
     }
     app.governance.audit(
@@ -632,14 +666,19 @@ async fn work(app: AppState, thread: ChatThread) {
             return;
         };
         p.working(&m.place, &m.id, true).await;
-        let said = turn(&app, &m, &thread).await;
+        let since = (crate::clock::now_secs_f64() * 1000.0) as i64;
+        let said = turn(&app, &*p, &m, &thread).await;
         // Cut by a stop of the server: the next one says so (`run`).
         if stopping.is_cancelled() {
             return;
         }
         // Whoever lost their access, or removed the link, during the turn does not get its answer.
-        if matches!(login_of(&app, &m.from).await, Ok(Some(_))) {
+        if let Ok(Some((login, _))) = login_of(&app, &m.from).await {
+            let session = said.session.clone();
             post(&app, &*p, &m.place, said).await;
+            if let Some(s) = session {
+                files::give(&app, &*p, &m, &login, &s, since).await;
+            }
         }
         p.working(&m.place, &m.id, false).await;
         let _ = app.store.chat_event_done(&thread.platform, &m.event).await;
@@ -675,14 +714,16 @@ async fn post(app: &AppState, p: &dyn Platform, to: &Place, said: Said) {
 }
 
 const IN_CHAT: &str = "This conversation takes place in {platform}, where the person writes to you. Your final answer is \
-     posted there, in Markdown: go to the point, and prefer short lists to wide tables. Files and images you make are \
-     not sent there: say that they are in neo.";
+     posted there, in Markdown: go to the point, and prefer short lists to wide tables.";
+const IN_PRIVATE: &str = "What you present as an artifact during your answer is sent there too, as a file. Another file \
+     you make stays in neo: say so.";
 const IN_CHANNEL: &str = "It is a channel: everything you answer is read by all its members, who may not have the rights \
      of the person asking. Leave out what is private (memory, other conversations, personal files) unless the request \
-     is clearly about it. You only see the messages that call you.";
+     is clearly about it. You only see the messages that call you. Files and images you make are not sent there: say \
+     that they are in neo.";
 
 /// Runs the turn of `m`, and gives what to post.
-async fn turn(app: &AppState, m: &Message, thread: &ChatThread) -> Said {
+async fn turn(app: &AppState, p: &dyn Platform, m: &Message, thread: &ChatThread) -> Said {
     let c = &app.config.chat;
     let only = |text: String| Said {
         text,
@@ -720,9 +761,12 @@ async fn turn(app: &AppState, m: &Message, thread: &ChatThread) -> Said {
         Some(id) => id,
         None => {
             let mut about = IN_CHAT.replace("{platform}", named(&m.from.platform));
-            if !m.place.private {
-                about = format!("{about}\n{IN_CHANNEL}");
-            }
+            about.push('\n');
+            about.push_str(if m.place.private {
+                IN_PRIVATE
+            } else {
+                IN_CHANNEL
+            });
             let made = layer
                 .new_chat_session(&login, &agent, &about, m.place.private)
                 .await;
@@ -744,10 +788,28 @@ async fn turn(app: &AppState, m: &Message, thread: &ChatThread) -> Said {
     }
     // Someone else than the person whose conversation it is: the agent is told.
     let owner = app.store.session_owner(&id).await.ok().flatten();
-    let text = m.text.trim();
+    let mut text = m.text.trim().to_owned();
+    if !m.files.is_empty() {
+        let taken = files::take(app, p, m, &id.0).await;
+        app.governance.audit(
+            &login,
+            "chat.files",
+            &id.0,
+            "ok",
+            json!({"platform": m.from.platform, "received": taken.lines.len(), "refused": taken.missing.len()}),
+        );
+        let told = taken.told.join("\n");
+        if text.is_empty() && taken.lines.is_empty() {
+            return only(told);
+        }
+        if !told.is_empty() {
+            let _ = p.aside(&m.place, &m.from.account, &told).await;
+        }
+        text = files::with_files(app, &text, &taken);
+    }
     let prompt = match owner {
         Some(o) if !o.eq_ignore_ascii_case(&login) => format!("[Message from {login}]\n{text}"),
-        _ => text.to_owned(),
+        _ => text,
     };
     let ended = run_turn(app, m, thread, &id.0, &prompt).await;
     let text = match ended {

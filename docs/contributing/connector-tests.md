@@ -29,14 +29,14 @@ On GitHub, *Actions › Connectors › Run workflow* does the three coverages an
 | | Slack | Teams | Programs (`/v1`) |
 |---|---|---|---|
 | Connection | sign-in, Socket Mode, connection cut | sign-in, signing keys of Microsoft, forged key refused | address, key, model |
-| Whole path | message, answer, approval, refusal, approval in a channel | message, answer in a thread, approval, refusal | whole and streamed answer, action approved in neo |
+| Whole path | message, answer, file received and sent, approval, refusal, approval in a channel | message, answer in a thread, approval, refusal; stand-in only: file received and accepted | whole and streamed answer, action approved in neo |
 | Events | repeated, late, out of order | repeated | |
 | Faults | rate limit, `503`, answer lost, right removed | rate limit, `503`, answer lost, app removed | failed turn, rate limit |
 | Credentials | wrong then good token, revoked token | wrong then good secret, expired token | unknown key; live: wrong key of the model provider |
 
 The programs are the official OpenAI libraries for Python and JavaScript, the AI SDK of Vercel, and `llm`.
 
-**What stays simulated, even live.** Neither Slack nor Microsoft lets a program write or press a button as a person. A relay between neo and the service does it, on a message that really is there; it also provokes the faults. The results name these scenarios. Everything neo sends is real. For Teams, this means that the call from Microsoft to a public neo is **not** tried: check it once by hand, with a real message. For Slack, [you can play the person](#playing-the-person).
+**What stays simulated, even live.** Neither Slack nor Microsoft lets a program write or press a button as a person. A relay between neo and the service does it, on a message that really is there; it also provokes the faults. The results name these scenarios. Everything neo sends is real. For Teams, this means that the call from Microsoft to a public neo is **not** tried: check it once by hand, with a real message, then a file in a private chat: a program has no OneDrive. For Slack, [you can play the person](#playing-the-person).
 
 ## Preparing the accounts
 
@@ -47,7 +47,7 @@ Never paste a token in an issue, a pull request or a conversation. If it happens
 ### Slack
 
 1. Create a new workspace whose name holds the word `test`, such as `neo test`.
-2. On [api.slack.com/apps](https://api.slack.com/apps), create an app **From a manifest** in this workspace, with [`slack-app.yaml`](../examples/slack-app.yaml). It asks for the five rights neo uses, and no other. Keep this app for the tests: Slack shares the events between all the programs connected to one app.
+2. On [api.slack.com/apps](https://api.slack.com/apps), create an app **From a manifest** in this workspace, with [`slack-app.yaml`](../examples/slack-app.yaml). It asks for the seven rights neo uses, and no other. Keep this app for the tests: Slack shares the events between all the programs connected to one app.
 3. In *Basic Information › App-Level Tokens*, create a token with the single right `connections:write`.
 4. In *Install App*, install it and copy the bot token.
 5. Create a channel for the tests and invite the app: `/invite @neo`.

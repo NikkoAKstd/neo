@@ -65,5 +65,7 @@ function splitFiles(text: string): { body: string; items: Ready[] } {
     lines.pop();
   }
   if (items.length === 0) return { body: text, items };
+  // Ce que le serveur dit à l'agent des fichiers venus de Slack ou de Teams.
+  if ((lines[lines.length - 1] ?? "").startsWith("[FILES FROM A CHAT:")) lines.pop();
   return { body: lines.join("\n").trimEnd(), items };
 }

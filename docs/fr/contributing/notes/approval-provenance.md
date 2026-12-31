@@ -6,7 +6,7 @@ Une injection se fait en deux temps : un texte hostile entre dans le contexte (u
 
 ## Ce que fait neo
 
-Le serveur sait **ce que la conversation a lu**. Les outils dont la sortie vient de l'extérieur la marquent : `web_fetch`, `web_extract`, `web_search`, `x_search`, `kanban_attach_url`, tout outil MCP, et ceux de `security.taint_tools`. Chaque carte suivante commence alors par :
+Le serveur sait **ce que la conversation a lu**. Les outils dont la sortie vient de l'extérieur la marquent : `web_fetch`, `web_extract`, `web_search`, `x_search`, `kanban_attach_url`, tout outil MCP, les fichiers envoyés depuis Slack ou Teams, et ceux de `security.taint_tools`. Chaque carte suivante commence alors par :
 
 ```text
 [untrusted content in context (web_search, web_fetch evil.example, +1 more)] <description de l'outil>

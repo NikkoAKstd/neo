@@ -72,6 +72,9 @@ const INTERVIEW_SOURCE: &str = "interview";
 /// How a task shown on the isolated desktop starts: it names windows and shows what was in them.
 pub const DEMO_MARK: &str = "[DEMONSTRATION";
 const DEMO_SOURCE: &str = "computer";
+/// How the files someone sent from Slack or Teams start in a message: anyone may have written them.
+pub const CHAT_FILES_MARK: &str = "[FILES FROM A CHAT";
+const CHAT_FILES_SOURCE: &str = "chat_files";
 
 /// Distinct sources kept (the first ones; the card shows fewer).
 const MAX_SOURCES: usize = 8;
@@ -138,6 +141,8 @@ impl Taint {
                 taint.note(INTERVIEW_SOURCE, &Value::Null);
             } else if m.role == "user" && m.content.contains(DEMO_MARK) {
                 taint.note(DEMO_SOURCE, &Value::Null);
+            } else if m.role == "user" && m.content.contains(CHAT_FILES_MARK) {
+                taint.note(CHAT_FILES_SOURCE, &Value::Null);
             } else if m.role == "tool" && !m.interrupted {
                 let Some(id) = &m.tool_call_id else { continue };
                 if let Some((_, name, args)) = calls.iter().find(|(i, _, _)| i == id) {
@@ -318,6 +323,13 @@ mod tests {
         ];
         let t = Taint::from_history(&history, &[]);
         assert_eq!(t.sources(), ["web_fetch a.example"]);
+    }
+
+    #[test]
+    fn files_from_a_chat_taint_the_history() {
+        let sent = format!("read\n\n{CHAT_FILES_MARK}: …]\n[Attached file: a.pdf — @file:a.pdf]");
+        let t = Taint::from_history(&[msg("user", &sent, None, None)], &[]);
+        assert_eq!(t.sources(), ["chat_files"]);
     }
 
     #[test]

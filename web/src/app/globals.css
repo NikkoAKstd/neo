@@ -3673,3 +3673,17 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
   .sub-panel { width: 100%; }
   .sub-bar .btn.ghost, .sub-line .btn.ghost { height: 36px; }
 }
+
+/* Relier Slack ou Teams : des étapes numérotées. */
+.chat-steps { margin: 0; padding-left: 22px; display: grid; gap: 20px; }
+.chat-steps > li::marker { color: var(--muted); font-weight: 600; }
+.chat-steps > li > * { margin-block: 10px 0; min-width: 0; }
+.chat-steps .field > .field-error { color: var(--danger); }
+.chat-steps .hook-line { grid-template-columns: auto minmax(0, 1fr) auto; }
+.chat-channel { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 560px) {
+  .chat-steps .hook-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .chat-steps .hook-line > .small { grid-column: 1 / -1; }
+  .chat-channel { grid-template-columns: minmax(0, 1fr) auto; }
+  .chat-channel > select { grid-row: 2; }
+}

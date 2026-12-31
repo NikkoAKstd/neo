@@ -647,7 +647,7 @@ cron:
     max_per_minute: 30                  # appels acceptés par adresse et par minute, 1..=600
     public_url: ""                      # adresse vue par les émetteurs ("https://hooks.example.com"), pour l'affichage
 
-# --- API compatible OpenAI (`/v1`) : d'autres programmes appellent les agents, avec une clé créée dans Réglages > Agents.
+# --- API compatible OpenAI (`/v1`) : d'autres programmes appellent les agents, avec une clé créée dans Réglages > Intégrations.
 #     Au plancher de l'outil `config`. Redémarrage nécessaire. Voir docs/fr/api.md. ---
 api:
   enabled: false                        # false : toute adresse /v1 répond 404, et aucune clé ne se crée

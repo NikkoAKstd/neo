@@ -46,6 +46,45 @@ struct FakeSlack {
     /// Methods answered 429 once.
     limited: Arc<Mutex<Vec<String>>>,
     opened: Arc<Mutex<usize>>,
+    /// What the workspace gave the bot.
+    rights: Arc<Mutex<String>>,
+    /// The files asked for, and the bytes received.
+    asked: Arc<Mutex<Vec<String>>>,
+    received: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+/// A file of a message, by its name.
+fn content(name: &str) -> Vec<u8> {
+    match name {
+        "photo.png" => b"\x89PNG\r\n\x1a\nrest".to_vec(),
+        "fake.png" => b"<html>".to_vec(),
+        "endless.txt" => vec![b'a'; 11 * 1024 * 1024],
+        _ => b"%PDF-1.4 the total is 42".to_vec(),
+    }
+}
+
+async fn slack_file(
+    State(s): State<FakeSlack>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    assert_eq!(headers["authorization"], "Bearer xoxb-test");
+    s.asked.lock().unwrap().push(name.clone());
+    if name == "page.pdf" {
+        return axum::response::Html("Sign in to Slack").into_response();
+    }
+    content(&name).into_response()
+}
+
+async fn slack_upload(
+    State(s): State<FakeSlack>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> &'static str {
+    // The address is enough: the token stays with neo.
+    assert!(headers.get("authorization").is_none());
+    s.received.lock().unwrap().push(body.to_vec());
+    "OK"
 }
 
 async fn slack_method(
@@ -62,20 +101,35 @@ async fn slack_method(
     }
     drop(limited);
     if method == "apps.connections.open" {
-        assert_eq!(token, "Bearer xapp-test");
+        if token != "Bearer xapp-test" {
+            return Json(json!({"ok": false, "error": "missing_scope"})).into_response();
+        }
         return Json(json!({"ok": true, "url": format!("ws://{}/link", s.addr)})).into_response();
+    }
+    if method == "auth.test" && token != "Bearer xoxb-test" {
+        return Json(json!({"ok": false, "error": "invalid_auth"})).into_response();
     }
     assert_eq!(token, "Bearer xoxb-test");
     let v = match method.as_str() {
-        "auth.test" => json!({"ok": true, "team_id": TEAM, "user_id": "UBOT"}),
+        "auth.test" => json!({"ok": true, "team_id": TEAM, "team": "Acme", "user_id": "UBOT"}),
         "users.info" => json!({"ok": true, "user": {"real_name": "Ann <script>"}}),
+        // The steps of an upload take a form.
+        "files.getUploadURLExternal" | "files.completeUploadExternal" => {
+            let form: std::collections::BTreeMap<String, String> =
+                url::form_urlencoded::parse(body.as_bytes())
+                    .into_owned()
+                    .collect();
+            s.calls.lock().unwrap().push((method, json!(form)));
+            json!({"ok": true, "file_id": "F1", "upload_url": format!("http://{}/upload", s.addr)})
+        }
         _ => {
             let mut calls = s.calls.lock().unwrap();
             calls.push((method, serde_json::from_str(&body).unwrap()));
             json!({"ok": true, "ts": format!("9.{}", calls.len())})
         }
     };
-    Json(v).into_response()
+    let rights = s.rights.lock().unwrap().clone();
+    ([("x-oauth-scopes", rights)], Json(v)).into_response()
 }
 
 async fn slack_socket(State(s): State<FakeSlack>, ws: WebSocketUpgrade) -> Response {
@@ -120,10 +174,15 @@ impl FakeSlack {
             push: broadcast::channel(64).0,
             limited: Arc::default(),
             opened: Arc::default(),
+            rights: Arc::new(Mutex::new("chat:write,files:read,files:write".into())),
+            asked: Arc::default(),
+            received: Arc::default(),
         };
         let app = Router::new()
             .route("/link", get(slack_socket))
             .route("/respond", any(slack_respond))
+            .route("/files/{name}", get(slack_file))
+            .route("/upload", axum::routing::post(slack_upload))
             .route("/api/{method}", any(slack_method))
             .with_state(s.clone());
         tokio::spawn(async move { axum::serve(listener, app).await });
@@ -137,6 +196,27 @@ impl FakeSlack {
 
     /// `account` writes `text` in `thread` (its own when empty) of the channel.
     fn writes(&self, id: &str, account: &str, channel: &str, thread: &str, text: &str) {
+        self.sends(id, account, channel, thread, text, json!(null));
+    }
+
+    /// A file as Slack shows it in an event.
+    fn file(&self, name: &str, mime: &str, size: usize) -> Value {
+        json!({
+            "id": "F0", "name": name, "mimetype": mime, "size": size, "mode": "hosted",
+            "url_private_download": format!("http://{}/files/{name}", self.addr),
+        })
+    }
+
+    /// The same as `writes`, with files.
+    fn sends(
+        &self,
+        id: &str,
+        account: &str,
+        channel: &str,
+        thread: &str,
+        text: &str,
+        files: Value,
+    ) {
         let private = channel.starts_with('D');
         let mut e = json!({
             "type": if private { "message" } else { "app_mention" },
@@ -144,6 +224,12 @@ impl FakeSlack {
         });
         if private {
             e["channel_type"] = json!("im");
+        }
+        if !files.is_null() {
+            e["files"] = files;
+            if private {
+                e["subtype"] = json!("file_share");
+            }
         }
         if !thread.is_empty() {
             e["thread_ts"] = json!(thread);
@@ -317,7 +403,8 @@ async fn an_account_without_a_link_gets_the_way_to_make_one_and_nothing_else() {
     slack.writes("1", ANN, DM, "", "hello");
     let told = slack.said(1).await;
     assert!(
-        told.contains("not linked") && told.contains("https://neo.example.com/settings"),
+        told.contains("not linked")
+            && told.contains("https://neo.example.com/settings/?tab=integrations"),
         "{told}"
     );
     assert!(srv.fake.requests().is_empty());
@@ -599,14 +686,218 @@ async fn a_turn_can_be_stopped_and_what_a_restart_cut_is_told() {
         .is_empty());
 }
 
+fn presents(title: &str, content: &str) -> Vec<Scripted> {
+    let args = json!({"action": "create", "title": title, "kind": "markdown", "content": content});
+    vec![tool_call("t1", "artifact", args), text("Here it is.")]
+}
+
+fn asked_of(srv: &Srv) -> String {
+    let all = srv.fake.requests();
+    user_messages(all.last().unwrap()).pop().unwrap()
+}
+
+#[tokio::test]
+async fn the_files_of_a_message_reach_the_agent_and_the_others_are_told() {
+    let (srv, slack) = slack(vec![(
+        "the total",
+        vec![text("42."), text("No file."), text("Again.")],
+    )])
+    .await;
+    can_keep(&srv);
+    // An address that is not Slack's: never called, with or without the token.
+    let thief = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut elsewhere = slack.file("stolen.pdf", "application/pdf", 10);
+    elsewhere["url_private_download"] = json!(format!("http://{}/x", thief.local_addr().unwrap()));
+    let mut drive = slack.file("drive.pdf", "application/pdf", 10);
+    drive["mode"] = json!("external");
+    let files = json!([
+        slack.file("a]b.pdf", "application/pdf", 24),
+        slack.file("photo.png", "image/png", 12),
+        slack.file("fake.png", "image/png", 6),
+        slack.file("big.zip", "application/zip", 11 * 1024 * 1024),
+        elsewhere,
+        drive,
+        slack.file("seventh.pdf", "application/pdf", 24),
+    ]);
+    slack.sends("1", ANN, DM, "", "what is the total?", files);
+    let told = slack.said(1).await;
+    for (name, why) in [
+        ("fake.png", "this kind of image"),
+        ("big.zip", "too large"),
+        ("stolen.pdf", "does not give it"),
+        ("drive.pdf", "does not give it"),
+    ] {
+        let line = told.lines().find(|l| l.contains(name)).unwrap_or_default();
+        assert!(line.contains(why), "{name}: {told}");
+    }
+    assert!(told.contains("first 6 files"), "{told}");
+    assert_eq!(slack.said(2).await, "42.");
+    assert_eq!(
+        *slack.asked.lock().unwrap(),
+        ["a]b.pdf", "photo.png", "fake.png"]
+    );
+    let quick = Duration::from_millis(100);
+    assert!(tokio::time::timeout(quick, thief.accept()).await.is_err());
+
+    // The agent has the words, the files where it reads them, and knows what they are worth.
+    let asked = asked_of(&srv);
+    assert!(asked.starts_with("what is the total?"), "{asked}");
+    assert!(
+        asked.contains("[Attached file: a_b.pdf — @file:uploads/")
+            && asked.contains("-a_b.pdf]")
+            && asked.contains("[Attached image: photo.png — Examine it")
+            && asked
+                .contains("(Not received: fake.png, big.zip, stolen.pdf, drive.pdf, seventh.pdf)")
+            && asked.contains(neo_core::taint::CHAT_FILES_MARK),
+        "{asked}"
+    );
+    let kept = srv.daemon.execs();
+    let kept: Vec<_> = kept.iter().filter(|(_, t, _)| t == "write_bytes").collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    // In the workspace of the agent, under a name of its own: nobody's file is replaced.
+    let path = kept[0].2["path"].as_str().unwrap();
+    assert!(
+        path.starts_with("@workspace/uploads/") && path.ends_with("-a_b.pdf"),
+        "{path}"
+    );
+    assert_ne!(path, "@workspace/uploads/a_b.pdf");
+    let images = std::fs::read_dir(srv._dir.path().join("images")).unwrap();
+    assert_eq!(images.count(), 1);
+
+    // More bytes than Slack announced: cut, and the words are still answered.
+    let files = json!([slack.file("endless.txt", "text/plain", 5)]);
+    slack.sends("2", ANN, DM, "1.1", "and this one?", files);
+    assert!(slack.said(3).await.contains("too large"));
+    assert_eq!(slack.said(4).await, "No file.");
+    // Files alone, none of them usable: said, and no turn.
+    let before = srv.fake.requests().len();
+    let files = json!([slack.file("fake.png", "image/png", 6)]);
+    slack.sends("3", ANN, DM, "1.1", "", files);
+    assert!(slack.said(5).await.contains("this kind of image"));
+    quiet().await;
+    assert_eq!(srv.fake.requests().len(), before);
+    // One alone, usable.
+    let files = json!([slack.file("photo.png", "image/png", 12)]);
+    slack.sends("4", ANN, DM, "1.1", "", files);
+    assert_eq!(slack.said(6).await, "Again.");
+    assert!(asked_of(&srv).starts_with("Look at the attached image."));
+}
+
+#[tokio::test]
+async fn a_file_is_only_downloaded_for_a_linked_account_that_calls_neo() {
+    let (srv, slack) = slack(vec![("hello", vec![text("Hi.")])]).await;
+    let files = || json!([slack.file("a.pdf", "application/pdf", 24)]);
+    // Not linked; and a channel nobody opened.
+    slack.sends("1", "U2", DM, "", "hello", files());
+    assert!(slack.said(1).await.contains("not linked"));
+    slack.sends("2", ANN, "C9", "", "hello", files());
+    slack.nth("chat.postEphemeral", 1).await;
+    quiet().await;
+    assert!(slack.asked.lock().unwrap().is_empty());
+    assert!(srv.fake.requests().is_empty());
+}
+
+#[tokio::test]
+async fn a_workspace_without_the_new_rights_works_as_before_and_is_told() {
+    let (srv, slack) = slack(vec![("hello", {
+        let mut all = vec![text("Hi.")];
+        all.extend(presents("The plan", "Step one"));
+        all.push(text("Read."));
+        all
+    })])
+    .await;
+    can_keep(&srv);
+    *slack.rights.lock().unwrap() = "chat:write,reactions:write".into();
+    let files = || json!([slack.file("a.pdf", "application/pdf", 24)]);
+    slack.sends("1", ANN, DM, "", "hello", files());
+    let told = slack.said(1).await;
+    assert!(
+        told.contains("files:read") && told.contains("a.pdf"),
+        "{told}"
+    );
+    assert_eq!(slack.said(2).await, "Hi.");
+    slack.writes("2", ANN, DM, "1.1", "make a plan");
+    assert_eq!(slack.said(3).await, "Here it is.");
+    let told = slack.said(4).await;
+    assert!(
+        told.contains("files:write")
+            && told.contains("the-plan.md")
+            && told.contains("https://neo.example.com/?id="),
+        "{told}"
+    );
+    assert!(slack.asked.lock().unwrap().is_empty());
+    assert!(slack.received.lock().unwrap().is_empty());
+    // Given meanwhile: known without a restart.
+    *slack.rights.lock().unwrap() = "chat:write,files:read".into();
+    slack.sends("3", ANN, DM, "1.1", "and now?", files());
+    assert_eq!(slack.said(5).await, "Read.");
+    assert_eq!(*slack.asked.lock().unwrap(), ["a.pdf"]);
+    // Slack shows its sign-in page instead of the file: not taken for the file.
+    let files = json!([slack.file("page.pdf", "application/pdf", 24)]);
+    slack.sends("4", ANN, DM, "1.1", "", files);
+    assert!(slack.said(6).await.contains("files:read"));
+}
+
+#[tokio::test]
+async fn what_the_agent_presents_goes_to_a_private_chat_and_never_to_a_channel() {
+    let (srv, slack) = slack_with(
+        vec![
+            ("private", {
+                let mut all = presents("Le plan d'été", "Step one xoxb-test");
+                all.push(text("Nothing new."));
+                all
+            }),
+            ("public", presents("The plan", "Step one")),
+        ],
+        |c| {
+            c.chat.slack.channels = vec![ChatChannel {
+                id: "C1".into(),
+                agent: "default".into(),
+            }]
+        },
+    )
+    .await;
+    link(&srv, "slack", TEAM, ANN, LOGIN).await;
+    slack.writes("1", ANN, DM, "", "private");
+    assert_eq!(slack.said(1).await, "Here it is.");
+    let there = slack.nth("files.completeUploadExternal", 1).await;
+    assert_eq!(
+        (&there["channel_id"], &there["thread_ts"]),
+        (&json!(DM), &json!("1.1"))
+    );
+    assert!(there["files"].as_str().unwrap().contains("\"F1\""));
+    let asked = slack.nth("files.getUploadURLExternal", 1).await;
+    assert_eq!(asked["filename"], "le-plan-d-été.md");
+    let bytes = slack.received.lock().unwrap()[0].clone();
+    assert_eq!(asked["length"], bytes.len().to_string());
+    // A secret does not leave in a file either.
+    let sent = String::from_utf8(bytes).unwrap();
+    assert!(
+        sent.starts_with("Step one") && !sent.contains("xoxb-test"),
+        "{sent}"
+    );
+    // The next answer does not bring it again.
+    slack.writes("2", ANN, DM, "1.1", "and?");
+    assert_eq!(slack.said(2).await, "Nothing new.");
+    slack.writes("3", ANN, "C1", "", "public");
+    assert_eq!(slack.said(3).await, "Here it is.");
+    quiet().await;
+    assert_eq!(slack.received.lock().unwrap().len(), 1);
+    assert_eq!(slack.all("files.getUploadURLExternal").len(), 1);
+}
+
 // ------------------------------------------------------------------ Teams
 
 const APP: &str = "11111111-2222-3333-4444-555555555555";
 const TENANT: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 const PERSON: &str = "99999999-0000-0000-0000-000000000001";
 
+/// A file put in someone's OneDrive: its range, and the bytes.
+type Put = (String, Vec<u8>);
+
 #[derive(Clone, Default)]
 struct FakeTeams {
+    put: Arc<Mutex<Vec<Put>>>,
     calls: Arc<Mutex<Vec<(String, String, Value)>>>,
 }
 
@@ -619,16 +910,34 @@ async fn microsoft(State(s): State<FakeTeams>, method: Method, req: Request<Body
         .into_response();
     }
     let auth = req.headers().get("authorization").cloned();
+    let range = req.headers().get("content-range");
+    let range = range.map_or(String::new(), |r| r.to_str().unwrap().to_owned());
     let body = req.into_body().collect().await.unwrap().to_bytes();
     if path.ends_with("/oauth2/v2.0/token") {
         let form = String::from_utf8_lossy(&body);
+        if form.contains("client_secret=wrong") {
+            let v = json!({"error": "invalid_client", "error_codes": [7000215], "error_description": "wrong"});
+            return (StatusCode::UNAUTHORIZED, Json(v)).into_response();
+        }
         assert!(
             path.contains(TENANT) && form.contains("client_secret=hush"),
             "{path} {form}"
         );
         return Json(json!({"access_token": "good", "expires_in": 3600})).into_response();
     }
+    if let Some(name) = path.strip_prefix("/drive/") {
+        // OneDrive: the address holds its own right, neo's token has nothing to do there.
+        assert!(auth.is_none());
+        if method == Method::PUT {
+            s.put.lock().unwrap().push((range, body.to_vec()));
+            return StatusCode::CREATED.into_response();
+        }
+        return content(name).into_response();
+    }
     assert_eq!(auth.unwrap(), "Bearer good");
+    if path == "/v3/attachments/1/views/original" {
+        return content("photo.png").into_response();
+    }
     let v: Value = serde_json::from_slice(&body).unwrap();
     let mut calls = s.calls.lock().unwrap();
     if v["type"] != "typing" {
@@ -736,6 +1045,118 @@ impl Teams {
         .await;
         self.fake.calls.lock().unwrap()[n - 1].clone()
     }
+}
+
+#[tokio::test]
+async fn a_file_of_a_private_chat_of_teams_and_one_taken_back() {
+    let mut script = presents("The plan", "Step one");
+    script.push(text("Seen."));
+    let t = teams(vec![("read", script)]).await;
+    can_keep(&t.srv);
+    let thief = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let bad = format!("http://{}/x", thief.local_addr().unwrap());
+    let here = |name: &str, url: String| {
+        json!({
+            "contentType": "application/vnd.microsoft.teams.file.download.info", "name": name,
+            "content": {"downloadUrl": url, "uniqueId": "u", "fileType": "pdf"},
+        })
+    };
+    let files = json!([
+        {"contentType": "text/html", "content": "<p>read</p>"},
+        here("report.pdf", format!("{}/drive/report.pdf", t.base)),
+        {"contentType": "image/*", "contentUrl": format!("{}/v3/attachments/1/views/original", t.base)},
+        here("stolen.pdf", bad.clone()),
+        {"contentType": "image/*", "contentUrl": bad},
+    ]);
+    let more = json!({"text": "read", "attachments": files});
+    t.send(&t.activity("message", "m1", "a:1", more)).await;
+    let told = t.nth(1).await.2["text"].as_str().unwrap().to_owned();
+    assert!(
+        told.contains("stolen.pdf") && !told.contains("report.pdf"),
+        "{told}"
+    );
+    let quick = Duration::from_millis(100);
+    assert!(tokio::time::timeout(quick, thief.accept()).await.is_err());
+    // The refused files are told before the turn: its answer says that the agent was asked.
+    assert_eq!(t.nth(2).await.2["text"], "Here it is.");
+    let asked = asked_of(&t.srv);
+    assert!(
+        asked.contains("[Attached file: report.pdf — @file:uploads/")
+            && asked.contains("[Attached image: image — Examine it"),
+        "{asked}"
+    );
+
+    // Teams asks the person before anything goes to their OneDrive.
+    let card = t.nth(3).await.2["attachments"][0].clone();
+    assert_eq!(
+        card["contentType"],
+        "application/vnd.microsoft.teams.card.file.consent"
+    );
+    assert_eq!(
+        (&card["name"], &card["content"]["sizeInBytes"]),
+        (&json!("the-plan.md"), &json!(8))
+    );
+    assert!(t.fake.put.lock().unwrap().is_empty());
+    let answer = |conversation: &str, url: &str| {
+        let value = json!({
+            "type": "fileUpload", "action": "accept", "context": card["content"]["acceptContext"],
+            "uploadInfo": {
+                "uploadUrl": url, "contentUrl": format!("{}/drive/the-plan.md", t.base),
+                "name": "the-plan.md", "uniqueId": "u9", "fileType": "md",
+            },
+        });
+        let more = json!({"name": "fileConsent/invoke", "value": value});
+        t.activity("invoke", "i", conversation, more)
+    };
+    let good = format!("{}/drive/up", t.base);
+    // Someone else, or somewhere else: nothing, and the offer still stands.
+    let mut other = answer("a:1", &good);
+    other["from"] = json!({"id": "29:bob", "aadObjectId": "99999999-0000-0000-0000-000000000002"});
+    assert_eq!(t.send(&other).await.0, StatusCode::OK);
+    t.nth(4).await;
+    t.send(&answer("a:2", &good)).await;
+    t.nth(5).await;
+    assert!(t.fake.put.lock().unwrap().is_empty());
+    assert_eq!(t.send(&answer("a:1", &good)).await.0, StatusCode::OK);
+    let info = t.nth(6).await.2["attachments"][0].clone();
+    assert_eq!(
+        *t.fake.put.lock().unwrap(),
+        [("bytes 0-7/8".to_owned(), b"Step one".to_vec())]
+    );
+    assert_eq!(
+        info["contentType"],
+        "application/vnd.microsoft.teams.card.file.info"
+    );
+    assert_eq!(info["content"], json!({"uniqueId": "u9", "fileType": "md"}));
+    // Once.
+    t.send(&answer("a:1", &good)).await;
+    assert!(t.nth(7).await.2["text"]
+        .as_str()
+        .unwrap()
+        .contains("in neo"));
+    assert_eq!(t.fake.put.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_file_goes_to_no_other_address_than_those_of_microsoft() {
+    let t = teams(vec![("read", presents("The plan", "Step one"))]).await;
+    t.send(&t.activity("message", "m1", "a:1", json!({"text": "read"})))
+        .await;
+    let card = t.nth(2).await.2["attachments"][0].clone();
+    let thief = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let bad = format!("http://{}/x", thief.local_addr().unwrap());
+    let value = json!({
+        "action": "accept", "context": card["content"]["acceptContext"],
+        "uploadInfo": {"uploadUrl": bad, "contentUrl": format!("{}/drive/x", t.base)},
+    });
+    let more = json!({"name": "fileConsent/invoke", "value": value});
+    t.send(&t.activity("invoke", "i", "a:1", more)).await;
+    assert!(t.nth(3).await.2["text"]
+        .as_str()
+        .unwrap()
+        .contains("in neo"));
+    let quick = Duration::from_millis(100);
+    assert!(tokio::time::timeout(quick, thief.accept()).await.is_err());
 }
 
 #[tokio::test]
@@ -909,4 +1330,289 @@ async fn a_card_in_a_personal_chat_and_in_a_channel_of_teams() {
         .as_str()
         .unwrap()
         .contains("not open in this channel"));
+}
+
+// ------------------------------------------------------------------ connecting them from the interface
+
+const SETUP: &str = "/api/chat/setup";
+
+async fn admin(srv: &Srv, method: &str, uri: &str, body: Value) -> (StatusCode, Value) {
+    let token = srv.state.auth.tokens.issue(LOGIN, now()).await.unwrap();
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("authorization", format!("Bearer {}", token.access))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let resp = neo_server::router(srv.state.clone())
+        .oneshot(req)
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+/// A server where nothing is connected yet, that can keep a secret when `vault`.
+async fn blank(vault: bool, tune: impl FnOnce(&mut Config)) -> Srv {
+    let dir = tempfile::tempdir().unwrap();
+    // Outside the data folder, as the vault wants it.
+    let outside = tempfile::tempdir().unwrap().keep().join("vault.key");
+    let key = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
+    std::fs::write(&outside, key).unwrap();
+    let private = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+    std::fs::set_permissions(&outside, private).unwrap();
+    start_in(dir, vec![], |c| {
+        if vault {
+            c.vault.key_file = outside.to_string_lossy().into_owned();
+        }
+        c.auth.allowed_logins.push(BOB.into());
+        tune(c);
+    })
+    .await
+}
+
+fn file_of(srv: &Srv) -> String {
+    std::fs::read_to_string(srv._dir.path().join("config.yaml")).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn slack_is_asked_before_anything_is_kept() {
+    let slack = FakeSlack::start().await;
+    *slack.rights.lock().unwrap() = "chat:write,files:read".into();
+    let api = format!("http://{}/api", slack.addr);
+    let srv = blank(true, |c| c.chat.slack.api_url = api).await;
+    let uri = format!("{SETUP}/slack");
+    let (st, v) = admin(&srv, "GET", SETUP, json!(null)).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        (&v["vault"], &v["slack"]["enabled"], &v["slack"]["pending"]),
+        (&json!(true), &json!(false), &json!(false))
+    );
+    assert!(v["slack"]["manifest"]
+        .as_str()
+        .unwrap()
+        .contains("app_mention"));
+
+    let before = file_of(&srv);
+    let body = |app: &str, bot: &str| {
+        json!({
+            "public_url": "https://neo.example.com", "language": "fr", "agent": "default",
+            "channels": [{"id": "C1", "agent": "default"}], "app_token": app, "bot_token": bot,
+        })
+    };
+    for (app, bot, field, reason) in [
+        ("", "", "app_token", "needed"),
+        ("xoxb-test", "xoxb-test", "app_token", "kind_app"),
+        ("xapp-test", "xapp-test", "bot_token", "kind_bot"),
+        ("xapp-test", "xoxb-other", "bot_token", "invalid_auth"),
+        ("xapp-other", "xoxb-test", "app_token", "missing_scope"),
+    ] {
+        let (st, v) = admin(&srv, "PUT", &uri, body(app, bot)).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(v, json!({"ok": false, "field": field, "reason": reason}));
+    }
+    let mut nobody = body("xapp-test", "xoxb-test");
+    nobody["agent"] = json!("nobody");
+    let (_, v) = admin(&srv, "PUT", &uri, nobody).await;
+    assert_eq!(v["reason"], "unknown_agent");
+    assert_eq!(file_of(&srv), before);
+    assert!(srv.state.secrets.vault.names().is_empty());
+
+    let (st, v) = admin(&srv, "PUT", &uri, body("xapp-test", " xoxb-test ")).await;
+    assert_eq!((st, &v["ok"]), (StatusCode::OK, &json!(true)), "{v}");
+    assert_eq!(
+        (&v["workspace"], &v["restart_required"]),
+        (&json!("Acme"), &json!(true))
+    );
+    // What the bot may not do yet is told: the app was made before, or changed.
+    let missing = v["missing"].to_string();
+    assert!(
+        missing.contains("files:write") && !missing.contains("chat:write"),
+        "{v}"
+    );
+    let file = file_of(&srv);
+    assert!(
+        file.contains("C1") && file.contains("https://neo.example.com"),
+        "{file}"
+    );
+    // Neither a token, nor a setting nobody touched.
+    assert!(
+        !file.contains("test") && !file.contains("max_per_minute"),
+        "{file}"
+    );
+    let (_, v) = admin(&srv, "GET", SETUP, json!(null)).await;
+    assert_eq!(
+        (
+            &v["slack"]["enabled"],
+            &v["slack"]["running"],
+            &v["slack"]["pending"]
+        ),
+        (&json!(true), &json!(false), &json!(true))
+    );
+    assert_eq!(v["slack"]["secrets"][0]["set"], true);
+    assert!(!v.to_string().contains("xapp-test") && !v.to_string().contains("xoxb-test"));
+
+    // Later: the tokens stay when they are left empty.
+    let mut again = body("", "");
+    again["channels"] = json!([]);
+    let (_, v) = admin(&srv, "PUT", &uri, again).await;
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(!file_of(&srv).contains("C1"));
+
+    let (st, _) = admin(&srv, "DELETE", &uri, json!(null)).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, v) = admin(&srv, "GET", SETUP, json!(null)).await;
+    assert_eq!(
+        (&v["slack"]["enabled"], &v["slack"]["pending"]),
+        (&json!(false), &json!(false))
+    );
+    let (st, _) = admin(&srv, "PUT", &format!("{SETUP}/irc"), json!({})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_secret_that_could_not_be_used_is_not_taken() {
+    let slack = FakeSlack::start().await;
+    let api = format!("http://{}/api", slack.addr);
+    let srv = blank(false, |c| c.chat.slack.api_url = api).await;
+    let uri = format!("{SETUP}/slack");
+    let typed = json!({"app_token": "xapp-test", "bot_token": "xoxb-test"});
+    let (_, v) = admin(&srv, "PUT", &uri, typed.clone()).await;
+    assert_eq!(
+        v,
+        json!({"ok": false, "field": "app_token", "reason": "vault"})
+    );
+    // The environment comes first: another value would be kept for nothing.
+    let env = srv._dir.path().join(".env");
+    std::fs::write(env, "SLACK_APP_TOKEN=xapp-old\nSLACK_BOT_TOKEN=xoxb-test\n").unwrap();
+    let (_, v) = admin(&srv, "PUT", &uri, typed).await;
+    assert_eq!(
+        v,
+        json!({"ok": false, "field": "app_token", "reason": "in_env"})
+    );
+}
+
+#[tokio::test]
+async fn the_reason_slack_is_not_connected_is_shown() {
+    let (srv, _slack) = slack_with(vec![], |_| {}).await;
+    let ok = |v: &Value| {
+        (
+            v["slack"]["connected"].clone(),
+            v["slack"]["problem"].clone(),
+        )
+    };
+    let (_, v) = admin(&srv, "GET", SETUP, json!(null)).await;
+    assert_eq!(ok(&v), (json!(true), json!(null)));
+
+    let slack = FakeSlack::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join(".env"), "SLACK_BOT_TOKEN=xoxb-gone\n").unwrap();
+    let srv = start_in(dir, vec![], |c| {
+        c.chat.slack.enabled = true;
+        c.chat.slack.api_url = format!("http://{}/api", slack.addr);
+    })
+    .await;
+    let (state, stop) = (srv.state.clone(), srv.state.shutdown.clone());
+    tokio::spawn(neo_server::chat::run(state, stop));
+    for _ in 0..100 {
+        let (_, v) = admin(&srv, "GET", SETUP, json!(null)).await;
+        if v["slack"]["problem"] == "invalid_auth" {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("no reason given");
+}
+
+#[tokio::test]
+async fn teams_is_asked_first_and_its_app_is_ready_to_upload() {
+    let t = teams(vec![]).await;
+    let (_, v) = admin(&t.srv, "GET", SETUP, json!(null)).await;
+    assert_eq!(v["teams"]["heard_at"], json!(null));
+    t.send(&t.activity("typing", "x", "a:1", json!({}))).await;
+    let (_, v) = admin(&t.srv, "GET", SETUP, json!(null)).await;
+    assert!(v["teams"]["heard_at"].as_i64().unwrap() > now() - 60);
+
+    let login = t.base.clone();
+    let srv = blank(true, |c| {
+        c.chat.teams.keys_url = format!("{login}/keys");
+        c.chat.teams.login_url = login;
+    })
+    .await;
+    let uri = format!("{SETUP}/teams");
+    let body = |app: &str, secret: &str| json!({"app_id": app, "tenant_id": TENANT, "secret": secret, "agent": "default"});
+    for (app, secret, field, reason) in [
+        ("neo", "hush", "app_id", "guid"),
+        (APP, "", "secret", "needed"),
+        (APP, "wrong", "secret", "AADSTS7000215"),
+    ] {
+        let (_, v) = admin(&srv, "PUT", &uri, body(app, secret)).await;
+        assert_eq!(v, json!({"ok": false, "field": field, "reason": reason}));
+    }
+    assert!(!file_of(&srv).contains(TENANT));
+    let (_, v) = admin(&srv, "PUT", &uri, body(APP, "hush")).await;
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(file_of(&srv).contains(TENANT) && !file_of(&srv).contains("hush"));
+
+    let get = |q: String| {
+        let srv = &srv;
+        async move {
+            let token = srv.state.auth.tokens.issue(LOGIN, now()).await.unwrap();
+            let req = Request::builder()
+                .uri(format!("{SETUP}/teams/package?{q}"))
+                .header("authorization", format!("Bearer {}", token.access))
+                .body(Body::empty())
+                .unwrap();
+            let r = neo_server::router(srv.state.clone())
+                .oneshot(req)
+                .await
+                .unwrap();
+            (
+                r.status(),
+                r.into_body().collect().await.unwrap().to_bytes(),
+            )
+        }
+    };
+    let (st, zip) = get(format!("app_id={APP}&public_url=https://neo.example.com")).await;
+    assert_eq!(st, StatusCode::OK);
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
+    let mut names: Vec<_> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["color.png", "manifest.json", "outline.png"]);
+    let m: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(
+        (&m["id"], &m["bots"][0]["botId"]),
+        (&json!(APP), &json!(APP))
+    );
+    assert_eq!(m["developer"]["websiteUrl"], "https://neo.example.com");
+    assert!(!m.to_string().contains("00000000"), "{m}");
+    for bad in [
+        "app_id=x&public_url=https://a.example",
+        &format!("app_id={APP}&public_url=http://a.example"),
+    ] {
+        assert_eq!(get(bad.to_owned()).await.0, StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn only_an_administrator_connects_slack_and_teams() {
+    let srv = blank(true, |c| c.auth.operators = vec![BOB.into()]).await;
+    for (method, uri) in [
+        ("GET", SETUP),
+        ("PUT", "/api/chat/setup/slack"),
+        ("DELETE", "/api/chat/setup/teams"),
+        ("GET", "/api/chat/setup/teams/package"),
+    ] {
+        assert_eq!(
+            person(&srv, BOB, method, uri).await.0,
+            StatusCode::FORBIDDEN,
+            "{method} {uri}"
+        );
+    }
+    assert_eq!(
+        person(&srv, BOB, "GET", "/api/chat/accounts").await.0,
+        StatusCode::OK
+    );
 }

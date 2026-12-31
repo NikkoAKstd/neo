@@ -29,6 +29,15 @@ struct Inside {
     count: u64,
     sockets: Vec<mpsc::UnboundedSender<String>>,
     revoked: bool,
+    files: Vec<File>,
+}
+
+/// A file being uploaded, then shared.
+struct File {
+    id: String,
+    name: String,
+    length: usize,
+    bytes: Vec<u8>,
 }
 
 #[derive(Clone)]
@@ -44,6 +53,10 @@ fn scope(method: &str) -> Option<&'static str> {
         "reactions.add" | "reactions.remove" => "reactions:write",
         "conversations.replies" => "im:history",
         "users.info" => "users:read",
+        "files.info" => "files:read",
+        "files.getUploadURLExternal" | "files.completeUploadExternal" | "files.delete" => {
+            "files:write"
+        }
         "auth.test" | "auth.revoke" => return None,
         _ => "unknown",
     })
@@ -87,6 +100,8 @@ impl Double {
         let app = Router::new()
             .route("/api/{method}", any(called))
             .route("/socket", get(socket))
+            .route("/upload/{id}", axum::routing::post(uploaded))
+            .route("/files/{id}", get(download))
             .with_state(d.clone());
         tokio::spawn(async move { axum::serve(listener, app).await });
         d
@@ -192,6 +207,12 @@ impl Double {
             PERSON | DM => DM,
             CHANNEL => CHANNEL,
             _ if method.starts_with("auth.") || method == "users.info" => "",
+            _ if method.starts_with("files.") && method != "files.completeUploadExternal" => "",
+            _ if method.starts_with("files.") => match word("channel_id") {
+                DM => DM,
+                CHANNEL => CHANNEL,
+                _ => return Err("channel_not_found"),
+            },
             _ => return Err("channel_not_found"),
         };
         let find = |g: &Inside, ts: &str| {
@@ -290,8 +311,101 @@ impl Double {
                 }
                 Ok(json!({"messages": all}))
             }
+            "files.getUploadURLExternal" => {
+                let length: usize = word("length").parse().map_err(|_| "invalid_arguments")?;
+                if word("filename").is_empty() || length == 0 {
+                    return Err("invalid_arguments");
+                }
+                let mut g = self.inside.lock().unwrap();
+                let id = format!("F{}", g.files.len() + 1);
+                g.files.push(File {
+                    id: id.clone(),
+                    name: word("filename").to_owned(),
+                    length,
+                    bytes: Vec::new(),
+                });
+                let url = format!("http://{}/upload/{id}", self.addr);
+                Ok(json!({"upload_url": url, "file_id": id}))
+            }
+            "files.completeUploadExternal" => {
+                let files: Vec<Value> =
+                    serde_json::from_str(word("files")).map_err(|_| "invalid_arguments")?;
+                let known = {
+                    let g = self.inside.lock().unwrap();
+                    find(&g, word("thread_ts")).map_err(|_| "invalid_thread_ts")?;
+                    let ready = |f: &Value| {
+                        g.files
+                            .iter()
+                            .any(|x| x.id == f["id"] && x.bytes.len() == x.length)
+                    };
+                    !files.is_empty() && files.iter().all(ready)
+                };
+                if !known {
+                    return Err("file_not_found");
+                }
+                let from = json!({"user": BOT, "bot_id": "B0BOT", "files": files});
+                self.keep(
+                    place,
+                    &body["thread_ts"],
+                    from,
+                    &json!({"text": "", "blocks": null}),
+                );
+                Ok(json!({"files": files}))
+            }
+            "files.info" => {
+                let g = self.inside.lock().unwrap();
+                let f = g.files.iter().find(|f| f.id == word("file"));
+                let f = f.ok_or("file_not_found")?;
+                Ok(json!({"file": {
+                    "id": f.id, "name": f.name, "size": f.length, "mimetype": "text/plain", "mode": "hosted",
+                    "url_private_download": format!("http://{}/files/{}", self.addr, f.id),
+                }}))
+            }
+            "files.delete" => {
+                let mut g = self.inside.lock().unwrap();
+                g.files.retain(|f| f.id != word("file"));
+                g.messages
+                    .retain(|m| m["files"][0]["id"].as_str() != Some(word("file")));
+                Ok(json!({}))
+            }
             _ => Err("unknown_method"),
         }
+    }
+}
+
+/// The rights of the bot: those of the file neo gives to people.
+fn rights() -> Vec<&'static str> {
+    let file = include_str!("../../../../docs/examples/slack-app.yaml");
+    file.lines()
+        .filter_map(|l| l.trim_start().strip_prefix("- ")?.split_whitespace().next())
+        .filter(|r| r.contains(':'))
+        .collect()
+}
+
+async fn uploaded(
+    State(d): State<Double>,
+    Path(id): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let mut g = d.inside.lock().unwrap();
+    let f = g.files.iter_mut().find(|f| f.id == id);
+    let Some(f) = f.filter(|f| f.length == body.len()) else {
+        return axum::http::StatusCode::BAD_REQUEST.into_response();
+    };
+    f.bytes = body.to_vec();
+    format!("OK - {}", body.len()).into_response()
+}
+
+/// Without the token, or the right, Slack shows the page to sign in: no error.
+async fn download(State(d): State<Double>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    let token = headers.get("authorization").and_then(|v| v.to_str().ok());
+    if token != Some("Bearer xoxb-test") || !rights().contains(&"files:read") {
+        return axum::response::Html("<html>Sign in</html>").into_response();
+    }
+    let g = d.inside.lock().unwrap();
+    match g.files.iter().find(|f| f.id == id) {
+        Some(f) => ([("content-type", "text/plain")], f.bytes.clone()).into_response(),
+        None => axum::http::StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -307,14 +421,16 @@ async fn called(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
     let token = token.strip_prefix("Bearer ").unwrap_or_default();
-    let allowed = include_str!("../../../../docs/examples/slack-app.yaml");
-    let may = |s: &str| {
-        allowed
-            .lines()
-            .any(|l| l.trim_start().starts_with(&format!("- {s} ")))
-    };
+    let rights = rights();
+    let kind = headers.get("content-type").and_then(|v| v.to_str().ok());
+    let form = kind.is_some_and(|k| k.starts_with("application/x-www-form-urlencoded"));
+    // The methods of the files read no JSON.
+    let wants_form = method.starts_with("files.") && query.is_empty();
     let revoked = d.inside.lock().unwrap().revoked;
     let body = match query.is_empty() {
+        true if form => json!(url::form_urlencoded::parse(body.as_bytes())
+            .into_owned()
+            .collect::<std::collections::BTreeMap<_, _>>()),
         true => serde_json::from_str(&body).unwrap_or(Value::Null),
         false => json!(query),
     };
@@ -324,7 +440,8 @@ async fn called(
         }
         ("apps.connections.open", BOT_TOKEN) => Err("not_allowed_token_type"),
         (_, BOT_TOKEN) if revoked => Err("token_revoked"),
-        (m, BOT_TOKEN) if scope(m).is_some_and(|s| !may(s)) => Err("missing_scope"),
+        (m, BOT_TOKEN) if scope(m).is_some_and(|s| !rights.contains(&s)) => Err("missing_scope"),
+        (_, BOT_TOKEN) if wants_form && !form => Err("invalid_arguments"),
         (m, BOT_TOKEN) => d.act(m, &body),
         _ => Err("invalid_auth"),
     };
@@ -337,7 +454,8 @@ async fn called(
     };
     d.inside.lock().unwrap().count += 1;
     let id = format!("req-{}", d.inside.lock().unwrap().count);
-    ([("x-slack-req-id", id)], Json(v)).into_response()
+    let heads = [("x-slack-req-id", id), ("x-oauth-scopes", rights.join(","))];
+    (heads, Json(v)).into_response()
 }
 
 async fn socket(State(d): State<Double>, ws: WebSocketUpgrade) -> Response {

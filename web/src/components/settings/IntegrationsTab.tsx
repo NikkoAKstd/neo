@@ -1,0 +1,18 @@
+"use client";
+
+import { profiles } from "@/lib/settings";
+import { ApiKeys } from "./ApiKeys";
+import { ChatAccounts } from "./ChatAccounts";
+import { Err, useLoad } from "./common";
+
+/** D'où l'on parle à ses agents en dehors de neo : Slack et Teams, et les programmes qui ont une clé. */
+export function IntegrationsTab() {
+  const agents = useLoad(profiles);
+  return (
+    <div className="stack-lg">
+      <Err text={agents.err} />
+      <ChatAccounts />
+      <ApiKeys agents={agents.data ?? []} />
+    </div>
+  );
+}

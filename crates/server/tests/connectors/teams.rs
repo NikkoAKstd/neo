@@ -24,7 +24,9 @@ use crate::bench::{
     check, made_for_tests, settings, tag, wait, wait_for, Call, Calls, Step, Suite,
 };
 use crate::microsoft::{public_key, token};
-use crate::support::{self, can_write, now, ran, start_in, text, writes_a_file, Srv, LOGIN};
+use crate::support::{
+    self, can_write, now, ran, start_in, text, tool_call, writes_a_file, Srv, LOGIN,
+};
 use crate::teams_double as double;
 
 const KEYS: &str = "https://login.botframework.com/v1/.well-known/keys";
@@ -259,6 +261,20 @@ async fn passed_on(
         all.push(public_key(OURS, "msteams"));
         return Json(v).into_response();
     }
+    if path.starts_with("/drive/") {
+        // The stand-in only: a program has no OneDrive.
+        let base = r.login.trim_end_matches("/login");
+        for h in [header::CONTENT_RANGE] {
+            if let Some(v) = headers.get(&h) {
+                heads.insert(h, v.clone());
+            }
+        }
+        let ask = r.http.request(verb, format!("{base}{path}"));
+        return match ask.headers(heads).body(body).send().await {
+            Ok(got) => (got.status(), got.bytes().await.unwrap_or_default()).into_response(),
+            Err(_) => StatusCode::BAD_GATEWAY.into_response(),
+        };
+    }
     let query = query.map(|q| format!("?{q}")).unwrap_or_default();
     if let Some(p) = path.strip_prefix("/login") {
         let url = format!("{}{p}{query}", r.login);
@@ -415,6 +431,17 @@ async fn neo(site: &Site, relay: &Relay, secret: &str) -> Srv {
         ("lost", twice("Lost")),
         ("right", twice("Right")),
         ("secret", twice("Secret")),
+        (
+            "read this file",
+            vec![
+                tool_call(
+                    "t1",
+                    "artifact",
+                    json!({"action": "create", "title": "Total", "kind": "text", "content": "42"}),
+                ),
+                text("The total is 42."),
+            ],
+        ),
     ];
     let base = format!("http://{}", relay.addr);
     let srv = start_in(dir, routes, |c| {
@@ -432,6 +459,7 @@ async fn neo(site: &Site, relay: &Relay, secret: &str) -> Srv {
     })
     .await;
     can_write(&srv);
+    support::can_keep(&srv);
     support::link(
         &srv,
         "teams",
@@ -684,6 +712,44 @@ impl Bench {
         )
     }
 
+    /// In a private chat: a file goes to the agent, one is offered, and goes where the person accepts it.
+    async fn files(&self, d: &double::Double) -> Step {
+        let t = double::PRIVATE;
+        let place = |v: &mut Value| {
+            v["conversation"] = json!({"id": t, "conversationType": "personal"});
+        };
+        let file = |n: &str| format!("http://{}/drive/{n}", self.relay.addr);
+        let more = json!({"text": "read this file", "attachments": [{
+            "contentType": "application/vnd.microsoft.teams.file.download.info", "name": "bill.txt",
+            "content": {"downloadUrl": file("bill.txt"), "uniqueId": "u1", "fileType": "txt"},
+        }]});
+        let mut v = self.activity("message", "relay-files", t, more);
+        place(&mut v);
+        check(
+            self.called(&self.srv, OURS, &v).await.0 == StatusCode::OK,
+            "neo takes the message",
+        )?;
+        self.post(t, 1, "the answer").await?;
+        check(ran(&self.srv, "write_bytes") == 1, "the agent has the file")?;
+        let card = self.post(t, 2, "the file offered").await?;
+        check(d.given().is_none(), "nothing goes before the person agrees")?;
+        let context = &card.body["attachments"][0]["content"]["acceptContext"];
+        let value = json!({
+            "type": "fileUpload", "action": "accept", "context": context,
+            "uploadInfo": {"uploadUrl": file("up"), "contentUrl": file("total.txt"),
+                "name": "total.txt", "uniqueId": "u2", "fileType": "txt"},
+        });
+        let more = json!({"name": "fileConsent/invoke", "value": value});
+        let mut v = self.activity("invoke", "relay-accept", t, more);
+        place(&mut v);
+        check(
+            self.called(&self.srv, OURS, &v).await.0 == StatusCode::OK,
+            "neo takes the agreement",
+        )?;
+        self.post(t, 3, "where the file is").await?;
+        check(d.given().as_deref() == Some(b"42"), "the file arrived")
+    }
+
     async fn repeated(&self) -> Step {
         let t = self.thread("repeated").await?;
         let v = self.writes(&t, "repeated").await?;
@@ -821,6 +887,10 @@ async fn run(suite: Suite, site: Site) -> Suite {
     s.run("approval in a channel", both, b.card("approve", true))
         .await;
     s.run("refusal", both, b.card("refuse", false)).await;
+    match &b.site.double {
+        Some(d) => drop(s.run("files", both, b.files(d)).await),
+        None => s.skip("files", "a file of Teams needs the OneDrive of a person"),
+    }
     s.run("repeated event", message, b.repeated()).await;
     s.run(
         "rate limit",
