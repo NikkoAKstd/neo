@@ -29,14 +29,14 @@ Sur GitHub, *Actions › Connectors › Run workflow* fait les trois couvertures
 | | Slack | Teams | Programmes (`/v1`) |
 |---|---|---|---|
 | Connexion | identification, Socket Mode, connexion coupée | identification, clés de signature de Microsoft, clé falsifiée refusée | adresse, clé, modèle |
-| Parcours complet | message, réponse, approbation, refus, approbation dans un canal | message, réponse dans un fil, approbation, refus | réponse entière et en flux, action approuvée dans neo |
+| Parcours complet | message, réponse, fichier reçu et envoyé, approbation, refus, approbation dans un canal | message, réponse dans un fil, approbation, refus ; imitation seulement : fichier reçu et accepté | réponse entière et en flux, action approuvée dans neo |
 | Événements | répétés, en retard, dans le désordre | répétés | |
 | Pannes | limite de débit, `503`, réponse perdue, droit retiré | limite de débit, `503`, réponse perdue, application retirée | tour échoué, limite de débit |
 | Identifiants | mauvais puis bon jeton, jeton révoqué | mauvais puis bon secret, jeton expiré | clé inconnue ; en réel : mauvaise clé du fournisseur de modèles |
 
 Les programmes sont les bibliothèques officielles d'OpenAI pour Python et JavaScript, l'AI SDK de Vercel, et `llm`.
 
-**Ce qui reste simulé, même en réel.** Ni Slack ni Microsoft ne laissent un programme écrire ou appuyer sur un bouton à la place d'une personne. Un relais placé entre neo et le service le fait, sur un message qui y est vraiment ; c'est lui aussi qui provoque les pannes. Les résultats nomment ces scénarios. Tout ce que neo envoie est réel. Pour Teams, cela veut dire que l'appel de Microsoft vers un neo public n'est **pas** essayé : à vérifier une fois à la main, avec un vrai message. Pour Slack, [vous pouvez jouer la personne](#jouer-la-personne).
+**Ce qui reste simulé, même en réel.** Ni Slack ni Microsoft ne laissent un programme écrire ou appuyer sur un bouton à la place d'une personne. Un relais placé entre neo et le service le fait, sur un message qui y est vraiment ; c'est lui aussi qui provoque les pannes. Les résultats nomment ces scénarios. Tout ce que neo envoie est réel. Pour Teams, cela veut dire que l'appel de Microsoft vers un neo public n'est **pas** essayé : à vérifier une fois à la main, avec un vrai message, puis un fichier dans une conversation privée : un programme n'a pas de OneDrive. Pour Slack, [vous pouvez jouer la personne](#jouer-la-personne).
 
 ## Préparer les comptes
 
@@ -47,7 +47,7 @@ Ne collez jamais un jeton dans une issue, une pull request ou une conversation. 
 ### Slack
 
 1. Créez un nouvel espace de travail dont le nom contient le mot `test`, par exemple `neo test`.
-2. Sur [api.slack.com/apps](https://api.slack.com/apps), créez une application **From a manifest** dans cet espace, avec [`slack-app.yaml`](../../examples/slack-app.yaml). Elle demande les cinq droits que neo utilise, et aucun autre. Gardez-la pour les tests : Slack partage les événements entre tous les programmes connectés à une même application.
+2. Sur [api.slack.com/apps](https://api.slack.com/apps), créez une application **From a manifest** dans cet espace, avec [`slack-app.yaml`](../../examples/slack-app.yaml). Elle demande les sept droits que neo utilise, et aucun autre. Gardez-la pour les tests : Slack partage les événements entre tous les programmes connectés à une même application.
 3. Dans *Basic Information › App-Level Tokens*, créez un jeton avec le seul droit `connections:write`.
 4. Dans *Install App*, installez-la et copiez le jeton du bot.
 5. Créez un canal pour les tests et invitez l'application : `/invite @neo`.

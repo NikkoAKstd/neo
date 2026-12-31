@@ -31,7 +31,16 @@ Vous pouvez retirer le lien à tout moment, sur le même écran. C'est pris en c
 | `nouveau` | en message direct, commencer une autre conversation dans le même fil |
 | `lier CODE` | lier votre compte |
 
-Les fichiers que vous envoyez ne sont pas lus : ajoutez-les dans neo. Ceux que fait un agent restent aussi dans neo.
+## Fichiers
+
+**Vous envoyez.** Joignez un PDF, une image ou un autre fichier à votre message : l'agent le lit comme si vous l'aviez ajouté dans neo. Jusqu'à 6 fichiers par message, 10 Mio chacun, 25 Mio pour une image (PNG, JPEG, GIF, WebP). Ce qui ne peut pas être lu est nommé dans le fil, avec la raison, et le reste de votre message est traité.
+
+**L'agent envoie.** Dans une conversation privée, ce que l'agent présente comme artefact (document, page, schéma, image…) arrive en fichier dans le fil. Dans Teams, vous l'acceptez d'abord : il va dans votre propre OneDrive. L'offre tient un jour, et jusqu'au redémarrage de neo.
+
+- **Dans un canal, aucun fichier n'est jamais posté** : ses membres n'ont pas forcément vos droits. Les fichiers restent dans neo.
+- Dans un canal de Teams, neo ne reçoit pas les fichiers : Microsoft ne les donne à une application que dans une conversation privée.
+- neo ne télécharge que les fichiers d'un message qui lui est adressé, par un compte lié.
+- Ce que dit un fichier est du texte venu de l'extérieur, comme une page web : les cartes d'approbation qui suivent disent que l'agent en a lu.
 
 ## Donner son accord
 
@@ -71,6 +80,8 @@ C'est neo qui ouvre la connexion (le *Socket Mode* de Slack) : **rien n'a besoin
 
 Le journal du serveur dit `slack: connected`, ou pourquoi la connexion échoue.
 
+**Une application reliée avant les fichiers** continue de marcher. Quand quelqu'un envoie un fichier, neo dit quel droit manque. Pour les donner : sur api.slack.com, *OAuth & Permissions → Bot Token Scopes*, ajoutez `files:read` (lire les fichiers envoyés) et `files:write` (envoyer ceux de l'agent), puis **Reinstall to Workspace**. Rien à changer dans neo si le jeton reste le même.
+
 ## Relier Teams
 
 C'est Microsoft qui appelle neo : **une adresse doit être joignable depuis Internet**, en https : `https://<votre adresse>/api/chat/teams`.
@@ -93,7 +104,9 @@ C'est Microsoft qui appelle neo : **une adresse doit être joignable depuis Inte
 
 Chaque appel doit porter un jeton signé par Microsoft pour votre application, et venir de votre annuaire. Tout le reste est refusé.
 
-**Rendre l'adresse joignable.** Le serveur doit joindre `login.botframework.com`, `login.microsoftonline.com` et l'adresse d'où Teams répond (`smba.trafficmanager.net`). N'ouvrez que ce chemin, comme pour les [webhooks](webhooks.md#rendre-ladresse-joignable). Derrière un SSO :
+**Une application ajoutée avant les fichiers** : dans son `manifest.json`, mettez `supportsFiles` à `true`, augmentez `version`, et envoyez-la de nouveau. D'ici là, Teams ne propose pas de joindre un fichier.
+
+**Rendre l'adresse joignable.** Le serveur doit joindre `login.botframework.com`, `login.microsoftonline.com` l'adresse d'où Teams répond (`smba.trafficmanager.net`), et `*.sharepoint.com` pour les fichiers. N'ouvrez que ce chemin, comme pour les [webhooks](webhooks.md#rendre-ladresse-joignable). Derrière un SSO :
 
 ```
 OAUTH2_PROXY_SKIP_AUTH_ROUTES=POST=^/api/chat/teams$

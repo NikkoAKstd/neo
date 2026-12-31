@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use futures::{SinkExt, StreamExt};
@@ -20,7 +20,10 @@ use tokio_tungstenite::tungstenite::Message as Frame;
 use tokio_tungstenite::WebSocketStream;
 use tokio_util::sync::CancellationToken;
 
-use super::{click, receive, Card, Message, Place, Platform, Sent};
+use super::files::{capped, TRANSFER};
+use super::{
+    click, lock, receive, Card, Given, Incoming, Message, Missed, Outgoing, Place, Platform, Sent,
+};
 use crate::app::AppState;
 
 pub const NAME: &str = "slack";
@@ -39,6 +42,11 @@ const TRIES: usize = 4;
 /// Slack takes 12,000 characters of Markdown in a message.
 const MAX_CHARS: usize = 11_000;
 const REACTION: &str = "eyes";
+/// The rights a workspace gives to read the files of a message, and to post one. neo works without them.
+const READ_FILES: &str = "files:read";
+const WRITE_FILES: &str = "files:write";
+const JSON: &str = "application/json; charset=utf-8";
+const FORM: &str = "application/x-www-form-urlencoded";
 
 type Socket = WebSocketStream<reqwest::Upgraded>;
 
@@ -52,6 +60,8 @@ pub struct Slack {
     bot_env: String,
     /// Workspace and account of the bot.
     me: OnceLock<(String, String)>,
+    /// The rights of the bot, as Slack repeats them with each answer.
+    rights: Mutex<Option<String>>,
     connected: AtomicBool,
 }
 
@@ -80,6 +90,7 @@ impl Slack {
             app_env: cfg.app_token_env.clone(),
             bot_env: cfg.bot_token_env.clone(),
             me: OnceLock::new(),
+            rights: Mutex::new(None),
             connected: AtomicBool::new(false),
         }
     }
@@ -90,6 +101,10 @@ impl Slack {
 
     /// A method of the API. Only what Slack surely did not take is sent again: a message is never posted twice.
     async fn call(&self, method: &str, token_env: &str, body: Value) -> Sent<Value> {
+        self.ask(method, token_env, JSON, body.to_string()).await
+    }
+
+    async fn ask(&self, method: &str, token_env: &str, kind: &str, body: String) -> Sent<Value> {
         let token =
             read_secret(&self.home, token_env).ok_or_else(|| format!("{token_env} is not set"))?;
         for turn in 1..=TRIES {
@@ -98,8 +113,8 @@ impl Slack {
                 .post(format!("{}/{method}", self.api))
                 .timeout(TIMEOUT)
                 .bearer_auth(&token)
-                .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
-                .body(body.to_string())
+                .header(header::CONTENT_TYPE, kind)
+                .body(body.clone())
                 .send()
                 .await;
             let wait = match got {
@@ -112,6 +127,12 @@ impl Slack {
                 }
                 Ok(r) => {
                     let status = r.status().as_u16();
+                    let rights = r.headers().get("x-oauth-scopes");
+                    if let Some(s) = rights.and_then(|v| v.to_str().ok()) {
+                        if token_env == self.bot_env {
+                            *lock(&self.rights) = Some(s.to_owned());
+                        }
+                    }
                     let v: Value = r
                         .bytes()
                         .await
@@ -133,6 +154,40 @@ impl Slack {
 
     async fn bot(&self, method: &str, body: Value) -> Sent<Value> {
         self.call(method, &self.bot_env, body).await
+    }
+
+    /// Slack said that the bot does not have this right. What it did not say is tried.
+    fn lacks(&self, right: &str) -> bool {
+        lock(&self.rights)
+            .as_deref()
+            .is_some_and(|all| !all.split(',').any(|s| s.trim() == right))
+    }
+
+    /// An address of Slack over https: the only ones that get its token, or a file.
+    fn ours(&self, url: &str) -> Option<url::Url> {
+        let u = url::Url::parse(url).ok()?;
+        let ok = if self.real {
+            u.scheme() == "https" && u.port().is_none() && is_slack(&u)
+        } else {
+            url::Url::parse(&self.api).is_ok_and(|a| a.origin() == u.origin())
+        };
+        (ok && u.username().is_empty()).then_some(u)
+    }
+
+    /// A step of the upload of a file. It takes no JSON.
+    async fn upload_step(&self, method: &str, fields: &[(&str, &str)]) -> Result<Value, Missed> {
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(fields)
+            .finish();
+        self.ask(method, &self.bot_env, FORM, form)
+            .await
+            .map_err(|why| {
+                if why.contains("missing_scope") {
+                    Missed::Right(WRITE_FILES)
+                } else {
+                    Missed::Failed
+                }
+            })
     }
 
     async fn connect(&self) -> Sent<Socket> {
@@ -298,7 +353,12 @@ impl Slack {
             },
             place,
             text: super::format::from_slack(word("text").unwrap_or_default(), bot),
-            files: e["files"].as_array().is_some_and(|f| !f.is_empty()),
+            files: e["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(file_of)
+                .collect(),
         })
     }
 
@@ -369,9 +429,7 @@ impl Slack {
     }
 
     async fn respond(&self, url: &str, body: Value) {
-        let ok = url::Url::parse(url)
-            .is_ok_and(|u| !self.real || (u.scheme() == "https" && is_slack(&u)));
-        if ok {
+        if let Some(url) = self.ours(url) {
             let _ = self
                 .http
                 .post(url)
@@ -395,6 +453,24 @@ impl Slack {
             )
             .await?;
         Ok(v["ts"].as_str().unwrap_or_default().to_owned())
+    }
+}
+
+/// A file as an event shows it. One Slack does not hold, or does not give any more, has no address.
+fn file_of(f: &Value) -> Incoming {
+    let word = |k: &str| f[k].as_str().filter(|s| !s.is_empty());
+    let held = !matches!(
+        word("mode"),
+        Some("external" | "tombstone" | "hidden_by_limit")
+    ) && f["is_external"] != true
+        && word("file_access") != Some("access_denied");
+    let url = word("url_private_download").or(word("url_private"));
+    Incoming {
+        name: word("name").or(word("title")).unwrap_or_default().into(),
+        mime: word("mimetype").unwrap_or_default().to_ascii_lowercase(),
+        size: f["size"].as_u64(),
+        url: url.filter(|_| held).unwrap_or_default().into(),
+        signed: true,
     }
 }
 
@@ -544,6 +620,70 @@ impl Platform for Slack {
         .map(drop)
     }
 
+    async fn fetch(&self, _: &Place, file: &Incoming, max: usize) -> Result<Vec<u8>, Missed> {
+        if self.lacks(READ_FILES) {
+            return Err(Missed::Right(READ_FILES));
+        }
+        let url = self.ours(&file.url).ok_or(Missed::NotGiven)?;
+        let token = read_secret(&self.home, &self.bot_env).ok_or(Missed::Failed)?;
+        let r = self
+            .http
+            .get(url)
+            .timeout(TRANSFER)
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|_| Missed::Failed)?;
+        // Without the right, Slack shows the page to sign in, or the way to it.
+        let kind = r.headers().get(header::CONTENT_TYPE);
+        let page = kind.is_some_and(|k| k.as_bytes().starts_with(b"text/html"));
+        if r.status().is_redirection() || (page && !file.mime.starts_with("text/")) {
+            return Err(Missed::Right(READ_FILES));
+        }
+        match r.status().as_u16() {
+            200 => capped(r, max).await,
+            401 | 403 | 404 | 410 => Err(Missed::NotGiven),
+            _ => Err(Missed::Failed),
+        }
+    }
+
+    async fn give(&self, to: &Place, file: &Outgoing) -> Result<Given, Missed> {
+        if self.lacks(WRITE_FILES) {
+            return Err(Missed::Right(WRITE_FILES));
+        }
+        let size = file.data.len().to_string();
+        let asked = [("filename", file.name.as_str()), ("length", &size)];
+        let v = self
+            .upload_step("files.getUploadURLExternal", &asked)
+            .await?;
+        let (url, id) = (
+            v["upload_url"].as_str().unwrap_or_default(),
+            v["file_id"].as_str().ok_or(Missed::Failed)?,
+        );
+        // The address is enough by itself: the token does not go with it.
+        let r = self
+            .http
+            .post(self.ours(url).ok_or(Missed::Failed)?)
+            .timeout(TRANSFER)
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(file.data.clone())
+            .send()
+            .await
+            .map_err(|_| Missed::Failed)?;
+        if !r.status().is_success() {
+            return Err(Missed::Failed);
+        }
+        let files = json!([{"id": id, "title": file.name}]).to_string();
+        let there = [
+            ("files", files.as_str()),
+            ("channel_id", &to.channel),
+            ("thread_ts", &to.thread),
+        ];
+        self.upload_step("files.completeUploadExternal", &there)
+            .await?;
+        Ok(Given::Sent)
+    }
+
     async fn working(&self, to: &Place, message: &str, on: bool) {
         let method = if on {
             "reactions.add"
@@ -556,5 +696,30 @@ impl Platform for Slack {
                 json!({"channel": to.channel, "timestamp": message, "name": REACTION}),
             )
             .await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_address_of_slack_gets_the_token() {
+        let s = Slack::new(&SlackSettings::default(), Path::new("/nowhere"));
+        assert!(s
+            .ours("https://files.slack.com/files-pri/T1-F1/a.pdf")
+            .is_some());
+        for bad in [
+            "http://files.slack.com/a",
+            "https://files.slack.com.evil.example/a",
+            "https://evilslack.com/a",
+            "https://files.slack.com:8443/a",
+            "https://me@files.slack.com/a",
+            "https://evil.example/#.slack.com",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert!(s.ours(bad).is_none(), "{bad}");
+        }
     }
 }

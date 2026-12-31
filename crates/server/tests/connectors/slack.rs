@@ -16,6 +16,7 @@ use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
 use axum::{Json, Router};
+use base64::Engine;
 use futures::{SinkExt, StreamExt};
 use neo_store::chat_config::ChatChannel;
 use serde_json::{json, Value};
@@ -29,9 +30,13 @@ use crate::bench::{
     asked, check, made_for_tests, settings, tag, wait, wait_for, Call, Calls, Step, Suite,
 };
 use crate::slack_double as double;
-use crate::support::{self, can_write, ran, start_in, text, writes_a_file, Srv, LOGIN};
+use crate::support::{
+    self, can_write, ran, start_in, text, tool_call, user_messages, writes_a_file, Srv, LOGIN,
+};
 
 const API: &str = "https://slack.com/api";
+const JSON: &str = "application/json; charset=utf-8";
+const FORM: &str = "application/x-www-form-urlencoded";
 /// How long Slack and neo have, together.
 const SOON: Duration = Duration::from_secs(30);
 /// How long nothing must happen.
@@ -78,6 +83,10 @@ struct Seen {
     made: Vec<(String, String)>,
     /// The addresses Slack gave for its sockets.
     sockets: HashMap<usize, String>,
+    /// The addresses of the files, which neo reaches through the relay.
+    places: Vec<String>,
+    /// The files that are now in Slack because of this run.
+    files: Vec<String>,
     /// The connection neo opened last.
     down: Option<mpsc::UnboundedSender<Down>>,
 }
@@ -112,6 +121,7 @@ impl Relay {
             .route("/api/{method}", any(passed_on))
             .route("/link", get(link))
             .route("/told", any(told))
+            .route("/bytes/{n}", any(bytes))
             .with_state(r.clone());
         tokio::spawn(async move { axum::serve(listener, app).await });
         r
@@ -134,6 +144,7 @@ impl Relay {
         verb: Method,
         query: Option<&str>,
         token: &str,
+        kind: &str,
         body: Bytes,
     ) -> Option<(StatusCode, HeaderMap, Value)> {
         let query = query.map(|q| format!("?{q}")).unwrap_or_default();
@@ -141,7 +152,7 @@ impl Relay {
             .http
             .request(verb, format!("{}/{method}{query}", self.api))
             .header(header::AUTHORIZATION, token)
-            .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+            .header(header::CONTENT_TYPE, kind)
             .body(body)
             .send()
             .await;
@@ -172,7 +183,19 @@ impl Relay {
                 .made
                 .push((word("channel"), word("ts")));
         }
+        if method == "files.completeUploadExternal" && v["ok"] == true {
+            let ids = v["files"].as_array().into_iter().flatten();
+            let ids = ids.filter_map(|f| f["id"].as_str().map(str::to_owned));
+            self.seen.lock().unwrap().files.extend(ids);
+        }
         Some((status, headers, v))
+    }
+
+    /// The address of a file, seen from neo.
+    fn through(&self, url: &str) -> String {
+        let mut g = self.seen.lock().unwrap();
+        g.places.push(url.to_owned());
+        format!("http://{}/bytes/{}", self.addr, g.places.len() - 1)
     }
 
     /// Something for neo, as if Slack said it.
@@ -250,9 +273,16 @@ async fn passed_on(
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
-    let sent = serde_json::from_slice(&body).unwrap_or(Value::Null);
-    let Some((status, heads, mut v)) = r.ask(&method, verb, query.as_deref(), token, body).await
-    else {
+    let kind = headers.get(header::CONTENT_TYPE);
+    let kind = kind.and_then(|v| v.to_str().ok()).unwrap_or(JSON);
+    let sent = if kind == FORM {
+        let all = url::form_urlencoded::parse(&body).into_owned();
+        json!(all.collect::<HashMap<String, String>>())
+    } else {
+        serde_json::from_slice(&body).unwrap_or(Value::Null)
+    };
+    let asked = r.ask(&method, verb, query.as_deref(), token, kind, body);
+    let Some((status, heads, mut v)) = asked.await else {
         return StatusCode::BAD_GATEWAY.into_response();
     };
     if method == "apps.connections.open" {
@@ -262,6 +292,9 @@ async fn passed_on(
             g.sockets.insert(n, url);
             v["url"] = json!(format!("ws://{}/link?n={n}", r.addr));
         }
+    }
+    if let Some(url) = v["upload_url"].as_str() {
+        v["upload_url"] = json!(r.through(url));
     }
     let got = v.clone();
     r.seen.lock().unwrap().sent.push(Sent {
@@ -275,9 +308,41 @@ async fn passed_on(
         return Body::from_stream(cut).into_response();
     }
     let mut resp = (status, Json(v)).into_response();
-    if let Some(after) = heads.get(header::RETRY_AFTER) {
-        resp.headers_mut()
-            .insert(header::RETRY_AFTER, after.clone());
+    for h in ["retry-after", "x-oauth-scopes"] {
+        if let Some(v) = heads.get(h) {
+            resp.headers_mut().insert(h, v.clone());
+        }
+    }
+    resp
+}
+
+/// A file, from Slack or to it, with the headers neo gives.
+async fn bytes(
+    State(r): State<Arc<Relay>>,
+    Path(n): Path<usize>,
+    verb: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(url) = r.seen.lock().unwrap().places.get(n).cloned() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut ask = r.http.request(verb, url);
+    for h in [header::AUTHORIZATION, header::CONTENT_TYPE] {
+        if let Some(v) = headers.get(&h) {
+            ask = ask.header(h, v);
+        }
+    }
+    let Ok(got) = ask.body(body).send().await else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let (status, kind) = (
+        got.status(),
+        got.headers().get(header::CONTENT_TYPE).cloned(),
+    );
+    let mut resp = (status, got.bytes().await.unwrap_or_default()).into_response();
+    if let Some(k) = kind {
+        resp.headers_mut().insert(header::CONTENT_TYPE, k);
     }
     resp
 }
@@ -397,6 +462,17 @@ async fn neo(site: &Site, relay: &Relay, bot_token: &str) -> Srv {
         ("right", twice("Right")),
         ("token", vec![text("Token.")]),
         ("revoked", vec![text("Revoked.")]),
+        (
+            "read this file",
+            vec![
+                tool_call(
+                    "t1",
+                    "artifact",
+                    json!({"action": "create", "title": "Total", "kind": "text", "content": "42"}),
+                ),
+                text("The total is 42."),
+            ],
+        ),
     ];
     let api = format!("http://{}/api", relay.addr);
     let channels = vec![ChatChannel {
@@ -411,6 +487,7 @@ async fn neo(site: &Site, relay: &Relay, bot_token: &str) -> Srv {
     })
     .await;
     can_write(&srv);
+    support::can_keep(&srv);
     support::link(&srv, "slack", &site.team, &site.person, LOGIN).await;
     tokio::spawn(neo_server::chat::run(
         srv.state.clone(),
@@ -441,18 +518,23 @@ impl Bench {
         let token = format!("Bearer {}", self.site.bot_token);
         for _ in 0..5 {
             // What only reads takes its arguments in the address.
-            let (verb, query, sent) = if method == "conversations.replies" {
+            let form = || {
                 let mut q = url::form_urlencoded::Serializer::new(String::new());
                 for (k, v) in body.as_object().unwrap() {
                     q.append_pair(k, v.as_str().unwrap());
                 }
-                (Method::GET, Some(q.finish()), Bytes::new())
-            } else {
-                (Method::POST, None, Bytes::from(body.to_string()))
+                q.finish()
+            };
+            let (verb, query, kind, sent) = match method {
+                "conversations.replies" | "files.info" => {
+                    (Method::GET, Some(form()), JSON, Bytes::new())
+                }
+                m if m.starts_with("files.") => (Method::POST, None, FORM, form().into()),
+                _ => (Method::POST, None, JSON, Bytes::from(body.to_string())),
             };
             let got = self
                 .relay
-                .ask(method, verb, query.as_deref(), &token, sent)
+                .ask(method, verb, query.as_deref(), &token, kind, sent)
                 .await;
             let (status, heads, v) = got.ok_or(format!("{method}: no answer"))?;
             if status == StatusCode::TOO_MANY_REQUESTS {
@@ -666,6 +748,68 @@ impl Bench {
             mark("reactions.add") && mark("reactions.remove")
         })
         .await
+    }
+
+    /// A file goes to the agent with the message, and one comes back in the thread.
+    async fn files(&self) -> Step {
+        let ts = self.stands_for(&self.dm, None, "files").await?;
+        let t = Thread {
+            channel: self.dm.clone(),
+            ts,
+        };
+        // The app puts a file in the thread, in the place of the person.
+        let bytes = "The total is 42.";
+        let v = self
+            .slack(
+                "files.getUploadURLExternal",
+                json!({"filename": "bill.txt", "length": bytes.len().to_string()}),
+            )
+            .await?;
+        let (url, id) = (
+            v["upload_url"].as_str().unwrap_or_default(),
+            v["file_id"].as_str().unwrap_or_default(),
+        );
+        let put = self.relay.http.post(url).body(bytes).send().await;
+        check(
+            put.is_ok_and(|r| r.status().is_success()),
+            "Slack takes the bytes",
+        )?;
+        let files = json!([{"id": id, "title": "bill.txt"}]).to_string();
+        let there = json!({"files": files, "channel_id": t.channel, "thread_ts": t.ts});
+        self.slack("files.completeUploadExternal", there).await?;
+        let mut f = self.slack("files.info", json!({"file": id})).await?["file"].take();
+        let real = f["url_private_download"].as_str().unwrap_or_default();
+        f["url_private_download"] = json!(self.relay.through(real));
+        let mut e = self.event(&t, &t.ts, "read this file");
+        e["event"]["files"] = json!([f]);
+        e["event"]["subtype"] = json!("file_share");
+        self.deliver(e);
+
+        self.post("chat.postMessage", &t, 1, "the answer").await?;
+        let kept = |(_, tool, args): &(String, String, Value)| {
+            let b64 = base64::engine::general_purpose::STANDARD;
+            let data = args["data"].as_str().and_then(|d| b64.decode(d).ok());
+            tool == "write_bytes" && data.as_deref() == Some(bytes.as_bytes())
+        };
+        check(
+            self.srv.daemon.execs().iter().any(kept),
+            "the agent has the bytes of the file",
+        )?;
+        let asked = self.srv.fake.requests();
+        let told = asked.iter().flat_map(user_messages);
+        check(
+            told.into_iter()
+                .any(|m| m.contains("[Attached file: bill.txt — @file:uploads/")),
+            "the agent knows where it is",
+        )?;
+        self.post(
+            "files.completeUploadExternal",
+            &t,
+            1,
+            "the file of the agent",
+        )
+        .await
+        .map(drop)
     }
 
     async fn approval(&self) -> Step {
@@ -896,8 +1040,18 @@ impl Bench {
     async fn cleanup(&self) -> Step {
         // The turns are over: nothing is posted behind the cleanup.
         self.quiet().await;
-        let made = std::mem::take(&mut self.relay.seen.lock().unwrap().made);
+        let (made, files) = {
+            let mut g = self.relay.seen.lock().unwrap();
+            (std::mem::take(&mut g.made), std::mem::take(&mut g.files))
+        };
         let mut left = 0;
+        for f in files {
+            left += usize::from(
+                self.slack("files.delete", json!({"file": f}))
+                    .await
+                    .is_err(),
+            );
+        }
         for (channel, ts) in made {
             if self
                 .slack("chat.delete", json!({"channel": channel, "ts": ts}))
@@ -924,7 +1078,7 @@ async fn run(suite: Suite, site: Site) -> Suite {
     let ask = async {
         let token = format!("Bearer {}", site.bot_token);
         let got = relay
-            .ask("auth.test", Method::POST, None, &token, Bytes::from("{}"))
+            .ask("auth.test", Method::POST, None, &token, JSON, "{}".into())
             .await;
         let (_, _, v) = got.ok_or("Slack answers")?;
         check(v["ok"] == true, "Slack knows the token of the bot")?;
@@ -986,6 +1140,7 @@ async fn run(suite: Suite, site: Site) -> Suite {
         let by = |all: &'static [&'static str]| if hand { &[] } else { all };
         s.run("delivery", &[], b.delivery()).await;
         s.run("answer", by(MESSAGE), b.answer()).await;
+        s.run("files", MESSAGE, b.files()).await;
         s.run("approval", by(BOTH), b.approval()).await;
         s.run("refusal", BOTH, b.refusal()).await;
         s.run("approval in a channel", by(BOTH), b.channel()).await;

@@ -31,7 +31,16 @@ You can remove the link at any time on the same screen. It takes effect at the n
 | `new` | in a direct message, start another conversation in the same thread |
 | `link CODE` | link your account |
 
-The files you send are not read: add them in neo. The files an agent makes stay in neo too.
+## Files
+
+**You send.** Add a PDF, an image or another file to your message: the agent reads it as if you had added it in neo. Up to 6 files per message, 10 MiB each, 25 MiB for an image (PNG, JPEG, GIF, WebP). What cannot be read is named in the thread, with the reason, and the rest of your message is handled.
+
+**The agent sends.** In a private chat, what the agent presents as an artifact (document, page, diagram, image…) comes as a file in the thread. In Teams, you first accept it: it goes to your own OneDrive. The offer holds for one day, and until neo restarts.
+
+- **In a channel, no file is ever posted**: its members may not have your rights. The files stay in neo.
+- In a channel of Teams, neo does not receive files: Microsoft only gives them to an app in a private chat.
+- neo only downloads the files of a message sent to it, from a linked account.
+- What a file says is outside text, like a web page: the approval cards that follow say that the agent has read some.
 
 ## Approving
 
@@ -71,6 +80,8 @@ neo opens the connection (Slack's *Socket Mode*): **nothing has to be reachable 
 
 The server's log says `slack: connected`, or why not.
 
+**An app connected before files were supported** keeps working. When someone sends a file, neo says which right is missing. To give them: on api.slack.com, *OAuth & Permissions → Bot Token Scopes*, add `files:read` (read the files sent) and `files:write` (send those of the agent), then **Reinstall to Workspace**. Nothing to change in neo if the token stays the same.
+
 ## Connecting Teams
 
 Microsoft calls neo: **one address must be reachable from the Internet**, over https: `https://<your address>/api/chat/teams`.
@@ -93,7 +104,9 @@ Microsoft calls neo: **one address must be reachable from the Internet**, over h
 
 Each call must carry a token signed by Microsoft for your application, and come from your directory. Everything else is refused.
 
-**Making the address reachable.** The server must reach `login.botframework.com`, `login.microsoftonline.com` and the address Teams answers from (`smba.trafficmanager.net`). Only open this path, as for [webhooks](webhooks.md#making-the-address-reachable). Behind an SSO:
+**An app added before files were supported**: in its `manifest.json`, set `supportsFiles` to `true`, raise `version`, and upload it again. Until then, Teams does not offer to join a file.
+
+**Making the address reachable.** The server must reach `login.botframework.com`, `login.microsoftonline.com` the address Teams answers from (`smba.trafficmanager.net`), and `*.sharepoint.com` for the files. Only open this path, as for [webhooks](webhooks.md#making-the-address-reachable). Behind an SSO:
 
 ```
 OAUTH2_PROXY_SKIP_AUTH_ROUTES=POST=^/api/chat/teams$

@@ -20,7 +20,7 @@
 //! a slot, see [`TurnLimiter`].
 
 pub mod approvals;
-mod attach;
+pub(crate) mod attach;
 mod code;
 mod compare;
 mod complete;

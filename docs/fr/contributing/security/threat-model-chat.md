@@ -2,7 +2,7 @@
 
 `chat` laisse des comptes d'une autre plateforme lancer des tours d'agent et répondre à des cartes. Trois choses changent par rapport à l'interface : l'identité vient de dehors, la réponse sort de neo, et un canal est lu par des gens qui n'ont pas les droits de la personne qui demande.
 
-Code : `crates/server/src/chat/` (`mod.rs` : identité, fils, cartes, limites ; `slack.rs`, `teams.rs` : traduction), `rest/chat.rs`, `store/src/chat.rs`. Tests : `crates/server/tests/chat.rs`.
+Code : `crates/server/src/chat/` (`mod.rs` : identité, fils, cartes, limites ; `files.rs` : fichiers ; `slack.rs`, `teams.rs` : traduction), `rest/chat.rs`, `store/src/chat.rs`. Tests : `crates/server/tests/chat.rs`.
 
 | Menace | Parade | Test |
 |---|---|---|
@@ -19,6 +19,12 @@ Code : `crates/server/src/chat/` (`mod.rs` : identité, fils, cartes, limites ; 
 | Agent détourné qui écrit ailleurs | aucun outil d'envoi ; la destination est fixée par le message reçu ; `send_message` refuse toujours ces plateformes | `a_thread_is_a_conversation_of_neo` |
 | Réponse piégée : `@channel`, aperçu de lien ou image qui appelle un serveur | mentions et images neutralisées, aperçus désactivés, secrets masqués | `a_thread_is_a_conversation_of_neo`, `chat/format` |
 | Accès retiré pendant un tour | le tour s'arrête ; lien et login revérifiés avant d'envoyer la réponse | `whoever_loses_access_during_a_turn_gets_no_answer` |
+| neo télécharge n'importe quelle adresse, ou y envoie son jeton | fichiers d'un message adressé à neo par un compte lié seulement ; adresses `https` de `*.slack.com`, de `*.sharepoint.com` (sans jeton) ou du service signé par Microsoft ; aucune redirection suivie | `the_files_of_a_message_reach_the_agent_and_the_others_are_told`, `a_file_is_only_downloaded_for_a_linked_account_that_calls_neo`, `only_an_address_of_slack_gets_the_token`, `a_file_comes_from_sharepoint_and_the_token_goes_to_the_service_alone` |
+| Fichier énorme, faux ou piégé | 6 par message, taille comptée pendant le téléchargement, image jugée sur ses octets ; rien n'est ouvert par le serveur | `the_files_of_a_message_reach_the_agent_and_the_others_are_told` |
+| Fichier qui donne des ordres à l'agent | le message est marqué : contenu non fiable (`security.taint`), dit sur les cartes suivantes | idem, `files_from_a_chat_taint_the_history` |
+| Nom de fichier trompeur | nettoyé, sur une seule ligne ; rangé sous un nom unique, sans remplacer celui d'une autre conversation du même agent | `a_name_cannot_close_the_line_it_is_on` |
+| Fichier d'un agent lu par tout un canal | envoyé seulement dans une conversation privée ; ce sont les artefacts du tour, secrets masqués dans le texte ; une image vient de l'espace de cette conversation, et d'aucune autre | `what_the_agent_presents_goes_to_a_private_chat_and_never_to_a_channel`, `a_media_file_is_one_of_the_conversation` |
+| Fichier proposé dans Teams, pris par quelqu'un d'autre ou envoyé ailleurs | clé aléatoire, un seul usage, un jour ; même compte, même conversation, login et droit revérifiés ; déposé seulement sur `*.sharepoint.com` | `a_file_of_a_private_chat_of_teams_and_one_taken_back`, `a_file_goes_to_no_other_address_than_those_of_microsoft` |
 | Message livré deux fois | identifiant d'événement noté avant tout effet | `delivered_twice_done_once_and_programs_are_not_read` |
 | Deux bots qui se répondent sans fin | messages de programmes ignorés | idem |
 | Déluge de messages, dépense | limite par login et par minute, 5 messages en attente par fil, budgets habituels | `chat/mod` |
@@ -26,6 +32,7 @@ Code : `crates/server/src/chat/` (`mod.rs` : identité, fils, cartes, limites ; 
 
 ## Ce qui reste
 
+- Un fichier envoyé par l'agent est ensuite conservé par Slack, ou dans le OneDrive de la personne : le retirer de neo ne l'y retire pas. Les secrets ne sont pas cherchés dans une image ni une vidéo.
 - Ce qui est écrit dans un fil est conservé par Slack ou Microsoft, et lisible par leurs administrateurs.
 - Un membre d'un canal ouvert lit ce que l'agent répond, y compris ce que l'agent a lu dans ses documents. La consigne de prudence donnée au modèle n'est pas une garantie : seul le choix de l'agent en est une.
 - Qui prend le compte Slack ou Teams d'une personne parle en son nom et répond à ses cartes, jusqu'au retrait du lien.

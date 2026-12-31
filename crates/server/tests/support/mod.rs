@@ -556,3 +556,9 @@ pub fn can_write(srv: &Srv) {
     let mut scripted = srv.daemon.runner.scripted.lock().unwrap();
     scripted.insert("write_file".into(), (true, "written".into()));
 }
+
+/// The daemon takes the files of a message.
+pub fn can_keep(srv: &Srv) {
+    let mut scripted = srv.daemon.runner.scripted.lock().unwrap();
+    scripted.insert("write_bytes".into(), (true, "ok".into()));
+}

@@ -20,6 +20,7 @@ use neo_tools::bytes_client::{write_all, BytesError};
 use neo_tools::daemon::bytes::WRITE_MAX_BYTES;
 use neo_tools::proxy::RootsView;
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
 use super::{handler, opt_string, params_object, SessionLayer};
 use crate::uploads::{decode_data_url, sanitize_name};
@@ -80,29 +81,9 @@ async fn attach(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Val
         ));
     }
     let name = stored_name(&opt_string(&p, "name")?.unwrap_or_default());
-    let client = layer
-        .tools
-        .clone()
-        .ok_or_else(|| RpcError::new(ATTACH_FAILED, "files are not available: tools are off"))?;
-    let rel = format!("uploads/{name}");
-    write_all(
-        &client,
-        &s.stored_id,
-        &format!("@workspace/{rel}"),
-        layer.roots.grants_for(&s.stored_id),
-        &data,
-        &ctx.cancel,
-    )
-    .await
-    .map_err(|e| {
-        let msg = match e {
-            BytesError::TooLarge => "file too large".to_owned(),
-            BytesError::Failed(m) | BytesError::Unavailable(m) => {
-                format!("the file could not be saved ({m})")
-            }
-        };
-        RpcError::new(ATTACH_FAILED, msg)
-    })?;
+    let rel = keep(&layer, &s.stored_id, &name, &data, &ctx.cancel)
+        .await
+        .map_err(|m| RpcError::new(ATTACH_FAILED, m))?;
     Ok(json!({
         "attached": true,
         "name": name,
@@ -111,6 +92,37 @@ async fn attach(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Val
         "ref_text": format!("@file:{rel}"),
         "uploaded": true,
     }))
+}
+
+/// Écrit un fichier de la personne dans l'espace de travail de `session` ; rend son chemin, relatif à celui-ci.
+pub(crate) async fn keep(
+    layer: &SessionLayer,
+    session: &str,
+    name: &str,
+    data: &[u8],
+    cancel: &CancellationToken,
+) -> Result<String, String> {
+    let client = layer
+        .tools
+        .clone()
+        .ok_or("files are not available: tools are off")?;
+    let rel = format!("uploads/{}", stored_name(name));
+    write_all(
+        &client,
+        session,
+        &format!("@workspace/{rel}"),
+        layer.roots.grants_for(session),
+        data,
+        cancel,
+    )
+    .await
+    .map_err(|e| match e {
+        BytesError::TooLarge => "file too large".to_owned(),
+        BytesError::Failed(m) | BytesError::Unavailable(m) => {
+            format!("the file could not be saved ({m})")
+        }
+    })?;
+    Ok(rel)
 }
 
 #[cfg(test)]
