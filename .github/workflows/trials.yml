@@ -119,6 +119,31 @@ jobs:
           path: report/*.tsv
           retention-days: 14
 
+  compose:
+    needs: versions
+    if: inputs.part != 'macos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WHERE: Docker compose, passkeys
+      TRIAL_REPORT: ${{ github.workspace }}/report/compose.tsv
+      TRIAL_WORK: ${{ github.workspace }}/work
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: scripts/trials/compose.sh "${{ needs.versions.outputs.tag }}"
+      - name: Journaux des conteneurs
+        if: failure()
+        run: cat work/compose.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: trial-compose
+          path: report/*.tsv
+          retention-days: 14
+
   macos:
     needs: versions
     if: inputs.part != 'linux'
@@ -142,7 +167,7 @@ jobs:
           retention-days: 14
 
   report:
-    needs: [versions, linux, kubernetes, macos]
+    needs: [versions, linux, compose, kubernetes, macos]
     if: ${{ !cancelled() && needs.versions.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -162,7 +187,7 @@ jobs:
       - id: table
         run: |
           expected=()
-          [ "$PART" = macos ] || expected+=("Linux server, "{x86_64,arm64}", "{fresh,update} "Kubernetes (kind), SSO variant")
+          [ "$PART" = macos ] || expected+=("Linux server, "{x86_64,arm64}", "{fresh,update} "Docker compose, passkeys" "Kubernetes (kind), SSO variant")
           [ "$PART" = linux ] || expected+=("Mac, Apple Silicon")
           TRIAL_DETAILS=1 node scripts/trials/report.mjs "$TAG" reports "${expected[@]}" >> "$GITHUB_STEP_SUMMARY"
           { echo 'table<<END_OF_TABLE'; node scripts/trials/report.mjs "$TAG" reports "${expected[@]}"; echo END_OF_TABLE; } >> "$GITHUB_OUTPUT"

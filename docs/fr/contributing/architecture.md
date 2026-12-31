@@ -21,7 +21,7 @@ Le dépôt :
 
 | Dossier | Contenu |
 |---|---|
-| `crates/` | le code Rust : dix crates (§2) |
+| `crates/` | le code Rust : onze crates (§2) |
 | `web/` | l'interface web (Next.js, export statique servi par `neo-server`) |
 | `editors/vscode/` | l'extension VS Code |
 | `deploy/` | installeurs, services systemd, Kubernetes, Docker Sandboxes |
@@ -43,6 +43,7 @@ Le dépôt :
 | `neo-desktop` | écran, souris et clavier, pour le bureau de l'agent et `neo computer share` |
 | `neo-server` | assemble tout : routes REST, WebSocket, tâches planifiées, sous-agents, authentification |
 | `neo-cli` | le binaire `neo` ; réutilise l'assemblage du serveur |
+| `neo-gate` | la page de connexion de l'installation `docker compose` : clés d'accès, sessions, invitations ; ne dépend d'aucun crate interne |
 | `neo-testkit` | faux modèle et vérifications du contrat, pour les tests |
 
 ### Règles de dépendances

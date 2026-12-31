@@ -22,6 +22,7 @@ Un échec ne retire pas la version : elle est déjà publiée. **Regardez la der
 |---|---|
 | Serveur Linux, x86_64 et arm64, machine neuve | l'installation documentée ; la page web et une conversation ; une commande approuvée, lancée sous un autre utilisateur ; `install.sh check` ; `neo doctor` ; l'[isolation](../administration/verify-isolation.md) des outils ; une sauvegarde et son contrôle ; effacement complet, nouvelle installation, restauration |
 | Serveur Linux, x86_64 et arm64, mise à jour | installation de la version stable précédente ; mise à jour par `neo update` ; les conversations sont gardées ; un second agent reçoit son compte, avec ses fichiers, fermés à l'autre ; [retour](../migration.md) à la version précédente |
+| [docker compose](../installation/docker-compose.md), sur `localhost` | l'installation documentée avec l'image publiée ; refus sans clé d'accès, par l'adresse IP et avec un mauvais code ; le premier compte, avec le code des journaux, qui marche une fois ; une conversation et une commande approuvée ; les outils n'atteignent ni le serveur ni la page de connexion ; une personne invitée ne voit pas les conversations des autres ; conteneurs recréés, rien de perdu ; une sauvegarde. Le même essai passe sur chaque image avant qu'elle reçoive son étiquette |
 | Kubernetes, dans un cluster jetable ([kind](https://kind.sigs.k8s.io)) | le chart publié de la version stable précédente, variante SSO ; une conversation ; la mise à jour ; les fichiers de l'agent gardés dans un pod neuf ; les outils passés dans leur propre pod, et un sous-agent dans le sien ; accès refusé sans connexion ; désinstallation, données gardées |
 | Mac, Apple Silicon | `brew install`, `brew test`, `neo doctor`, une question dans le terminal ; l'agent au travail dans un dossier avec [`neo --tools local`](../cli.md#outils-sur-votre-machine---tools-local) : un fichier, une commande et un script, approuvés un par un, une dispersion Matrix jusqu'à son rapport, puis `Ctrl-C`, après quoi rien de ce qu'il a lancé ne reste ; la page web et une conversation, `brew uninstall` ; puis l'installation par `get.sh` |
 
@@ -35,6 +36,7 @@ Le test d'endurance (`nightly.yml`) tourne chaque nuit : 8000 tours, puis dix co
 
 - **Tailscale** et un vrai fournisseur d'identité : il faut un compte. L'identité qu'ils transmettent est simulée depuis la machine elle-même.
 - **Un vrai modèle** : la conversation est essayée, pas la qualité des réponses ni l'API de chaque provider. [Un autre test](connector-tests.md) le fait, avec un compte de test.
+- **docker compose avec un vrai domaine** : le certificat de Let's Encrypt, et une clé d'accès dans un vrai navigateur. L'essai se connecte avec une clé faite par un script (`scripts/trials/passkey.mjs`).
 - **Docker Sandboxes** (`sbx`), un téléphone, un Mac Intel : voir les vérifications à la main ci-dessous.
 
 ### Vérifications à la main

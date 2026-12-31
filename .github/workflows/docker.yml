@@ -61,7 +61,7 @@ jobs:
         run: |
           mkdir -p archive/x prebuilt/build/out prebuilt/web/src/web
           tar xzf archive/neo-*-linux.tar.gz -C archive/x
-          mv archive/x/bin/neo-server archive/x/bin/neo archive/x/bin/neo-toolrunner archive/x/bin/neo-link prebuilt/build/out/
+          mv archive/x/bin/neo-server archive/x/bin/neo archive/x/bin/neo-toolrunner archive/x/bin/neo-link archive/x/bin/neo-gate prebuilt/build/out/
           mv archive/x/rtk prebuilt/build/out-rtk
           mv archive/x/web prebuilt/web/src/web/out
           printf 'contexts<<EOF\nbuild=./prebuilt/build\nweb=./prebuilt/web\nEOF\n' >> "$GITHUB_OUTPUT"
@@ -91,6 +91,16 @@ jobs:
         run: |
           for b in neo-server neo node uvx /usr/local/libexec/neo/rtk/rtk; do docker run --rm --entrypoint "$b" "$IMAGE" --version; done
           docker run --rm --entrypoint test "$IMAGE" -f /usr/local/share/neo/web/index.html
+      # Avant toute étiquette : cette image, installée comme le dit docs/installation/docker-compose.md.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: L'installation docker compose marche
+        env:
+          NEO_IMAGE: ${{ inputs.push && format('{0}@{1}', steps.image.outputs.name, steps.build.outputs.digest) || 'neo:check' }}
+          NEO_THROWAWAY: "1"
+          WHERE: Docker compose
+        run: scripts/trials/compose.sh v0.0.0
       - if: inputs.push
         env:
           DIGEST: ${{ steps.build.outputs.digest }}

@@ -10,7 +10,7 @@
 
 ## Mettre à jour
 
-La commande dépend de votre mode d'installation : [serveur Linux](installation/vps-linux.md#mettre-à-jour), [Kubernetes + Tailscale](installation/kubernetes-tailscale.md#mettre-à-jour), [Kubernetes + SSO](installation/kubernetes-sso.md#mettre-à-jour), [Docker Sandboxes](installation/docker-sandboxes.md#mettre-à-jour), [poste local](installation/local.md#mettre-à-jour).
+La commande dépend de votre mode d'installation : [serveur Linux](installation/vps-linux.md#mettre-à-jour), [docker compose](installation/docker-compose.md#mettre-à-jour), [Kubernetes + Tailscale](installation/kubernetes-tailscale.md#mettre-à-jour), [Kubernetes + SSO](installation/kubernetes-sso.md#mettre-à-jour), [Docker Sandboxes](installation/docker-sandboxes.md#mettre-à-jour), [poste local](installation/local.md#mettre-à-jour).
 
 Sur un serveur Linux :
 

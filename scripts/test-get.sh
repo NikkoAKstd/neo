@@ -112,7 +112,7 @@ if ! echo "$out" | grep -q BLOQUÉ && grep -q "tools-namespaces allow" "$T/insta
 out=$(NEO_CURRENT_VERSION=1.1.0 run --download-only --dir "$T/dl"); [ -f "$T/dl/VERSION" ] && [ ! -s "$T/install.log.2" ] && pass "--download-only décompresse sans installer" || fail "download-only : $out"
 
 # Image Docker ou sandbox : le fichier repère refuse l'installation, --check dit comment faire, même sans archive (arm64).
-for kind in docker docker-sandbox homebrew; do
+for kind in docker docker-compose docker-sandbox homebrew; do
     echo $kind >"$T/kind"
     rm -f "$T/install.log"
     out=$(NEO_INSTALL_KIND_FILE="$T/kind" NEO_CURRENT_VERSION=1.1.0 run); rc=$?

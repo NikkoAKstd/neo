@@ -75,6 +75,7 @@ HOW=
 case ${NEO_INSTALL_KIND:-$(cat "${NEO_INSTALL_KIND_FILE:-/usr/local/share/neo/install-kind}" 2>/dev/null || true)} in
     homebrew) HOW="installation Homebrew : brew upgrade neo" ;;
     docker) HOW="image Docker : mettez l'image à jour et recréez le conteneur" ;;
+    docker-compose) HOW="installation docker compose : docker compose pull && docker compose up -d, dans son dossier" ;;
     docker-sandbox) HOW="sandbox Docker : sur votre poste, recréez le sandbox depuis le dernier kit publié (docs/fr/installation/docker-sandboxes.md)" ;;
 esac
 if [ -n "$HOW" ] && [ "$CHECK" != 1 ] && [ "$DOWNLOAD_ONLY" != 1 ]; then die "pas de mise à jour ici ($HOW)"; fi

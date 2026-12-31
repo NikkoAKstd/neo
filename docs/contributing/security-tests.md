@@ -84,6 +84,18 @@ These tests do not prove that neo is invulnerable. They complete the [threat mod
 | Documents an administrator keeps out | neither sent, nor indexed, nor found by meaning; `local_only` refuses even a named machine | `server/semantic::what_is_excluded_is_neither_sent_nor_indexed_nor_found_by_meaning`<br>`server/semantic::an_excluded_workspace_sends_nothing`<br>`server/semantic::a_mention_in_the_text_keeps_a_document_out`<br>`server/semantic::an_exclusion_takes_out_what_was_indexed`<br>`server/semantic::local_only_refuses_even_a_named_machine` | fast |
 | What was deleted stays in the index | document, conversation or account: its vectors go | `server/semantic::what_changes_is_followed_and_what_goes_leaves_nothing` | fast |
 
+## Sign-in page (docker compose)
+
+| Threat | What is checked | Test | Set |
+|---|---|---|---|
+| First account | only with the code of the logs, once, even for two people at the same time | `gate/gate::nobody_creates_the_first_account_without_the_code_and_it_works_once`<br>`gate/gate::nothing_kept_opens_a_session` | fast |
+| Way in without a passkey | nothing reaches the server; what a request says about who it is never counts | `gate/gate::without_a_session_nothing_reaches_the_server`<br>`gate/gate::the_server_is_told_who_signed_in_and_nothing_the_browser_claims` | fast |
+| Forged, replayed or copied passkey answer | another site, no fingerprint nor PIN, another key, a used answer, a counter that goes back | `gate/gate::a_passkey_answer_that_is_not_for_here_and_now_is_refused` | fast |
+| Another website, or a name made to point here | requests and WebSockets refused; ours still work | `gate/gate::another_site_cannot_act_through_the_browser` | fast |
+| Passkeys and people of others | only an administrator with a passkey used just now changes who gets in | `gate/gate::only_an_administrator_with_a_recent_passkey_manages_people` | fast |
+| Access taken back | session, passkey or account removed: refused, and open connections end | `gate/gate::sessions_and_passkeys_are_listed_and_revoked`<br>`gate/gate::a_removed_administrator_leaves_no_invitation_behind`<br>`gate/gate::an_open_connection_ends_with_its_session` | fast |
+| Guessing codes | attempts counted for each address, which a request cannot choose | `gate/gate::attempts_are_limited_for_each_address` | fast |
+
 ## Secrets
 
 | Threat | What is checked | Test | Set |

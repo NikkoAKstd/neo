@@ -84,6 +84,18 @@ Ces tests ne prouvent pas que neo est invulnérable. Ils complètent les [modèl
 | Documents qu'un administrateur exclut | ni envoyés, ni indexés, ni trouvés par le sens ; `local_only` refuse même une machine nommée | `server/semantic::what_is_excluded_is_neither_sent_nor_indexed_nor_found_by_meaning`<br>`server/semantic::an_excluded_workspace_sends_nothing`<br>`server/semantic::a_mention_in_the_text_keeps_a_document_out`<br>`server/semantic::an_exclusion_takes_out_what_was_indexed`<br>`server/semantic::local_only_refuses_even_a_named_machine` | fast |
 | Ce qui est supprimé reste dans l'index | document, conversation ou compte : ses vecteurs partent | `server/semantic::what_changes_is_followed_and_what_goes_leaves_nothing` | fast |
 
+## Page de connexion (docker compose)
+
+| Menace | Ce qui est vérifié | Test | Série |
+|---|---|---|---|
+| Premier compte | seulement avec le code des journaux, une fois, même pour deux personnes à la fois | `gate/gate::nobody_creates_the_first_account_without_the_code_and_it_works_once`<br>`gate/gate::nothing_kept_opens_a_session` | fast |
+| Entrer sans clé d'accès | rien n'atteint le serveur ; ce qu'une requête dit de son auteur ne compte jamais | `gate/gate::without_a_session_nothing_reaches_the_server`<br>`gate/gate::the_server_is_told_who_signed_in_and_nothing_the_browser_claims` | fast |
+| Réponse de clé d'accès forgée, rejouée ou copiée | autre site, sans empreinte ni code, autre clé, réponse déjà servie, compteur qui recule | `gate/gate::a_passkey_answer_that_is_not_for_here_and_now_is_refused` | fast |
+| Autre site web, ou nom qu'on fait pointer ici | requêtes et WebSockets refusés ; les nôtres marchent | `gate/gate::another_site_cannot_act_through_the_browser` | fast |
+| Clés d'accès et personnes d'autrui | seul un administrateur qui vient d'utiliser sa clé change qui entre | `gate/gate::only_an_administrator_with_a_recent_passkey_manages_people` | fast |
+| Accès retiré | session, clé ou compte supprimé : refus, et les connexions ouvertes se ferment | `gate/gate::sessions_and_passkeys_are_listed_and_revoked`<br>`gate/gate::a_removed_administrator_leaves_no_invitation_behind`<br>`gate/gate::an_open_connection_ends_with_its_session` | fast |
+| Deviner un code | essais comptés par adresse, qu'une requête ne choisit pas | `gate/gate::attempts_are_limited_for_each_address` | fast |
+
 ## Secrets
 
 | Menace | Ce qui est vérifié | Test | Série |

@@ -15,7 +15,7 @@ export function table(tag, text, expected = []) {
     const mine = rows.filter((r) => r[1] === n);
     const bad = mine.filter((r) => r[0] === "failed");
     const skipped = mine.filter((r) => r[0] === "skipped");
-    const state = !mine.length ? "⚠️ not run" : bad.length ? MARK.failed : MARK.ok;
+    const state = !mine.length ? "⚠️ not run" : bad.length ? MARK.failed : skipped.length === mine.length ? MARK.skipped : MARK.ok;
     const note = [...bad.map((r) => `${r[2]}: ${r[3]}`), ...skipped.map((r) => `not checked: ${r[2]} (${r[3]})`)].map(cell).join("<br>");
     return `| ${n} | ${state} | ${mine.filter((r) => r[0] === "ok").length} | ${note} |`;
   });

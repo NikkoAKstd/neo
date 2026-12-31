@@ -44,10 +44,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target \
     NEO_BUILD_VERSION="$NEO_BUILD_VERSION" cargo build --release --locked \
-      -p neo-server -p neo-cli -p neo-tools \
-      --bin neo-server --bin neo --bin neo-toolrunner --bin neo-link \
+      -p neo-server -p neo-cli -p neo-tools -p neo-gate \
+      --bin neo-server --bin neo --bin neo-toolrunner --bin neo-link --bin neo-gate \
  && mkdir -p /out \
- && cp target/release/neo-server target/release/neo target/release/neo-toolrunner target/release/neo-link /out/
+ && cp target/release/neo-server target/release/neo target/release/neo-toolrunner target/release/neo-link target/release/neo-gate /out/
 
 # --- Sources de node/npm/npx et de uv/uvx pour l'image d'exécution (même glibc que l'image d'exécution). ---
 FROM node:${NODE_VERSION}-bookworm-slim AS node-runtime
@@ -80,11 +80,14 @@ COPY --from=uv-runtime /uv /uvx /usr/local/bin/
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
  && node --version && npm --version && npx --version && uv --version && uvx --version
-COPY --from=build /out/neo-server /out/neo /out/neo-toolrunner /out/neo-link /usr/local/bin/
+COPY --from=build /out/neo-server /out/neo /out/neo-toolrunner /out/neo-link /out/neo-gate /usr/local/bin/
 COPY --from=build /out-rtk/ /usr/local/libexec/neo/rtk/
 COPY LICENSE NOTICE /usr/share/licenses/neo/
 COPY deploy/docker/tools-entrypoint.sh /usr/local/bin/neo-tools-entrypoint
 COPY deploy/docker/net-guard.sh /usr/local/bin/neo-net-guard
+# L'installation docker compose (deploy/compose, docs/installation/docker-compose.md) : la page de connexion est neo-gate, au-dessus.
+COPY deploy/compose/prepare.sh /usr/local/bin/neo-compose-prepare
+COPY deploy/compose/config.seed.yaml /usr/local/share/neo/compose/config.seed.yaml
 COPY --from=web /src/web/out /usr/local/share/neo/web
 # `neo update` et le serveur disent alors de mettre l'image à jour (deploy/get.sh, updater.rs).
 RUN echo docker > /usr/local/share/neo/install-kind

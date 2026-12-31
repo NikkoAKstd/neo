@@ -55,7 +55,9 @@ async function mint(): Promise<string> {
     throw new AuthError(
       res.status === 403
         ? refusalText(await res.json().catch(() => null))
-        : tr("Connexion impossible (HTTP {0}).", res.status),
+        : res.status === 401 // le portail devant neo (clés d'accès, SSO) ne reconnaît plus la session
+          ? tr("Votre session est terminée : rechargez la page pour vous reconnecter.")
+          : tr("Connexion impossible (HTTP {0}).", res.status),
       res.status,
     );
   }

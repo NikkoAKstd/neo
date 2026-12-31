@@ -22,6 +22,7 @@ A failure does not remove the version: it is already published. **Look at the la
 |---|---|
 | Linux server, x86_64 and arm64, fresh machine | the documented installation; the web page and a conversation; an approved command, run as another user; `install.sh check`; `neo doctor`; the [isolation](../administration/verify-isolation.md) of the tools; a backup and its check; complete removal, new installation, restoration |
 | Linux server, x86_64 and arm64, update | installation of the previous stable version; update with `neo update`; the conversations are kept; a second agent gets its own account, with its files, closed to the other; [going back](../migration.md) to the previous version |
+| [docker compose](../installation/docker-compose.md), on `localhost` | the documented install with the published image; refused without a passkey, by the IP address, and with a wrong code; the first account, with the code of the logs, which works once; a conversation and an approved command; the tools reach neither the server nor the sign-in page; someone invited does not see the conversations of others; containers recreated, nothing lost; a backup. The same trial runs on each image before it gets its tag |
 | Kubernetes, in a throwaway cluster ([kind](https://kind.sigs.k8s.io)) | the published chart of the previous stable version, SSO variant; a conversation; the upgrade; the agent's files kept in a new pod; the tools moved to their own pod, and a subagent in a pod of its own; access refused without signing in; removal, with the data kept |
 | Mac, Apple Silicon | `brew install`, `brew test`, `neo doctor`, a question in the terminal; the agent working in a folder with [`neo --tools local`](../cli.md#tools-on-your-machine---tools-local): a file, a command and a script, each approved, a Matrix run up to its report, then `Ctrl-C`, after which nothing it started is left; the web page and a conversation, `brew uninstall`; then the installation with `get.sh` |
 
@@ -35,6 +36,7 @@ The endurance test (`nightly.yml`) runs every night: 8000 turns, then ten connec
 
 - **Tailscale** and a real identity provider: they need an account. The identity they pass on is simulated from the machine itself.
 - **A real model**: the conversation, not the quality of the answers nor the API of each provider. [Another test](connector-tests.md) does it, with a test account.
+- **docker compose with a real domain**: the certificate of Let's Encrypt, and a passkey in a real browser. The trial signs in with a key made by a script (`scripts/trials/passkey.mjs`).
 - **Docker Sandboxes** (`sbx`), a phone, an Intel Mac: see the checks by hand below.
 
 ### Checks by hand

@@ -21,7 +21,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
 TARGET=x86_64-unknown-linux-gnu
-BINARIES="neo-server neo-toolrunner neo-toolprobe neo neo-provisioner neo-share neo-link"
+BINARIES="neo-server neo-toolrunner neo-toolprobe neo neo-provisioner neo-share neo-link neo-gate"
 SKIP_BUILD=0
 
 die() {
@@ -57,7 +57,7 @@ if [ "$SKIP_BUILD" != 1 ]; then
         die "cible Rust absente : rustup target add $TARGET"
     fi
     echo "== Compilation ($TARGET.2.31) =="
-    cargo zigbuild --release --target "$TARGET.2.31" -p neo-server -p neo-tools -p neo-cli
+    cargo zigbuild --release --target "$TARGET.2.31" -p neo-server -p neo-tools -p neo-cli -p neo-gate
 fi
 
 for b in $BINARIES; do

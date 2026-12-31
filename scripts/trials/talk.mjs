@@ -9,25 +9,27 @@
 //         node talk.mjs page             la page web est servie
 //         node talk.mjs agent NOM        crée un agent
 // NEO_ORIGIN (http://127.0.0.1:9119), NEO_LOGIN, NEO_IDENTITY_HEADER (l'en-tête que pose Tailscale ou le SSO) ;
-// NEO_TOOLS_UID : l'utilisateur attendu des outils (neo-tools) ; NEO_AGENT : l'agent à qui parler (celui d'office sinon).
+// NEO_TOOLS_UID : l'utilisateur attendu des outils (neo-tools) ; NEO_AGENT : l'agent à qui parler (celui d'office sinon) ;
+// NEO_COOKIE : la session ouverte par une clé d'accès (passkey.mjs), à la place de l'en-tête d'identité.
 import { connect } from "../screenshots/client.mjs";
 import { REPLY } from "./fake-model.mjs";
 
 const origin = process.env.NEO_ORIGIN ?? "http://127.0.0.1:9119";
 const [action, ...titles] = process.argv.slice(2);
 const profile = process.env.NEO_AGENT || undefined;
+const cookie = process.env.NEO_COOKIE || undefined;
 const check = (ok, why) => {
   if (!ok) throw new Error(why);
 };
 
 async function main() {
   if (action === "page") {
-    const res = await fetch(`${origin}/`);
+    const res = await fetch(`${origin}/`, { headers: cookie ? { cookie } : {} });
     const html = await res.text();
     check(res.ok && /<html/i.test(html), `page web : HTTP ${res.status}`);
     return `page web servie (${html.length} octets)`;
   }
-  const neo = await connect(origin, process.env.NEO_LOGIN ?? "trial@example.com", { approve: ["tool", "leave", "left", "delegate"].includes(action), header: process.env.NEO_IDENTITY_HEADER });
+  const neo = await connect(origin, process.env.NEO_LOGIN ?? "trial@example.com", { approve: ["tool", "leave", "left", "delegate"].includes(action), header: process.env.NEO_IDENTITY_HEADER, cookie });
   try {
     const spoken = async (id) => JSON.stringify((await neo.rest(`/api/sessions/${id}/messages`)).messages);
     if (action === "agent") {

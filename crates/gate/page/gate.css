@@ -1,0 +1,28 @@
+:root { color-scheme: light dark; --bg: #edf1ee; --text: #111a15; --soft: #4b5851; --line: #7f8c85; --field: #fff; --accent: #0f7a43; --ink: #fff; --bad: #a3001b; }
+@media (prefers-color-scheme: dark) { :root { --bg: #0c110e; --text: #e4eae6; --soft: #a3b0a9; --line: #74837a; --field: #080c0a; --accent: #3ddc84; --ink: #07130c; --bad: #ff9a9a; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+main { width: min(100%, 360px); }
+main.wide { width: min(100%, 640px); align-self: start; padding-block: 24px; }
+h1 { font-size: 28px; line-height: 1.2; margin: 0 0 12px; }
+h2 { font-size: 18px; margin: 32px 0 8px; }
+p { margin: 0 0 16px; }
+label { display: block; margin-bottom: 6px; }
+input[type=text] { width: 100%; min-height: 44px; font: inherit; border-radius: 6px; padding: 0 12px; border: 1px solid var(--line); background: var(--field); color: inherit; margin-bottom: 12px; }
+button { width: 100%; min-height: 44px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; padding: 0 16px; background: var(--accent); color: var(--ink); cursor: pointer; }
+button.quiet { background: none; color: var(--text); border: 1px solid var(--line); font-weight: 400; }
+main.wide button { width: auto; }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bad { color: var(--bad); }
+.bad:empty { display: none; }
+.help, form + p { margin-top: 16px; }
+.soft { color: var(--soft); font-size: 14px; }
+ul { list-style: none; margin: 0 0 12px; padding: 0; }
+li { display: flex; align-items: center; gap: 12px; justify-content: space-between; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid color-mix(in srgb, var(--line) 45%, transparent); }
+li .soft { display: block; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.row input[type=text] { flex: 1 1 180px; width: auto; margin: 0; }
+.row label { margin: 0; display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.link { overflow-wrap: anywhere; font-family: ui-monospace, monospace; font-size: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); user-select: all; }
+a { color: var(--accent); }

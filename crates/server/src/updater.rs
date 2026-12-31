@@ -28,13 +28,22 @@ const GET_SCRIPT: &str = include_str!("../../../deploy/get.sh");
 pub const CURRENT: &str = crate::VERSION;
 
 /// Posé par les images Docker (Dockerfile, deploy/docker-sandbox) ; lu aussi par deploy/get.sh.
-pub(crate) const INSTALL_KIND_FILE: &str = "/usr/local/share/neo/install-kind";
+const INSTALL_KIND_FILE: &str = "/usr/local/share/neo/install-kind";
+
+/// `NEO_INSTALL_KIND` (deploy/compose/compose.yaml : même image, autre installation), sinon le repère de l'image.
+pub(crate) fn install_kind() -> Option<String> {
+    std::env::var("NEO_INSTALL_KIND")
+        .ok()
+        .filter(|k| !k.is_empty())
+        .or_else(|| std::fs::read_to_string(INSTALL_KIND_FILE).ok())
+}
 
 /// Pourquoi ce serveur ne peut pas installer une mise à jour lui-même.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Manual {
     Docker,
+    DockerCompose,
     DockerSandbox,
     Homebrew,
     NoRoot,
@@ -46,6 +55,10 @@ impl Manual {
         match self {
             Self::Docker => {
                 "this server runs from a Docker image: update the image and recreate the container"
+            }
+            Self::DockerCompose => {
+                "this server was installed with docker compose: run `docker compose pull && docker compose up -d` \
+                 in its folder (docs/installation/docker-compose.md)"
             }
             Self::DockerSandbox => {
                 "this server runs in a Docker sandbox: recreate it on the host from the latest published kit \
@@ -70,6 +83,7 @@ fn manual_of(
 ) -> Option<Manual> {
     match kind.map(str::trim) {
         Some("docker") => return Some(Manual::Docker),
+        Some("docker-compose") => return Some(Manual::DockerCompose),
         Some("docker-sandbox") => return Some(Manual::DockerSandbox),
         _ => {}
     }
@@ -100,7 +114,7 @@ pub fn manual(repo: &str) -> Option<Manual> {
 fn own_limit() -> Option<Manual> {
     static MANUAL: OnceLock<Option<Manual>> = OnceLock::new();
     *MANUAL.get_or_init(|| {
-        let kind = std::fs::read_to_string(INSTALL_KIND_FILE).ok();
+        let kind = install_kind();
         let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
         let exe = std::env::current_exe()
             .and_then(std::fs::canonicalize)
@@ -516,6 +530,10 @@ mod tests {
         assert_eq!(
             manual_of(Some("docker\n"), "", root, || true),
             Some(Manual::Docker)
+        );
+        assert_eq!(
+            manual_of(Some("docker-compose"), "", jailed, || true),
+            Some(Manual::DockerCompose)
         );
         assert_eq!(
             manual_of(Some("docker-sandbox\n"), "", jailed, || true),

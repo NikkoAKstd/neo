@@ -15,6 +15,7 @@ Chaque page décrit ce qu'un attaquant peut tenter, ce qui l'arrête, le test qu
 | Commandes lancées avec un identifiant (`cli_run`) | [commandes à identifiants](threat-model-cli-run.md) |
 | Coffre de secrets, masquage, sites, hooks | [secrets et hooks](threat-model-secrets-hooks.md) |
 | Interface web | [interface web](threat-model-web.md) |
+| Page de connexion par clé d'accès (`docker compose`) | [clés d'accès](threat-model-passkeys.md) |
 | `neo --server` derrière un SSO | [terminal et SSO](threat-model-remote-sso.md) |
 | Recherche, pages, X, images | [web et médias](threat-model-web-media.md) |
 | Suivi des pull requests | [pull requests](threat-model-pull-request.md) |

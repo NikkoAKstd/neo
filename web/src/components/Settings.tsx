@@ -16,7 +16,7 @@ import { SkillsTab } from "./settings/SkillsTab";
 import { SystemTab } from "./settings/SystemTab";
 import { useNavParams } from "@/lib/urlSelection";
 import { mayLeave } from "@/lib/useUnsaved";
-import { getRole } from "@/lib/settings";
+import { gateAccount, getRole } from "@/lib/settings";
 import { SETTINGS_TABS } from "@/lib/settingsTabs";
 
 const VIEWS = {
@@ -65,6 +65,8 @@ export function Settings() {
     const t = TABS.find((x) => x.id === p.get("tab"));
     if (t) show(t.id);
   });
+  const [gate, setGate] = useState<{ admin: boolean } | null>(null);
+  useEffect(() => void gateAccount().then(setGate), []);
   const [role, setRole] = useState("admin");
   useEffect(() => {
     getRole()
@@ -82,6 +84,11 @@ export function Settings() {
   return (
     <section className="page wide">
       <h1 className="page-title">{tr("Réglages")}</h1>
+      {gate && (
+        <p>
+          <a href="/_gate/">{gate.admin ? tr("Votre compte : clés d'accès, sessions, personnes") : tr("Votre compte : clés d'accès et sessions")}</a>
+        </p>
+      )}
       <div className="tabs" role="tablist" aria-label={tr("Réglages")} ref={bar}>
         {tabs.map((t) => (
           <button

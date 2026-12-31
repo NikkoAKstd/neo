@@ -2,18 +2,20 @@
 // page web (jeton → ticket → WebSocket `/api/ws`), avec l'identité Tailscale simulée par un en-tête.
 
 /** `say` : traduit ce qui est envoyé (les captures de la CLI en anglais).
+ *  `cookie` : une session de la page de connexion (scripts/trials/passkey.mjs), à la place de l'en-tête d'identité.
  *  `approve` : accorde « pour la session » tout ce qui est demandé (l'outil écran des captures, les essais de scripts/trials). */
-export async function connect(origin, login, { approve = false, header = "Tailscale-User-Login", say = (x) => x } = {}) {
-  const hdr = { [header]: login, "X-Neo-Web": "1", "Sec-Fetch-Site": "same-origin" };
+export async function connect(origin, login, { approve = false, header = "Tailscale-User-Login", cookie, say = (x) => x } = {}) {
+  const who = cookie ? { cookie, origin } : { [header]: login };
+  const hdr = { ...who, "X-Neo-Web": "1", "Sec-Fetch-Site": "same-origin" };
   const sess = await fetch(`${origin}/auth/web/session`, { method: "POST", headers: hdr });
   if (!sess.ok) throw new Error(`/auth/web/session : HTTP ${sess.status}`);
   const { access_token: token } = await sess.json();
-  const auth = { Authorization: `Bearer ${token}` };
+  const auth = { ...(cookie ? who : {}), Authorization: `Bearer ${token}` };
   const tk = await fetch(`${origin}/api/auth/ws-ticket`, { method: "POST", headers: auth });
   if (!tk.ok) throw new Error(`ws-ticket : HTTP ${tk.status}`);
   const { ticket } = await tk.json();
 
-  const ws = new WebSocket(`${origin.replace(/^http/, "ws")}/api/ws`, ["neo-gateway-v1", `neo-gateway-ticket.${ticket}`]);
+  const ws = new WebSocket(`${origin.replace(/^http/, "ws")}/api/ws`, { protocols: ["neo-gateway-v1", `neo-gateway-ticket.${ticket}`], headers: cookie ? who : {} });
   const pending = new Map();
   const listeners = new Set();
   let nextId = 1;
