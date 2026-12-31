@@ -1,6 +1,8 @@
 name: CI
 
 # À chaque pull request et à chaque merge sur `develop` ou `main`. Les mêmes contrôles se lancent chez soi : scripts/ci-local.sh.
+# Un contenu déjà testé ne l'est pas deux fois (job `plan`) : après un merge, la CI de la pull request sert presque toujours.
+# Pour tout relancer : Actions > CI > Run workflow.
 # Sur un dépôt privé, les minutes sont facturées : tout est alors sauté, sauf lancement manuel.
 on:
   push:
@@ -19,14 +21,37 @@ env:
   CARGO_TERM_COLOR: always
   # Les binaires de test d'intégration de neo-server sont des dizaines : avec les informations de debug complètes et
   # la compilation incrémentale, ils remplissent le disque du runner (« No space left on device », puis `ld` meurt d'un
-  # « Bus error »). Sans debug (les traces de panique gardent les noms de fonctions) ni incrémental, ils tiennent.
+  # « Bus error »). Sans debug (les traces de panique gardent les noms de fonctions) ni incrémental, ils tiennent, et il
+  # reste assez de place pour ne rien avoir à supprimer d'abord.
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  fmt:
+  # Ce contenu exact a-t-il déjà passé toute la CI ? Si oui, les jobs qui ne dépendent que de lui sont sautés, et un job
+  # sauté compte comme réussi. D'où leur condition : `reuse != 'true'`, avec `!cancelled()`, les lance aussi quand ce job-ci
+  # échoue ou ne répond rien (et si la CI est annulée : voir `test`). Ceux qui dépendent du monde extérieur (failles connues : deny, audit, supply-chain) tournent
+  # toujours.
+  plan:
     if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.plan.outputs.reuse }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        run: scripts/ci-green.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  fmt:
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +61,8 @@ jobs:
       - run: cargo fmt --check
 
   clippy:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -44,12 +70,15 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: clippy
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   # Le code propre à macOS, vérifié depuis Linux (zig fournit la chaîne C) : une erreur se voit dans la PR, et non à la
   # publication, sans attendre une machine Mac. L'édition de liens, elle, n'est faite que par release.yml.
   macos:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -66,26 +95,54 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: cargo-zigbuild clippy --target aarch64-apple-darwin -p neo-server -p neo-cli -- -D warnings
 
-  test:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+  # Tous les tests, sur SQLite : deux machines se partagent les fichiers (scripts/test-shard.sh).
+  test-parts:
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Libérer de l'espace disque
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          sudo docker image prune --all --force >/dev/null 2>&1 || true
-          df -h /
+      - uses: dtolnay/rust-toolchain@1.94.1
+      - uses: Swatinem/rust-cache@v2 # les mêmes dépendances partout : un seul cache, écrit par la part 1
+        with:
+          shared-key: test
+          save-if: ${{ matrix.part == 1 }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      # Toujours sur l'espace de travail entier : avec `-p`, les options des dépendances changent, et neo-server se
+      # recompile.
+      - run: scripts/test-shard.sh ${{ matrix.part }} 2
+      - uses: actions/upload-artifact@v7 # ce que chaque test est devenu : lu par le job `security`
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-${{ matrix.part }}
+          path: target/nextest
+          retention-days: 7
+          overwrite: true
+
+  # Ubuntu bride les espaces de noms des utilisateurs, et ses machines n'ont ni xterm ni tesseract : dans `test-parts`, neo
+  # refuse ou le dit, et c'est vérifié. Ici rien ne manque, et un test qui se saute lui-même échoue
+  # (NEO_REQUIRE_ALL_TESTS, neo_testkit::skip) : navigateur, bureau, confinement et lecture des pages scannées.
+  equipped:
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.94.1
       - uses: Swatinem/rust-cache@v2
-      # --no-fail-fast : sans lui, le premier binaire de test en échec arrête tout, et les échecs suivants restent cachés.
-      - run: cargo test --workspace --no-fail-fast
-      # Ubuntu bride les espaces de noms des utilisateurs, et cette machine n'a ni xterm ni tesseract : ci-dessus, neo
-      # refuse ou le dit, et c'est vérifié. Ici rien ne manque, et un test qui se saute lui-même échoue
-      # (NEO_REQUIRE_ALL_TESTS, neo_testkit::skip) : navigateur, bureau, confinement et lecture des pages scannées.
-      - name: Tests qui demandent un navigateur, un bureau ou des espaces de noms
-        env:
-          NEO_REQUIRE_ALL_TESTS: "1"
+        with:
+          shared-key: test
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Navigateur, bureau, espaces de noms et tesseract
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           sudo apt-get update -qq
@@ -93,10 +150,14 @@ jobs:
           # Lu depuis le disque pour la première fois, le navigateur met 8 à 14 s à démarrer ici, et neo en attend 20.
           browser=$(command -v chromium chromium-browser google-chrome-stable google-chrome | head -1) # l'ordre de launch.rs
           time timeout 120 "$browser" --headless=new --disable-gpu --dump-dom about:blank
-          cargo test --workspace --no-fail-fast --test x11 --test browser --test computer --test desktop --test documents \
-            --test sandbox --test netns_isolation --test neo_tools_module --test execute_code --test execute_code_state \
-            --test process_tool
-          cargo test -p neo-cli --test e2e a_benchmark
+      - run: scripts/test-shard.sh --equipped
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: test-results-equipped
+          path: target/nextest
+          retention-days: 7
+          overwrite: true
       # Slack, Teams et les programmes qui appellent `/v1` (installés aux versions et empreintes figées), contre des
       # doublures : aucun compte. Les vrais services : connectors.yml.
       - name: Connecteurs et clients de l'API, par fournisseur
@@ -111,27 +172,43 @@ jobs:
           node scripts/connectors.mjs --table "$NEO_CONNECTORS_REPORT" >> "$GITHUB_STEP_SUMMARY"
           exit $rc
 
-  # Les frontières de sécurité, une menace par test (docs/contributing/security-tests.md) : à part, pour qu'un échec se
-  # voie pour ce qu'il est. Ceux qui demandent des espaces de noms : job `test` et security.yml.
-  security:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si toutes les machines le sont. `always()` : si
+  # la CI est annulée pendant `plan`, les autres jobs sont sautés, donc réputés réussis ; celui-ci tourne, échoue et bloque
+  # la fusion.
+  test:
+    if: ${{ always() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: [plan, test-parts, equipped]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    steps:
+      - run: test "${{ needs.test-parts.result }} ${{ needs.equipped.result }}" = "success success"
+
+  # Les frontières de sécurité, une menace par test (docs/contributing/security-tests.md) : à part, pour qu'un échec se
+  # voie pour ce qu'il est. Rien n'est relancé : `test-parts` et `equipped` viennent de tous les passer, et leurs comptes
+  # rendus disent ce que chacun est devenu. Un test absent ou qui s'est sauté lui-même est un échec.
+  security:
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: [plan, test-parts, equipped]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@1.94.1
-      - uses: Swatinem/rust-cache@v2
       - run: node scripts/security-tests.mjs --check
-      - run: node scripts/security-tests.mjs --run fast
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: test-results-*
+          path: ${{ runner.temp }}/test-results
+      - run: find "$RUNNER_TEMP/test-results" -name junit.xml -exec node scripts/security-tests.mjs --results {} +
 
   # Les mêmes tests de la base et du serveur, sur PostgreSQL (database.url_env, docs/high-availability.md) :
-  # chaque Store de test vit dans son propre schéma de la base `neo`. C'est le contrôle le plus long : deux machines se
-  # partagent les fichiers de tests (scripts/test-shard.sh), et le job `postgres` en fait le bilan.
+  # chaque Store de test vit dans son propre schéma, et les tests simultanés dans des bases différentes
+  # (scripts/pg-slot.sh). Deux machines se partagent les fichiers de tests (scripts/test-shard.sh), et le job `postgres`
+  # en fait le bilan.
   postgres-tests:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -152,10 +229,6 @@ jobs:
       NEO_TEST_POSTGRES_URL: postgres://neo:neo@127.0.0.1:5432/neo?sslmode=disable
     steps:
       - uses: actions/checkout@v7
-      - name: Libérer de l'espace disque
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
       # Les tests ouvrent beaucoup de connexions en parallèle (un pool par Store) : 100 ne suffisent pas. Les index se
       # construisent en parallèle dans /dev/shm, que Docker limite à 64 Mo : PostgreSQL tombait en pleine série (--shm-size).
       # La base est jetable : rien à garantir sur le disque, et des milliers de schémas se créent bien plus vite.
@@ -167,24 +240,31 @@ jobs:
           done
           docker restart "$c"
           until docker exec "$c" pg_isready -U neo; do sleep 1; done
+          for n in 0 1 2 3 4 5 6 7; do docker exec "$c" createdb -U neo "neo$n"; done # une par test simultané
       - uses: dtolnay/rust-toolchain@1.94.1
       - uses: Swatinem/rust-cache@v2 # les mêmes dépendances des deux côtés : un seul cache, écrit par la part 1
         with:
           shared-key: postgres
           save-if: ${{ matrix.part == 1 }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
       - run: scripts/test-shard.sh ${{ matrix.part }} 2 neo-store neo-server
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: ${{ github.workspace }}/scripts/pg-slot.sh
 
-  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si les deux parts le sont.
+  # Le nom que les règles du dépôt exigent avant une fusion : vert seulement si les deux parts le sont. `always()` : voir `test`.
   postgres:
-    if: always() && (github.event_name == 'workflow_dispatch' || !github.event.repository.private)
-    needs: postgres-tests
+    if: ${{ always() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: [plan, postgres-tests]
     runs-on: ubuntu-latest
     steps:
       - run: test "${{ needs.postgres-tests.result }}" = success
 
   # Interface web (web/ : Next.js, export statique servi par neo-server).
   web:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -207,7 +287,8 @@ jobs:
 
   # Scripts d'installation et de publication, sans réseau ni root.
   shell:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -218,7 +299,8 @@ jobs:
 
   # Extension VS Code (editors/vscode) : types, protocole contre un faux agent, paquet .vsix.
   vscode:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -253,7 +335,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-      - run: node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs scripts/connectors.test.mjs scripts/load/compare.test.mjs
+      - run: node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs scripts/connectors.test.mjs scripts/security-tests.test.mjs scripts/load/compare.test.mjs
       - run: node scripts/load/doc.mjs --check
       - run: node scripts/check-npm.mjs
 
@@ -267,18 +349,62 @@ jobs:
           tool: cargo-audit
       - run: cargo audit
 
-  # Banc d'isolation : les tests #[ignore] qui exigent un cgroup v2 délégué (shell_exec, cli_run,
+  # Banc d'isolation : les tests #[ignore] qui exigent root ou un cgroup v2 délégué (shell_exec, cli_run,
   # démons d'outils et MCP). Ils prouvent le confinement que les tests ordinaires ne peuvent pas
-  # exercer, y compris sur les PR de l'agent (docs/fr/contributing/notes/self-improvement.md).
+  # exercer, y compris sur les PR de l'agent (docs/fr/contributing/notes/self-improvement.md). Les autres
+  # tests sont l'affaire de `test-parts` et `equipped`.
   privileged:
-    if: github.event_name == 'workflow_dispatch' || !github.event.repository.private
+    if: ${{ !cancelled() && needs.plan.outputs.reuse != 'true' && (github.event_name == 'workflow_dispatch' || !github.event.repository.private) }}
+    needs: plan
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Libérer de l'espace disque
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          sudo docker image prune --all --force >/dev/null 2>&1 || true
-          df -h /
       - run: NEO_REQUIRE_ALL_TESTS=1 scripts/linux-test.sh --privileged
+
+  # La preuve que ce contenu a passé toute la CI, lue par scripts/ci-green.sh. Ce job ne tourne que si tous les autres ont
+  # tourné et réussi : une CI réutilisée, en échec ou incomplète n'en dépose pas.
+  green:
+    if: success() && needs.plan.outputs.reuse == 'false' && !contains(needs.*.result, 'skipped')
+    needs: [plan, fmt, clippy, macos, test, security, postgres, web, shell, vscode, deny, supply-chain, audit, privileged]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "$TREE" > ci-green
+        env:
+          TREE: ${{ needs.plan.outputs.tree }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ci-green-${{ needs.plan.outputs.tree }}
+          path: ci-green
+          retention-days: 7
+          overwrite: true
+
+  # Les pull requests partent des dépendances compilées sur `develop` : GitHub ne leur montre pas le cache d'une autre pull
+  # request. Quand la CI d'un merge est réutilisée, ce job remplit ce cache s'il a changé ; sinon, il s'arrête aussitôt.
+  cache:
+    if: needs.plan.outputs.reuse == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # les mêmes options que les jobs du même nom, sans les fichiers de tests
+          - key: test
+            build: cargo test --workspace --lib --no-run
+          - key: postgres
+            build: cargo test -p neo-store -p neo-server --lib --no-run
+          - key: clippy
+            build: cargo clippy --workspace --all-targets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        id: cache
+        with:
+          shared-key: ${{ matrix.key }}
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: ${{ matrix.build }}

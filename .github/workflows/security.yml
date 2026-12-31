@@ -1,7 +1,7 @@
 name: Security
 
 # Tous les tests de sécurité de docs/contributing/security-tests.md, y compris ceux qui demandent des espaces de noms :
-# chaque lundi, et à la demande (avant une release). La série rapide tourne à chaque pull request (ci.yml, job `security`).
+# chaque lundi, et à la demande (avant une release). Les mêmes passent à chaque pull request avec les autres tests (ci.yml).
 on:
   schedule:
     - cron: "41 4 * * 1"

@@ -32,6 +32,7 @@ pub mod taint;
 pub mod tokens;
 mod tool;
 pub mod trace;
+pub mod veil;
 mod vision_table;
 
 pub use agent::{

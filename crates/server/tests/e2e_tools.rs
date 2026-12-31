@@ -17,7 +17,7 @@
 //! does (same setup as `soak_tools.rs`):
 //!
 //! ```text
-//! scripts/linux-test.sh --privileged      # runs them after the workspace
+//! scripts/linux-test.sh --privileged      # runs them, with the other confinement tests
 //! ```
 //!
 //! The daemon binary is built by the test (same profile, same target

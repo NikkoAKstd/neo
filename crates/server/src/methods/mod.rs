@@ -375,8 +375,13 @@ impl ProfileChoice {
     }
 }
 
-/// Everything the session methods share.
-pub struct SessionLayer {
+neo_core::veiled! {
+    /// Everything the session methods share.
+    pub struct SessionLayer(SessionParts);
+}
+
+/// The fields of [`SessionLayer`], used through it.
+pub struct SessionParts {
     pub store: Store,
     /// Webhooks sortants, s'il y a des cibles déclarées.
     pub webhooks: std::sync::OnceLock<Arc<crate::webhooks::Webhooks>>,
@@ -521,7 +526,7 @@ impl SessionLayer {
             .set_global_tools(config.tools.roots.clone(), config.tools.network.clone());
         let roots = Arc::new(crate::roots::Roots::new(config.tools.roots.clone()));
         roots.bind_policies(interaction.policies());
-        SessionLayer {
+        SessionLayer::veil(SessionParts {
             webhooks: std::sync::OnceLock::new(),
             automations: std::sync::OnceLock::new(),
             push: std::sync::OnceLock::new(),
@@ -576,7 +581,7 @@ impl SessionLayer {
             workspace_drop_log: crate::log::RateLimitedWarn::new(std::time::Duration::from_secs(1)),
             prompt_queue: queue::PromptQueue::default(),
             compares: compare::Compares::default(),
-        }
+        })
     }
 
     /// The profile a new session runs under: `requested` (absent, empty and `default` mean the
@@ -2210,5 +2215,25 @@ fn feed_title(event: &str, data: &Value) -> String {
         label.to_owned()
     } else {
         format!("{label} : {}", id.chars().take(80).collect::<String>())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::size_of;
+
+    /// Without its veil, each of these makes the compiler go through all of its fields again for every `async fn` of a trait:
+    /// neo-server took twice as long to compile (see [`neo_core::veil`]).
+    #[test]
+    fn the_services_that_everything_holds_stay_veiled() {
+        for (name, size) in [
+            ("SessionLayer", size_of::<super::SessionLayer>()),
+            ("ServerInteraction", size_of::<super::ServerInteraction>()),
+            ("Extensions", size_of::<crate::extensions::Extensions>()),
+            ("CodeMode", size_of::<crate::code::CodeMode>()),
+        ] {
+            let veil = size_of::<neo_core::veil::Veil<()>>();
+            assert_eq!(size, veil, "{name}: declare it with neo_core::veiled!");
+        }
     }
 }

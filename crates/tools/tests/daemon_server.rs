@@ -442,10 +442,8 @@ fn preconditions_are_checked() {
 
 #[cfg(target_os = "linux")]
 #[test]
+#[ignore = "needs root: scripts/linux-test.sh --privileged"]
 fn root_is_accepted_only_with_allow_root() {
-    if !rustix::process::geteuid().is_root() {
-        return;
-    }
     let mut cfg = neo_tools::daemon::Config::for_paths("/nonexistent/sock", "/nonexistent/ws");
     assert!(neo_tools::daemon::check_preconditions(&cfg).is_err());
     cfg.allow_root = true;

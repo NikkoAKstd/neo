@@ -18,6 +18,6 @@ cd ../..
 PATH="$PWD/scripts/openai-clients/.venv/bin:$PATH" node scripts/connectors.mjs programs --contract
 ```
 
-The `test` job of the CI does the same. With a real model: [the tests with the real services](../../docs/contributing/connector-tests.md).
+The `equipped` job of the CI does the same. With a real model: [the tests with the real services](../../docs/contributing/connector-tests.md).
 
 Dependabot proposes the new versions. By hand, for Python: `printf 'openai\nllm\n' | pip-compile --allow-unsafe --generate-hashes --no-header --no-annotate --strip-extras -o requirements.txt -`.

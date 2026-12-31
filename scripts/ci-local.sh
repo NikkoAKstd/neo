@@ -42,7 +42,7 @@ wanted() {
 
 step_fmt() { cargo fmt --check; }
 step_clippy() { cargo clippy --workspace --all-targets -- -D warnings; }
-step_test() { cargo test --workspace --no-fail-fast; }
+step_test() { scripts/test-shard.sh 1 1; }
 step_web() {
     (cd web && npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run build) &&
         node scripts/screenshots/capture.mjs --check && node scripts/check-doc-links.mjs
@@ -54,7 +54,7 @@ step_shell() {
     local rc=0 t
     echo "-- scripts/brand/build.mjs --check"
     node scripts/brand/build.mjs --check || rc=1
-    for t in scripts/test-get.sh scripts/test-homebrew-formula.sh scripts/test-helm-chart.sh scripts/test-versions.sh scripts/test-cli-wrapper.sh scripts/test-install-dry-run.sh scripts/test-migrate-from-hermes.sh scripts/test-diagnose-dns.sh scripts/test-build-on-vps-dry-run.sh scripts/test-sandbox-front.py; do
+    for t in scripts/test-get.sh scripts/test-homebrew-formula.sh scripts/test-helm-chart.sh scripts/test-versions.sh scripts/test-ci-green.sh scripts/test-cli-wrapper.sh scripts/test-install-dry-run.sh scripts/test-migrate-from-hermes.sh scripts/test-diagnose-dns.sh scripts/test-build-on-vps-dry-run.sh scripts/test-sandbox-front.py; do
         [ -x "$t" ] || continue
         echo "-- $t"
         "$t" || rc=1
@@ -62,7 +62,7 @@ step_shell() {
     return $rc
 }
 # Paquets npm livrés et nomenclature des releases (docs/contributing/supply-chain.md) ; `npm audit` demande le réseau.
-step_supply() { node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs scripts/connectors.test.mjs scripts/load/compare.test.mjs && node scripts/load/doc.mjs --check && node scripts/check-npm.mjs && node scripts/security-tests.mjs --check; }
+step_supply() { node --test scripts/supply-chain.test.mjs scripts/trials/trials.test.mjs scripts/connectors.test.mjs scripts/security-tests.test.mjs scripts/load/compare.test.mjs && node scripts/load/doc.mjs --check && node scripts/check-npm.mjs && node scripts/security-tests.mjs --check; }
 step_deny() { command -v cargo-deny >/dev/null 2>&1 && cargo deny check || { echo "cargo-deny absent (cargo install cargo-deny) : étape sautée"; return 0; }; }
 step_audit() { command -v cargo-audit >/dev/null 2>&1 && cargo audit || { echo "cargo-audit absent (cargo install cargo-audit) : étape sautée"; return 0; }; }
 step_privileged() { [ "$(uname -s)" = Linux ] && scripts/linux-test.sh --privileged || { echo "Linux seulement : étape sautée"; return 0; }; }

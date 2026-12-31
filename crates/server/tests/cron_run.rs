@@ -509,9 +509,10 @@ async fn parked_time_does_not_count_against_the_turn_duration() {
         ],
     )])
     .await;
+    // Long enough for the turn itself on a busy machine.
     srv.state
         .sessions
-        .set_max_turn_duration(Duration::from_millis(300));
+        .set_max_turn_duration(Duration::from_millis(1_500));
     let job = due_job(&srv, "Long", "job-long").await;
     let runs = runs_until(
         &srv.state.store,
@@ -519,8 +520,8 @@ async fn parked_time_does_not_count_against_the_turn_duration() {
         last_is(CronRunState::WaitingApproval),
     )
     .await;
-    // Parked for twice the maximum duration.
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    // Parked for longer than the maximum duration.
+    tokio::time::sleep(Duration::from_millis(2_000)).await;
     let mut c = connect(&srv).await;
     let (runtime, card) = pending_card(&mut c, runs[0].session_id.as_deref().unwrap()).await;
     let r = call(

@@ -83,7 +83,12 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 
 type Cached<T> = Mutex<HashMap<String, (Instant, T)>>;
 
-pub struct CodeMode {
+neo_core::veiled! {
+    pub struct CodeMode(CodeParts);
+}
+
+/// The fields of [`CodeMode`], used through it.
+pub struct CodeParts {
     store: Store,
     settings: CodeSettings,
     /// `tools.network`: the environments only narrow it.
@@ -144,7 +149,7 @@ impl CodeMode {
         roots: Arc<Roots>,
     ) -> CodeMode {
         let c = &config.code;
-        CodeMode {
+        CodeMode::veil(CodeParts {
             store,
             network: config.tools.network.clone(),
             secrets,
@@ -167,7 +172,7 @@ impl CodeMode {
             files: Mutex::default(),
             hooks: config.cron.hooks.clone(),
             home: config.data_dir.clone(),
-        }
+        })
     }
 
     // ------------------------------------------------------------------ the account

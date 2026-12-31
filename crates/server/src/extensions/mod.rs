@@ -56,7 +56,12 @@ pub(crate) fn scan_all(
     cat
 }
 
-pub struct Extensions {
+neo_core::veiled! {
+    pub struct Extensions(ExtensionParts);
+}
+
+/// The fields of [`Extensions`], used through it.
+pub struct ExtensionParts {
     store: Store,
     /// Trust lifecycle of the skills the agent writes: the held ones are not served.
     lifecycle: crate::skill_lifecycle::Lifecycle,
@@ -170,7 +175,7 @@ impl Extensions {
             );
         }
         let memory_mgr = build_memory_manager(config, home, memory.as_ref());
-        Extensions {
+        Extensions::veil(ExtensionParts {
             lifecycle: crate::skill_lifecycle::Lifecycle::new(
                 store.clone(),
                 root.join("skills"),
@@ -209,7 +214,7 @@ impl Extensions {
             mcp: None,
             plugins,
             memory_mgr: RwLock::new(memory_mgr),
-        }
+        })
     }
 
     /// La mémoire du profil `profile` : la mémoire du serveur sans `memory.per_profile` et pour le
