@@ -56,6 +56,7 @@ const en = {
   whereTitle: "Where to run it",
   where: [
     ["installation/vps-linux", "Linux server", "Your agent everywhere, phone included, through Tailscale."],
+    ["installation/docker-compose", "docker compose", "A server and a domain name: people sign in with a passkey."],
     ["installation/local", "Your own machine", "The terminal and the editor, without a server. The quickest to try."],
     ["installation/docker-sandboxes", "Docker Sandboxes", "Everything on a Mac or a PC, isolated tools included."],
     ["installation/kubernetes-tailscale", "Kubernetes and Tailscale", "A cluster, for a team already on Tailscale."],
@@ -109,6 +110,7 @@ const fr: typeof en = {
   whereTitle: "Où le faire tourner",
   where: [
     ["installation/vps-linux", "Serveur Linux", "Votre agent partout, téléphone compris, par Tailscale."],
+    ["installation/docker-compose", "docker compose", "Un serveur et un nom de domaine : connexion par clé d'accès."],
     ["installation/local", "Votre machine", "Le terminal et l'éditeur, sans serveur. Le plus rapide à essayer."],
     ["installation/docker-sandboxes", "Docker Sandboxes", "Tout sur un Mac ou un PC, outils isolés compris."],
     ["installation/kubernetes-tailscale", "Kubernetes et Tailscale", "Un cluster, pour une équipe déjà sur Tailscale."],

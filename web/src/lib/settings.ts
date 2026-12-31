@@ -5,7 +5,7 @@ import { intlLocale, tr } from "@/lib/i18n";
 // Réglages : REST de crates/server/src/rest/{settings,skills,skills_hub,mcp,plugins,profiles,analytics,toolsets}.rs
 // et stats.rs. Les formes sont celles relevées sur un serveur réel.
 
-import { apiJson } from "./api";
+import { apiJson, httpOrigin } from "./api";
 
 const J = { "Content-Type": "application/json" };
 const body = (o: unknown) => ({ headers: J, body: JSON.stringify(o) });
@@ -408,7 +408,7 @@ export const modelChecks = () => apiJson<{ checks: DoctorCheck[]; failed: number
 export const doctorFix = (fix: string) => apiJson<{ ok: boolean; detail: string }>("/api/doctor/fix", { method: "POST", ...body({ fix }) });
 
 // ---- Mises à jour
-export type UpdateInfo = { status: { current: string; latest?: string | null; available: boolean; checked_at?: number | null; error?: string | null }; check: boolean; auto_install: boolean; interval_h: number; running?: boolean; failed?: string | null; manual?: "docker" | "docker-sandbox" | "homebrew" | "no-root" | null };
+export type UpdateInfo = { status: { current: string; latest?: string | null; available: boolean; checked_at?: number | null; error?: string | null }; check: boolean; auto_install: boolean; interval_h: number; running?: boolean; failed?: string | null; manual?: "docker" | "docker-compose" | "docker-sandbox" | "homebrew" | "no-root" | null };
 export const updateInfo = () => apiJson<UpdateInfo>("/api/update");
 export const updateCheck = () => apiJson<UpdateInfo>("/api/update/check", { method: "POST" });
 export const updateInstall = () => apiJson<{ ok: boolean; restarting: boolean }>("/api/update/install", { method: "POST" });
@@ -518,3 +518,15 @@ export const engineDeleteToken = (provider: string) => apiJson<EngineAuth>("/api
 export type ProviderBalance = { currency: string; remaining: number; total: number | null; used: number | null; note: string | null };
 export type ProviderBudgetRow = { name: string; aliases?: string[]; kind: string; base_url: string; status: "ok" | "unsupported" | "na" | "error"; balances: ProviderBalance[]; error: string | null; spent_today_usd: number; spent_30d_usd: number; estimated_today_usd: number; estimated_30d_usd: number };
 export const providerBalances = () => apiJson<{ providers: ProviderBudgetRow[]; days: number; budget: { daily_usd: number | null; spent_today_usd: number } }>("/api/provider/balance");
+
+/** The account of the sign-in page of `docker compose` (neo-gate), or null when neo is reached another way. */
+export async function gateAccount(): Promise<{ admin: boolean } | null> {
+  try {
+    const res = await fetch(`${httpOrigin()}/_gate/api/state`, { cache: "no-store" });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("json")) return null;
+    const s = (await res.json()) as { gate?: string; me?: { admin: boolean } | null };
+    return s.gate === "passkeys" ? (s.me ?? null) : null;
+  } catch {
+    return null;
+  }
+}

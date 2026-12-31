@@ -10,6 +10,7 @@ members = [
     "crates/plugins",
     "crates/server",
     "crates/cli",
+    "crates/gate",
     "crates/testkit",
 ]
 

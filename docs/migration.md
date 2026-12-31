@@ -10,7 +10,7 @@
 
 ## Updating
 
-The command depends on your installation mode: [Linux server](installation/vps-linux.md#updating), [Kubernetes + Tailscale](installation/kubernetes-tailscale.md#updating), [Kubernetes + SSO](installation/kubernetes-sso.md#updating), [Docker Sandboxes](installation/docker-sandboxes.md#updating), [local machine](installation/local.md#updating).
+The command depends on your installation mode: [Linux server](installation/vps-linux.md#updating), [docker compose](installation/docker-compose.md#updating), [Kubernetes + Tailscale](installation/kubernetes-tailscale.md#updating), [Kubernetes + SSO](installation/kubernetes-sso.md#updating), [Docker Sandboxes](installation/docker-sandboxes.md#updating), [local machine](installation/local.md#updating).
 
 On a Linux server:
 

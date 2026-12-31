@@ -1,0 +1,30 @@
+# config.yaml de départ de l'installation docker compose, copié au premier démarrage seulement. Ensuite c'est le vôtre :
+# réglages de l'interface web, ou `docker compose exec server neo config set …`.
+auth:
+  # Posés par `gate` après la connexion par clé d'accès ; le serveur ne les croit que venant du loopback.
+  identity_header: x-forwarded-user
+  allowed_logins: ["*@neo.local"]
+deployment:
+  # Chacun ne voit que ses conversations, et le rôle vient de `gate`. En mode `personal`, tout le monde serait administrateur.
+  mode: enterprise
+enterprise:
+  groups_header: x-forwarded-groups
+  group_roles: { admins: [admins], operators: [members] }
+server:
+  listen: 127.0.0.1:9119
+providers:
+  openrouter:
+    kind: openai-compatible
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+models:
+  gpt-4o-mini:
+    provider: openrouter
+    model: openai/gpt-4o-mini
+default_provider: openrouter
+default_model: gpt-4o-mini
+vault:
+  key_file: /keys/vault.key
+tools:
+  enabled: true
+  socket: /run/neo/tools.sock

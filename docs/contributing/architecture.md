@@ -21,7 +21,7 @@ The repository:
 
 | Folder | Content |
 |---|---|
-| `crates/` | the Rust code: ten crates (§2) |
+| `crates/` | the Rust code: eleven crates (§2) |
 | `web/` | the web interface (Next.js, static export served by `neo-server`) |
 | `editors/vscode/` | the VS Code extension |
 | `deploy/` | installers, systemd services, Kubernetes, Docker Sandboxes |
@@ -43,6 +43,7 @@ The repository:
 | `neo-desktop` | screen, mouse and keyboard, for the agent's desktop and `neo computer share` |
 | `neo-server` | assembles everything: REST routes, WebSocket, scheduled tasks, sub-agents, authentication |
 | `neo-cli` | the `neo` binary; reuses the server's assembly |
+| `neo-gate` | the sign-in page of the `docker compose` install: passkeys, sessions, invitations; depends on no internal crate |
 | `neo-testkit` | fake model and contract checks, for the tests |
 
 ### Dependency rules

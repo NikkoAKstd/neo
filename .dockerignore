@@ -11,6 +11,8 @@
 !deploy/rtk
 !deploy/docker/tools-entrypoint.sh
 !deploy/docker/net-guard.sh
+!deploy/compose/prepare.sh
+!deploy/compose/config.seed.yaml
 # Ce que le poste de développement a déjà construit : l'image le reconstruit.
 web/node_modules
 web/.next

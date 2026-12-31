@@ -9,6 +9,7 @@ const GROUPS = [
   ["Install", "Installer", [
     ["installation/", "Choose a mode", "Choisir un mode"],
     ["installation/vps-linux", "Linux server", "Serveur Linux"],
+    ["installation/docker-compose", "docker compose and passkeys", "docker compose et clés d'accès"],
     ["installation/kubernetes-tailscale", "Kubernetes and Tailscale", "Kubernetes et Tailscale"],
     ["installation/kubernetes-sso", "Kubernetes and SSO", "Kubernetes et SSO"],
     ["installation/kubernetes-options", "Kubernetes options", "Options de Kubernetes"],

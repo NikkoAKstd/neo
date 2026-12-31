@@ -1,0 +1,132 @@
+# neo on a server with a domain name, without Tailscale or an identity provider: people sign in with a passkey.
+# Everything to know is in docs/installation/docker-compose.md. Your settings go in `.env`, next to this file.
+#
+#   internet ──443──▶ https (Caddy) ──▶ gate (sign-in) ──loopback──▶ server      tools (the agent's commands)
+#                                       └─ same network as the server ─┘  └── a socket ──┘
+name: neo
+
+x-neo: &neo
+  image: ${NEO_IMAGE:-ghcr.io/nikkoakstd/neo:latest}
+  restart: unless-stopped
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  logging: &logs
+    driver: local
+    options: { max-size: 20m, max-file: "3" }
+
+services:
+  # Once, before the rest: the vault key, the first config.yaml, and who owns what. Changes nothing that is already there.
+  prepare:
+    <<: *neo
+    restart: "no"
+    network_mode: none
+    user: "0:0"
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    entrypoint: [/usr/local/bin/neo-compose-prepare]
+    volumes: [data:/data, keys:/keys, gate:/gate]
+
+  # Holds the network that `server` and `gate` share, and does nothing else: either of them can then restart alone.
+  # A container that joins the network of another one loses it when that other one restarts.
+  shared:
+    <<: *neo
+    init: true
+    networks: { front: { aliases: [gate] } }
+    entrypoint: [sleep, infinity]
+
+  server:
+    <<: *neo
+    depends_on: { prepare: { condition: service_completed_successfully }, shared: { condition: service_started } }
+    # neo listens on 127.0.0.1 only: `gate` is its one neighbour there.
+    network_mode: service:shared
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      NEO_INSTALL_KIND: docker-compose
+    env_file: [{ path: server.env, required: false }]
+    volumes: [data:/data, keys:/keys:ro, "tools-run:/run/neo"]
+    tmpfs: [/tmp]
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:9119/api/status"]
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+
+  # The way in: passkeys, sessions, invitations. Its own account, its own volume: it reads nothing of neo.
+  gate:
+    <<: *neo
+    depends_on: { prepare: { condition: service_completed_successfully }, shared: { condition: service_started } }
+    network_mode: service:shared
+    user: "10005:10005"
+    entrypoint: [/usr/local/bin/neo-gate]
+    command: [serve]
+    environment:
+      NEO_GATE_ORIGIN: https://${NEO_DOMAIN:?write NEO_DOMAIN=your.domain in .env}
+    volumes: [gate:/var/lib/neo-gate]
+    healthcheck:
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8080/_gate/health"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+
+  # The certificate (Let's Encrypt) and HTTPS.
+  https:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    depends_on: { gate: { condition: service_healthy } }
+    networks: [front]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    # Read from the environment: compose cannot write a file into a read-only container.
+    command: [sh, -c, 'printf %s "$$CADDYFILE" | exec caddy run --adapter caddyfile --config -']
+    environment:
+      NEO_DOMAIN: "${NEO_DOMAIN}"
+      CADDYFILE: |
+        {$$NEO_DOMAIN} {
+          encode zstd gzip
+          header Strict-Transport-Security "max-age=31536000"
+          reverse_proxy gate:8080 {
+            flush_interval -1
+          }
+        }
+        # Someone who comes by the address of the server, or by another name.
+        http:// {
+          respond "neo answers at https://{$$NEO_DOMAIN} only: a passkey is tied to that name, an IP address cannot have one." 421
+        }
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    volumes: [caddy:/data, caddy-config:/config]
+    logging: *logs
+
+  # The agent's files and commands: another account, another network, none of neo's volumes. It starts as root for one
+  # thing, handing its cgroup to the daemon, then drops everything (deploy/docker/tools-entrypoint.sh). Never `privileged`.
+  tools:
+    <<: *neo
+    depends_on: { prepare: { condition: service_completed_successfully } }
+    networks: [tools]
+    user: "0:0"
+    entrypoint: [/usr/local/bin/neo-tools-entrypoint]
+    environment: { TOOLS_NETWORK_MODE: "${NEO_TOOLS_NETWORK:-deny}" }
+    command: ${NEO_TOOLS_ARGS:-}
+    cap_add: [SYS_ADMIN, CHOWN, SETUID, SETGID, SETPCAP]
+    # Each command gets its own namespaces: the default profiles of Docker forbid making them.
+    security_opt: [seccomp:unconfined, apparmor:unconfined]
+    cgroup: private
+    mem_limit: ${NEO_TOOLS_MEMORY:-2g}
+    pids_limit: 1024
+    volumes: ["tools-run:/run/neo", tools-work:/var/lib/neo-tools]
+    tmpfs: [/tmp]
+
+networks:
+  front:
+  tools:
+
+volumes:
+  data:
+  keys:
+  gate:
+  tools-work:
+  tools-run:
+    driver_opts: { type: tmpfs, device: tmpfs, o: size=1m }
+  caddy:
+  caddy-config:

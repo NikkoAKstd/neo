@@ -10,6 +10,7 @@ neo is an AI agent you host yourself. First visit? Start by [choosing an install
 |---|---|
 | [Choosing a mode](installation/README.md) | comparing and deciding |
 | [Linux server](installation/vps-linux.md) | your agent everywhere, through Tailscale |
+| [docker compose](installation/docker-compose.md) | a server and a domain name, signing in with a passkey |
 | [Kubernetes + Tailscale](installation/kubernetes-tailscale.md) | a cluster, a team on Tailscale |
 | [Kubernetes + SSO](installation/kubernetes-sso.md) | a cluster, the company directory |
 | [Docker Sandboxes](installation/docker-sandboxes.md) | everything on your own machine, isolated tools included |

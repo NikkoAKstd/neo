@@ -3,7 +3,7 @@
 use cargo_metadata::{DependencyKind, MetadataCommand};
 use std::path::PathBuf;
 
-const MEMBERS: [&str; 9] = [
+const MEMBERS: [&str; 10] = [
     "neo-protocol",
     "neo-core",
     "neo-tools",
@@ -12,6 +12,7 @@ const MEMBERS: [&str; 9] = [
     "neo-plugins",
     "neo-server",
     "neo-cli",
+    "neo-gate",
     "neo-testkit",
 ];
 
@@ -39,6 +40,10 @@ fn violations(graph: &Graph) -> Vec<String> {
                 out.push(format!(
                     "protocol ne doit avoir aucune dépendance interne : {dep}"
                 ));
+            }
+            // La porte d'entrée garde les comptes : rien du serveur, ni de ce que l'agent atteint, n'y entre.
+            if name == "neo-gate" {
+                out.push(format!("gate ne dépend d'aucun crate interne : {dep}"));
             }
             if name == "neo-core" && non_dev && dep != "neo-protocol" {
                 out.push(format!("core ne dépend que de protocol : {dep}"));

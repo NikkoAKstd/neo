@@ -7,7 +7,7 @@
 use std::path::Path;
 
 /// Set by the Docker images (`Dockerfile`, `deploy/docker-sandbox`).
-use crate::updater::INSTALL_KIND_FILE;
+use crate::updater::install_kind;
 
 const INTRO: &str = "You are Neo, an agent that gets things done with its tools.";
 
@@ -87,6 +87,8 @@ fn kind_of(
     match install_kind.map(str::trim) {
         Some("docker-sandbox") => return Kind::Sandbox,
         Some("docker") => return Kind::Container,
+        // Its files are on a volume and its commands isolated, as with the service of a Linux server.
+        Some("docker-compose") => return Kind::Server,
         _ => {}
     }
     if editor {
@@ -106,7 +108,7 @@ impl Place {
         daemon: bool,
         tools: &neo_store::config::ToolsSettings,
     ) -> Place {
-        let install_kind = std::fs::read_to_string(INSTALL_KIND_FILE).ok();
+        let install_kind = install_kind();
         Place {
             kind: kind_of(
                 std::env::var_os("KUBERNETES_SERVICE_HOST").is_some(),
@@ -298,6 +300,16 @@ mod tests {
         assert_eq!(
             kind_of(false, Some("docker\n"), Path::new("/data"), false, true),
             Kind::Container
+        );
+        assert_eq!(
+            kind_of(
+                false,
+                Some("docker-compose"),
+                Path::new("/data"),
+                false,
+                true
+            ),
+            Kind::Server
         );
         // The chart runs the same image: the cluster wins.
         assert_eq!(

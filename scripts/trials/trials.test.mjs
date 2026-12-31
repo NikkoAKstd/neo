@@ -15,6 +15,10 @@ test("the version to try, and the stable one before it", () => {
   assert.equal(versions(all, "v1.19.0"), "tag=v1.19.0\nprevious=v1.18.0\n");
   assert.equal(versions(all, "v1.19.0-rc.2"), "tag=v1.19.0-rc.2\nprevious=v1.18.0\n");
   assert.equal(versions(all, "v1.18.0"), "tag=v1.18.0\nprevious=v1.9.0\n");
+  // Une version qui vient de sortir n'a pas encore ses fichiers Mac : la précédente, sauf si on la demande.
+  const fresh = ["v1.21.0-rc.1 incomplete", ...all];
+  assert.equal(versions(fresh), versions(all));
+  assert.match(versions(fresh, "v1.21.0-rc.1"), /^tag=v1\.21\.0-rc\.1\n/);
   assert.throws(() => versions(all, "v3.0.0"));
   assert.throws(() => versions(all, "v1.9.0"));
 });

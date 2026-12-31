@@ -10,6 +10,7 @@ neo est un agent IA que vous hébergez vous-même. Première visite ? Commencez 
 |---|---|
 | [Choisir son mode](installation/README.md) | comparer et décider |
 | [Serveur Linux](installation/vps-linux.md) | votre agent partout, par Tailscale |
+| [docker compose](installation/docker-compose.md) | un serveur et un nom de domaine, connexion par clé d'accès |
 | [Kubernetes + Tailscale](installation/kubernetes-tailscale.md) | un cluster, une équipe sur Tailscale |
 | [Kubernetes + SSO](installation/kubernetes-sso.md) | un cluster, l'annuaire de l'entreprise |
 | [Docker Sandboxes](installation/docker-sandboxes.md) | tout sur votre poste, outils isolés compris |

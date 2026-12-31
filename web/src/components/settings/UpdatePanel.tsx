@@ -103,6 +103,8 @@ export function UpdatePanel() {
         <div className="muted small">
           {manual === "docker"
             ? tr("Ce serveur tourne depuis une image Docker : mettez l'image à jour et recréez le conteneur.")
+            : manual === "docker-compose"
+              ? tr("neo a été installé avec docker compose : dans son dossier, lancez `docker compose pull && docker compose up -d`.")
             : manual === "docker-sandbox"
               ? tr("Ce serveur tourne dans un sandbox Docker : sur votre poste, supprimez-le et relancez-le depuis le dernier kit publié.")
               : manual === "homebrew"
