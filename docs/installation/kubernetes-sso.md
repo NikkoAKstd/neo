@@ -134,6 +134,7 @@ Some calls do not come from a browser: they prove their right to neo, not to the
 | Another agent, [`neo mcp serve --server`](../mcp-serve.md), on top of the terminal's line | `GET=^/api/sessions(/search\|/[A-Za-z0-9_-]+/messages)?$,GET=^/api/files/read$,GET=^/api/projects(/[A-Za-z0-9_-]+/documents)?$,GET=^/api/plugins/kanban/(board\|tasks/[A-Za-z0-9_-]+)$` |
 | [Inbound webhooks](../webhooks.md) | `POST=^/api/hooks/` |
 | [SCIM provisioning](../enterprise.md) | `^/scim/` |
+| [Microsoft Teams](../chat.md#connecting-teams) ([private network](kubernetes-private.md)) | `POST=^/api/chat/teams$` |
 
 (In this table, copy `\|` as `|`.) Open nothing else, and keep `OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS=true`: without it, a request going through these routes could claim any identity it likes.
 

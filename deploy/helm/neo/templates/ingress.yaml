@@ -41,4 +41,37 @@ spec:
                 name: neo
                 port:
                   name: http
+{{- with .Values.publicIngress }}
+{{- if .enabled }}
+---
+# Ouvert à Internet : ces chemins et eux seuls, ce qui rend 404 tous les autres de ce nom.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: neo-public
+  labels: {{- include "neo.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  tls:
+    - hosts: [{{ .host | quote }}]
+      secretName: {{ .tlsSecretName }}
+  rules:
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          - path: /api/chat/teams
+            pathType: Exact
+            backend: { service: { name: neo, port: { name: http } } }
+          {{- if .hooks }}
+          - path: /api/hooks/
+            pathType: Prefix
+            backend: { service: { name: neo, port: { name: http } } }
+          {{- end }}
+{{- end }}
+{{- end }}
 {{- end }}

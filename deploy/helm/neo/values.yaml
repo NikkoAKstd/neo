@@ -63,6 +63,20 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-body-size: 64m
     # cert-manager.io/cluster-issuer: letsencrypt
 
+# Un second Ingress pour les seuls appels venus d'Internet, quand celui du dessus est privé (VPN, lien dédié) :
+# Microsoft Teams, et les webhooks entrants si `hooks`. Tout autre chemin de ce nom répond 404.
+# docs/installation/kubernetes-private.md
+publicIngress:
+  enabled: false
+  host: ""
+  className: nginx
+  tlsSecretName: neo-public-tls
+  hooks: false
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 10m
+    # Contre l'inondation, par adresse source (ingress-nginx) :
+    nginx.ingress.kubernetes.io/limit-rps: "20"
+
 sso:
   image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
   # Configuration non secrète d'oauth2-proxy (variables OAUTH2_PROXY_<OPTION>), docs/installation/kubernetes-sso.md.

@@ -14,9 +14,18 @@
 {{- end -}}
 {{- if eq .Values.variant "ingress" -}}
 {{- if not .Values.ingress.host -}}{{- fail "ingress.host: the public name of neo" -}}{{- end -}}
+{{- if .Values.publicIngress.enabled -}}
+{{- if not .Values.publicIngress.host -}}{{- fail "publicIngress.host: the name Microsoft calls" -}}{{- end -}}
+{{- if eq (lower .Values.publicIngress.host) (lower .Values.ingress.host) -}}
+{{- fail "publicIngress.host: another name than ingress.host, or every path would be public" -}}
+{{- end -}}
+{{- end -}}
 {{- if and (not .Values.secrets.sso.existingSecret) (or (not .Values.secrets.sso.clientSecret) (not .Values.secrets.sso.cookieSecret)) -}}
 {{- fail "secrets.sso: give existingSecret, or both clientSecret and cookieSecret" -}}
 {{- end -}}
+{{- end -}}
+{{- if and .Values.publicIngress.enabled (ne .Values.variant "ingress") -}}
+{{- fail "publicIngress: only with variant ingress" -}}
 {{- end -}}
 {{- end -}}
 
