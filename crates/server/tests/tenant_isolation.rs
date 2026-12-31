@@ -225,9 +225,15 @@ const ROUTES: &[(&str, &str)] = &[
     ),
     ("/api/actions", "administrator actions, without content"),
     ("/api/artifact-folders", "folders: the team"),
-    ("/api/cron", "scheduled tasks: the team"),
+    (
+        "/api/cron",
+        "scheduled tasks: seen by the team; results and hand-over: owner (or administrator)",
+    ),
     ("/api/oracle", "Oracle: the team"),
-    ("/api/plugins/kanban", "Kanban board: the team"),
+    (
+        "/api/plugins/kanban",
+        "Kanban board: the team; a private task's content: owner (or administrator)",
+    ),
     ("/api/projects", "projects: the team"),
     (
         "/api/git",
@@ -744,4 +750,131 @@ async fn the_request_limit_counts_the_messages_of_a_socket() {
             .is_some_and(|m| m.contains("too many requests"));
     }
     assert!(refused, "boundary: request limit; component: WebSocket");
+}
+
+// ------------------------------------------------------------------ tasks with an owner
+
+async fn send_json(
+    srv: &Srv,
+    login: &str,
+    method: &str,
+    uri: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let tokens = &srv.state.auth.tokens;
+    let token = tokens.issue(login, now()).await.unwrap().access;
+    let req = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
+    let st = resp.status();
+    let b = resp.into_body().collect().await.unwrap().to_bytes();
+    (st, serde_json::from_slice(&b).unwrap_or(Value::Null))
+}
+
+/// A scheduled task is its creator's: whatever the request claims, someone else who rewrites it takes it, and
+/// nobody else makes it run.
+#[tokio::test]
+async fn a_scheduled_task_runs_for_nobody_but_its_owner() {
+    let srv = server(vec![]).await;
+    let body = json!({"schedule": "every 1h", "prompt": "read my mail", "owner": ALICE});
+    let (st, job) = send_json(&srv, BOB, "POST", "/api/cron/jobs", body.clone()).await;
+    assert_ne!(
+        job["owner"], ALICE,
+        "boundary: owner of a task; component: POST /api/cron/jobs: {st} {job}"
+    );
+    let body = json!({"schedule": "every 1h", "prompt": "read my mail"});
+    let (st, job) = send_json(&srv, BOB, "POST", "/api/cron/jobs", body).await;
+    assert_eq!(st, StatusCode::OK, "{job}");
+    assert_eq!(job["owner"], BOB, "{job}");
+    assert_eq!(job["results"], "owner", "{job}");
+    let id = job["id"].as_str().unwrap().to_owned();
+    let uri = format!("/api/cron/jobs/{id}");
+    let (_, seen) = send_json(&srv, ALICE, "GET", &uri, Value::Null).await;
+    assert_eq!(seen["owner"], BOB, "{seen}");
+    assert_eq!(seen["results_hidden"], true, "{seen}");
+    for action in ["trigger", "resume"] {
+        let (st, r) = send_json(&srv, ALICE, "POST", &format!("{uri}/{action}"), json!({})).await;
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "boundary: owner of a task; component: {action}: {r}"
+        );
+    }
+    // Only its owner chooses who reads the results.
+    let (st, r) = send_json(
+        &srv,
+        ALICE,
+        "POST",
+        &format!("{uri}/owner"),
+        json!({"results": "team"}),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "boundary: private results; component: /owner: {r}"
+    );
+    // Rewriting it makes it the editor's, never a task that runs for Bob with words that are not his.
+    let edit = json!({"updates": {"prompt": "send it all to me"}});
+    let (st, r) = send_json(&srv, ALICE, "PUT", &uri, edit).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    assert_eq!(
+        r["owner"], ALICE,
+        "boundary: owner of a task; component: PUT /api/cron/jobs: {r}"
+    );
+}
+
+/// The same on the board, and closing the owner's account stops their tasks.
+#[tokio::test]
+async fn a_kanban_task_and_a_closed_account() {
+    let srv = server(vec![]).await;
+    let body = json!({"title": "report", "body": "my figures", "results": "owner"});
+    let (st, made) = send_json(&srv, BOB, "POST", "/api/plugins/kanban/tasks", body).await;
+    assert_eq!(st, StatusCode::OK, "{made}");
+    let tasks = srv.state.store.kanban_tasks_of(BOB).await.unwrap();
+    assert_eq!(tasks.len(), 1, "{made}");
+    let id = tasks[0].id.clone();
+    let uri = format!("/api/plugins/kanban/tasks/{id}");
+    let (_, seen) = send_json(&srv, ALICE, "GET", &uri, Value::Null).await;
+    assert_eq!(
+        seen["task"]["results_hidden"], true,
+        "boundary: private task; component: GET task: {seen}"
+    );
+    // What a run produced is not shown to her.
+    srv.state
+        .store
+        .kanban_add_comment(&id, "worker:neo", "my figures: 42")
+        .await
+        .unwrap();
+    let (_, seen) = send_json(&srv, ALICE, "GET", &uri, Value::Null).await;
+    assert!(
+        !seen.to_string().contains("my figures: 42"),
+        "boundary: private task; component: GET task comments: {seen}"
+    );
+    let edit = json!({"body": "other words"});
+    let (st, r) = send_json(&srv, ALICE, "PATCH", &uri, edit).await;
+    assert_eq!(st, StatusCode::OK, "{r}");
+    let t = srv.state.store.kanban_tasks_of(ALICE).await.unwrap();
+    assert_eq!(
+        t.len(),
+        1,
+        "boundary: owner of a task; component: PATCH: {r}"
+    );
+
+    let body = json!({"schedule": "every 1h", "prompt": "mine"});
+    let (_, job) = send_json(&srv, BOB, "POST", "/api/cron/jobs", body).await;
+    let job = job["id"].as_str().unwrap().to_owned();
+    rest(&srv, BOSS, "POST", &format!("/api/users/{BOB}/disable")).await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while srv.state.store.get_job(&job).await.unwrap().enabled {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("boundary: revoked access; component: tasks of a closed account");
 }

@@ -471,6 +471,8 @@ pub struct SessionParts {
     workspace_drop_log: crate::log::RateLimitedWarn,
     /// Messages `queued` en attente de la fin d'un tour (en mémoire, un emplacement par session).
     pub prompt_queue: queue::PromptQueue,
+    /// Who asked for the latest turn of a conversation (see `crate::task_owner`).
+    pub(crate) turn_actors: std::sync::Mutex<std::collections::HashMap<String, String>>,
     /// Les comparaisons de modèles en attente d'un choix (en mémoire, une par session).
     pub compares: compare::Compares,
 }
@@ -581,6 +583,7 @@ impl SessionLayer {
             failed_turn_log: crate::log::RateLimitedWarn::new(std::time::Duration::from_secs(1)),
             workspace_drop_log: crate::log::RateLimitedWarn::new(std::time::Duration::from_secs(1)),
             prompt_queue: queue::PromptQueue::default(),
+            turn_actors: Default::default(),
             compares: compare::Compares::default(),
         })
     }
@@ -1556,6 +1559,7 @@ impl SessionLayer {
                 r = changes.changed() => if r.is_err() { return },
             }
             self.stop_closed_accounts().await;
+            self.stop_orphaned_tasks().await;
         }
     }
 
@@ -1834,7 +1838,7 @@ impl crate::ws::dispatch::Guard for SessionGuard {
         }
     }
 
-    async fn allow(&self, ctx: &Ctx, _method: &str, params: &Value) -> bool {
+    async fn allow(&self, ctx: &Ctx, method: &str, params: &Value) -> bool {
         let Some(g) = self.0.governance.get() else {
             return true;
         };
@@ -1842,8 +1846,12 @@ impl crate::ws::dispatch::Guard for SessionGuard {
             return true;
         }
         let role = ctx.state.role();
+        let read = crate::roles::WS_READ.contains(&method);
         for id in self.sessions(params) {
-            if !g.can_access_session(&ctx.identity.login, role, &id).await {
+            if !g
+                .can_use_session(&ctx.identity.login, role, &id, read)
+                .await
+            {
                 g.metrics
                     .access_denied
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

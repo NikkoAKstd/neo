@@ -19,6 +19,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::agent_tools::AgentLink;
+use crate::task_owner::Asker;
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use neo_store::{KanbanTask, NewKanbanTask, StatusChange, Store, StoreError};
 use serde_json::{json, Value};
@@ -98,6 +100,8 @@ pub struct KanbanTool {
     site: Option<Arc<neo_core::site_policy::SitePolicy>>,
     /// `kanban.attachment_max_bytes`.
     attachment_max: u64,
+    /// Who asks (the person behind the calling session).
+    link: Arc<AgentLink>,
 }
 
 /// The tools to register.
@@ -107,6 +111,7 @@ pub fn tools(
     data_dir: PathBuf,
     site: Option<Arc<neo_core::site_policy::SitePolicy>>,
     attachment_max: u64,
+    link: &Arc<AgentLink>,
 ) -> Vec<Box<dyn Tool>> {
     ALL_TOOLS
         .iter()
@@ -118,6 +123,7 @@ pub fn tools(
                 data_dir: data_dir.clone(),
                 site: site.clone(),
                 attachment_max,
+                link: link.clone(),
             }) as Box<dyn Tool>
         })
         .collect()
@@ -165,6 +171,17 @@ fn row(t: &KanbanTask) -> Value {
 /// Who calls: the worker of `task`, or a session that is not a worker.
 struct Caller {
     task: Option<KanbanTask>,
+}
+
+/// Without what only its results say, for someone who may not read them.
+fn blank(asker: &Asker, mut t: KanbanTask) -> KanbanTask {
+    if !asker.may_read_results(t.owner.as_deref(), &t.results) {
+        t.result = None;
+        t.latest_summary = None;
+        t.block_reason = None;
+        t.last_failure_error = None;
+    }
+    t
 }
 
 impl KanbanTool {
@@ -280,8 +297,17 @@ impl KanbanTool {
         }
     }
 
+    /// Who is behind this call (see [`crate::task_owner`]).
+    async fn asker(&self, session: &str) -> Asker {
+        match self.link.layer() {
+            Some(layer) => Asker::of(&layer, session).await,
+            None => Asker::nobody(),
+        }
+    }
+
     async fn run_tool(&self, ctx: ToolCtx, a: Value) -> Result<ToolOutput, String> {
         let c = self.caller(&ctx).await?;
+        let asker = self.asker(&ctx.session_id).await;
         let st = &self.store;
         let author = || {
             c.task.as_ref().map_or("orchestrator".to_owned(), |t| {
@@ -291,10 +317,15 @@ impl KanbanTool {
         match self.name {
             "kanban_show" => {
                 let id = self.target(&c, &a)?;
-                let d = st.kanban_detail(&id).await.map_err(serr)?;
+                let mut d = st.kanban_detail(&id).await.map_err(serr)?;
+                if !asker.may_read_results(d.task.owner.as_deref(), &d.task.results) {
+                    d.task = blank(&asker, d.task);
+                    d.runs.clear();
+                    d.comments.retain(|c| !c.author.starts_with("worker:"));
+                }
                 let mut handoffs = Vec::new();
                 for p in &d.parents {
-                    let t = st.kanban_get_task(p).await.map_err(serr)?;
+                    let t = blank(&asker, st.kanban_get_task(p).await.map_err(serr)?);
                     if t.status == "done" {
                         handoffs.push(json!({"id": t.id, "title": t.title, "result": t.result.as_deref().map(|r| cut(r, 4000)), "summary": t.latest_summary}));
                     }
@@ -341,7 +372,7 @@ impl KanbanTool {
                     .collect();
                 let truncated = rows.len() > limit;
                 ok(
-                    json!({"board": board, "tasks": rows.iter().take(limit).map(|t| row(t)).collect::<Vec<_>>(), "count": rows.len().min(limit), "truncated": truncated}),
+                    json!({"board": board, "tasks": rows.iter().take(limit).map(|t| row(&blank(&asker, (*t).clone()))).collect::<Vec<_>>(), "count": rows.len().min(limit), "truncated": truncated}),
                 )
             }
             "kanban_complete" => {
@@ -582,6 +613,8 @@ impl KanbanTool {
                                 .as_ref()
                                 .map_or("orchestrator".to_owned(), |t| format!("worker:{}", t.id)),
                         ),
+                        // The person who asked: never a name an argument carries.
+                        owner: asker.login.clone(),
                         ..Default::default()
                     })
                     .await
@@ -637,7 +670,10 @@ impl KanbanTool {
             }
             "kanban_attachments" => {
                 let id = self.target(&c, &a)?;
-                st.kanban_get_task(&id).await.map_err(serr)?;
+                let task = st.kanban_get_task(&id).await.map_err(serr)?;
+                if !asker.may_read_results(task.owner.as_deref(), &task.results) {
+                    return Err("only the owner of this task reads its files".into());
+                }
                 let list = st.kanban_attachments(&id).await.map_err(serr)?;
                 let want = a.get("attachment_id").and_then(Value::as_i64);
                 let mut out = Vec::new();

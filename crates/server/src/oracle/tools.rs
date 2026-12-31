@@ -172,6 +172,7 @@ impl OracleTool {
                         project: s(&a, "project"),
                         session_id: s(&a, "session_id"),
                         work_id: int(&a, "work_id"),
+                        asker: layer.acting_login(&ctx.session_id).await,
                     })
                     .await?;
                 ok(json!({

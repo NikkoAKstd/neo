@@ -102,6 +102,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (109, include_str!("../migrations/0109_semantic_rules.sql")),
     (110, include_str!("../migrations/0110_trace_segments.sql")),
     (111, include_str!("../migrations/0111_data_folder.sql")),
+    (112, include_str!("../migrations/0112_task_owners.sql")),
 ];
 
 /// The PostgreSQL schema: a baseline equal to SQLite migrations 1..=76, then one twin per later
@@ -238,6 +239,10 @@ const PG_MIGRATIONS: &[(u32, &str)] = &[
     (
         111,
         include_str!("../migrations/postgres/0111_data_folder.sql"),
+    ),
+    (
+        112,
+        include_str!("../migrations/postgres/0112_task_owners.sql"),
     ),
 ];
 

@@ -282,6 +282,24 @@ impl Store {
         .await
     }
 
+    /// Puts a conversation opened for a task in its owner's name; `team_read`: the team may read it.
+    pub async fn session_assign_task(
+        &self,
+        id: &SessionId,
+        owner: &str,
+        team_read: bool,
+    ) -> Result<()> {
+        let (id, owner) = (id.0.clone(), owner.to_owned());
+        self.write(move |conn| {
+            conn.execute(
+                "UPDATE sessions SET owner = ?2, team_read = ?3 WHERE id = ?1",
+                params![id, owner, i64::from(team_read)],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Le propriétaire d'une session (`None` : sans propriétaire, ou session inconnue).
     pub async fn session_owner(&self, id: &SessionId) -> Result<Option<String>> {
         let id = id.0.clone();
@@ -294,6 +312,22 @@ impl Store {
                 )
                 .optional()?
                 .flatten())
+        })
+        .await
+    }
+
+    /// The owner of a session, and whether the whole team may read it. Unknown session: no owner.
+    pub async fn session_access(&self, id: &SessionId) -> Result<(Option<String>, bool)> {
+        let id = id.0.clone();
+        self.read(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT owner, team_read FROM sessions WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, i64>(1)? != 0)),
+                )
+                .optional()?
+                .unwrap_or_default())
         })
         .await
     }
@@ -442,6 +476,21 @@ impl Store {
             tx.execute("DELETE FROM artifacts WHERE LOWER(owner) = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM artifact_folders WHERE LOWER(owner) = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM user_ledger WHERE login = ?1", params![login])?;
+            tx.execute("DELETE FROM cron_jobs WHERE owner = ?1 COLLATE NOCASE", params![login])?;
+            tx.execute("UPDATE cron_jobs SET pending_owner = NULL WHERE pending_owner = ?1 COLLATE NOCASE", params![login])?;
+            // The board is the team's: the task stays, stopped, without what it produced for this person.
+            tx.execute(
+                "UPDATE kanban_tasks SET result = NULL, latest_summary = NULL, last_failure_error = NULL \
+                 WHERE owner = ?1 COLLATE NOCASE AND results = 'owner'",
+                params![login],
+            )?;
+            tx.execute(
+                "UPDATE kanban_tasks SET status = 'blocked', block_reason = 'the data of its owner was erased' \
+                 WHERE owner = ?1 COLLATE NOCASE AND status NOT IN ('done', 'archived')",
+                params![login],
+            )?;
+            tx.execute("UPDATE kanban_tasks SET owner = NULL, results = 'team' WHERE owner = ?1 COLLATE NOCASE", params![login])?;
+            tx.execute("UPDATE kanban_tasks SET pending_owner = NULL WHERE pending_owner = ?1 COLLATE NOCASE", params![login])?;
             tx.execute("DELETE FROM approval_rules WHERE owner = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM api_keys WHERE owner = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM chat_links WHERE login = LOWER(?1)", params![login])?;

@@ -83,7 +83,7 @@ async fn steer(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Val
 }
 
 /// `session.redirect {session_id, text}` → `{status: "redirected" | "rejected", text}`.
-async fn redirect(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Value, RpcError> {
+async fn redirect(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
     let text = correction_text(&p)?;
     let s = layer.resolve(&p).await?;
@@ -94,6 +94,7 @@ async fn redirect(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<
     if super::queue::enqueue(&layer, &s.stored_id, &text, false).is_err() {
         return Ok(json!({"status": "rejected", "text": text}));
     }
+    layer.set_queued_actor(&s.stored_id, &ctx.identity.login);
     super::session::interrupt_turn(&layer, &s);
     Ok(json!({"status": "redirected", "text": text}))
 }

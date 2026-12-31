@@ -5,6 +5,8 @@ import { useNavParams, useUrlSelection } from "@/lib/urlSelection";
 import { colon, tr } from "@/lib/i18n";
 import { DocView } from "./Doc";
 import { Icon } from "./Icon";
+import { TaskOwner } from "./TaskOwner";
+import { kanbanOwnerBase } from "@/lib/taskOwner";
 import { BoardTools, TaskTools } from "./KanbanExtras";
 import { useDialogs } from "./Dialogs";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -148,6 +150,7 @@ function Drawer({ id, rev, board, titles, profiles, onClose, onChanged }: { id: 
         </button>
       </header>
       {err && <div className="error small">{err}</div>}
+      <TaskOwner task={t} base={kanbanOwnerBase(t.id)} onChanged={() => (load(), onChanged())} />
       <label className="small">
         {tr("Statut")}{" "}
         <select className="input narrow" value={t.status} onChange={(e) => void act(() => patchTask(t.id, { status: e.target.value }))}>

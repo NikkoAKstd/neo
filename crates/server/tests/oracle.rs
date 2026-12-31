@@ -334,6 +334,7 @@ fn hand_over(session_id: Option<String>) -> DelegateReq {
         project: None,
         session_id,
         work_id: None,
+        asker: None,
     }
 }
 

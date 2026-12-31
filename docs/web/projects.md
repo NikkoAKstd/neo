@@ -50,6 +50,8 @@ Each conversation has a "…" menu to move or delete it.
 
 ## Recurring tasks
 
+In [enterprise mode](../enterprise.md#tasks-whose-name-they-work-in), each scheduled or board task shows whose name it works in; from there you choose who reads its results, hand it over or accept one offered to you.
+
 ![Recurring: scheduled tasks](../assets/screenshots/web/cron-en.png)
 
 You choose the schedule (every day, some days, every month, every N hours, only once…) and read it back in plain words before saving; **Advanced** keeps the five-field cron. A task created here follows **your browser's time zone**; one created elsewhere keeps its own, displayed when it differs.

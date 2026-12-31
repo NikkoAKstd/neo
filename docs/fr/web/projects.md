@@ -59,6 +59,8 @@ API : `due` (secondes Unix ou `null`) et `labels` s'écrivent par `POST`/`PATCH 
 
 ## Tâches récurrentes
 
+En [mode entreprise](../enterprise.md#les-tâches--au-nom-de-qui-elles-travaillent), chaque tâche planifiée ou du tableau montre au nom de qui elle travaille ; on y choisit qui lit ses résultats, on la confie ou on accepte celle qui est proposée.
+
 ![Récurrentes : tâches planifiées](../../assets/screenshots/web/cron.png)
 
 La planification se choisit (chaque jour, certains jours, chaque mois, toutes les N heures, une seule fois…) et se relit en clair avant d'enregistrer ; **Avancé** garde le cron à cinq champs. Une tâche créée ici suit **le fuseau de votre navigateur** ; une tâche créée ailleurs garde le sien, affiché quand il diffère (« heure de UTC »), et l'éditeur propose de la passer dans le vôtre.

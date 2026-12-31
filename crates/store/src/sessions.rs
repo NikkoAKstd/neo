@@ -861,10 +861,10 @@ impl Store {
             let total: i64 = tx.query_row(
                 &format!(
                     "SELECT COUNT(*) FROM (SELECT {MESSAGE_COUNT} AS n, s.archived, s.hidden, \
-                       s.source, s.profile, s.owner FROM sessions s) \
+                       s.source, s.profile, s.owner, s.team_read FROM sessions s) \
                      WHERE hidden = 0 AND (?1 = 2 OR archived = ?1) AND n >= ?2 AND {SOURCE_OK} \
                        AND (?5 IS NULL OR profile = ?5) \
-                       AND (?6 IS NULL OR owner IS NULL OR owner = ?6 COLLATE NOCASE)"
+                       AND (?6 IS NULL OR owner IS NULL OR team_read = 1 OR owner = ?6 COLLATE NOCASE)"
                 ),
                 params![archived, q.min_messages, include, exclude, profile, owner],
                 |r| r.get(0),
@@ -873,7 +873,7 @@ impl Store {
                 let mut stmt = tx.prepare(&format!(
                     "SELECT * FROM ( \
                        SELECT s.id, s.title, s.model, s.created_at, s.updated_at, s.archived, s.pinned, \
-                         s.unread, s.hidden, s.source, s.profile, s.cwd, s.owner, \
+                         s.unread, s.hidden, s.source, s.profile, s.cwd, s.owner, s.team_read, \
                          COALESCE((SELECT substr(m.content, 1, ?3) FROM messages m \
                                    WHERE m.session_id = s.id AND m.role = 'user' \
                                      AND {NOT_HIDDEN_MSG} \
@@ -882,7 +882,7 @@ impl Store {
                        FROM sessions s) \
                      WHERE hidden = 0 AND (?4 = 2 OR archived = ?4) AND n >= ?5 AND {SOURCE_OK_6} \
                        AND (?8 IS NULL OR profile = ?8) \
-                       AND (?9 IS NULL OR owner IS NULL OR owner = ?9 COLLATE NOCASE) \
+                       AND (?9 IS NULL OR owner IS NULL OR team_read = 1 OR owner = ?9 COLLATE NOCASE) \
                      ORDER BY {order} LIMIT ?1 OFFSET ?2"
                 ))?;
                 let mapped = stmt.query_map(

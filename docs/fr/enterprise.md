@@ -97,11 +97,24 @@ avec `session_isolation: true` (défaut) :
 - un téléphone n'est prévenu que des conversations de sa personne. Un appareil abonné avant cette règle ne reçoit rien tant
   qu'elle n'y a pas ouvert une fois Réglages › Apparence ;
 - les administrateurs voient tout, mais ne sont pas prévenus des conversations des autres ;
-- une session sans propriétaire (créée avant la mise à jour, par une tâche planifiée, le Kanban ou Oracle) reste visible
-  de tous.
+- une session sans propriétaire (créée avant la mise à jour, ou par une tâche de l'équipe) reste visible de tous ; pour
+  les autres, voir [Les tâches](#les-tâches--au-nom-de-qui-elles-travaillent).
 
 Pour rattacher les sessions d'un collaborateur qui part : Réglages › Organisation, ou
 `POST /api/users/{login}/transfer?to={autre login}`.
+
+### Les tâches : au nom de qui elles travaillent
+
+Une tâche planifiée et une tâche du Kanban ont un **propriétaire** : la personne qui l'a créée, ou qui parlait à l'agent qui l'a créée (Oracle compris). Le propriétaire vient de la connexion, jamais de la requête ni de l'agent.
+
+- La tâche travaille **en son nom** : son rôle, son budget du jour, sa mémoire quand les résultats sont privés ; les demandes d'accord lui parviennent et les conversations de la tâche sont les siennes.
+- **Qui lit les résultats** se choisit sur la tâche : son propriétaire seulement (par défaut pour les tâches planifiées) ou l'équipe (par défaut sur le tableau). Les conversations d'une tâche partagée avec l'équipe sont lues par tous et écrites par son seul propriétaire.
+- **Quelqu'un d'autre qui change ce que fait une tâche** (consigne, modèle, fournisseur ou destination) la reprend à son nom : elle ne tourne jamais avec les comptes d'une personne dont les mots ont été réécrits. Seuls son propriétaire ou un administrateur la lancent ou la reprennent.
+- **Les tâches de l'équipe** n'ont pas de propriétaire et travaillent avec l'identité du serveur. Seul un administrateur en crée une (`"owner": "team"`) ou donne une tâche à l'équipe. Les tâches antérieures à cette règle sont à l'équipe et tournent comme avant ; la page Récurrences propose de leur donner un propriétaire.
+- **Confier** : le propriétaire ou un administrateur propose une tâche à quelqu'un, qui doit accepter (boutons sur la tâche, ou `POST …/owner` et `…/owner/accept` sous `/api/cron/jobs/{id}` et `/api/plugins/kanban/tasks/{id}`).
+- **Quand le compte du propriétaire est fermé**, ou passe en lecture seule, ses tâches sont aussitôt mises en pause et les administrateurs prévenus (audit `task.paused` et notification). Une tâche qui n'a pas tourné, budget compris, dit pourquoi.
+
+En mode `personal`, rien ne change.
 
 ### Mémoire : celle de l'équipe et celle de chacun
 
@@ -112,7 +125,7 @@ En mode entreprise, les agents tiennent deux sortes de mémoire :
   conversations, quel que soit l'agent. La page Mémoire et la recherche ne montrent que le vôtre ; un administrateur a
   aussi le sien, pas une vue sur celui des autres.
 
-Une conversation sans propriétaire (tâche planifiée, Kanban, Oracle) n'utilise que la mémoire de l'équipe. De même pour
+Une conversation sans propriétaire (tâche de l'équipe) n'utilise que la mémoire de l'équipe. De même pour
 la commande `neo` lancée sur le serveur lui-même, qui n'a pas de login.
 
 Les fichiers sont dans `<données>/people/<empreinte du login>/USER.md`, lisibles par le seul compte du serveur. Ils sont

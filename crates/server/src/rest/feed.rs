@@ -24,7 +24,7 @@ pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: U
 async fn readable(app: &AppState, login: &str, role: Role, entry: &serde_json::Value) -> bool {
     for key in ["session_id", "parent_session_id", "stored_session_id"] {
         if let Some(id) = entry["data"][key].as_str() {
-            if !app.governance.can_access_session(login, role, id).await {
+            if !app.governance.can_read_session(login, role, id).await {
                 return false;
             }
         }

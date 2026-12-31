@@ -9,7 +9,7 @@ En [mode entreprise](../enterprise.md), ce qu'une personne possède est hors de 
 3. **Quand l'accès change, ce qui est ouvert se ferme.** Compte désactivé ou retiré par l'IdP, autre rôle, conversations transférées ou effacées : les connexions de ce login se ferment (code 1008) et le client doit revenir, ou se voit refuser.
 4. **Le travail d'un compte fermé s'arrête** : le tour en cours, ses sous-agents et ses workflows sont interrompus, ses cartes retirées, sa file vidée, ses fan-outs mis en pause. Aucun outil n'est appelé, aucun modèle non plus. Un appel déjà arrivé au démon d'outils est annulé ; ce qu'il avait déjà écrit reste.
 5. **Quand la base ne répond pas, l'accès est refusé.**
-6. **Ce que le serveur crée est à l'équipe** : une tâche planifiée, le Kanban et Oracle n'ont pas de propriétaire. Tout le monde lit leurs conversations ; un lecteur n'y change rien. Ils ne s'arrêtent pas quand le compte de la personne qui les a créés est fermé : un administrateur le fait depuis la page Tâches.
+6. **Une tâche travaille au nom de quelqu'un** ([Les tâches](../enterprise.md#les-tâches--au-nom-de-qui-elles-travaillent)) : une tâche planifiée ou du Kanban, et un travail confié par Oracle, appartient à qui l'a demandé et s'arrête à la fermeture de son compte. Ce que le serveur crée pour personne (tâche de l'équipe, brief et passe de nuit d'Oracle) est à l'équipe : tous lisent ses conversations, les lecteurs ne changent rien.
 
 ## Données et application
 
@@ -29,7 +29,8 @@ En [mode entreprise](../enterprise.md), ce qu'une personne possède est hors de 
 | Téléphones et navigateurs prévenus | le login qui les a abonnés | `push_audience` |
 | Journal de notifications | une entrée sur une conversation la suit ; les autres sont à l'équipe | `rest/feed.rs` |
 | Recherche par l'agent (`session_search`) | le propriétaire de sa conversation | `owner_scope` |
-| `MEMORY.md`, agents, skills, projets, espaces partagés, salons, Kanban, tâches planifiées, Oracle, dossiers du serveur | l'équipe | rôle (`roles.rs`) |
+| `MEMORY.md`, agents, skills, projets, espaces partagés, salons, conversation d'Oracle, tâches de l'équipe, dossiers du serveur | l'équipe | rôle (`roles.rs`) |
+| Tâches planifiées et du Kanban : ce qui les lance ou les réécrit, et leurs résultats privés | leur propriétaire (`cron_jobs.owner`, `kanban_tasks.owner`), ou un administrateur | `task_owner.rs`, interrogé par `rest/cron.rs`, `rest/kanban.rs` et les outils de l'agent |
 | Configuration, secrets, providers, copies, journal d'audit | les administrateurs | `roles.rs` |
 | Outils d'agent qui administrent | le propriétaire de la conversation doit être administrateur **au moment de l'appel** | `role_gate.rs` |
 

@@ -1,3 +1,4 @@
+import type { Owned } from "./taskOwner";
 import { tr } from "@/lib/i18n";
 // Tableau Kanban : REST /api/plugins/kanban/* (crates/server/src/rest/kanban.rs).
 
@@ -16,7 +17,7 @@ export const COLUMN_LABEL: Record<string, string> = {
   archived: tr("Archivé"),
 };
 
-export type Task = {
+export type Task = Owned & {
   id: string;
   title: string;
   body: string | null;

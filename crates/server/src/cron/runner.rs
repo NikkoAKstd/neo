@@ -266,6 +266,11 @@ async fn with_options(
         let Ok(src) = svc.store.get_job(id).await else {
             continue;
         };
+        // What only its owner reads never enters the run of another: not by naming the job here.
+        let private = src.results != neo_store::RESULTS_TEAM && src.owner.is_some();
+        if private && src.owner != job.owner {
+            continue;
+        }
         let Ok(runs) = svc.store.runs_for(id, 5).await else {
             continue;
         };
@@ -334,6 +339,17 @@ pub(super) async fn run_job(
             return;
         }
     };
+    // A task works for its owner: none of it runs once their account is closed or they may only read.
+    if let (Some(owner), Some(gov)) = (job.owner.as_deref(), layer.governance.get()) {
+        if let Some(why) = crate::task_owner::cannot_work(gov, owner).await {
+            let _ = svc
+                .store
+                .skip_run(&job.id, started.timestamp_millis(), why)
+                .await;
+            layer.stop_orphaned_tasks().await;
+            return;
+        }
+    }
     let policy = if batch.is_empty() {
         policy
     } else {
@@ -351,7 +367,12 @@ pub(super) async fn run_job(
         .map_or_else(|_| choice.model.clone(), |c| c.model);
     // The options of the job (`repeat`, `workdir`, `skills`, `context_from`): none unless set.
     let options = svc.store.cron_options(&job.id).await.unwrap_or_default();
-    let (system_prompt, mut tool_names) = layer.frozen_for_new_session(true, &profile).await;
+    // What the agents remember about the owner only enters a run that only they read.
+    let remembers = job
+        .owner
+        .as_deref()
+        .filter(|_| job.results == neo_store::RESULTS_OWNER);
+    let (system_prompt, mut tool_names) = layer.frozen_for(true, &profile, remembers).await;
     // `enabled_toolsets`: a restricted run keeps only the tools of those toolsets (it never gains
     // one: the list only shrinks), and the MCP tools only with `mcp`.
     let keep_mcp =

@@ -45,6 +45,8 @@ The turn runs in the background, like a Kanban worker; when it ends, its answer 
 - Oracle follows a given piece of work for **8 turns** at most (`max_rounds`): beyond that, it asks you.
 - A server restart marks as *failed* the work that was running (without a report).
 
+In [enterprise mode](enterprise.md#tasks-whose-name-they-work-in), work a person asks for is done in their name (role, budget, approvals) and its session is theirs, readable by the team; Oracle never continues it for someone else. The morning brief and the night pass stay the team's.
+
 ## Taking over an existing session
 
 With **Take over existing sessions** (on), Oracle first looks at the work agent's sessions active in the last 30 days: if one deals with the same subject, the work goes there, with its context. Never another agent's session, never a session with a turn in progress, never a session you wrote in less than 30 minutes ago. When in doubt: a new session.

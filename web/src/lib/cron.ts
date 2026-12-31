@@ -2,9 +2,10 @@ import { intlLocale, tr } from "@/lib/i18n";
 // Tâches planifiées : REST /api/cron/* (crates/server/src/rest/cron.rs).
 
 import { apiJson } from "./api";
+import type { Owned } from "./taskOwner";
 import { readSchedule, writeSchedule } from "./scheduleBuilder";
 
-export type CronJob = {
+export type CronJob = Owned & {
   id: string;
   name: string;
   prompt: string | null;

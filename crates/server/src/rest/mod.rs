@@ -211,6 +211,14 @@ pub fn routes() -> Router<AppState> {
             "/api/plugins/kanban/tasks/{id}/decompose",
             post(kanban::decompose),
         )
+        .route(
+            "/api/plugins/kanban/tasks/{id}/owner",
+            post(kanban::set_owner),
+        )
+        .route(
+            "/api/plugins/kanban/tasks/{id}/owner/accept",
+            post(kanban::accept_owner),
+        )
         .route("/api/plugins/kanban/estimate", post(kanban::estimate_text))
         .route(
             "/api/plugins/kanban/tasks/{id}/estimate",
@@ -543,6 +551,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/cron/jobs/{id}/resume", post(cron::resume))
         .route("/api/cron/jobs/{id}/trigger", post(cron::trigger))
         .route("/api/cron/jobs/{id}/cancel", post(cron::cancel))
+        .route("/api/cron/jobs/{id}/owner", post(cron::set_owner))
+        .route("/api/cron/jobs/{id}/owner/accept", post(cron::accept_owner))
         .route("/api/cron/jobs/{id}/runs", get(cron::runs))
         .route("/api/cron/delivery-targets", get(cron::targets))
         .route(

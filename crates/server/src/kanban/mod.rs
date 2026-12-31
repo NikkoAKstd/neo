@@ -431,7 +431,15 @@ impl KanbanDispatcher {
     /// A worker's whole life: session, turn, outcome written to the task.
     async fn work(self: &Arc<Self>, claim: KanbanClaim, stop: CancellationToken) {
         let KanbanClaim { task, run } = claim;
-        let ended = self.execute(&task, &run, &stop).await;
+        // A task works for its owner: none of it runs once their account is closed or they may only read.
+        let refused = match (&task.owner, self.layer.governance.get()) {
+            (Some(owner), Some(gov)) => crate::task_owner::cannot_work(gov, owner).await,
+            _ => None,
+        };
+        let ended = match refused {
+            Some(why) => Ended::NeedsHuman(why.to_owned()),
+            None => self.execute(&task, &run, &stop).await,
+        };
         self.settle(&task, &run, ended).await;
     }
 
@@ -583,8 +591,12 @@ impl KanbanDispatcher {
         } else {
             self.model_for(&choice.name, &choice.model, task).await?
         };
-        let (system_prompt, mut tool_names) =
-            layer.frozen_for_new_session(true, &choice.name).await;
+        // What the agents remember about the owner only enters a run that only they read.
+        let remembers = task
+            .owner
+            .as_deref()
+            .filter(|_| task.results == neo_store::RESULTS_OWNER);
+        let (system_prompt, mut tool_names) = layer.frozen_for(true, &choice.name, remembers).await;
         tool_names.extend(crate::kanban::tools::worker_tool_names(layer));
         let cwd = task.workspace_path.clone().filter(|p| !p.trim().is_empty());
         let rec = layer
@@ -646,7 +658,9 @@ impl KanbanDispatcher {
             .unwrap_or_default()
         {
             if let Ok(p) = st.kanban_get_task(&pid).await {
-                if p.status == "done" {
+                // What only its owner reads never enters the run of another, even through a link.
+                let private = p.owner.is_some() && p.results != neo_store::RESULTS_TEAM;
+                if p.status == "done" && (!private || p.owner == task.owner) {
                     parents.push(context::ParentResult {
                         id: p.id,
                         title: p.title,
@@ -855,6 +869,32 @@ impl KanbanDispatcher {
                     Ended::Failed(format!("{m} [model: {model}]"))
                 }
             }
+        }
+    }
+}
+
+/// Takes out of a board archive what the tasks `private` produced.
+pub fn redact_archive(data: &mut serde_json::Value, private: &std::collections::HashSet<&str>) {
+    let hidden = |v: &serde_json::Value| v.as_str().is_some_and(|id| private.contains(id));
+    if let Some(tasks) = data["tasks"].as_array_mut() {
+        for t in tasks {
+            if hidden(&t["id"]) {
+                for key in [
+                    "result",
+                    "latest_summary",
+                    "last_failure_error",
+                    "block_reason",
+                ] {
+                    if t.get(key).is_some() {
+                        t[key] = serde_json::Value::Null;
+                    }
+                }
+            }
+        }
+    }
+    for list in ["comments", "runs", "events"] {
+        if let Some(rows) = data[list].as_array_mut() {
+            rows.retain(|r| !hidden(&r["task_id"]));
         }
     }
 }
