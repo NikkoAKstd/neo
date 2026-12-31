@@ -1731,6 +1731,12 @@ step_template_units() {
     fi
 }
 
+# Chaque agent a son démon. Le serveur écrit `profile_socket: null` dans un config.yaml neuf : seul un chemin compte.
+has_agent_accounts() {
+    [ -f "$STATE_DIR/config.yaml" ] \
+        && as_neo grep -qE "^[[:space:]]+profile_socket:[[:space:]]*[\"']?/" "$STATE_DIR/config.yaml"
+}
+
 # Le dossier de partage : binaire et script toujours installés, inertes sans --share-folder ; le réglage est
 # gardé et rafraîchi aux mises à jour.
 step_share_folder() {
@@ -1766,7 +1772,7 @@ step_share_folder() {
     fi
     [ -x "$INST_BIN/$SHARE_BIN" ] || die "--share-folder demande $INST_BIN/$SHARE_BIN (archive sans ce binaire)"
     id neo-tools >/dev/null 2>&1 || die "neo-tools absent"
-    grep -qE '^[[:space:]]+profile_socket:' "$STATE_DIR/config.yaml" \
+    has_agent_accounts \
         || die "--share-folder demande un compte par agent (le démon d'outils est encore unique)"
     "$dst" enable "$user" || die "dossier de partage refusé"
     # Les démons prennent le groupe et le montage à leur démarrage.
@@ -1790,7 +1796,7 @@ step_agent_accounts() {
     fi
     rm -f -- "$SINGLE_MARKER"
     local cfg=$STATE_DIR/config.yaml cli=$INST_BIN/$CLI_REAL folders was_running=0 rc=0
-    if [ -f "$cfg" ] && as_neo grep -qE '^[[:space:]]+profile_socket:' "$cfg"; then
+    if has_agent_accounts; then
         skip "chaque agent a déjà son démon d'outils"
         return 0
     fi
