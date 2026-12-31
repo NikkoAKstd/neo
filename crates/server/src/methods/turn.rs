@@ -36,14 +36,15 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use super::approvals::{self, ParkClock};
+use super::approvals;
 use super::events::{
     error_cause, error_class, global_frame, resolve_terminal, tool_complete_payload, EventMapper,
     Mapped, Terminal, TurnEnd, TurnFacts, TURN_TIMEOUT_MESSAGE,
 };
 use super::inflight::Inflight;
-use super::limiter::{Priority, TurnPermit};
+use super::limiter::Priority;
 use super::registry::{RunGuard, SessionRef};
+use super::seat::Seat;
 use super::SessionLayer;
 
 /// Core events buffered between `run_turn` and the frame writer.
@@ -72,14 +73,11 @@ pub struct TurnSpec {
 }
 
 /// What a cron run's turn does differently: it waits for a
-/// [`Priority::Background`] slot, keeps it in `permit` (where its
-/// [`super::approvals::ParkingInteraction`] gives it back while a card
-/// waits), asks through `interaction`, does not count the parked time
-/// against the maximum turn duration, and reports its terminal on `done`.
+/// [`Priority::Background`] slot, which it takes in `seat`, asks through
+/// `interaction`, and reports its terminal on `done`.
 pub struct BackgroundTurn {
     pub interaction: Arc<dyn TurnInteraction>,
-    pub permit: Arc<std::sync::Mutex<Option<TurnPermit>>>,
-    pub clock: Arc<ParkClock>,
+    pub seat: Arc<Seat>,
     pub done: oneshot::Sender<Terminal>,
     /// Longest the turn runs (`None`: the layer's maximum). A Kanban worker has its own bound.
     pub max_duration: Option<std::time::Duration>,
@@ -515,21 +513,19 @@ pub async fn run(spec: TurnSpec) {
         background,
         why,
     } = spec;
-    let (priority, slot, interaction, clock, done, max_duration, tap) = match background {
+    let (priority, seat, interaction, done, max_duration, tap) = match background {
         Some(b) => (
             Priority::Background,
-            b.permit,
+            b.seat,
             Some(b.interaction),
-            b.clock,
             Some(b.done),
             b.max_duration,
             b.tap,
         ),
         None => (
             Priority::Interactive,
-            Arc::new(std::sync::Mutex::new(None)),
+            Arc::new(Seat::new(layer.limiter.clone(), Priority::Resumed)),
             None,
-            Arc::new(ParkClock::default()),
             None,
             None,
             None,
@@ -563,7 +559,7 @@ pub async fn run(spec: TurnSpec) {
     // At most N turns run process-wide: wait for a slot here (the response
     // already went out), observing cancellation. A turn cancelled while
     // waiting never reached the model: it ends with the one interrupt frame.
-    let Some(permit) = layer.limiter.acquire_with(priority, &cancel).await else {
+    if !seat.take(priority, &cancel).await {
         drop(guard);
         let terminal = Terminal::Interrupted {
             text: String::new(),
@@ -584,9 +580,9 @@ pub async fn run(spec: TurnSpec) {
         )
         .await;
         return;
-    };
-    // Kept where a parked cron run can give it back (see `BackgroundTurn`).
-    *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(permit);
+    }
+    // Where its cards find it, to give it back while they wait.
+    turn.inflight.set_seat(seat.clone());
 
     if let Ok(rec) = layer.store.get_session(&stored).await {
         // The permissions of the session (frozen with it) are in place before anything acts.
@@ -770,7 +766,7 @@ pub async fn run(spec: TurnSpec) {
     tokio::pin!(both);
     // Past the maximum duration the turn is cancelled (the core persists the
     // partial reply as interrupted) and then awaited like any cancelled turn.
-    // Time parked on an approval (a cron run) does not count.
+    // Time spent waiting for a person does not count.
     let max = max_duration.unwrap_or_else(|| layer.max_turn_duration());
     let begun = tokio::time::Instant::now();
     let deadline = tokio::time::sleep(max);
@@ -780,7 +776,7 @@ pub async fn run(spec: TurnSpec) {
         tokio::select! {
             r = &mut both => break r,
             _ = &mut deadline, if !timed_out => {
-                let due = begun + max + clock.parked();
+                let due = begun + max + seat.waited();
                 if tokio::time::Instant::now() < due {
                     deadline.as_mut().reset(due);
                 } else {
@@ -936,7 +932,7 @@ pub async fn run(spec: TurnSpec) {
 
     // Idle again BEFORE the client learns the turn is over.
     drop(guard);
-    drop(slot.lock().unwrap_or_else(|p| p.into_inner()).take());
+    seat.leave();
     report(&terminal);
 
     conclude(

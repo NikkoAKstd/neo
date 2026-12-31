@@ -18,6 +18,7 @@ const TEXT = {
     other: ["Scenario", "People", "Slots", "Wait, 95 % (s)", "Model, 95 % (s)", "Tools, 95 % (s)", "Sub-agents, 95 % (s)", "Total, 95 % (s)", "Failed"],
     names: {
       slow_model: "A model that takes 2 s to begin", tools: "A tool, then a command to approve",
+      forgotten_cards: "10 other conversations wait for an approval",
       sub_agents: "Three sub-agents each", rooms: "A room of two agents each", jobs: "15 scheduled jobs at the same time",
       postgres: "PostgreSQL", postgres_cuts: "PostgreSQL that cuts the connections every 0.5 s",
       overload: "Room for 12 messages only",
@@ -35,6 +36,7 @@ const TEXT = {
     other: ["Scénario", "Personnes", "Places", "Attente, 95 % (s)", "Modèle, 95 % (s)", "Outils, 95 % (s)", "Sous-agents, 95 % (s)", "Total, 95 % (s)", "Échecs"],
     names: {
       slow_model: "Un modèle qui met 2 s à commencer", tools: "Un outil, puis une commande à accepter",
+      forgotten_cards: "10 autres conversations attendent un accord",
       sub_agents: "Trois sous-agents chacun", rooms: "Un salon de deux agents chacun", jobs: "15 tâches planifiées en même temps",
       postgres: "PostgreSQL", postgres_cuts: "PostgreSQL qui coupe les connexions toutes les 0,5 s",
       overload: "De la place pour 12 messages seulement",

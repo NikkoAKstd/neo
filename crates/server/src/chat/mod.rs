@@ -37,8 +37,8 @@ use crate::app::AppState;
 use crate::cron::hooks::Rates;
 use crate::methods::approvals::{answer, answer_question, CardEnd, CardWatch};
 use crate::methods::{
-    interrupt_turn, start_cron_turn, Background, BackgroundTurn, ParkClock, ParkedState,
-    ParkingInteraction, ServerInteraction, Terminal,
+    interrupt_turn, start_cron_turn, Background, BackgroundTurn, Priority, Seat, ServerInteraction,
+    Terminal,
 };
 use crate::tracing::Why;
 
@@ -790,23 +790,15 @@ async fn run_turn(
         let freed = idle.notified();
         tokio::pin!(freed);
         freed.as_mut().enable();
-        let (permit, clock) = (Arc::new(Mutex::new(None)), Arc::new(ParkClock::default()));
+        let seat = Arc::new(Seat::new(layer.limiter.clone(), Priority::Resumed));
         let wait = Duration::from_secs(app.config.chat.approval_timeout_s);
         let (done, ended) = oneshot::channel();
         let turn = BackgroundTurn {
             interaction: Arc::new(Asker {
                 inner: layer.interaction.clone(),
-                parking: ParkingInteraction::new(
-                    layer.interaction.clone(),
-                    layer.limiter.clone(),
-                    permit.clone(),
-                    clock.clone(),
-                    Arc::new(NotRecorded),
-                    wait,
-                ),
+                wait,
             }),
-            permit,
-            clock,
+            seat,
             done,
             max_duration: None,
             tap: None,
@@ -823,17 +815,10 @@ async fn run_turn(
     }
 }
 
-struct NotRecorded;
-
-#[async_trait::async_trait]
-impl ParkedState for NotRecorded {
-    async fn waiting(&self, _: bool) {}
-}
-
-/// The person is there, but may take their time: a card gives the slot of the turn back while it waits.
+/// The person is there, but may take their time: a card waits longer than in neo.
 struct Asker {
     inner: Arc<ServerInteraction>,
-    parking: ParkingInteraction,
+    wait: Duration,
 }
 
 #[async_trait::async_trait]
@@ -844,7 +829,13 @@ impl TurnInteraction for Asker {
         spec: &ApprovalSpec,
         cancel: &CancellationToken,
     ) -> ApprovalDecision {
-        self.parking.approve(session, spec, cancel).await
+        self.inner
+            .approve_with_timeout(session, spec, cancel, self.wait)
+            .await
+    }
+
+    async fn resume(&self, session: &str, cancel: &CancellationToken) {
+        self.inner.resume(session, cancel).await;
     }
 
     async fn clarify(

@@ -281,6 +281,7 @@ Imite le « mode dashboard » enregistré. Ce qui suit est **non enregistré** (
 `tests/contract/recorded/`, choix compatible avec `StreamEventParser.swift`) :
 
 - Limite 429 du fournisseur : avant d'échouer, le serveur attend (au plus 2 fois, 30 s au plus chacune ; `Retry-After` sinon 5 s puis 15 s) et émet `status.update` `{kind:"rate_limited",text,retry_in_s,attempt,max}` ; le tour reste en cours.
+- Carte répondue alors qu'aucune place n'est libre (`tools.max_concurrent_turns`) : `status.update` `{kind:"waiting_slot",text}`, puis `{kind:"slot_taken",text:""}` quand le tour reprend. Rien ne s'exécute entre les deux.
 - Erreur de tour : événement `error` `params:{type:"error",session_id,payload:{message},seq}`
   (le parseur de l'app l'accepte : `case "error"` lit `payload.message`). Le message est une
   chaîne fixe, jamais le corps du fournisseur. Pour une erreur du fournisseur, le noyau émet

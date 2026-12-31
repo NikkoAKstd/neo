@@ -343,7 +343,8 @@ async fn the_queue_is_bounded_and_never_blocks_the_caller() {
     for _ in 0..200 {
         w.notify("turn.failed", json!({}), None);
     }
-    assert!(t.elapsed() < Duration::from_millis(500));
+    // Waiting for the queue would take 55 s (300 ms for each of the 184 that find it full).
+    assert!(t.elapsed() < Duration::from_secs(5));
     assert!(
         w.stats()
             .queue_dropped

@@ -69,8 +69,10 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{oneshot, Semaphore};
 use tokio_util::sync::CancellationToken;
 
-use super::approvals::{ParkClock, Reply, ServerInteraction};
+use super::approvals::{Reply, ServerInteraction};
+use super::limiter::Priority;
 use super::prompt::{start_cron_turn, Background};
+use super::seat::Seat;
 use super::turn::BackgroundTurn;
 use super::{SessionLayer, Terminal};
 use crate::tracing::Why;
@@ -1331,6 +1333,10 @@ impl TurnInteraction for RoomInteraction {
         TurnInteraction::approve(&*self.0, session, spec, cancel).await
     }
 
+    async fn resume(&self, session: &str, cancel: &CancellationToken) {
+        self.0.resume(session, cancel).await;
+    }
+
     async fn clarify(
         &self,
         _session: &str,
@@ -1400,8 +1406,7 @@ async fn play(
         Arc::new(RoomInteraction(layer.interaction.clone()));
     let turn = BackgroundTurn {
         interaction,
-        permit: Arc::new(Mutex::new(None)),
-        clock: Arc::new(ParkClock::default()),
+        seat: Arc::new(Seat::new(layer.limiter.clone(), Priority::Resumed)),
         done,
         max_duration: None,
         tap: None,

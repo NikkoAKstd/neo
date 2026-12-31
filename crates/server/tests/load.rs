@@ -178,6 +178,8 @@ struct Turn {
     first_text: f64,
     tools: f64,
     approval: f64,
+    /// Waiting for a slot again, once the card is answered.
+    again: f64,
     /// A fan-out: from the end of the turn to the one that receives the results.
     sub_agents: f64,
     done: f64,
@@ -187,12 +189,12 @@ struct Turn {
 
 impl Turn {
     fn queued(&self) -> f64 {
-        (self.started - self.accepted).max(0.0)
+        (self.started - self.accepted).max(0.0) + self.again
     }
 
     /// What is neither a tool nor a person: the model, and neo's own work.
     fn provider(&self) -> f64 {
-        self.done - self.started - self.tools - self.approval - self.sub_agents
+        self.done - self.started - self.tools - self.approval - self.again - self.sub_agents
     }
 }
 
@@ -223,7 +225,7 @@ async fn turn(c: &mut Client, id: i64, session: &str, text: &str, ends: usize) -
     let at = || ms(sent.elapsed());
     let params = json!({"session_id": session, "text": text});
     send(c, id, "prompt.submit", params).await;
-    let (mut t, mut left, mut tool_from) = (Turn::default(), ends, 0.0);
+    let (mut t, mut left, mut tool_from, mut slot_from) = (Turn::default(), ends, 0.0, 0.0);
     loop {
         let f = frame(c).await;
         if f["id"] == json!(id) {
@@ -245,6 +247,11 @@ async fn turn(c: &mut Client, id: i64, session: &str, text: &str, ends: usize) -
             Some("message.start") if t.started == 0.0 => t.started = at(),
             Some("message.start") => t.sub_agents += at() - t.done,
             Some("message.delta") if t.first_text == 0.0 => t.first_text = at(),
+            Some("status.update") => match f["params"]["payload"]["kind"].as_str() {
+                Some("waiting_slot") => slot_from = at(),
+                Some("slot_taken") => t.again += at() - slot_from,
+                _ => {}
+            },
             Some("tool.start") => tool_from = at(),
             Some("tool.complete") => t.tools += at() - tool_from,
             Some("message.complete") => t.done = at(),
@@ -256,8 +263,8 @@ async fn turn(c: &mut Client, id: i64, session: &str, text: &str, ends: usize) -
         if idle(&f) {
             left -= 1;
             if left == 0 || t.failed.is_some() {
-                // The time a person takes is inside the time of the tool.
-                t.tools = (t.tools - t.approval).max(0.0);
+                // The time a person takes is inside the time of the tool, and so is the wait for a slot after it.
+                t.tools = (t.tools - t.approval - t.again).max(0.0);
                 return t;
             }
         }
@@ -460,6 +467,30 @@ async fn with_tools(users: usize, slots: usize, text: &'static str, ends: usize)
         );
     }
     let r = json!({"users": users, "slots": slots});
+    merge(r, summary(&turns, watch.end().await))
+}
+
+/// `users` people who talk to the model while as many others left a card without an answer.
+async fn forgotten_cards(users: usize, slots: usize) -> Value {
+    let model = model(Duration::ZERO).await;
+    let dir = tempfile::Builder::new().prefix("nl").tempdir().unwrap();
+    let socket = dir.path().join("t.sock");
+    tools_daemon(&socket);
+    let srv = Server::start_with(&model.url, |c| {
+        c.tools.max_concurrent_turns = slots;
+        c.tools.enabled = true;
+        c.tools.socket = socket.to_str().unwrap().into();
+    });
+    let mut away = people(&srv, users).await;
+    for (c, session) in &mut away {
+        let ask = json!({"session_id": session, "text": "[tools]"});
+        send(c, 10, "prompt.submit", ask).await;
+        while frame(c).await["method"] != "approval" {}
+    }
+    let people = people(&srv, users).await;
+    let watch = Watch::start(&srv);
+    let turns = all_send(people, "ping", 2, 1).await;
+    let r = json!({"users": users, "slots": slots, "cards": away.len()});
     merge(r, summary(&turns, watch.end().await))
 }
 
@@ -727,6 +758,10 @@ async fn under_load() {
             let r = keep("tools", with_tools(users, 8, "[tools]", 1).await);
             assert_eq!(r["failed"], 0, "{r}");
         }
+    }
+    if wanted("forgotten_cards") {
+        let r = keep("forgotten_cards", forgotten_cards(10, 2).await);
+        assert_eq!(r["failed"], 0, "{r}");
     }
     if wanted("sub_agents") {
         for users in [10, 25] {

@@ -421,8 +421,18 @@ async fn triggering_a_job_whose_run_is_live_is_a_conflict() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["last_status"], Value::Null);
-    let runs = a.srv.state.store.runs_for(id, 5).await.unwrap();
-    assert!(runs[0].state.is_live(), "{runs:?}");
+    // How long it takes to reach its card depends on the machine.
+    let parked = async {
+        let state = |runs: Vec<neo_store::CronRun>| runs.first().map(|r| r.state);
+        while state(a.srv.state.store.runs_for(id, 5).await.unwrap())
+            != Some(CronRunState::WaitingApproval)
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), parked)
+        .await
+        .expect("the run parks on its card");
     // A second one while it is live: the recorded 409.
     let (s, v) = a
         .send(
@@ -440,7 +450,6 @@ async fn triggering_a_job_whose_run_is_live_is_a_conflict() {
     let (_, list) = a.send("GET", &format!("/api/cron/jobs{P}"), None).await;
     assert_eq!(list[0]["live_execution"]["status"], "waiting_approval");
     assert_eq!(a.srv.state.store.runs_for(id, 5).await.unwrap().len(), 1);
-    assert_eq!(runs[0].state, CronRunState::WaitingApproval);
 }
 
 #[tokio::test]

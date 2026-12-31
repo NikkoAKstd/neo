@@ -18,7 +18,7 @@
 //! interactive-class hidden turn, outside the run: it neither holds the cron
 //! lane nor changes the run's outcome).
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
@@ -33,7 +33,7 @@ use super::{CronService, INTERRUPTED_BY_SHUTDOWN, INTERRUPTED_BY_USER, SKIPPED_S
 const SKIPPED_PROFILE_GONE: &str = "the profile of this job no longer exists";
 const SKIPPED_PROFILE_REFUSED: &str = "the permissions of this job's profile are refused";
 use crate::methods::{
-    start_cron_turn, Background, BackgroundTurn, CronParked, ParkClock, ParkingInteraction,
+    start_cron_turn, Background, BackgroundTurn, CronParked, ParkingInteraction, Priority, Seat,
     Terminal,
 };
 use crate::tracing::Why;
@@ -503,13 +503,9 @@ pub(super) async fn run_job(
     }
     // Pas d'humain : le yolo et le mode `off` n'y changent rien (`approvals.cron_mode` décide).
     let _unattended = layer.interaction.mark_unattended(&stored);
-    let permit = Arc::new(Mutex::new(None));
-    let clock = Arc::new(ParkClock::default());
+    let seat = Arc::new(Seat::new(layer.limiter.clone(), Priority::Background));
     let parking = Arc::new(ParkingInteraction::new(
         layer.interaction.clone(),
-        layer.limiter.clone(),
-        permit.clone(),
-        clock.clone(),
         Arc::new(CronParked {
             store: svc.store.clone(),
             run_id: run.id,
@@ -519,8 +515,7 @@ pub(super) async fn run_job(
     let (done, ended) = oneshot::channel();
     let turn = BackgroundTurn {
         interaction: parking.clone(),
-        permit,
-        clock,
+        seat,
         done,
         max_duration: None,
         tap: None,
