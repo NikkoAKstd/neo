@@ -89,6 +89,19 @@ The other scenarios. The time of a turn is split between the wait, the model, th
 - **Cut connections**: neo opens them again. Only the turns that were using the database at that moment fail.
 <!-- /measures -->
 
+## Limits per person and for the server
+
+What one person does is counted for them: one person at their limit never stops another. A wider limit for the whole server protects it; the administrators are told (notification and audit entry `limit.near`) when 80 % of it is in use. In `personal` mode, where everybody is the same person, the limit of one person applies. A refusal says whose limit it is, its value and what to do.
+
+| Limit | Per person | Whole server | Beyond |
+|---|---|---|---|
+| Devices that receive notifications | 32 | 2,000 | refused: remove one. The devices of a closed account are removed |
+| Messages to the phone by the agent (`send_message`), per hour | 30 (10 per conversation) | 600 | refused: the agent says it in its reply |
+| Speech (`text_to_speech`), calls per hour | 60 (and per conversation) | 1,200 | refused: try later |
+| Side tasks at once (`/btw`, background, comparisons) | 8 | 32 | refused: wait for one to finish |
+| Connector authorizations in progress | 4 (one per connector) | 32 | refused: finish or close one |
+| Automation runs, per hour | — | `automations_per_hour` (30) | skipped, written in the notification feed and counted in `neo_automations_skipped_total` |
+
 ## Known limits
 
 - **A turn that waits for a person** still uses memory, and still counts among the messages accepted (`tools.max_waiting_turns`) until it ends.

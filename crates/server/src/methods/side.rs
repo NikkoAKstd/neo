@@ -14,13 +14,14 @@
 //!   comme tour complet, SANS humain (les approbations se décident comme pour un run cron) et sans
 //!   file de créneaux interactifs. Son `task_id` est l'identifiant de cette session : l'app en
 //!   relit les messages. Elle reste dans la liste des sessions (titre `background · …`).
-//! - Au plus [`MAX_SIDE_TASKS`] tâches de ce genre à la fois sur le serveur.
+//! - Au plus [`SIDE_TASKS`] tâches de ce genre à la fois, par personne et pour le serveur.
 //! - Ce serveur n'a ni objectif, ni boucle, ni battement de cœur : `session.control.read` renvoie
 //!   un instantané vide (ce qui masque ces commandes dans l'app) et `session.control` refuse
 //!   toute action avec 4004.
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 use neo_core::llm::ChatMessage;
 use neo_core::TurnInteraction;
@@ -34,10 +35,15 @@ use super::prompt::{start_cron_turn, Background};
 use super::seat::Seat;
 use super::turn::BackgroundTurn;
 use super::{handler, params_object, store_error, SessionLayer, Terminal};
+use crate::limits::{Full, Limit, Slot, Slots};
 use crate::ws::Ctx;
 
-/// Tâches « à côté » simultanées sur tout le serveur.
-pub const MAX_SIDE_TASKS: usize = 8;
+/// Tâches « à côté » simultanées : par personne, et pour tout le serveur.
+pub const SIDE_TASKS: Limit = Limit {
+    what: "side tasks at once",
+    per_person: 8,
+    server: 32,
+};
 /// Longueur des extraits mis dans un titre.
 const TITLE_CHARS: usize = 60;
 /// `text` manquant (upstream : 4012).
@@ -45,31 +51,23 @@ const TEXT_REQUIRED: i64 = 4012;
 /// Action de `session.control` absente, inconnue ou interdite (upstream : 4004).
 const BAD_ACTION: i64 = 4004;
 
-static SIDE_TASKS: AtomicUsize = AtomicUsize::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Une des [`MAX_SIDE_TASKS`] places, rendue à la fin de la tâche.
-pub(super) struct SideSlot;
+/// The places of [`SIDE_TASKS`] on this server.
+static SLOTS: LazyLock<Slots> = LazyLock::new(|| Slots::new(SIDE_TASKS));
 
-impl SideSlot {
-    pub(super) fn acquire() -> Option<SideSlot> {
-        SIDE_TASKS
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
-                (n < MAX_SIDE_TASKS).then_some(n + 1)
-            })
-            .ok()
-            .map(|_| SideSlot)
-    }
+/// Une place pour `who`, rendue à la fin de la tâche.
+pub(super) fn side_slot(layer: &SessionLayer, who: &str) -> Result<Slot, RpcError> {
+    let (slot, near) = SLOTS.acquire(who).map_err(too_many)?;
+    layer.warn_limit(near);
+    Ok(slot)
 }
 
-impl Drop for SideSlot {
-    fn drop(&mut self) {
-        SIDE_TASKS.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-pub(super) fn too_many() -> RpcError {
-    RpcError::new(codes::OVERLOADED, "too many side tasks")
+pub(super) fn too_many(full: Full) -> RpcError {
+    RpcError::new(
+        codes::OVERLOADED,
+        full.message("wait for one of them to finish"),
+    )
 }
 
 /// Enregistre les méthodes de ce module.
@@ -110,11 +108,11 @@ pub(super) fn plain(role: &str, content: String) -> ChatMessage {
 }
 
 /// `prompt.btw {session_id, text}` → `{task_id}` ; réponse par `btw.complete`.
-async fn btw(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Value, RpcError> {
+async fn btw(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
     let question = side_text(&p)?;
     let s = layer.resolve(&p).await?;
-    let slot = SideSlot::acquire().ok_or_else(too_many)?;
+    let slot = side_slot(&layer, &ctx.identity.login)?;
     let (model, messages) = side_messages(&layer, &s.stored_id, &question).await?;
 
     let task_id = btw_id();
@@ -182,11 +180,11 @@ pub(super) async fn snapshot(
 }
 
 /// `prompt.background {session_id, text}` → `{task_id}` ; réponse par `background.complete`.
-async fn background(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Value, RpcError> {
+async fn background(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
     let text = side_text(&p)?;
     let s = layer.resolve(&p).await?;
-    let slot = SideSlot::acquire().ok_or_else(too_many)?;
+    let slot = side_slot(&layer, &ctx.identity.login)?;
     let rec = layer
         .store
         .get_session(&SessionId(s.stored_id.clone()))
@@ -237,7 +235,12 @@ async fn background(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Resul
     .await
     {
         Background::Started => {}
-        Background::Busy | Background::Gone => return Err(too_many()),
+        Background::Busy | Background::Gone => {
+            return Err(RpcError::new(
+                codes::OVERLOADED,
+                "the server cannot start this task now: try again",
+            ))
+        }
     }
 
     let shutdown = layer.supervisor.turn_token();

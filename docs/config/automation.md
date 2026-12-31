@@ -26,7 +26,7 @@ Rules that react to a server event (those of the notification feed) by starting 
 | `run_job` | `String` | **required** | Identifier of the scheduled task to start |
 | `cooldown_s` | `u64` | `60` | Minimum delay between two triggers of the rule (10..=86400) |
 
-32 rules at most, 30 triggers per hour in total. A rule never starts again the task whose event just came out (no loop). Rules are read at startup and are on the **configuration floor** (the agent does not give itself any).
+32 rules at most, 30 triggers per hour in total (`automations_per_hour` changes it; a run set aside is written in the notification feed). A rule never starts again the task whose event just came out (no loop). Rules are read at startup and are on the **configuration floor** (the agent does not give itself any).
 
 ```yaml
 automations:

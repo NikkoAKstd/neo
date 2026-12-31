@@ -507,7 +507,9 @@ async fn one_flow_per_server_a_bounded_number_in_all_and_owner_binding() {
         .begin("s9", MCP, "alice")
         .await
         .unwrap_err()
-        .contains("too many"));
+        .contains("your limit of 4"));
+    // One person at their limit stops nobody else.
+    r.mgr.begin("s8", MCP, "bob").await.unwrap();
     // Annuler libère la place ; un état annulé ne passe plus.
     assert!(r.mgr.cancel(&a.flow_id, "alice"));
     r.mgr.begin("s9", MCP, "alice").await.unwrap();

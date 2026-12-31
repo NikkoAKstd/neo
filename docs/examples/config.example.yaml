@@ -47,9 +47,11 @@ registries:
 
 # --- Automatisations : sur un événement du serveur, lancer une tâche planifiée, SANS modèle entre les deux.
 #     Événements : update.available | update.failed | cron.run_finished | kanban.task_done | kanban.task_blocked | subagent.finished | turn.failed |
-#     skill.created. Une règle ne relance jamais la tâche dont vient l'événement ; 30 déclenchements par heure au plus.
+#     skill.created. Une règle ne relance jamais la tâche dont vient l'événement ; `automations_per_hour` déclenchements par heure au plus.
 #     Au plancher de config. Pour appeler une URL signée, voir `webhooks.targets`. ---
 automations: []
+# Plafond horaire, toutes règles confondues ; un déclenchement écarté est écrit dans les notifications.
+automations_per_hour: 30
 #  - name: relance-veille              # a-z, 0-9, - et _
 #    on: cron.run_finished
 #    status: failed                    # statut exact (facultatif)

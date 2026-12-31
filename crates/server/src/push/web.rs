@@ -13,6 +13,7 @@
 //! - L'adresse d'un abonnement n'est acceptée que chez un service de push connu (https) : sans cela,
 //!   `POST /api/push/web/subscribe` ferait poster le serveur vers n'importe quel hôte.
 
+use crate::limits::{Full, Limit};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -32,7 +33,11 @@ use crate::governance::Governance;
 
 pub const SUBJECT_ENV: &str = "NEO_WEBPUSH_SUBJECT";
 const DEFAULT_SUBJECT: &str = "https://github.com/NikkoAKstd/neo";
-const MAX_SUBSCRIPTIONS: usize = 32;
+pub const DEVICES: Limit = Limit {
+    what: "devices that receive notifications",
+    per_person: 32,
+    server: 2000,
+};
 /// Un message qui n'est pas livré en quatre heures ne vaut plus d'être montré.
 const TTL_SECS: u64 = 4 * 3600;
 const RECORD_SIZE: u32 = 4096;
@@ -86,8 +91,8 @@ impl Audience {
 pub enum WebPushError {
     /// Adresse hors des services de push connus, ou clés mal formées.
     Invalid,
-    /// Trop d'abonnements.
-    Full,
+    /// Trop d'abonnements : ceux de la personne, ou du serveur.
+    Full(Full),
     Io,
 }
 
@@ -404,7 +409,7 @@ impl WebPush {
         auth: &str,
         lang: &str,
         login: &str,
-    ) -> Result<(), WebPushError> {
+    ) -> Result<(usize, usize), WebPushError> {
         let endpoint = endpoint.trim();
         let ok_keys = b64(p256dh).is_some_and(|k| k.len() == 65 && k[0] == 4)
             && b64(auth).is_some_and(|a| a.len() == 16);
@@ -416,9 +421,13 @@ impl WebPush {
         let mut g = self.lock();
         let subs = self.subs_loaded(&mut g);
         subs.retain(|s| s.endpoint != endpoint);
-        if subs.len() >= MAX_SUBSCRIPTIONS {
-            return Err(WebPushError::Full);
-        }
+        let mine = subs
+            .iter()
+            .filter(|s| s.login.eq_ignore_ascii_case(login))
+            .count();
+        DEVICES
+            .check(mine, subs.len())
+            .map_err(WebPushError::Full)?;
         subs.push(Subscription {
             endpoint: endpoint.to_owned(),
             p256dh: p256dh.trim().to_owned(),
@@ -434,7 +443,15 @@ impl WebPush {
         });
         let snapshot = subs.clone();
         drop(g);
-        self.save(&snapshot)
+        self.save(&snapshot)?;
+        Ok((mine + 1, snapshot.len()))
+    }
+
+    /// The logins that have a device subscribed.
+    pub fn logins(&self) -> std::collections::BTreeSet<String> {
+        let mut g = self.lock();
+        let subs = self.subs_loaded(&mut g);
+        subs.iter().map(|s| s.login.clone()).collect()
     }
 
     /// Retire un abonnement ; `true` s'il existait.
@@ -823,24 +840,22 @@ mod tests {
     }
 
     #[test]
-    fn the_number_of_devices_is_capped() {
+    fn fifty_people_each_have_their_devices_and_the_server_stays_bounded() {
         let home = tempfile::tempdir().unwrap();
         let wp = WebPush::new(home.path());
         let (k, a) = sub_keys();
-        for i in 0..MAX_SUBSCRIPTIONS {
-            wp.subscribe(
-                &format!("https://web.push.apple.com/{i}"),
-                &k,
-                &a,
-                "fr",
-                "ann",
-            )
-            .unwrap();
+        let add = |who: &str, i: usize| {
+            let ep = format!("https://web.push.apple.com/{who}/{i}");
+            wp.subscribe(&ep, &k, &a, "fr", who)
+        };
+        for i in 0..DEVICES.per_person {
+            add("ann", i).unwrap();
         }
-        assert_eq!(
-            wp.subscribe("https://web.push.apple.com/extra", &k, &a, "fr", "ann"),
-            Err(WebPushError::Full)
-        );
+        assert!(matches!(add("ann", 99), Err(WebPushError::Full(f)) if !f.server));
+        for n in 0..49 {
+            add(&format!("p{n}"), 0).unwrap();
+        }
+        assert_eq!(wp.logins().len(), 50);
     }
 
     #[test]
