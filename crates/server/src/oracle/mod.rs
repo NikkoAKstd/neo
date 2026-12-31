@@ -40,7 +40,7 @@ use tokio::sync::{oneshot, Notify};
 use tokio_util::sync::CancellationToken;
 
 use crate::methods::{
-    start_cron_turn, Background, BackgroundTurn, ParkClock, ParkedState, ParkingInteraction,
+    start_cron_turn, Background, BackgroundTurn, ParkedState, ParkingInteraction, Priority, Seat,
     SessionLayer, Terminal,
 };
 
@@ -1176,13 +1176,9 @@ impl Oracle {
         session: String,
         text: String,
     ) -> Result<(), String> {
-        let permit = Arc::new(Mutex::new(None));
-        let clock = Arc::new(ParkClock::default());
+        let seat = Arc::new(Seat::new(layer.limiter.clone(), Priority::Background));
         let parking = Arc::new(ParkingInteraction::new(
             layer.interaction.clone(),
-            layer.limiter.clone(),
-            permit.clone(),
-            clock.clone(),
             Arc::new(OracleParked {
                 store: self.store.clone(),
                 work: work.id,
@@ -1192,8 +1188,7 @@ impl Oracle {
         let (done, ended) = oneshot::channel();
         let turn = BackgroundTurn {
             interaction: parking.clone(),
-            permit,
-            clock,
+            seat,
             done,
             max_duration: None,
             tap: None,

@@ -56,7 +56,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::methods::{
-    start_cron_turn, Background, BackgroundTurn, KanbanParked, ParkClock, ParkingInteraction,
+    start_cron_turn, Background, BackgroundTurn, KanbanParked, ParkingInteraction, Priority, Seat,
     SessionLayer, Terminal,
 };
 use crate::tracing::Why;
@@ -745,13 +745,9 @@ impl KanbanDispatcher {
 
         // Pas d'humain : le yolo et le mode `off` n'y changent rien (`approvals.cron_mode` décide).
         let _unattended = layer.interaction.mark_unattended(&stored);
-        let permit = Arc::new(Mutex::new(None));
-        let clock = Arc::new(ParkClock::default());
+        let seat = Arc::new(Seat::new(layer.limiter.clone(), Priority::Background));
         let parking = Arc::new(ParkingInteraction::new(
             layer.interaction.clone(),
-            layer.limiter.clone(),
-            permit.clone(),
-            clock.clone(),
             Arc::new(KanbanParked {
                 store: self.store.clone(),
                 run_id: run.id,
@@ -761,8 +757,7 @@ impl KanbanDispatcher {
         let (done, mut ended) = oneshot::channel();
         let turn = BackgroundTurn {
             interaction: parking.clone(),
-            permit,
-            clock: clock.clone(),
+            seat: seat.clone(),
             done,
             max_duration: Some(max + TURN_GRACE),
             tap: None,
@@ -811,7 +806,7 @@ impl KanbanDispatcher {
                 }
                 _ = tokio::time::sleep_until(due), if !timed_out => {
                     // Time parked on an approval card does not count.
-                    let next = begun + max + clock.parked();
+                    let next = begun + max + seat.waited();
                     if tokio::time::Instant::now() < next {
                         due = next;
                     } else {

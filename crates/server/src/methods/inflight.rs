@@ -3,11 +3,12 @@
 //! streamed up to now, and the open approval / clarify cards. Bounded like
 //! the core's reply cap (text) and by [`super::approvals::MAX_CARDS`] (cards).
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::mpsc;
 
 use super::approvals::{OpenCard, PendingCards, Publish, MAX_CARDS};
+use super::seat::Seat;
 
 /// Largest assistant text kept, in bytes.
 pub const MAX_INFLIGHT_BYTES: usize = 1024 * 1024;
@@ -37,6 +38,8 @@ pub struct Inflight {
     approved: Mutex<Vec<String>>,
     /// The tool that runs now, for the views that only show what an agent does.
     tool: Mutex<Option<String>>,
+    /// The slot of the turn, which its cards give back while they wait (none: a sub-agent's cards, outside any turn).
+    seat: std::sync::OnceLock<Arc<Seat>>,
 }
 
 /// Approved cards remembered per turn (more than the 12 rounds of a turn).
@@ -53,7 +56,16 @@ impl Inflight {
             publish_rx: Mutex::new(Some(rx)),
             approved: Mutex::new(Vec::new()),
             tool: Mutex::new(None),
+            seat: std::sync::OnceLock::new(),
         }
+    }
+
+    pub(super) fn set_seat(&self, seat: Arc<Seat>) {
+        let _ = self.seat.set(seat);
+    }
+
+    pub(super) fn seat(&self) -> Option<Arc<Seat>> {
+        self.seat.get().cloned()
     }
 
     pub(crate) fn set_tool(&self, name: Option<String>) {

@@ -8,11 +8,12 @@
 //! ([`super::registry::SessionRegistry::begin_turn`] answers `Busy`, mapped to
 //! `codes::SESSION_BUSY`).
 //!
-//! Two classes of waiters ([`Priority`]): a freed slot goes to the oldest
-//! waiting INTERACTIVE turn (a prompt the user typed, a sub-agent delivery),
-//! and to the oldest BACKGROUND one (a cron run) only when no interactive
-//! turn waits. FIFO within a class. A slot that is free is taken at once by
-//! either class (no slot is held back for interactive turns).
+//! Three classes of waiters ([`Priority`]): a freed slot goes to the oldest
+//! waiting RESUMED turn (someone just answered its card, see
+//! [`super::seat::Seat`]), then to the oldest INTERACTIVE one (a prompt the
+//! user typed, a sub-agent delivery), and to the oldest BACKGROUND one (a
+//! cron run) only when no other turn waits. FIFO within a class. A slot that
+//! is free is taken at once by any class (none is held back).
 //!
 //! A [`TurnPermit`] releases its slot when dropped, so a slot is returned on
 //! completion, error, cancellation, panic and task abort alike. A slot is
@@ -23,15 +24,20 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
+
+/// Turns that may wait for a person without a slot, for each slot of the server. They still use memory.
+pub const PARKED_PER_SLOT: usize = 8;
 
 /// Class of a waiting turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Priority {
-    /// A turn someone waits for: served first.
+    /// A turn that goes on after a person answered its card: served first.
+    Resumed,
+    /// A turn someone waits for: served next.
     Interactive,
-    /// A scheduled run: served when no interactive turn waits.
+    /// A scheduled run: served when no other turn waits.
     Background,
 }
 
@@ -44,6 +50,7 @@ struct Waiter {
 struct State {
     free: usize,
     next_id: u64,
+    resumed: VecDeque<Waiter>,
     interactive: VecDeque<Waiter>,
     background: VecDeque<Waiter>,
 }
@@ -63,8 +70,9 @@ impl Inner {
             let waiter = {
                 let mut s = self.lock();
                 match s
-                    .interactive
+                    .resumed
                     .pop_front()
+                    .or_else(|| s.interactive.pop_front())
                     .or_else(|| s.background.pop_front())
                 {
                     Some(w) => w,
@@ -87,6 +95,7 @@ impl Inner {
 
     fn forget(&self, id: u64) {
         let mut s = self.lock();
+        s.resumed.retain(|w| w.id != id);
         s.interactive.retain(|w| w.id != id);
         s.background.retain(|w| w.id != id);
     }
@@ -95,6 +104,8 @@ impl Inner {
 #[derive(Clone)]
 pub struct TurnLimiter {
     inner: Arc<Inner>,
+    /// Places for the turns that wait for a person.
+    parked: Arc<Semaphore>,
 }
 
 /// One running-turn slot; released on drop.
@@ -126,6 +137,7 @@ impl Drop for Queued<'_> {
 impl TurnLimiter {
     pub fn new(max: usize) -> TurnLimiter {
         TurnLimiter {
+            parked: Arc::new(Semaphore::new(max.max(1) * PARKED_PER_SLOT)),
             inner: Arc::new(Inner {
                 state: Mutex::new(State {
                     free: max.max(1),
@@ -138,6 +150,11 @@ impl TurnLimiter {
     /// Free slots right now.
     pub fn available(&self) -> usize {
         self.inner.lock().free
+    }
+
+    /// A place for a turn that waits for a person without a slot; `None`: too many do already.
+    pub(super) fn park(&self) -> Option<OwnedSemaphorePermit> {
+        self.parked.clone().try_acquire_owned().ok()
     }
 
     /// Waits for a slot as an interactive turn; `None` when `cancel` fires first.
@@ -168,6 +185,7 @@ impl TurnLimiter {
             s.next_id += 1;
             let w = Waiter { id, tx };
             match priority {
+                Priority::Resumed => s.resumed.push_back(w),
                 Priority::Interactive => s.interactive.push_back(w),
                 Priority::Background => s.background.push_back(w),
             }

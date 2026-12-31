@@ -112,3 +112,29 @@ async fn a_free_slot_is_taken_at_once_by_either_class() {
     drop((a, b));
     assert_eq!(lim.available(), 2);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_turn_whose_card_was_answered_goes_before_everyone() {
+    let lim = TurnLimiter::new(1);
+    let held = lim.acquire(&CancellationToken::new()).await.unwrap();
+    let order = Arc::new(StdMutex::new(Vec::new()));
+    let mut waiters = Vec::new();
+    for (class, name) in [
+        (Priority::Background, "cron"),
+        (Priority::Interactive, "chat"),
+        (Priority::Resumed, "answered"),
+    ] {
+        let release = CancellationToken::new();
+        waiters.push((waiter(&lim, class, name, &order, &release), release));
+        settle().await;
+    }
+    drop(held);
+    settle().await;
+    assert_eq!(*order.lock().unwrap(), ["answered"]);
+    for (h, release) in waiters.into_iter().rev() {
+        release.cancel();
+        h.await.unwrap();
+    }
+    assert_eq!(*order.lock().unwrap(), ["answered", "chat", "cron"]);
+    assert_eq!(lim.available(), 1);
+}

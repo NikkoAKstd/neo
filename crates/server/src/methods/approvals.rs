@@ -65,7 +65,6 @@ use tokio_util::sync::CancellationToken;
 use neo_store::{CronRunState, Store};
 
 use super::inflight::Inflight;
-use super::limiter::{Priority, TurnLimiter, TurnPermit};
 use super::registry::{SessionRef, SessionRegistry};
 use super::{params_object, SessionLayer};
 use crate::ws::Ctx;
@@ -84,6 +83,10 @@ pub const MAX_ALWAYS_KEYS: usize = 64;
 const RESPONSE_ORDER_WAIT: Duration = Duration::from_secs(5);
 
 const CHOICES: [&str; 4] = ["once", "session", "always", "deny"];
+
+/// Said while a turn whose card was answered waits for a slot.
+const WAITING_SLOT: &str =
+    "Answer received. The server is busy: this conversation goes on as soon as a turn ends.";
 
 /// What the user (or the server) did with a card.
 pub enum Reply {
@@ -712,6 +715,41 @@ impl ServerInteraction {
         g.push_back(key.to_owned());
     }
 
+    fn turn_of(&self, stored: &str) -> Option<(SessionRef, Arc<super::seat::Seat>)> {
+        let (session, turn) = self.registry.running_by_stored(stored)?;
+        Some((session, turn.inflight.seat()?))
+    }
+
+    /// The turn of the session starts waiting for a person: its slot serves someone else.
+    fn park(&self, stored: &str) {
+        if let Some((_, seat)) = self.turn_of(stored) {
+            seat.park();
+        }
+    }
+
+    /// The turn of the session goes on, with a slot. Its screen says so when it has to wait for one. `false`: stopped.
+    async fn take_back(&self, stored: &str, cancel: &CancellationToken) -> bool {
+        let Some((session, seat)) = self.turn_of(stored) else {
+            return true;
+        };
+        let resume = seat.resume(cancel);
+        tokio::pin!(resume);
+        tokio::select! {
+            biased;
+            done = &mut resume => return done,
+            _ = std::future::ready(()) => {}
+        }
+        let say = |kind: &str, text: &str| {
+            session.broadcast("status.update", json!({"kind": kind, "text": text}));
+        };
+        say("waiting_slot", WAITING_SLOT);
+        let done = resume.await;
+        if done {
+            say("slot_taken", "");
+        }
+        done
+    }
+
     /// Publishes a card through the turn (or, `background`, directly on the
     /// session's background holder: a sub-agent's card, asked outside any
     /// turn) and waits for its fate.
@@ -916,7 +954,10 @@ impl ServerInteraction {
         if let Some(rule) = suggested {
             params["rule"] = rule;
         }
-        match self
+        if !background {
+            self.park(session);
+        }
+        let decision = match self
             .ask(
                 session,
                 "approval",
@@ -952,12 +993,21 @@ impl ServerInteraction {
             Asked::Cancelled => ApprovalDecision::Deny,
             // Timed out, withdrawn, or nobody attached can answer: refused.
             _ => ApprovalDecision::Expired,
+        };
+        // Nothing runs, and the model is told nothing, before the turn has a slot again.
+        if !background && !self.take_back(session, cancel).await {
+            return ApprovalDecision::Deny; // the turn is being cancelled
         }
+        decision
     }
 }
 
 #[async_trait::async_trait]
 impl TurnInteraction for ServerInteraction {
+    async fn resume(&self, session: &str, cancel: &CancellationToken) {
+        self.take_back(session, cancel).await;
+    }
+
     async fn approve(
         &self,
         session: &str,
@@ -990,7 +1040,8 @@ impl TurnInteraction for ServerInteraction {
             })
             .collect();
         let params = json!({ "questions": list });
-        match self
+        self.park(session);
+        let asked = self
             .ask(
                 session,
                 "clarify",
@@ -1001,8 +1052,11 @@ impl TurnInteraction for ServerInteraction {
                 false,
                 self.approval_timeout(),
             )
-            .await
-        {
+            .await;
+        if !self.take_back(session, cancel).await {
+            return Err("the turn was interrupted".into());
+        }
+        match asked {
             Asked::Answered(Reply::Clarify(answers), _, _) => Ok(answers),
             Asked::Answered(Reply::Undeliverable, _, _) | Asked::NoTurn => {
                 Err("the attached client cannot answer questions".into())
@@ -1021,56 +1075,13 @@ fn timeout_s(d: Duration) -> u64 {
     d.as_millis().div_ceil(1000).max(1) as u64
 }
 
-/// Time a turn spent parked on approvals: the turn's maximum duration does
-/// not count it (a cron run may wait 30 min for an answer).
-#[derive(Debug, Default)]
-pub struct ParkClock {
-    inner: Mutex<(Duration, Option<tokio::time::Instant>)>,
-}
-
-impl ParkClock {
-    fn lock(&self) -> MutexGuard<'_, (Duration, Option<tokio::time::Instant>)> {
-        self.inner.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    fn park(&self) {
-        let mut g = self.lock();
-        if g.1.is_none() {
-            g.1 = Some(tokio::time::Instant::now());
-        }
-    }
-
-    fn unpark(&self) {
-        let mut g = self.lock();
-        if let Some(since) = g.1.take() {
-            g.0 += since.elapsed();
-        }
-    }
-
-    /// Total time parked so far, the current wait included.
-    pub fn parked(&self) -> Duration {
-        let g = self.lock();
-        g.0 + g.1.map_or(Duration::ZERO, |s| s.elapsed())
-    }
-}
-
-/// The interaction of a cron run: no user watches it, so an approval card
-/// PARKS the run instead of holding a turn slot while it waits. During
-/// [`TurnInteraction::approve`] it gives the run's [`TurnPermit`] back (an
-/// interactive turn can use the slot), marks the run `waiting_approval`
-/// (persisted), waits up to `timeout` (`cron.approval_timeout_s`) through
-/// [`ServerInteraction::approve_with_timeout`] (the card is an ordinary
-/// `approval`, answered by `approval.respond`, shown by `session.resume`),
-/// then marks it `running` again and waits for a [`Priority::Background`]
-/// slot before handing the decision to the agent. An expired card is a
-/// refusal (the model is told and goes on); [`ParkingInteraction::expired`]
-/// remembers it so the run is recorded as failed. `clarify` is refused at
-/// once: nobody is there to answer.
+/// The interaction of a background run (cron, Kanban, a delegated turn): it reports that it waits ([`ParkedState`],
+/// `waiting_approval`, persisted), and a card waits up to `timeout` (`cron.approval_timeout_s`) through
+/// [`ServerInteraction::approve_with_timeout`], which gives the slot of the run back meanwhile. An expired card is a
+/// refusal (the model is told and goes on); [`ParkingInteraction::expired`] remembers it so the run is recorded as failed.
+/// `clarify` is refused at once: nobody is there to answer.
 pub struct ParkingInteraction {
     inner: Arc<ServerInteraction>,
-    limiter: TurnLimiter,
-    permit: Arc<Mutex<Option<TurnPermit>>>,
-    clock: Arc<ParkClock>,
     state: Arc<dyn ParkedState>,
     timeout: Duration,
     expired: AtomicBool,
@@ -1115,21 +1126,13 @@ impl ParkedState for KanbanParked {
 }
 
 impl ParkingInteraction {
-    /// `permit` is the run's slot (held by its turn task), `clock` the turn's
-    /// parked time.
     pub fn new(
         inner: Arc<ServerInteraction>,
-        limiter: TurnLimiter,
-        permit: Arc<Mutex<Option<TurnPermit>>>,
-        clock: Arc<ParkClock>,
         state: Arc<dyn ParkedState>,
         timeout: Duration,
     ) -> ParkingInteraction {
         ParkingInteraction {
             inner,
-            limiter,
-            permit,
-            clock,
             state,
             timeout,
             expired: AtomicBool::new(false),
@@ -1162,9 +1165,9 @@ impl TurnInteraction for ParkingInteraction {
         if self.inner.standing(session, spec) {
             return ApprovalDecision::Once;
         }
-        drop(self.permit.lock().unwrap_or_else(|p| p.into_inner()).take());
+        // The slot first: whoever reads that the run waits can count on it.
+        self.inner.park(session);
         self.state.waiting(true).await;
-        self.clock.park();
         let decision = self
             .inner
             .approve_with_timeout(session, spec, cancel, self.timeout)
@@ -1172,18 +1175,16 @@ impl TurnInteraction for ParkingInteraction {
         if decision == ApprovalDecision::Expired {
             self.expired.store(true, Ordering::SeqCst);
         }
-        // Back in line for a slot, behind any waiting interactive turn.
-        let permit = self
-            .limiter
-            .acquire_with(Priority::Background, cancel)
-            .await;
-        self.clock.unpark();
-        let Some(permit) = permit else {
-            return ApprovalDecision::Deny; // the turn is being cancelled
-        };
-        *self.permit.lock().unwrap_or_else(|p| p.into_inner()) = Some(permit);
+        // Decided without a card after all: the slot was not taken back yet.
+        if !self.inner.take_back(session, cancel).await || cancel.is_cancelled() {
+            return ApprovalDecision::Deny;
+        }
         self.state.waiting(false).await;
         decision
+    }
+
+    async fn resume(&self, session: &str, cancel: &CancellationToken) {
+        self.inner.resume(session, cancel).await;
     }
 
     async fn clarify(

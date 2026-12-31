@@ -25,6 +25,12 @@ describe("rate limit (429)", () => {
     expect(status("rate_limit")).toContain("429");
   });
 
+  it("says that an answered card waits for a free slot, until it has one", () => {
+    const waiting = ev("status.update", { kind: "waiting_slot", text: "x" });
+    expect(run([waiting]).status).toMatch(/serveur est occupé|server is busy/);
+    expect(run([waiting, ev("status.update", { kind: "slot_taken", text: "" })]).status).toBe("");
+  });
+
   it("ignores the other status updates", () => {
     expect(run([ev("status.update", { kind: "compacting", text: "x" })]).status).toBe("");
   });

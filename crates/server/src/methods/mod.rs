@@ -49,6 +49,7 @@ mod registry;
 mod rollback;
 pub mod rooms;
 mod runs;
+mod seat;
 mod session;
 mod share;
 mod shared;
@@ -82,8 +83,7 @@ use crate::stats::{Watchdog, DEFAULT_RSS_LIMIT_BYTES};
 use crate::ws::{Ctx, Dispatcher, Handler};
 
 pub use approvals::{
-    CronParked, KanbanParked, ParkClock, ParkedState, ParkingInteraction, ServerInteraction,
-    UnattendedGuard,
+    CronParked, KanbanParked, ParkedState, ParkingInteraction, ServerInteraction, UnattendedGuard,
 };
 pub use events::{
     error_class, fixed_error_message, resolve_terminal, tool_complete_payload, tool_context,
@@ -98,6 +98,7 @@ pub use registry::{
     Attached, BeginError, DeleteGuard, HoldGuard, RegistryError, RunGuard, RunningTurn, SessionRef,
     SessionRegistry, MAX_YOLO_SESSIONS,
 };
+pub use seat::Seat;
 pub(crate) use session::interrupt_turn;
 pub use subagent::{
     event_payload as subagent_event_payload, publish_child_event, publish_delegation_status,

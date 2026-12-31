@@ -3569,6 +3569,7 @@ impl Agent {
                         break;
                     }
                 }
+                sc.interaction.resume(session, cancel).await;
                 Exec::Done(tool_result(r))
             }
             None => {

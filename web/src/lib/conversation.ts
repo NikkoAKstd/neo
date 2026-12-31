@@ -314,6 +314,11 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
         const tier = str(p.tier);
         return tier ? { ...s, pendingRoute: { tier, effort: str(p.effort) || undefined, fallback: p.fallback ? true : undefined } } : s;
       }
+      // Carte répondue, mais toutes les places du serveur sont prises : le tour reprend dès qu'une se libère.
+      if (str(p.kind) === "waiting_slot") {
+        return { ...s, running: true, status: tr("Réponse reçue. Le serveur est occupé : la conversation reprend dès qu'une place se libère…") };
+      }
+      if (str(p.kind) === "slot_taken") return { ...s, status: "" };
       // Appel limité par le fournisseur (429), ou échec passager : le serveur attend puis réessaie tout seul.
       if (str(p.kind) !== "rate_limited") return s;
       return {

@@ -182,6 +182,7 @@ impl Tool for FakeTool {
 /// Scripted approval answers (then `Deny`), counting the questions.
 #[derive(Default)]
 struct FakeInteraction {
+    resumed: AtomicUsize,
     decisions: Mutex<Vec<ApprovalDecision>>,
     asked: AtomicUsize,
     answers: Vec<String>,
@@ -200,6 +201,9 @@ impl FakeInteraction {
 
 #[async_trait::async_trait]
 impl TurnInteraction for FakeInteraction {
+    async fn resume(&self, _session: &str, _cancel: &CancellationToken) {
+        self.resumed.fetch_add(1, Ordering::SeqCst);
+    }
     async fn approve(
         &self,
         _session: &str,
@@ -319,6 +323,23 @@ fn roles(m: &[HistoryMessage]) -> Vec<&str> {
 // ------------------------------------------------------------------ tests
 
 /// (a) One call without approval, then the final answer.
+#[tokio::test]
+async fn the_interaction_knows_when_the_turn_goes_on_after_a_tool() {
+    let fake = FakeLlm::start(vec![
+        calls(vec![
+            call("c1", "echo", r#"{"text":"a"}"#),
+            call("c2", "echo", r#"{"text":"b"}"#),
+        ]),
+        text("done"),
+    ]);
+    let tool = FakeTool::new("echo", Behaviour::Echo, None);
+    let (agent, _repo) = agent_with(&fake, vec![Box::new(tool)]);
+    let ui = FakeInteraction::default();
+    let (res, _) = run(&agent, &ui).await;
+    assert!(matches!(res, Ok(TurnOutcome::Completed { .. })), "{res:?}");
+    assert_eq!(ui.resumed.load(Ordering::SeqCst), 2);
+}
+
 #[tokio::test]
 async fn one_call_without_approval_then_final_answer() {
     let fake = FakeLlm::start(vec![

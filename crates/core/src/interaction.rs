@@ -47,6 +47,9 @@ pub trait TurnInteraction: Send + Sync {
         spec: &ApprovalSpec,
         cancel: &CancellationToken,
     ) -> ApprovalDecision;
+    /// The turn goes on after a tool, which may have given up on a card that still waited. An implementation that takes
+    /// something back from the turn while a card waits (its place on the server) gives it again here.
+    async fn resume(&self, _session: &str, _cancel: &CancellationToken) {}
     /// One answer per question, in order; `Err` is a tool error for the model.
     async fn clarify(
         &self,
