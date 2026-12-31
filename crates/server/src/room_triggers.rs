@@ -52,8 +52,11 @@ async fn describe(layer: &SessionLayer, e: &KanbanEvent) -> Option<String> {
         .ok()?;
     let title = clip(&task.title, TITLE_CHARS);
     let id = &task.id;
+    // A room is read by its members: what only the owner of a task reads is not told there.
+    let private = task.owner.is_some() && task.results != neo_store::RESULTS_TEAM;
     let detail = |s: &Option<String>| {
         s.as_deref()
+            .filter(|_| !private)
             .filter(|d| !d.trim().is_empty())
             .map(|d| format!(": {}", clip(d, DETAIL_CHARS)))
             .unwrap_or_default()

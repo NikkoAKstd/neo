@@ -253,9 +253,14 @@ impl Store {
                 "UPDATE kanban_runs SET session_id = ?2 WHERE id = ?1",
                 params![run_id, session],
             )?;
+            // The worker works for the owner of the task.
             tx.execute(
-                "UPDATE sessions SET source = 'kanban' WHERE id = ?1",
-                params![session],
+                "UPDATE sessions SET source = 'kanban', owner = ?2, team_read = ?3 WHERE id = ?1",
+                params![
+                    session,
+                    t.owner,
+                    crate::cron::team_read(t.owner.as_deref(), &t.results)
+                ],
             )?;
             emit(
                 &tx,
@@ -701,12 +706,12 @@ impl Store {
                 let cid = fresh_task_id(&tx)?;
                 tx.execute(
                     "INSERT INTO kanban_tasks (id, board, title, body, status, assignee, tenant, created_by, \
-                       created_at, updated_at, workspace_kind, workspace_path) \
-                     VALUES (?1,?2,?3,?4,'todo',?5,?6,?7,?8,?8,?9,?10)",
+                       created_at, updated_at, workspace_kind, workspace_path, owner, results) \
+                     VALUES (?1,?2,?3,?4,'todo',?5,?6,?7,?8,?8,?9,?10,?11,?12)",
                     params![
                         cid, root.board, title, c.body.as_deref().filter(|b| !b.trim().is_empty()),
                         opt(&c.assignee), root.tenant, if author.is_empty() { "decomposer" } else { &author },
-                        now, root.workspace_kind, root.workspace_path
+                        now, root.workspace_kind, root.workspace_path, root.owner, root.results
                     ],
                 )?;
                 emit(&tx, &root.board, Some(&cid), "created", Some(json!({"status": "todo", "from_decompose_of": id})), None)?;

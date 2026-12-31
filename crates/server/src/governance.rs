@@ -620,6 +620,32 @@ impl Governance {
         }
     }
 
+    /// Whether `login` has a record here (signed in, or provisioned). `None`: the database did not answer.
+    pub async fn known(&self, login: &str) -> Option<bool> {
+        self.store.user_get(login).await.ok().map(|u| u.is_some())
+    }
+
+    /// Whether `login` may read the session `id`: [`Governance::can_access_session`], or a conversation the team
+    /// may read (a task whose results are the team's).
+    pub async fn can_read_session(&self, login: &str, role: Role, id: &str) -> bool {
+        if !self.isolation() || role == Role::Admin {
+            return true;
+        }
+        match self.store.session_access(&SessionId(id.to_owned())).await {
+            Ok((Some(owner), team_read)) => team_read || owner.eq_ignore_ascii_case(login),
+            Ok((None, _)) => true,
+            Err(_) => false,
+        }
+    }
+
+    /// [`Governance::can_read_session`] for a `read`, [`Governance::can_access_session`] for anything else.
+    pub async fn can_use_session(&self, login: &str, role: Role, id: &str, read: bool) -> bool {
+        match read {
+            true => self.can_read_session(login, role, id).await,
+            false => self.can_access_session(login, role, id).await,
+        }
+    }
+
     /// Les identifiants des sessions qu'un login ne doit pas voir dans une liste : `None` quand il voit
     /// tout.
     pub async fn hidden_owner_filter(&self, login: &str, role: Role) -> Option<String> {

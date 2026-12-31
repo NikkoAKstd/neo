@@ -121,6 +121,12 @@ pub struct CronJob {
     pub origin_session: Option<String>,
     /// The profile its runs open in (`default` for every job created before profiles had jobs).
     pub profile: String,
+    /// On whose behalf the runs work; `None`: a task of the team.
+    pub owner: Option<String>,
+    /// Who may read what the runs produce: [`RESULTS_OWNER`] or [`RESULTS_TEAM`].
+    pub results: String,
+    /// The login the job is being handed over to, until they accept.
+    pub pending_owner: Option<String>,
 }
 
 /// What the `cronjob_manage` tool needs to judge a call: who asks, and the jobs.
@@ -143,6 +149,10 @@ pub struct JobOrigin {
     pub origin_session: Option<String>,
     /// The profile the job's runs open in; `None`: `default`. Checked by the caller (it exists).
     pub profile: Option<String>,
+    /// Who the job works for; `None`: the team.
+    pub owner: Option<String>,
+    /// Who may read the results; `None`: the owner only when there is one, else the team.
+    pub results: Option<String>,
     /// Born paused: `enabled = 0`, state `paused`, no `next_run_at`, in the same write that creates
     /// the row (no moment where it could be due).
     pub paused: bool,
@@ -205,7 +215,7 @@ const INBOX_STATES: &str = "('succeeded', 'failed', 'interrupted')";
 
 const JOB_COLS: &str = "id, name, prompt, schedule, timezone, deliver, model, provider, base_url, \
      enabled, state, paused_at, created_at, updated_at, next_run_at, last_run_at, last_status, \
-     last_error, created_by, created_by_session, origin_session, profile";
+     last_error, created_by, created_by_session, origin_session, profile, owner, results, pending_owner";
 
 const RUN_COLS: &str = "id, job_id, started_at, finished_at, state, session_id, error";
 
@@ -252,6 +262,9 @@ fn job_from_row(r: &Row<'_>) -> Result<CronJob> {
         created_by_session: r.get("created_by_session")?,
         origin_session: r.get("origin_session")?,
         profile: r.get("profile")?,
+        owner: r.get("owner")?,
+        results: r.get("results")?,
+        pending_owner: r.get("pending_owner")?,
     })
 }
 
@@ -356,8 +369,8 @@ impl Store {
                 let res = conn.execute(
                     "INSERT INTO cron_jobs (id, name, prompt, schedule, timezone, deliver, model, \
                        provider, base_url, created_at, updated_at, next_run_at, enabled, state, \
-                       paused_at, created_by, created_by_session, origin_session, profile) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                       paused_at, created_by, created_by_session, origin_session, profile, owner, results) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                     params![
                         id,
                         new.name,
@@ -376,7 +389,9 @@ impl Store {
                         created_by,
                         origin.agent_session,
                         origin.origin_session.clone().or_else(|| origin.agent_session.clone()),
-                        origin.profile.as_deref().unwrap_or("default")
+                        origin.profile.as_deref().unwrap_or("default"),
+                        origin.owner,
+                        results_of(origin.owner.as_deref(), origin.results.as_deref())
                     ],
                 );
                 match res {
@@ -613,9 +628,14 @@ impl Store {
             }
             // The run's session belongs to the job's profile.
             let rec = crate::sessions::insert_session_in(&tx, &session, &job.profile)?;
+            // The run works for the owner of the job: budget, role, accounts and approvals follow.
             tx.execute(
-                "UPDATE sessions SET source = 'cron' WHERE id = ?1",
-                [&rec.id.0],
+                "UPDATE sessions SET source = 'cron', owner = ?2, team_read = ?3 WHERE id = ?1",
+                params![
+                    rec.id.0,
+                    job.owner,
+                    team_read(job.owner.as_deref(), &job.results)
+                ],
             )?;
             tx.execute(
                 "INSERT INTO cron_runs (job_id, started_at, state, session_id) \
@@ -852,6 +872,64 @@ impl Store {
             )?;
             tx.commit()?;
             Ok(n)
+        })
+        .await
+    }
+}
+
+/// Only the owner (and an administrator) reads what the task produces.
+pub const RESULTS_OWNER: &str = "owner";
+/// The whole team reads it.
+pub const RESULTS_TEAM: &str = "team";
+
+/// The `results` a task gets: what was asked, else the owner only when it has one. A task of the team is always read
+/// by the team.
+pub(crate) fn results_of(owner: Option<&str>, asked: Option<&str>) -> &'static str {
+    match (owner, asked) {
+        (None, _) | (Some(_), Some(RESULTS_TEAM)) => RESULTS_TEAM,
+        _ => RESULTS_OWNER,
+    }
+}
+
+/// `sessions.team_read` of a conversation opened for a task.
+pub(crate) fn team_read(owner: Option<&str>, results: &str) -> i64 {
+    i64::from(owner.is_some() && results == RESULTS_TEAM)
+}
+
+impl Store {
+    /// Who the job works for and who reads its results; ends any handover.
+    pub async fn set_job_owner(
+        &self,
+        id: &str,
+        owner: Option<String>,
+        results: Option<String>,
+    ) -> Result<CronJob> {
+        let id = id.to_owned();
+        self.write(move |conn| {
+            let tx = conn.transaction()?;
+            let job = load_job(&tx, &id)?;
+            let results = results_of(owner.as_deref(), results.as_deref().or(Some(&job.results)));
+            tx.execute(
+                "UPDATE cron_jobs SET owner = ?2, results = ?3, pending_owner = NULL, updated_at = ?4 WHERE id = ?1",
+                params![id, owner, results, now_ms()],
+            )?;
+            let job = load_job(&tx, &id)?;
+            tx.commit()?;
+            Ok(job)
+        })
+        .await
+    }
+
+    /// Offers the job to `to` (`None`: the offer is withdrawn or declined).
+    pub async fn offer_job(&self, id: &str, to: Option<String>) -> Result<CronJob> {
+        let id = id.to_owned();
+        self.write(move |conn| {
+            let n = conn.execute(
+                "UPDATE cron_jobs SET pending_owner = ?2 WHERE id = ?1",
+                params![id, to],
+            )?;
+            expect_one(n, &id)?;
+            load_job(conn, &id)
         })
         .await
     }

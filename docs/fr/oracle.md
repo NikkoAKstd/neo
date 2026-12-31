@@ -71,6 +71,8 @@ arrivés pendant qu'Oracle était occupé partent ensemble. Oracle vous dit ce q
 - Oracle suit un même travail au plus **8 tours** (`max_rounds`) : au-delà, il vous demande.
 - Un redémarrage du serveur marque *a échoué* les travaux qui tournaient (sans rapport).
 
+En [mode entreprise](enterprise.md#les-tâches--au-nom-de-qui-elles-travaillent), un travail demandé par une personne est fait en son nom (rôle, budget, accords) et sa session est la sienne, lisible par l'équipe ; Oracle ne la poursuit jamais pour quelqu'un d'autre. Le brief du matin et la passe de nuit restent ceux de l'équipe.
+
 ## Reprendre une session existante
 
 Avec **Reprendre les sessions existantes** (activé), Oracle regarde d'abord les sessions de l'agent de travail actives dans les

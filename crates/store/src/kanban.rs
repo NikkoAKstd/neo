@@ -120,6 +120,12 @@ pub struct KanbanTask {
     pub parents: i64,
     pub children: i64,
     pub children_done: i64,
+    /// On whose behalf the worker runs; `None`: a task of the team.
+    pub owner: Option<String>,
+    /// Who may read what the task produces: `owner` or `team`.
+    pub results: String,
+    /// The login the task is being handed over to, until they accept.
+    pub pending_owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -142,6 +148,10 @@ pub struct NewKanbanTask {
     pub provider_override: Option<String>,
     pub reasoning_effort: Option<String>,
     pub created_by: Option<String>,
+    /// Who the task works for; `None`: the team.
+    pub owner: Option<String>,
+    /// Who may read the results; `None`: the team.
+    pub results: Option<String>,
 }
 
 /// What a status verb carries (`done`: result and summary; `blocked`/`scheduled`: reason).
@@ -251,7 +261,8 @@ const TASK_SELECT: &str = "SELECT t.id, t.board, t.title, t.body, t.status, t.as
     (SELECT COUNT(*) FROM kanban_links l WHERE l.child_id = t.id), \
     (SELECT COUNT(*) FROM kanban_links l WHERE l.parent_id = t.id), \
     (SELECT COUNT(*) FROM kanban_links l JOIN kanban_tasks k ON k.id = l.child_id \
-       WHERE l.parent_id = t.id AND k.status IN ('done','archived')) \
+       WHERE l.parent_id = t.id AND k.status IN ('done','archived')), \
+    t.owner, t.results, t.pending_owner \
     FROM kanban_tasks t";
 
 fn task_from_row(r: &Row<'_>) -> crate::sql::Result<KanbanTask> {
@@ -287,6 +298,9 @@ fn task_from_row(r: &Row<'_>) -> crate::sql::Result<KanbanTask> {
         parents: r.get(28)?,
         children: r.get(29)?,
         children_done: r.get(30)?,
+        owner: r.get(31)?,
+        results: r.get(32)?,
+        pending_owner: r.get(33)?,
     })
 }
 
@@ -950,13 +964,18 @@ impl Store {
             tx.execute(
                 "INSERT INTO kanban_tasks (id, board, title, body, status, assignee, priority, tenant, created_by, \
                    created_at, updated_at, model_override, provider_override, reasoning_effort, workspace_kind, \
-                   workspace_path, idempotency_key, max_runtime_seconds) \
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11,?12,?13,?14,?15,?16,?17)",
+                   workspace_path, idempotency_key, max_runtime_seconds, owner, results) \
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
                 params![
                     id, new.board, title, new.body, status, opt(&new.assignee), new.priority, opt(&new.tenant),
                     opt(&new.created_by), now, opt(&new.model_override), opt(&new.provider_override),
                     opt(&new.reasoning_effort), opt(&new.workspace_kind), opt(&new.workspace_path),
-                    opt(&new.idempotency_key), new.max_runtime_seconds
+                    opt(&new.idempotency_key), new.max_runtime_seconds, opt(&new.owner),
+                    // A task of the team is read by the team.
+                    match (opt(&new.owner), new.results.as_deref()) {
+                        (Some(_), Some(crate::cron::RESULTS_OWNER)) => crate::cron::RESULTS_OWNER,
+                        _ => crate::cron::RESULTS_TEAM,
+                    }
                 ],
             )?;
             for p in &new.parents {
@@ -966,6 +985,59 @@ impl Store {
             let t = get_task_in(&tx, &id)?;
             tx.commit()?;
             Ok(t)
+        })
+        .await
+    }
+
+    /// Who the task works for and who reads its results; ends any handover.
+    pub async fn kanban_set_owner(
+        &self,
+        id: &str,
+        owner: Option<String>,
+        results: Option<String>,
+    ) -> Result<KanbanTask> {
+        let id = id.to_owned();
+        self.write(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let t = get_task_in(&tx, &id)?;
+            let results =
+                crate::cron::results_of(owner.as_deref(), results.as_deref().or(Some(&t.results)));
+            tx.execute(
+                "UPDATE kanban_tasks SET owner = ?2, results = ?3, pending_owner = NULL, updated_at = ?4 WHERE id = ?1",
+                params![id, owner, results, now_s()],
+            )?;
+            emit(&tx, &t.board, Some(&id), "owner", Some(serde_json::json!({"owner": owner})), None)?;
+            let t = get_task_in(&tx, &id)?;
+            tx.commit()?;
+            Ok(t)
+        })
+        .await
+    }
+
+    /// Offers the task to `to` (`None`: the offer is withdrawn or declined).
+    pub async fn kanban_offer_task(&self, id: &str, to: Option<String>) -> Result<KanbanTask> {
+        let id = id.to_owned();
+        self.write(move |conn| {
+            conn.execute(
+                "UPDATE kanban_tasks SET pending_owner = ?2 WHERE id = ?1",
+                params![id, to],
+            )?;
+            get_task_in(conn, &id)
+        })
+        .await
+    }
+
+    /// The tasks of `owner` that are not finished.
+    pub async fn kanban_tasks_of(&self, owner: &str) -> Result<Vec<KanbanTask>> {
+        let owner = owner.to_owned();
+        self.read(move |conn| {
+            let mut stmt = conn.prepare(&format!(
+                "{TASK_SELECT} WHERE t.owner = ?1 COLLATE NOCASE AND t.status NOT IN ('done','archived')"
+            ))?;
+            let rows = stmt
+                .query_map(params![owner], task_from_row)?
+                .collect::<crate::sql::Result<Vec<_>>>()?;
+            Ok(rows)
         })
         .await
     }

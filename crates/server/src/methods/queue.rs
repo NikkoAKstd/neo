@@ -208,6 +208,7 @@ async fn drain(layer: Arc<SessionLayer>, stored: String) {
         let Some((text, hidden)) = layer.prompt_queue.take(&stored) else {
             return;
         };
+        layer.play_queued_actor(&stored);
         match start_turn_without_client(&layer, &stored, &text, hidden, None, Why::of("queued"))
             .await
         {

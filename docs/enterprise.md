@@ -83,9 +83,22 @@ Each session created remembers its **owner** (the login that opened it), in both
 - the copy of a conversation (*Branch*) belongs to the same person as the original;
 - a phone is only notified of its owner's conversations. A device subscribed before this rule receives nothing until its owner opens Settings › Appearance once on it;
 - administrators see everything, but are not notified of other people's conversations;
-- a session without an owner (created before the update, by a scheduled task, the Kanban board or Oracle) stays visible to everyone.
+- a session without an owner (created before the update, or by a task of the team) stays visible to everyone; see [Tasks](#tasks-whose-name-they-work-in) for the others.
 
 To reassign the sessions of a colleague who leaves: Settings › Organization, or `POST /api/users/{login}/transfer?to={other login}`.
+
+### Tasks: whose name they work in
+
+A scheduled task and a Kanban task have an **owner**: the person who created it, or who was talking to the agent that did (Oracle included). The owner comes from the sign-in, never from the request or from the agent.
+
+- The task works **in their name**: their role, their daily budget, their memory when its results are private; approval cards go to them, and its conversations are theirs.
+- **Who reads the results** is chosen on the task: the owner only (default for scheduled tasks) or the team (default on the board). The conversations of a task shared with the team can be read by everyone and written in by its owner only.
+- **Someone else who changes what a task does** (its instruction, model, provider or destination) takes it: it never runs with the accounts of the person whose words were rewritten. Only its owner or an administrator starts or resumes it.
+- **Team tasks** have no owner and work with the server's identity. Only an administrator creates one (`"owner": "team"`) or gives a task to the team. Tasks that existed before this rule are team tasks and run as before; the Recurring page suggests giving them an owner.
+- **Handing over**: the owner or an administrator offers a task to someone, who has to accept (buttons on the task, or `POST …/owner` and `…/owner/accept` under `/api/cron/jobs/{id}` and `/api/plugins/kanban/tasks/{id}`).
+- **When the owner's account is closed**, or becomes read-only, their tasks are paused at once and the administrators are told (audit `task.paused` and notification). A task that did not run, budget included, says why.
+
+In `personal` mode nothing changes.
 
 ### Memory: the team's, and each person's
 
@@ -94,7 +107,7 @@ In enterprise mode the agents keep two kinds of memory:
 - **`MEMORY.md` is the team's**: projects, tools, conventions. Everyone's conversations use it.
 - **`USER.md` is one per person**: what an agent learns about someone is only used in that person's own conversations, whichever agent they talk to. The Memory page and the search only show you your own; administrators have theirs too, not a view of the others'.
 
-A conversation without an owner (scheduled task, Kanban board, Oracle) only uses the team's memory. So does the `neo` command run on the server itself, which has no login.
+A conversation without an owner (task of the team) only uses the team's memory. So does the `neo` command run on the server itself, which has no login.
 
 The files are in `<data>/people/<fingerprint of the login>/USER.md`, readable by the server's account only. They are in the archives of `neo backup`, not in the copy sent to a Git repository. The periodic review (`memory.consolidation`) only rereads the team's memory.
 

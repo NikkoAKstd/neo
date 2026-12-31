@@ -7,6 +7,8 @@
 //! - `new`: the reply opens a NEW conversation, in the same folder (so the same project) as the
 //!   origin conversation.
 //!
+//! What only the owner of a task reads is delivered to them alone: not to another's conversation, not to a room.
+//!
 //! The reply `[SILENT]` delivers nothing. A failed run delivers a one-line notice. An origin that
 //! no longer exists falls back to `local`: the run's session still holds the reply.
 
@@ -94,6 +96,17 @@ pub(super) async fn deliver(
         }
     }
     let job = &job;
+    let private = job
+        .owner
+        .as_deref()
+        .filter(|_| job.results == neo_store::RESULTS_OWNER);
+    if private.is_some() && job.deliver.starts_with(DELIVER_ROOM_PREFIX) {
+        svc.layer.log.warn(&format!(
+            "cron: job {} is not posted in a room: only its owner reads its results",
+            job.id
+        ));
+        return;
+    }
     if let Some(room_id) = job.deliver.strip_prefix(DELIVER_ROOM_PREFIX) {
         deliver_to_room(svc, job, run_session, state, error, room_id).await;
         return;
@@ -109,6 +122,15 @@ pub(super) async fn deliver(
     let origin: Option<SessionRecord> = match &job.origin_session {
         Some(id) => svc.store.get_session(&SessionId(id.clone())).await.ok(),
         None => None,
+    };
+    let origin = match (private, origin) {
+        (Some(owner), Some(o)) if job.deliver == DELIVER_ORIGIN => {
+            let theirs = svc.store.session_owner(&o.id).await.ok().flatten();
+            theirs
+                .is_some_and(|t| t.eq_ignore_ascii_case(owner))
+                .then_some(o)
+        }
+        (_, origin) => origin,
     };
     let target = if job.deliver == DELIVER_NEW {
         new_conversation(svc, job, run_session, origin.as_ref(), title).await
@@ -191,6 +213,12 @@ async fn new_conversation(
         .await
         .ok()?;
     let _ = svc.store.set_title(&rec.id, title).await;
+    if let Some(owner) = &job.owner {
+        svc.store
+            .session_assign_task(&rec.id, owner, job.results == neo_store::RESULTS_TEAM)
+            .await
+            .ok()?;
+    }
     let policy = svc.layer.resolve_policy(&job.profile).ok()?;
     svc.layer
         .freeze_policy(&rec.id, policy.as_ref())

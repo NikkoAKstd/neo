@@ -24,10 +24,12 @@ use neo_store::{
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use super::cron::viewer;
 use super::settings::effective_model;
 use super::{Params, RestError};
 use crate::app::{now_secs, AppState};
 use crate::routes_auth::{authenticate, invalid_ticket};
+use crate::task_owner::{Asker, Change, Held};
 
 const MAX_BODY: usize = 256 * 1024;
 const POLL: Duration = Duration::from_millis(700);
@@ -152,6 +154,56 @@ fn task_json(t: &KanbanTask) -> Value {
     });
     if t.children > 0 {
         v["progress"] = json!({"done": t.children_done, "total": t.children});
+    }
+    v
+}
+
+/// Whether what this task produced is out of reach for this person (`enterprise` mode, results of its owner only).
+fn hidden(app: &AppState, who: &Asker, t: &KanbanTask) -> bool {
+    app.governance.enterprise() && !who.may_read_results(t.owner.as_deref(), &t.results)
+}
+
+async fn hidden_id(app: &AppState, who: &Asker, id: &str) -> Result<bool, RestError> {
+    Ok(hidden(
+        app,
+        who,
+        &app.store.kanban_get_task(id).await.map_err(kerr)?,
+    ))
+}
+
+fn refused(r: crate::task_owner::Refused) -> RestError {
+    RestError::Detail(StatusCode::FORBIDDEN, r.0)
+}
+
+fn not_theirs() -> RestError {
+    RestError::Detail(
+        StatusCode::FORBIDDEN,
+        "only the owner of this task reads its results".into(),
+    )
+}
+
+/// [`task_json`] with who the task works for, in `enterprise` mode; without what only its results say for those who
+/// may not read them.
+fn task_view(app: &AppState, who: &Asker, t: &KanbanTask) -> Value {
+    let mut v = task_json(t);
+    if !app.governance.enterprise() {
+        return v;
+    }
+    let hide = hidden(app, who, t);
+    v["owner"] = json!(t.owner);
+    v["results"] = json!(t.results);
+    v["pending_owner"] = json!(t.pending_owner);
+    v["results_hidden"] = json!(hide);
+    who.describe(t.owner.as_deref(), t.pending_owner.as_deref(), &mut v);
+    if hide {
+        for key in [
+            "result",
+            "latest_summary",
+            "last_failure_error",
+            "block_reason",
+        ] {
+            v[key] = Value::Null;
+        }
     }
     v
 }
@@ -365,9 +417,10 @@ pub(super) async fn switch_board(
 
 /// `GET /board?board=&include_archived=&tenant=` : the columns of a board.
 pub(super) async fn board(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(async {
         let q = Params::parse(uri.query())?;
         let slug = board_of(&app, &q).await?;
@@ -386,9 +439,9 @@ pub(super) async fn board(State(app): State<AppState>, headers: HeaderMap, uri: 
                     .iter()
                     .filter(|t| t.status == *st)
                     .map(|t| {
-                        let mut v = task_json(t);
+                        let mut v = task_view(&app, &who, t);
                         put_meta(&mut v, metas.get(&t.id));
-                        attach_diagnostics(&mut v, diags.get(&t.id));
+                        attach_diagnostics(&mut v, diags.get(&t.id).filter(|_| !hidden(&app, &who, t)));
                         v
                     })
                     .collect();
@@ -408,18 +461,30 @@ pub(super) async fn task(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(async {
         let d = app.store.kanban_detail(&id).await.map_err(kerr)?;
         let attachments = app.store.kanban_attachments(&id).await.map_err(kerr)?;
-        let mut task = task_json(&d.task);
+        let hide = hidden(&app, &who, &d.task);
+        let mut task = task_view(&app, &who, &d.task);
         put_meta(&mut task, Some(&app.store.kanban_meta_one(&id).await.map_err(kerr)?));
         let input = app.store.kanban_diag_input(&id).await.map_err(kerr)?;
         let diags = crate::kanban::diagnostics::compute(&input, now_secs(), thresholds(&app));
-        attach_diagnostics(&mut task, Some(&diags));
-        Ok(json!({
+        attach_diagnostics(&mut task, Some(&diags).filter(|_| !hide));
+        // What a child task produced follows its own choice.
+        let mut children = Vec::with_capacity(d.child_tasks.len());
+        for c in &d.child_tasks {
+            let mine = !hidden(&app, &who, c);
+            children.push(json!({
+                "id": c.id, "title": c.title, "status": c.status,
+                "latest_summary": c.latest_summary.as_ref().filter(|_| mine),
+                "result": c.result.as_ref().filter(|_| mine),
+            }));
+        }
+        let mut out = json!({
             "task": task,
             "comments": d.comments.iter().map(|c| json!({
                 "id": c.id, "task_id": c.task_id, "author": c.author, "body": c.body, "created_at": c.created_at,
@@ -427,15 +492,28 @@ pub(super) async fn task(
             "events": d.events.iter().map(event_json).collect::<Vec<_>>(),
             "attachments": attachments.iter().map(attachment_json).collect::<Vec<_>>(),
             "links": {"parents": d.parents, "children": d.children},
-            "child_results": d.child_tasks.iter().map(|c| json!({
-                "id": c.id, "title": c.title, "status": c.status, "latest_summary": c.latest_summary, "result": c.result,
-            })).collect::<Vec<_>>(),
+            "child_results": children,
             "runs": d.runs.iter().map(|r| json!({
                 "id": r.id, "task_id": r.task_id, "profile": r.profile, "step_key": null, "status": r.status,
                 "outcome": r.outcome, "summary": r.summary, "error": r.error, "metadata": r.metadata,
                 "worker_pid": null, "started_at": r.started_at, "ended_at": r.ended_at,
             })).collect::<Vec<_>>(),
-        }))
+        });
+        if hide {
+            // Comments of the worker, what its runs said and the files it made are results.
+            for key in ["attachments", "runs"] {
+                out[key] = json!([]);
+            }
+            out["events"] = json!(d.events.iter().map(|e| {
+                let mut e = event_json(e);
+                e["payload"] = Value::Null;
+                e
+            }).collect::<Vec<_>>());
+            if let Some(list) = out["comments"].as_array_mut() {
+                list.retain(|c| !c["author"].as_str().is_some_and(|a| a.starts_with("worker:")));
+            }
+        }
+        Ok(out)
     }
     .await)
 }
@@ -448,9 +526,10 @@ pub(super) async fn task_log(
     Path(id): Path<String>,
     uri: Uri,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let q = Params::parse(uri.query())?;
@@ -464,6 +543,9 @@ pub(super) async fn task_log(
                 ),
             };
             let d = app.store.kanban_detail(&id).await.map_err(kerr)?;
+            if hidden(&app, &who, &d.task) {
+                return Err(not_theirs());
+            }
             let Some(text) = crate::kanban::worklog::transcript(&app.store, &d.runs).await else {
                 return Ok(
                     json!({"exists": false, "size_bytes": 0, "content": "", "truncated": false}),
@@ -486,9 +568,10 @@ pub(super) async fn create_task(
     uri: Uri,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(async {
         let q = Params::parse(uri.query())?;
         let slug = board_of(&app, &q).await?;
@@ -504,9 +587,20 @@ pub(super) async fn create_task(
             s(&b, "model_override").as_deref(),
             s(&b, "provider_override").as_deref(),
         )?;
+        // The owner comes from the sign-in: the body only says « for the team ».
+        let owner = crate::task_owner::owner_of_new(
+            app.governance.enterprise(),
+            who.login.as_deref(),
+            who.role,
+            s(&b, "owner").as_deref(),
+        )
+        .map_err(refused)?;
+        let results = crate::task_owner::results_of(s(&b, "results").as_deref()).map_err(refused)?;
         let task = app
             .store
             .kanban_create_task(NewKanbanTask {
+                owner,
+                results,
                 board: slug,
                 title: s(&b, "title").unwrap_or_default(),
                 body: s(&b, "body"),
@@ -528,7 +622,7 @@ pub(super) async fn create_task(
             .await
             .map_err(kerr)?;
         apply_meta(&app, &task.id, &b).await?;
-        let mut tj = task_json(&task);
+        let mut tj = task_view(&app, &who, &task);
         put_meta(&mut tj, Some(&app.store.kanban_meta_one(&task.id).await.map_err(kerr)?));
         let mut out = json!({"task": tj});
         if task.status == "ready" {
@@ -642,6 +736,50 @@ fn check_model_override(
     }
 }
 
+/// Someone who changes what a task asks (its text, its agent, its model) takes it over: it never runs with the
+/// accounts of the person whose instructions they rewrote.
+async fn take_if_rewritten(
+    app: &AppState,
+    who: &Asker,
+    id: &str,
+    b: &Map<String, Value>,
+) -> Result<(), RestError> {
+    let rewrites = [
+        "title",
+        "body",
+        "assignee",
+        "model_override",
+        "provider_override",
+        "clear_model_override",
+    ];
+    if !rewrites
+        .iter()
+        .any(|k| b.get(*k).is_some_and(|v| !v.is_null()))
+    {
+        return Ok(());
+    }
+    take(app, who, id).await
+}
+
+async fn take(app: &AppState, who: &Asker, id: &str) -> Result<(), RestError> {
+    let task = match app.store.kanban_get_task(id).await {
+        Ok(task) => task,
+        // What follows says that there is no such task.
+        Err(neo_store::StoreError::NotFound(_)) => return Ok(()),
+        Err(e) => return Err(kerr(e)),
+    };
+    let Some(owner) = who.takes_task(task.owner.as_deref()) else {
+        return Ok(());
+    };
+    app.governance
+        .audit(&owner, "task.owner", id, "ok", json!({"by": "edit"}));
+    app.store
+        .kanban_set_owner(id, Some(owner), None)
+        .await
+        .map_err(kerr)?;
+    Ok(())
+}
+
 async fn apply_patch(
     app: &AppState,
     id: &str,
@@ -729,15 +867,17 @@ pub(super) async fn update_task(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let b = body_object(req).await?;
+            take_if_rewritten(&app, &who, &id, &b).await?;
             let t = apply_patch(&app, &id, &b).await?;
             apply_meta(&app, &id, &b).await?;
-            let mut v = task_json(&t);
+            let mut v = task_view(&app, &who, &t);
             put_meta(
                 &mut v,
                 Some(&app.store.kanban_meta_one(&id).await.map_err(kerr)?),
@@ -773,9 +913,10 @@ pub(super) async fn bulk(
     headers: HeaderMap,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let b = body_object(req).await?;
@@ -792,18 +933,20 @@ pub(super) async fn bulk(
             }
             let mut results = Vec::new();
             for id in ids {
-                let r =
-                    match app.store.kanban_get_task(&id).await {
-                        Err(StoreError::NotFound(_)) => Err("not found".to_owned()),
-                        Err(e) => Err(e.to_string()),
-                        Ok(_) => apply_patch(&app, &id, &patch)
-                            .await
-                            .map(|_| ())
-                            .map_err(|e| match e {
-                                RestError::Detail(_, m) => m,
-                                _ => "failed".to_owned(),
-                            }),
-                    };
+                let r = match app.store.kanban_get_task(&id).await {
+                    Err(StoreError::NotFound(_)) => Err("not found".to_owned()),
+                    Err(e) => Err(e.to_string()),
+                    Ok(_) => async {
+                        take_if_rewritten(&app, &who, &id, &patch).await?;
+                        apply_patch(&app, &id, &patch).await
+                    }
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| match e {
+                        RestError::Detail(_, m) => m,
+                        _ => "failed".to_owned(),
+                    }),
+                };
                 results.push(match r {
                     Ok(()) => json!({"id": id, "ok": true}),
                     Err(m) => json!({"id": id, "ok": false, "error": m}),
@@ -822,14 +965,20 @@ pub(super) async fn comment(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(async {
         let b = body_object(req).await?;
+        // In `enterprise` mode a comment is signed with the sign-in, never with what the request says.
+        let author = match who.login.as_deref().filter(|_| app.governance.enterprise()) {
+            Some(login) => login.to_owned(),
+            None => s(&b, "author").unwrap_or_default(),
+        };
         let c = app
             .store
-            .kanban_add_comment(&id, &s(&b, "author").unwrap_or_default(), &s(&b, "body").unwrap_or_default())
+            .kanban_add_comment(&id, &author, &s(&b, "body").unwrap_or_default())
             .await
             .map_err(kerr)?;
         Ok(json!({"ok": true, "comment": {"id": c.id, "task_id": c.task_id, "author": c.author, "body": c.body, "created_at": c.created_at}}))
@@ -844,9 +993,10 @@ pub(super) async fn reclaim(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let b = body_object(req).await?;
@@ -857,7 +1007,7 @@ pub(super) async fn reclaim(
                 .map_err(kerr)?;
             app.kanban.interrupt_task(&id);
             app.kanban_nudge();
-            Ok(json!({"ok": true, "task": task_json(&t)}))
+            Ok(json!({"ok": true, "task": task_view(&app, &who, &t)}))
         }
         .await,
     )
@@ -870,9 +1020,10 @@ pub(super) async fn reassign(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let b = body_object(req).await?;
@@ -880,6 +1031,7 @@ pub(super) async fn reassign(
             if !profile.is_empty() && !app.sessions.profiles.exists(&profile) {
                 return Err(bad(&format!("profile '{profile}' does not exist")));
             }
+            take(&app, &who, &id).await?;
             let t = app.store.kanban_get_task(&id).await.map_err(kerr)?;
             if t.status == "running" {
                 if b.get("reclaim_first")
@@ -909,7 +1061,7 @@ pub(super) async fn reassign(
                 )
                 .await
                 .map_err(kerr)?;
-            Ok(json!({"ok": true, "task": task_json(&t)}))
+            Ok(json!({"ok": true, "task": task_view(&app, &who, &t)}))
         }
         .await,
     )
@@ -923,12 +1075,15 @@ pub(super) async fn specify(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let b = body_object(req).await?;
+            // The model rewrites the task at this person's request.
+            take(&app, &who, &id).await?;
             let o = app.kanban.specify_task(&id, s(&b, "author").as_deref()).await;
             Ok(json!({"ok": o.ok, "task_id": o.task_id, "reason": o.reason, "new_title": o.new_title}))
         }
@@ -943,12 +1098,14 @@ pub(super) async fn decompose(
     Path(id): Path<String>,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let b = body_object(req).await?;
+            take(&app, &who, &id).await?;
             let o = app
                 .kanban
                 .decompose_task(&id, s(&b, "author").as_deref())
@@ -1111,12 +1268,15 @@ pub(super) async fn list_attachments(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
-            app.store.kanban_get_task(&id).await.map_err(kerr)?;
+            if hidden_id(&app, &who, &id).await? {
+                return Err(not_theirs());
+            }
             let list = app.store.kanban_attachments(&id).await.map_err(kerr)?;
             Ok(json!({"attachments": list.iter().map(attachment_json).collect::<Vec<_>>()}))
         }
@@ -1263,14 +1423,18 @@ pub(super) async fn download_attachment(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Response {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     let not_found =
         |m: &str| RestError::Detail(StatusCode::NOT_FOUND, m.to_owned()).into_response();
     let Ok(a) = app.store.kanban_attachment(id).await else {
         return not_found("attachment not found");
     };
+    if hidden_id(&app, &who, &a.task_id).await.unwrap_or(true) {
+        return not_theirs().into_response();
+    }
     let Some(dir) = crate::kanban::attachments::task_dir(&app.config.data_dir, &a.task_id) else {
         return not_found("attachment file unavailable");
     };
@@ -1339,9 +1503,10 @@ pub(super) async fn diagnostics(
     headers: HeaderMap,
     uri: Uri,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let q = Params::parse(uri.query())?;
@@ -1359,7 +1524,7 @@ pub(super) async fn diagnostics(
                 if let Some(m) = min {
                     d.retain(|x| crate::kanban::diagnostics::at_or_above(x["severity"].as_str().unwrap_or(""), m));
                 }
-                if !d.is_empty() {
+                if !d.is_empty() && !hidden(&app, &who, &i.task) {
                     rows.push(json!({
                         "task_id": i.task.id, "task_title": i.task.title, "task_status": i.task.status,
                         "task_assignee": i.task.assignee, "diagnostics": d,
@@ -1533,12 +1698,19 @@ pub(super) async fn get_run(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
-        async { Ok(json!({"run": run_json(&app.store.kanban_run(id).await.map_err(kerr)?)})) }
-            .await,
+        async {
+            let run = app.store.kanban_run(id).await.map_err(kerr)?;
+            if hidden_id(&app, &who, &run.task_id).await? {
+                return Err(not_theirs());
+            }
+            Ok(json!({"run": run_json(&run)}))
+        }
+        .await,
     )
 }
 
@@ -1602,6 +1774,71 @@ pub(super) async fn terminate_run(
     )
 }
 
+/// `POST /tasks/{id}/owner {owner?, results?}` : like `/api/cron/jobs/{id}/owner`.
+pub(super) async fn set_owner(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Reply {
+    ownership(app, headers, id, req, false).await
+}
+
+/// `POST /tasks/{id}/owner/accept {accept}`
+pub(super) async fn accept_owner(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    req: Request<Body>,
+) -> Reply {
+    ownership(app, headers, id, req, true).await
+}
+
+async fn ownership(
+    app: AppState,
+    headers: HeaderMap,
+    id: String,
+    req: Request<Body>,
+    answering: bool,
+) -> Reply {
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
+    done(
+        async {
+            let b = body_object(req).await?;
+            let task = app.store.kanban_get_task(&id).await.map_err(kerr)?;
+            let held = Held {
+                owner: task.owner.as_deref(),
+                pending: task.pending_owner.as_deref(),
+            };
+            let change = app
+                .governance
+                .change_of_owner(who.login.as_deref(), who.role, held, &b, answering)
+                .await
+                .map_err(refused)?;
+            let task = match change {
+                Change::Assign { owner, results } => {
+                    app.store.kanban_set_owner(&id, owner, results).await
+                }
+                Change::Offer(to) => app.store.kanban_offer_task(&id, Some(to)).await,
+                Change::Withdraw => app.store.kanban_offer_task(&id, None).await,
+            }
+            .map_err(kerr)?;
+            app.governance.audit(
+                who.login.as_deref().unwrap_or("local"),
+                "task.owner",
+                &id,
+                "ok",
+                json!({"owner": task.owner, "offered_to": task.pending_owner, "results": task.results}),
+            );
+            Ok(json!({"task": task_view(&app, &who, &task)}))
+        }
+        .await,
+    )
+}
+
 // ----------------------------------------------------------- export, import
 
 /// Largest archive written or read.
@@ -1630,13 +1867,25 @@ pub(super) async fn export_board(
     Path(slug): Path<String>,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let b = body_object(req).await?;
-            let data = app.store.kanban_export_board(&slug).await.map_err(kerr)?;
+            let mut data = app.store.kanban_export_board(&slug).await.map_err(kerr)?;
+            let tasks = app
+                .store
+                .kanban_list_tasks(&slug, true, None)
+                .await
+                .map_err(kerr)?;
+            let private: std::collections::HashSet<&str> = tasks
+                .iter()
+                .filter(|t| hidden(&app, &who, t))
+                .map(|t| t.id.as_str())
+                .collect();
+            crate::kanban::redact_archive(&mut data, &private);
             let bytes = serde_json::to_vec_pretty(&data).map_err(|_| RestError::internal())?;
             if bytes.len() > MAX_ARCHIVE {
                 return Err(RestError::Detail(
@@ -1937,9 +2186,10 @@ pub(super) async fn events(
     let Some(ticket) = q.ticket.clone() else {
         return invalid_ticket().into_response();
     };
-    if app.auth.tokens.consume_ticket(&ticket, now_secs()).is_err() {
+    // The ticket says who listens: the payloads of another person's private task are left out.
+    let Ok(login) = app.auth.tokens.consume_ticket(&ticket, now_secs()) else {
         return invalid_ticket().into_response();
-    }
+    };
     let slug = match q.board.filter(|b| !b.is_empty()) {
         Some(b) => b,
         None => match app.store.kanban_boards(false).await {
@@ -1952,10 +2202,17 @@ pub(super) async fn events(
         Some(n) => n,
         None => app.store.kanban_latest_event(&slug).await.unwrap_or(0),
     };
-    ws.on_upgrade(move |socket| stream_events(socket, app, slug, cursor))
+    let who = Asker::signed_in(&app.governance, &login.login).await;
+    ws.on_upgrade(move |socket| stream_events(socket, app, who, slug, cursor))
 }
 
-async fn stream_events(mut socket: WebSocket, app: AppState, slug: String, mut cursor: i64) {
+async fn stream_events(
+    mut socket: WebSocket,
+    app: AppState,
+    who: Asker,
+    slug: String,
+    mut cursor: i64,
+) {
     // An unknown or archived board never streams (the app reads 1008 as final).
     if !app.store.kanban_board_is_live(&slug).await.unwrap_or(false) {
         let _ = socket
@@ -1981,7 +2238,20 @@ async fn stream_events(mut socket: WebSocket, app: AppState, slug: String, mut c
         };
         if let Some(last) = events.last() {
             cursor = last.id;
-            let frame = json!({"events": events.iter().map(event_json).collect::<Vec<_>>(), "cursor": cursor});
+            let mut shown = Vec::with_capacity(events.len());
+            for e in &events {
+                let mut v = event_json(e);
+                if let Some(id) = &e.task_id {
+                    // A task that is gone, or a board that cannot be read: nothing of it is told.
+                    if app.governance.enterprise()
+                        && hidden_id(&app, &who, id).await.unwrap_or(true)
+                    {
+                        v["payload"] = Value::Null;
+                    }
+                }
+                shown.push(v);
+            }
+            let frame = json!({"events": shown, "cursor": cursor});
             if socket
                 .send(Message::Text(frame.to_string().into()))
                 .await

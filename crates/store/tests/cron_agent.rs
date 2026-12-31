@@ -45,6 +45,7 @@ async fn an_agent_job_records_its_session_and_survives_reading() {
                 profile: None,
                 origin_session: None,
                 paused: false,
+                ..Default::default()
             },
         )
         .await
@@ -65,6 +66,7 @@ async fn an_agent_job_records_its_session_and_survives_reading() {
                 profile: None,
                 origin_session: None,
                 paused: false,
+                ..Default::default()
             },
         )
         .await;
@@ -84,6 +86,7 @@ async fn a_job_born_paused_is_never_due() {
                 profile: None,
                 origin_session: None,
                 paused: true,
+                ..Default::default()
             },
         )
         .await

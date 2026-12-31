@@ -29,6 +29,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, SecondsFormat, Utc};
 use chrono_tz::Tz;
+use neo_store::config::Role;
 use neo_store::{
     CronJob, CronJobPatch, CronJobState, CronRun, CronRunState, MessageOrder, NewCronJob,
     SessionId, StoreError,
@@ -42,6 +43,7 @@ use crate::cron::schedule::{parse_tz, Schedule, ScheduleError, WEBHOOK};
 use crate::cron::{next_from_now, CronService, TriggerError};
 use crate::methods::auto_title;
 use crate::routes_auth::authenticate;
+use crate::task_owner::{Asker, Change, Held};
 
 /// Largest body accepted (a prompt is at most what a message may hold).
 const MAX_BODY: usize = 256 * 1024;
@@ -69,6 +71,47 @@ fn storage(e: StoreError) -> RestError {
         }
         _ => RestError::internal(),
     }
+}
+
+/// The signed-in person, as far as tasks go.
+pub(super) async fn viewer(app: &AppState, headers: &HeaderMap) -> Result<Asker, Response> {
+    let id = authenticate(app, headers)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    let mut who = Asker::signed_in(&app.governance, &id.login).await;
+    // The command run on the server itself has no identity, and an administrator's rights.
+    if who.login.is_none() {
+        who.role = Role::Admin;
+    }
+    Ok(who)
+}
+
+fn refused(r: crate::task_owner::Refused) -> RestError {
+    RestError::Detail(StatusCode::FORBIDDEN, r.0)
+}
+
+/// Who the task works for, in `enterprise` mode; without what only its results say for those who may not read them.
+fn shown(app: &AppState, who: &Asker, job: &CronJob, mut v: Value) -> Value {
+    if !app.governance.enterprise() {
+        return v;
+    }
+    let readable = who.may_read(job);
+    who.describe(job.owner.as_deref(), job.pending_owner.as_deref(), &mut v);
+    if let Some(o) = v.as_object_mut() {
+        o.insert("owner".into(), json!(job.owner));
+        o.insert("results".into(), json!(job.results));
+        o.insert("pending_owner".into(), json!(job.pending_owner));
+        o.insert("results_hidden".into(), json!(!readable));
+        if !readable {
+            o.insert("last_error".into(), Value::Null);
+            for key in ["latest_execution", "live_execution"] {
+                if let Some(run) = o.get_mut(key).and_then(Value::as_object_mut) {
+                    run.insert("error".into(), Value::Null);
+                }
+            }
+        }
+    }
+    v
 }
 
 async fn authed(app: &AppState, headers: &HeaderMap) -> Result<(), Response> {
@@ -493,9 +536,10 @@ fn route_profile(app: &AppState, p: &Params) -> Result<Option<String>, RestError
 
 /// `GET /api/cron/jobs`
 pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let params = Params::parse(uri.query())?;
@@ -522,7 +566,7 @@ pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: U
                     row["scheduler_enabled"] = json!(app.cron.enabled());
                     row["webhook"] = json!(hooks.iter().any(|h| h.job_id == j.id));
                 }
-                out.push(row);
+                out.push(shown(&app, &who, j, row));
             }
             Ok(Value::Array(out))
         }
@@ -537,9 +581,10 @@ pub(super) async fn create(
     uri: Uri,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
             let params = Params::parse(uri.query())?;
@@ -590,6 +635,17 @@ pub(super) async fn create(
             let opt = |name| -> Result<Option<String>, RestError> {
                 Ok(clearable(&body, name)?.flatten())
             };
+            // The owner comes from the sign-in: the body only says « for the team ».
+            let asked = string_field(&body, "owner")?;
+            let owner = crate::task_owner::owner_of_new(
+                app.governance.enterprise(),
+                who.login.as_deref(),
+                who.role,
+                asked.as_deref(),
+            )
+            .map_err(refused)?;
+            let results = crate::task_owner::results_of(string_field(&body, "results")?.as_deref())
+                .map_err(refused)?;
             let job = app
                 .store
                 .create_job_with(
@@ -607,6 +663,8 @@ pub(super) async fn create(
                     neo_store::JobOrigin {
                         profile,
                         origin_session,
+                        owner,
+                        results,
                         ..Default::default()
                     },
                 )
@@ -621,7 +679,8 @@ pub(super) async fn create(
                     .map_err(storage)?;
             }
             app.cron.wake();
-            job_json(&app.cron, &job, false).await
+            let row = job_json(&app.cron, &job, false).await?;
+            Ok(shown(&app, &who, &job, row))
         }
         .await,
     )
@@ -634,15 +693,17 @@ pub(super) async fn get_one(
     id: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     let id = path_id(id);
     done(
         async {
             route_profile(&app, &Params::parse(uri.query())?)?;
             let job = app.store.get_job(&id).await.map_err(storage)?;
-            job_json(&app.cron, &job, false).await
+            let row = job_json(&app.cron, &job, false).await?;
+            Ok(shown(&app, &who, &job, row))
         }
         .await,
     )
@@ -656,9 +717,10 @@ pub(super) async fn update(
     uri: Uri,
     req: Request<Body>,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     let id = path_id(id);
     done(
         async {
@@ -680,6 +742,22 @@ pub(super) async fn update(
                 }
             };
             let job = app.store.get_job(&id).await.map_err(storage)?;
+            if updates.get("enabled") == Some(&Value::Bool(true)) {
+                who.may_start(&job)
+                    .map_err(|m| RestError::Detail(StatusCode::FORBIDDEN, m))?;
+            }
+            // What the job does: a change of it by someone else takes the job over.
+            let rewritten = [
+                "prompt",
+                "model",
+                "provider",
+                "base_url",
+                "deliver",
+                "workspace",
+            ]
+            .iter()
+            .any(|k| updates.contains_key(*k));
+            let taken = rewritten.then(|| who.takes(&job)).flatten();
             let mut patch = CronJobPatch::default();
             let zone = zone_of(&updates)?;
             let schedule = string_field(&updates, "schedule")?;
@@ -723,6 +801,15 @@ pub(super) async fn update(
             patch.provider = clearable(&updates, "provider")?;
             patch.base_url = clearable(&updates, "base_url")?;
             let mut job = app.store.update_job(&id, patch).await.map_err(storage)?;
+            if let Some(owner) = taken {
+                app.governance
+                    .audit(&owner, "task.owner", &id, "ok", json!({"by": "edit"}));
+                job = app
+                    .store
+                    .set_job_owner(&id, Some(owner), None)
+                    .await
+                    .map_err(storage)?;
+            }
             match updates.get("enabled") {
                 Some(Value::Bool(true)) => job = resume_job(&app, job).await?,
                 Some(Value::Bool(false)) => {
@@ -735,7 +822,8 @@ pub(super) async fn update(
                 _ => {}
             }
             app.cron.wake();
-            job_json(&app.cron, &job, false).await
+            let row = job_json(&app.cron, &job, false).await?;
+            Ok(shown(&app, &who, &job, row))
         }
         .await,
     )
@@ -794,14 +882,20 @@ async fn action(
     req: Request<Body>,
     what: Action,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     let id = path_id(id);
     done(
         async {
             route_profile(&app, &Params::parse(uri.query())?)?;
             body_profile(&app, &read_body(req).await?)?;
+            if !matches!(what, Action::Pause) {
+                let job = app.store.get_job(&id).await.map_err(storage)?;
+                who.may_start(&job)
+                    .map_err(|m| RestError::Detail(StatusCode::FORBIDDEN, m))?;
+            }
             let job = match what {
                 Action::Pause => {
                     app.store.get_job(&id).await.map_err(storage)?;
@@ -825,7 +919,76 @@ async fn action(
                 })?,
             };
             app.cron.wake();
-            job_json(&app.cron, &job, false).await
+            let row = job_json(&app.cron, &job, false).await?;
+            Ok(shown(&app, &who, &job, row))
+        }
+        .await,
+    )
+}
+
+/// `POST /api/cron/jobs/{id}/owner` `{"owner"?: "me"|"team"|login, "results"?: "owner"|"team"}`: takes the job, gives it
+/// to the team, offers it to someone (who accepts it), or chooses who reads its results.
+pub(super) async fn set_owner(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<String>, PathRejection>,
+    req: Request<Body>,
+) -> Reply {
+    ownership(app, headers, path_id(id), req, false).await
+}
+
+/// `POST /api/cron/jobs/{id}/owner/accept` `{"accept": bool}`: the person offered a job takes it, or the offer ends.
+pub(super) async fn accept_owner(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<String>, PathRejection>,
+    req: Request<Body>,
+) -> Reply {
+    ownership(app, headers, path_id(id), req, true).await
+}
+
+async fn ownership(
+    app: AppState,
+    headers: HeaderMap,
+    id: String,
+    req: Request<Body>,
+    answering: bool,
+) -> Reply {
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
+    done(
+        async {
+            let body = read_body(req)
+                .await?
+                .ok_or_else(|| body_error("missing", None, "Field required"))?;
+            let job = app.store.get_job(&id).await.map_err(storage)?;
+            let held = Held {
+                owner: job.owner.as_deref(),
+                pending: job.pending_owner.as_deref(),
+            };
+            let change = app
+                .governance
+                .change_of_owner(who.login.as_deref(), who.role, held, &body, answering)
+                .await
+                .map_err(refused)?;
+            let job = match change {
+                Change::Assign { owner, results } => app.store.set_job_owner(&id, owner, results).await,
+                Change::Offer(to) => app.store.offer_job(&id, Some(to)).await,
+                Change::Withdraw => app.store.offer_job(&id, None).await,
+            }
+            .map_err(storage)?;
+            app.governance.audit(
+                who.login.as_deref().unwrap_or("local"),
+                "task.owner",
+                &id,
+                "ok",
+                json!({"owner": job.owner, "offered_to": job.pending_owner, "results": job.results}),
+            );
+            app.cron.wake();
+            let row = job_json(&app.cron, &job, false).await?;
+            Ok(shown(&app, &who, &job, row))
         }
         .await,
     )
@@ -899,9 +1062,10 @@ pub(super) async fn runs(
     id: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     let id = path_id(id);
     done(
         async {
@@ -923,6 +1087,9 @@ pub(super) async fn runs(
                 if out.len() as i64 >= limit {
                     break;
                 }
+                if !opens(&app, &who, r).await {
+                    continue;
+                }
                 if let Some(row) = run_json(&app, &job, r).await {
                     out.push(row);
                 }
@@ -931,6 +1098,18 @@ pub(super) async fn runs(
         }
         .await,
     )
+}
+
+/// Whether this person may open the conversation of `run`, as it was when it ran.
+async fn opens(app: &AppState, who: &Asker, run: &CronRun) -> bool {
+    match &run.session_id {
+        Some(sid) => {
+            app.governance
+                .can_read_session(who.login.as_deref().unwrap_or(""), who.role, sid)
+                .await
+        }
+        None => true,
+    }
 }
 
 /// The `deliver` of a job. Lenient, as the app's recorded flow requires: `origin` and `new` act
@@ -992,13 +1171,22 @@ pub(super) async fn targets(State(app): State<AppState>, headers: HeaderMap, uri
 
 /// `GET /api/cron/inbox` -> `{"unread":n,"items":[…]}`: the finished runs, newest first.
 pub(super) async fn inbox(State(app): State<AppState>, headers: HeaderMap) -> Reply {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match viewer(&app, &headers).await {
+        Ok(who) => who,
+        Err(r) => return r,
+    };
     done(
         async {
-            let items = app.store.cron_inbox(50).await.map_err(storage)?;
-            let unread = app.store.cron_unread().await.map_err(storage)?;
+            let all = app.store.cron_inbox(50).await.map_err(storage)?;
+            let mut unread = app.store.cron_unread().await.map_err(storage)?;
+            let mut items = Vec::with_capacity(all.len());
+            for i in all {
+                if opens(&app, &who, &i.run).await {
+                    items.push(i);
+                } else if i.unread {
+                    unread = unread.saturating_sub(1);
+                }
+            }
             let items: Vec<Value> = items
                 .iter()
                 .map(|i| {

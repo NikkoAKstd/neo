@@ -1002,6 +1002,7 @@ impl AppState {
                 config.data_dir.clone(),
                 kanban_site,
                 config.kanban.attachment_max_bytes,
+                &link,
             ) {
                 registry.register(t);
             }
@@ -1796,7 +1797,7 @@ async fn roles_layer(
         {
             allowed = match percent_encoding::percent_decode_str(seg).decode_utf8() {
                 Ok(sid) if matches!(sid.as_ref(), "" | "import" | "search") => true,
-                Ok(sid) => g.can_access_session(&id.login, role, &sid).await,
+                Ok(sid) => g.can_use_session(&id.login, role, &sid, !write).await,
                 // Only where isolation applies: `personal` keeps its plain 404 from the handler.
                 Err(_) => !g.isolation(),
             };

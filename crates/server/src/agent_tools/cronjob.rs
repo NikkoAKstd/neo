@@ -40,6 +40,7 @@ use crate::cron::schedule::{parse_tz, Schedule, ScheduleError};
 use crate::cron::scripts::{self, Script};
 use crate::cron::{next_from_now, TriggerError};
 use crate::log::Logger;
+use crate::task_owner::Asker;
 
 pub const TOOL_NAME: &str = "cronjob_manage";
 /// Clé interne que `prepare_args` pose (et écrase toujours) : la session qui appelle.
@@ -1449,6 +1450,7 @@ impl Tool for CronJobTool {
             o.insert(SESSION_KEY.into(), json!(ctx.session_id));
         }
         let view = self.store_view(&ctx.session_id).await?;
+        let asker = self.asker(&ctx.session_id).await;
         let args_include_disabled = args.get("include_disabled").and_then(Value::as_bool);
         let (_, caller, plan) = self.plan(&view, &args, Utc::now())?;
         let svc = self.link.cron();
@@ -1469,7 +1471,7 @@ impl Tool for CronJobTool {
                 let rows: Vec<Value> = shown
                     .iter()
                     .take(MAX_LIST_ROWS)
-                    .map(|j| job_json(j, false))
+                    .map(|j| asker.redacted(j, job_json(j, false)))
                     .collect();
                 out(json!({
                     "success": true,
@@ -1483,18 +1485,25 @@ impl Tool for CronJobTool {
                 let runs = self.store.runs_for(&job.id, 3).await.map_err(serr)?;
                 let tz = tz_of(&job);
                 let options = self.store.cron_options(&job.id).await.map_err(serr)?;
-                let mut job_v = job_json(&job, true);
+                let mut job_v = asker.redacted(&job, job_json(&job, true));
                 if !options.is_empty() {
                     job_v["options"] = options_json(&options);
                 }
                 out(json!({
                     "success": true,
                     "job": job_v,
-                    "recent_runs": runs.iter().map(|r| run_json(r, tz)).collect::<Vec<_>>(),
+                    "recent_runs": if asker.may_read(&job) {
+                        runs.iter().map(|r| run_json(r, tz)).collect::<Vec<_>>()
+                    } else {
+                        Vec::new()
+                    },
                     "scheduler_enabled": svc.as_ref().is_some_and(|c| c.enabled()),
                 }))
             }
             Plan::Runs(job, n) => {
+                if !asker.may_read(&job) {
+                    return Err("only the owner of this job reads its results".into());
+                }
                 let runs = self.store.runs_for(&job.id, n as u32).await.map_err(serr)?;
                 let tz = tz_of(&job);
                 let mut rows: Vec<Value> = runs.iter().map(|r| run_json(r, tz)).collect();
@@ -1530,6 +1539,9 @@ impl Tool for CronJobTool {
                             // The job runs in the profile of the session that creates it.
                             profile: Some(caller.profile.clone()),
                             paused,
+                            // The person who asked: never a name an argument carries.
+                            owner: asker.login.clone(),
+                            results: None,
                         },
                     )
                     .await
@@ -1562,7 +1574,19 @@ impl Tool for CronJobTool {
                 options,
                 ..
             } => {
-                let updated = self.store.update_job(&job.id, patch).await.map_err(serr)?;
+                let rewritten = patch.prompt.is_some()
+                    || patch.model.is_some()
+                    || patch.deliver.is_some()
+                    || options.is_some();
+                let mut updated = self.store.update_job(&job.id, patch).await.map_err(serr)?;
+                // Someone else changed what the job does: it is theirs now, never run with the accounts of the other.
+                if let Some(owner) = rewritten.then(|| asker.takes(&job)).flatten() {
+                    updated = self
+                        .store
+                        .set_job_owner(&job.id, Some(owner), None)
+                        .await
+                        .map_err(serr)?;
+                }
                 if let Some(o) = options {
                     self.store
                         .set_cron_options(&job.id, o)
@@ -1598,6 +1622,7 @@ impl Tool for CronJobTool {
                 out(json!({"success": true, "job": job_json(&j, false)}))
             }
             Plan::Resume(job) => {
+                asker.may_start(&job)?;
                 let j = if job.state == CronJobState::Completed {
                     // A completed one-shot stays completed: nothing is left to run (as REST).
                     job.clone()
@@ -1657,6 +1682,7 @@ impl Tool for CronJobTool {
                 }))
             }
             Plan::Run(job) => {
+                asker.may_start(&job)?;
                 let Some(svc) = svc else {
                     return Err("the scheduler is unavailable".into());
                 };
@@ -1687,6 +1713,14 @@ impl Tool for CronJobTool {
 
 impl CronJobTool {
     /// [`CronView`] read with async calls (the card builds the same view with a blocking read).
+    /// Who is behind this call (see [`crate::task_owner`]).
+    async fn asker(&self, session: &str) -> Asker {
+        match self.link.layer() {
+            Some(layer) => Asker::of(&layer, session).await,
+            None => Asker::nobody(),
+        }
+    }
+
     async fn store_view(&self, session: &str) -> Result<CronView, String> {
         let id = SessionId(session.to_owned());
         let rec = self.store.get_session(&id).await.ok();

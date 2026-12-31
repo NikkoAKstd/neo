@@ -9,7 +9,7 @@ In [enterprise mode](../enterprise.md), what a person owns is out of reach of th
 3. **When access changes, what is open closes.** Account disabled or withdrawn by the identity provider, other role, conversations transferred or erased: the sockets of that login close (code 1008) and the client has to come back, or is refused.
 4. **The work of a closed account stops**: the turn at work, its sub-agents and its workflows are interrupted, its cards withdrawn, its queue emptied, its fan-outs paused. No tool is called and no model either. A tool call that had already reached the tools daemon is cancelled; what it had already written stays.
 5. **When the database does not answer, access is refused.**
-6. **What the server creates belongs to the team**: a scheduled task, the Kanban board and Oracle have no owner. Everyone reads their conversations; readers change nothing. They do not stop when the account of the person who created them is closed: an administrator does it on the Tasks page.
+6. **A task works in someone's name** ([Tasks](../enterprise.md#tasks-whose-name-they-work-in)): a scheduled or Kanban task, and work handed out by Oracle, belongs to who asked for it, and stops when their account is closed. What the server creates for nobody (a team task, Oracle's brief and night pass) belongs to the team: everyone reads its conversations, readers change nothing.
 
 ## Data and enforcement
 
@@ -29,7 +29,8 @@ In [enterprise mode](../enterprise.md), what a person owns is out of reach of th
 | Phones and browsers notified | the login that subscribed them | `push_audience` |
 | Notification journal | an entry about a conversation follows it; the others are the team's | `rest/feed.rs` |
 | Search by the agent (`session_search`) | the owner of its conversation | `owner_scope` |
-| `MEMORY.md`, agents, skills, projects, shared workspaces, rooms, Kanban, scheduled tasks, Oracle, folders of the server | the team | role (`roles.rs`) |
+| `MEMORY.md`, agents, skills, projects, shared workspaces, rooms, Oracle's conversation, team tasks, folders of the server | the team | role (`roles.rs`) |
+| Scheduled and Kanban tasks: what starts or rewrites one, and private results | its owner (`cron_jobs.owner`, `kanban_tasks.owner`), or an administrator | `task_owner.rs`, asked by `rest/cron.rs`, `rest/kanban.rs` and the agent's tools |
 | Configuration, secrets, providers, copies, audit log | administrators | `roles.rs` |
 | Agent tools that administer | the owner of the conversation must be an administrator **when the tool is called** | `role_gate.rs` |
 

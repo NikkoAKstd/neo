@@ -32,6 +32,8 @@ import {
 import { errorText } from "@/lib/rpc";
 import { Icon } from "./Icon";
 import { JobHook } from "./JobHook";
+import { TaskOwner } from "./TaskOwner";
+import { cronOwnerBase } from "@/lib/taskOwner";
 import { Menu } from "./Menu";
 import { useDialogs } from "./Dialogs";
 import { providerErrorText } from "@/lib/conversation";
@@ -207,6 +209,9 @@ function Editor({ job, targets, onDone, onCancel }: { job?: CronJob; targets: Ta
           {tr("L'agent doit en être membre.")} <Info about={tr("Espace partagé (facultatif)")}>{tr("Les fichiers et commandes de l'assistant pendant l'exécution agissent dans cet espace partagé (l'agent doit en être propriétaire ou membre). Aucun dossier à déclarer dans")}{" "}<code>tools.roots</code>.</Info>
         </span>
       </label>
+      {job && job.owner !== undefined && !job.mine && (job.owner || !job.administers) && (
+        <p className="muted small" role="status">{tr("Si vous modifiez la consigne, le modèle ou la destination, la tâche passe à votre nom.")}</p>
+      )}
       {err && <div className="error small" style={{ whiteSpace: "pre-wrap" }}>{err}</div>}
       <div className="card-actions">
         <button className="btn primary" disabled={busy || !schedule || past}>{tr("Enregistrer")}</button>
@@ -420,6 +425,11 @@ export function Cron() {
       {tab === "inbox" && <InboxList inbox={inbox} onChange={loadInbox} onFail={fail} />}
       {tab === "jobs" && (
       <>
+      {jobs?.some((j) => j.administers && j.owner === null) && (
+        <p className="banner">
+          <span>{tr("Des tâches sont à l'équipe : donnez à chacune un propriétaire si elle travaille pour une personne.")}</span>
+        </p>
+      )}
       <ul className="rows stack">
         {(jobs ?? []).map((j) => (
           <li key={j.id} className="job">
@@ -435,6 +445,7 @@ export function Cron() {
               </div>
               {j.last_error && <div className="error small">{providerErrorText(j.last_error)}</div>}
               {j.prompt && <div className="muted small clamp">{j.prompt}</div>}
+              <TaskOwner task={j} base={cronOwnerBase(j.id)} onChanged={() => void refresh()} />
               {j.schedule_display === "webhook" && j.webhook === false && hook !== j.id && (
                 <div className="small">
                   <button className="link-btn" onClick={() => setHook(j.id)}>{tr("Ouvrir une adresse")}</button> {tr("pour que cette tâche puisse être déclenchée.")}

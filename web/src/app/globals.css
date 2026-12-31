@@ -1908,6 +1908,9 @@ kbd { font-size: var(--t12); }
 .cal-task { text-align: left; background: var(--line); border: 0; border-radius: 6px; padding: 4px 6px; color: var(--text); font: inherit; font-size: var(--t12); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-task.done { opacity: .55; text-decoration: line-through; }
 .task-edit { display: flex; flex-wrap: wrap; gap: 10px; }
+.task-owner { display: grid; gap: 4px; }
+.task-owner form { display: flex; flex-wrap: wrap; gap: 8px; }
+.task-owner label.sched-in { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin-left: 8px; }
 /* Téléphone : chaque champ du tiroir d'une tâche prend toute la largeur, son libellé au-dessus (sinon l'étiquette
    et un champ étroit se partagent la ligne, et une date vide s'écrase). */
 @media (max-width: 760px) {

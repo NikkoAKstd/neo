@@ -388,6 +388,8 @@ pub struct DelegateReq {
     pub session_id: Option<String>,
     /// Travail du tableau à poursuivre (dans sa session).
     pub work_id: Option<i64>,
+    /// The person who asked (enterprise): the work session is theirs. `None`: the team.
+    pub asker: Option<String>,
 }
 
 pub struct Oracle {
@@ -1027,7 +1029,8 @@ impl Oracle {
             if self.is_active(w.id) {
                 return Err("this work is still running: wait for its report".into());
             }
-            self.check_reusable(&layer, &s, &w.session_id, true).await?;
+            self.check_reusable(&layer, &s, &w.session_id, req.asker.as_deref())
+                .await?;
             let w = self
                 .store
                 .oracle_work_next_round(w.id)
@@ -1038,7 +1041,8 @@ impl Oracle {
             (w, sid)
         } else if let Some(sid) = req.session_id.clone().filter(|v| !v.trim().is_empty()) {
             let sid = sid.trim().to_owned();
-            self.check_reusable(&layer, &s, &sid, false).await?;
+            self.check_reusable(&layer, &s, &sid, req.asker.as_deref())
+                .await?;
             let w = match self
                 .store
                 .oracle_work_of_session(&sid)
@@ -1082,6 +1086,13 @@ impl Oracle {
             let sid = self
                 .create_session(&layer, &s.work_profile, base, names, "", &req.title, cwd)
                 .await?;
+            // Asked by a person: theirs (role, budget, accounts, approvals), readable by the team.
+            if let Some(login) = &req.asker {
+                self.store
+                    .session_assign_task(&SessionId(sid.clone()), login, true)
+                    .await
+                    .map_err(serr)?;
+            }
             let w = self
                 .store
                 .oracle_work_add(NewOracleWork {
@@ -1099,14 +1110,14 @@ impl Oracle {
         Ok(work)
     }
 
-    /// Une session peut-elle recevoir un tour d'Oracle ? `own_work` : c'est la session d'un travail d'Oracle
-    /// (la personne peut tout de même y avoir écrit depuis).
+    /// Une session peut-elle recevoir un tour d'Oracle ? En entreprise, jamais la session d'une autre personne
+    /// que celle qui demande : le tour s'y ferait en son nom.
     async fn check_reusable(
         &self,
         layer: &Arc<SessionLayer>,
         s: &OracleSettings,
         sid: &str,
-        own_work: bool,
+        asker: Option<&str>,
     ) -> Result<(), String> {
         let rec = self
             .store
@@ -1122,7 +1133,12 @@ impl Oracle {
         if layer.registry.running_by_stored(sid).is_some() {
             return Err("this session is running a turn: pick another or wait".into());
         }
-        let _ = own_work;
+        if layer.root_config().deployment.mode.is_enterprise() {
+            let owner = self.work_owner(sid).await;
+            if owner.is_some_and(|o| !asker.is_some_and(|a| a.eq_ignore_ascii_case(&o))) {
+                return Err("this session belongs to someone else: open a new one".into());
+            }
+        }
         if let Ok(Some(at)) = self.store.last_visible_user_message_at(sid).await {
             // Les messages d'Oracle (prompt + pied de rapport) ne comptent pas comme ceux de la personne.
             let mine = self.store.oracle_work_of_session(sid).await.ok().flatten();
@@ -1135,6 +1151,16 @@ impl Oracle {
             }
         }
         Ok(())
+    }
+
+    /// The person a work session belongs to (`None`: the team).
+    async fn work_owner(&self, sid: &str) -> Option<String> {
+        let (owner, _) = self
+            .store
+            .session_access(&SessionId(sid.to_owned()))
+            .await
+            .ok()?;
+        owner.filter(|o| crate::task_owner::person(o).is_some())
     }
 
     async fn find_project(&self, profile: &str, key: &str) -> Result<neo_store::Project, String> {
@@ -1428,6 +1454,16 @@ impl Oracle {
         }
         let batch: Vec<Report> = lock(&self.pending).drain(..).collect();
         let text = self.report_text(&batch).await;
+        // What the conversation decides next is for the person whose work reports, if only one's does.
+        let mut owners = Vec::new();
+        for r in &batch {
+            owners.push(self.work_owner(&r.work.session_id).await);
+        }
+        owners.dedup();
+        match owners.as_slice() {
+            [one] => layer.set_turn_actor(&conv, one.as_deref()),
+            _ => layer.set_turn_actor(&conv, None),
+        }
         match crate::methods::start_visible_turn(&layer, &conv, &text).await {
             Background::Started => {}
             Background::Busy => {
@@ -1513,6 +1549,7 @@ impl Oracle {
                 Err(_) => return false,
             }
         };
+        layer.set_turn_actor(&conv, None);
         matches!(
             crate::methods::start_visible_turn(
                 &layer,
@@ -1542,6 +1579,9 @@ impl Oracle {
         }
         let layer = self.layer()?;
         let conv = self.conversation().await?;
+        if layer.registry.running_by_stored(&conv).is_none() {
+            layer.set_turn_actor(&conv, None);
+        }
         match crate::methods::start_visible_turn(&layer, &conv, &self.brief_text().await).await {
             Background::Started => Ok(conv),
             Background::Busy => Err("Oracle is busy: try again when it has answered".into()),

@@ -176,6 +176,7 @@ pub(super) async fn submit(
 
     // The submitting connection is the first sink of the session.
     session.sinks.attach(ctx.emitter());
+    layer.set_turn_actor(&session.stored_id, Some(&ctx.identity.login));
 
     let spec = TurnSpec {
         layer: layer.clone(),
@@ -210,6 +211,7 @@ fn enqueue_prompt(
         )
     })?;
     session.sinks.attach(ctx.emitter());
+    layer.set_queued_actor(&session.stored_id, &ctx.identity.login);
     Ok(json!({"status": "queued"}))
 }
 
