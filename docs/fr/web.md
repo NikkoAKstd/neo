@@ -23,7 +23,7 @@ Les modes sont dans un bandeau à gauche : **Dashboard** en haut, puis trois gro
 | **Oracle** | `/oracle/` | Un seul assistant qui pilote le reste : [Oracle](oracle.md). Désactivé par défaut. |
 | [**Mémoire**](web/settings.md#mémoire) | `/memory/` | `MEMORY.md`, `USER.md` et l'âme (soul) d'un agent. |
 | [**Fichiers**](web/settings.md#fichiers) | `/files/` | Les dossiers de l'hôte (`tools.roots`) et Git. |
-| [**Réglages**](web/settings.md) | `/settings/` | Modèles, apparence (dont la **langue**), skills, MCP, plugins, agents, configuration et clés, usage, système, **organisation** ([mode entreprise](enterprise.md)). |
+| [**Réglages**](web/settings.md) | `/settings/` | Modèles, apparence (dont la **langue**), skills, MCP, **intégrations** (Slack, Teams, clés d'API), plugins, agents, configuration et clés, usage, système, **organisation** ([mode entreprise](enterprise.md)). |
 | **Aide** | `/aide/` | Comment ça s'organise, en une page, et **Quoi de neuf** : chaque nouveauté a un bouton **Montre-moi** qui ouvre l'écran et désigne l'élément. |
 
 **Agent = profil.** L'interface parle d'« agents » ; côté serveur, l'API, `config.yaml` et les RPC gardent le mot `profile`. Chaque agent a un **personnage en pixel art**, tiré de son nom, que vous pouvez changer dans Réglages → Agents.

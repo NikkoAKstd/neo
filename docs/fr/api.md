@@ -11,7 +11,7 @@ Beaucoup de programmes savent parler à un service « compatible OpenAI » : mes
      enabled: true
    ```
 
-2. Dans **Réglages → Agents → Clés d'API**, choisissez **Nouvelle clé** : un nom, les agents qu'elle ouvre, sa durée.
+2. Dans **Réglages → Intégrations → Clés d'API**, choisissez **Nouvelle clé** : un nom, les agents qu'elle ouvre, sa durée.
 3. Copiez la clé. Elle n'est affichée qu'une fois ; perdue, retirez-la et faites-en une autre.
 
 ![Réglages : les clés d'API](../assets/screenshots/web/api-keys.png)

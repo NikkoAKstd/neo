@@ -626,21 +626,21 @@
     },
     "web/api-keys": {
       "file": "web/api-keys.png",
-      "title": "Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre",
+      "title": "Réglages › Intégrations : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x1000"
     },
     "web/chat-accounts": {
       "file": "web/chat-accounts.png",
-      "title": "Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié",
+      "title": "Réglages › Intégrations : un compte Slack attend d'être confirmé, un compte Teams est lié",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x620"
     },
     "web/chat-setup": {
       "file": "web/chat-setup.png",
-      "title": "Réglages › Agents : relier Slack, étape par étape",
+      "title": "Réglages › Intégrations : relier Slack, étape par étape",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x1160"
@@ -1641,21 +1641,21 @@
     },
     "web/api-keys-en": {
       "file": "web/api-keys-en.png",
-      "title": "En anglais. Réglages › Agents : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre",
+      "title": "En anglais. Réglages › Intégrations : les clés d'API, celle qui vient d'être créée et le formulaire d'une autre",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x1000"
     },
     "web/chat-accounts-en": {
       "file": "web/chat-accounts-en.png",
-      "title": "En anglais. Réglages › Agents : un compte Slack attend d'être confirmé, un compte Teams est lié",
+      "title": "En anglais. Réglages › Intégrations : un compte Slack attend d'être confirmé, un compte Teams est lié",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x620"
     },
     "web/chat-setup-en": {
       "file": "web/chat-setup-en.png",
-      "title": "En anglais. Réglages › Agents : relier Slack, étape par étape",
+      "title": "En anglais. Réglages › Intégrations : relier Slack, étape par étape",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x1160"

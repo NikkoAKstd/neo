@@ -3805,6 +3805,7 @@ export const EN: Record<string, string> = {
   "Créer la clé": "Create the key",
   "Ouverte par un programme, avec une clé d'API": "Opened by a program, with an API key",
   "Durée": "Lifetime",
+  "Intégrations": "Integrations",
   "Slack et Teams": "Slack and Teams",
   "Retirer le compte « {0} » ?": "Remove the account “{0}”?",
   "Il ne pourra plus parler à vos agents. Les conversations restent dans neo.": "It will not be able to talk to your agents any more. The conversations stay in neo.",

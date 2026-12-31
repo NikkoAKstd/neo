@@ -403,7 +403,8 @@ async fn an_account_without_a_link_gets_the_way_to_make_one_and_nothing_else() {
     slack.writes("1", ANN, DM, "", "hello");
     let told = slack.said(1).await;
     assert!(
-        told.contains("not linked") && told.contains("https://neo.example.com/settings"),
+        told.contains("not linked")
+            && told.contains("https://neo.example.com/settings/?tab=integrations"),
         "{told}"
     );
     assert!(srv.fake.requests().is_empty());

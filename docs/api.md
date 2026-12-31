@@ -11,7 +11,7 @@ Many programs know how to talk to an "OpenAI-compatible" service: chat apps, edi
      enabled: true
    ```
 
-2. In **Settings → Agents → API keys**, choose **New key**: a name, the agents it opens, how long it lasts.
+2. In **Settings → Integrations → API keys**, choose **New key**: a name, the agents it opens, how long it lasts.
 3. Copy the key. It is shown only once; if you lose it, remove it and make another.
 
 ![Settings: the API keys](assets/screenshots/web/api-keys-en.png)

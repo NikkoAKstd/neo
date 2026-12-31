@@ -113,6 +113,13 @@ Route : `DELETE /api/dashboard/agent-plugins/{nom}?force=true`. Un lien symboliq
 
 ![Réglages : le personnage en pixel art d'un agent](../../assets/screenshots/web/settings-agent-avatar.png)
 
+## Intégrations
+
+D'où l'on parle à ses agents en dehors de neo.
+
+- **Slack et Teams** : un administrateur relie neo, puis chacun lie son compte. [Slack et Teams](../chat.md).
+- **Clés d'API** : pour qu'un autre programme appelle vos agents. [L'API compatible OpenAI](../api.md).
+
 ## Système
 
 Administrateurs seulement : les onglets *Configuration* et *Système* sont masqués pour un opérateur ou un lecteur, et le serveur refuse de toute façon.

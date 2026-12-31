@@ -23,7 +23,7 @@ The modes are in a bar on the left, with **Dashboard** at the top, then three na
 | **Oracle** | `/oracle/` | A single assistant that drives the rest: [Oracle](oracle.md). |
 | [**Memory**](web/settings.md#memory) | `/memory/` | An agent's `MEMORY.md`, `USER.md` and soul. |
 | [**Files**](web/settings.md#files) | `/files/` | Host folders (`tools.roots`) and Git. |
-| [**Settings**](web/settings.md) | `/settings/` | Models, appearance (including the **language**), skills, MCP, plugins, agents, configuration and keys, usage, system, **organization** ([enterprise mode](enterprise.md)). |
+| [**Settings**](web/settings.md) | `/settings/` | Models, appearance (including the **language**), skills, MCP, **integrations** (Slack, Teams, API keys), plugins, agents, configuration and keys, usage, system, **organization** ([enterprise mode](enterprise.md)). |
 | **Help** | `/aide/` | How it fits together, on one page, and **What's new**: each novelty has a **Show me** button that opens the screen and points at the element. |
 
 **Agent = profile.** The interface speaks of "agents"; on the server, the API, `config.yaml` and the RPCs keep the word `profile`. Each agent has a **pixel-art character**, drawn from its name, that you can change in Settings → Agents.

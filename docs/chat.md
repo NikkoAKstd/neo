@@ -10,7 +10,7 @@ Both are off by default. An administrator connects neo to Slack or Teams once; t
 
 A Slack or Teams account is not an account of neo: until it is linked, neo only tells it how to do so.
 
-1. In neo, **Settings → Agents → Slack and Teams**, choose **Link an account**. A code appears, good for 10 minutes and for one use.
+1. In neo, **Settings → Integrations → Slack and Teams**, choose **Link an account**. A code appears, good for 10 minutes and for one use.
 2. Send it to neo in a **direct message**: `link ABCD-EFGH`.
 3. Go back to neo: the account that sent the code is shown. Confirm it if it is yours.
 
@@ -57,7 +57,7 @@ When the agent asks a question, answer in the thread, with your words or the num
 
 neo opens the connection (Slack's *Socket Mode*): **nothing has to be reachable from the Internet**. The server must be able to reach `slack.com` and `*.slack.com` over https.
 
-In neo, **Settings → Agents → Slack and Teams**, choose **Connect** next to Slack (administrators only):
+In neo, **Settings → Integrations → Slack and Teams**, choose **Connect** next to Slack (administrators only):
 
 1. **Create in Slack** opens Slack with the app already filled in: choose the workspace and confirm.
 2. Paste its two tokens. The first (`xapp-…`) is made in **Basic Information → App-Level Tokens**, with the scope `connections:write`. The second (`xoxb-…`) appears in **Install App**, once the app is installed.
@@ -102,7 +102,7 @@ The server's log says `slack: connected`, or why not.
 
 Microsoft calls neo: **one address must be reachable from the Internet**, over https: `https://<your address>/api/chat/teams`.
 
-In neo, **Settings → Agents → Slack and Teams**, choose **Connect** next to Teams (administrators only):
+In neo, **Settings → Integrations → Slack and Teams**, choose **Connect** next to Teams (administrators only):
 
 1. Check the address of neo: it is the one Microsoft will call.
 2. In the [Teams Developer Portal](https://dev.teams.microsoft.com), or with an *Azure Bot* resource, register a **single tenant** bot. Give it the address shown as its *messaging endpoint*, turn on the Teams channel, and make a client secret. Copy into neo the application id, the directory id and the **value** of the secret.
@@ -144,7 +144,7 @@ OAUTH2_PROXY_SKIP_AUTH_ROUTES=POST=^/api/chat/teams$
 
 ## Opening a channel
 
-A channel is read by all its members, who may not have the rights of the person asking. So it stays closed until an administrator puts it in the list, with the agent that answers there: in **Settings → Agents → Slack and Teams → Edit**, paste the link of the channel or its id. In `config.yaml`:
+A channel is read by all its members, who may not have the rights of the person asking. So it stays closed until an administrator puts it in the list, with the agent that answers there: in **Settings → Integrations → Slack and Teams → Edit**, paste the link of the channel or its id. In `config.yaml`:
 
 ```yaml
 chat:

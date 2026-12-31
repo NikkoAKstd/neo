@@ -75,6 +75,13 @@ A plugin installed from the [marketplace](extending.md#plugin-marketplace) alway
 
 ![Settings: an agent's pixel-art character](../assets/screenshots/web/settings-agent-avatar-en.png)
 
+## Integrations
+
+Where you talk to your agents from outside neo.
+
+- **Slack and Teams**: an administrator connects neo, then each person links their account. [Slack and Teams](../chat.md).
+- **API keys**: for another program to call your agents. [The OpenAI-compatible API](../api.md).
+
 ## System
 
 Administrators only.

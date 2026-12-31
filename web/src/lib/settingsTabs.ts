@@ -6,6 +6,7 @@ export const SETTINGS_TABS = [
   { id: "profiles", label: tr("Agents") },
   { id: "skills", label: tr("Skills") },
   { id: "mcp", label: "MCP" },
+  { id: "integrations", label: tr("Intégrations") },
   { id: "shares", label: tr("Partage") },
   { id: "plugins", label: tr("Plugins") },
   { id: "config", label: tr("Configuration") },

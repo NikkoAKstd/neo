@@ -10,7 +10,7 @@ Les deux sont fermés par défaut. Un administrateur relie neo à Slack ou à Te
 
 Un compte Slack ou Teams n'est pas un compte neo : tant qu'il n'est pas lié, neo lui dit seulement comment faire.
 
-1. Dans neo, **Réglages → Agents → Slack et Teams**, choisissez **Lier un compte**. Un code s'affiche, valable 10 minutes et une seule fois.
+1. Dans neo, **Réglages → Intégrations → Slack et Teams**, choisissez **Lier un compte**. Un code s'affiche, valable 10 minutes et une seule fois.
 2. Envoyez-le à neo en **message direct** : `lier ABCD-EFGH`.
 3. Revenez dans neo : le compte qui a envoyé le code est affiché. Confirmez-le si c'est le vôtre.
 
@@ -57,7 +57,7 @@ Quand l'agent pose une question, répondez dans le fil, avec vos mots ou le num�
 
 C'est neo qui ouvre la connexion (le *Socket Mode* de Slack) : **rien n'a besoin d'être joignable depuis Internet**. Le serveur doit pouvoir joindre `slack.com` et `*.slack.com` en https.
 
-Dans neo, **Réglages → Agents → Slack et Teams**, choisissez **Connecter** à côté de Slack (administrateur seulement) :
+Dans neo, **Réglages → Intégrations → Slack et Teams**, choisissez **Connecter** à côté de Slack (administrateur seulement) :
 
 1. **Créer dans Slack** ouvre Slack avec l'application déjà remplie : choisissez l'espace de travail et validez.
 2. Collez ses deux jetons. Le premier (`xapp-…`) se crée dans **Basic Information → App-Level Tokens**, avec le droit `connections:write`. Le second (`xoxb-…`) apparaît dans **Install App**, une fois l'application installée.
@@ -102,7 +102,7 @@ Le journal du serveur dit `slack: connected`, ou pourquoi la connexion échoue.
 
 C'est Microsoft qui appelle neo : **une adresse doit être joignable depuis Internet**, en https : `https://<votre adresse>/api/chat/teams`.
 
-Dans neo, **Réglages → Agents → Slack et Teams**, choisissez **Connecter** à côté de Teams (administrateur seulement) :
+Dans neo, **Réglages → Intégrations → Slack et Teams**, choisissez **Connecter** à côté de Teams (administrateur seulement) :
 
 1. Vérifiez l'adresse de neo : c'est celle que Microsoft appellera.
 2. Dans le [Developer Portal de Teams](https://dev.teams.microsoft.com), ou avec une ressource *Azure Bot*, enregistrez un bot **single tenant**. Donnez-lui l'adresse affichée comme *messaging endpoint*, activez le canal Teams et créez un secret client. Recopiez dans neo l'identifiant d'application, celui de l'annuaire et la **valeur** du secret.
@@ -144,7 +144,7 @@ OAUTH2_PROXY_SKIP_AUTH_ROUTES=POST=^/api/chat/teams$
 
 ## Ouvrir un canal
 
-Un canal est lu par tous ses membres, qui n'ont pas forcément les droits de la personne qui demande. Il reste donc fermé tant qu'un administrateur ne l'a pas mis dans la liste, avec l'agent qui y répond : dans **Réglages → Agents → Slack et Teams → Modifier**, collez le lien du canal ou son identifiant. Dans `config.yaml` :
+Un canal est lu par tous ses membres, qui n'ont pas forcément les droits de la personne qui demande. Il reste donc fermé tant qu'un administrateur ne l'a pas mis dans la liste, avec l'agent qui y répond : dans **Réglages → Intégrations → Slack et Teams → Modifier**, collez le lien du canal ou son identifiant. Dans `config.yaml` :
 
 ```yaml
 chat:

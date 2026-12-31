@@ -366,18 +366,18 @@ fn how_to_link(app: &AppState, platform: &str) -> String {
         t(c, "In neo", "Dans neo").to_owned()
     } else {
         format!(
-            "{} {url}/settings/?tab=agents",
+            "{} {url}/settings/?tab=integrations",
             t(c, "In neo:", "Dans neo :")
         )
     };
     let p = named(platform);
     match c.language.as_str() {
         "fr" => format!(
-            "Ce compte {p} n'est pas encore lié à neo. {there}, Réglages › Agents › Slack et Teams, demandez un code, \
+            "Ce compte {p} n'est pas encore lié à neo. {there}, Réglages › Intégrations › Slack et Teams, demandez un code, \
              puis envoyez-le-moi en message direct : `lier CODE`."
         ),
         _ => format!(
-            "This {p} account is not linked to neo yet. {there}, Settings › Agents › Slack and Teams, ask for a code, \
+            "This {p} account is not linked to neo yet. {there}, Settings › Integrations › Slack and Teams, ask for a code, \
              then send it to me in a direct message: `link CODE`."
         ),
     }
