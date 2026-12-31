@@ -37,9 +37,8 @@ use crate::app::AppState;
 use crate::cron::hooks::Rates;
 use crate::governance::Denied;
 use crate::methods::{
-    interrupt_turn, start_cron_turn, Background, BackgroundTurn, ParkClock, ParkedState,
-    ParkingInteraction, ServerInteraction, SessionLayer, SessionRef, Tap, Terminal,
-    UnattendedGuard,
+    interrupt_turn, start_cron_turn, Background, BackgroundTurn, ParkedState, ParkingInteraction,
+    Priority, Seat, ServerInteraction, SessionLayer, SessionRef, Tap, Terminal, UnattendedGuard,
 };
 use crate::tracing::Why;
 
@@ -697,6 +696,10 @@ impl TurnInteraction for Caller {
         decision
     }
 
+    async fn resume(&self, session: &str, cancel: &CancellationToken) {
+        self.inner.resume(session, cancel).await;
+    }
+
     async fn clarify(
         &self,
         _: &str,
@@ -994,13 +997,10 @@ async fn start(
     }
 
     let unattended = layer.interaction.mark_unattended(&id.0);
-    let (permit, clock) = (Arc::new(Mutex::new(None)), Arc::new(ParkClock::default()));
+    let seat = Arc::new(Seat::new(layer.limiter.clone(), Priority::Background));
     let parking = key.wait_cards.then(|| {
         ParkingInteraction::new(
             layer.interaction.clone(),
-            layer.limiter.clone(),
-            permit.clone(),
-            clock.clone(),
             Arc::new(NotRecorded),
             Duration::from_secs(app.config.api.approval_timeout_s),
         )
@@ -1014,8 +1014,7 @@ async fn start(
     let (tap, rx) = mpsc::unbounded_channel();
     let turn = BackgroundTurn {
         interaction: caller.clone(),
-        permit,
-        clock,
+        seat,
         done,
         max_duration: None,
         tap: Some(tap),

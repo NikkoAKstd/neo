@@ -974,6 +974,7 @@ export const EN: Record<string, string> = {
   "Le flux du fournisseur s'est interrompu de façon inattendue.": "The provider's stream ended unexpectedly.",
   "Tous les modèles configurés ont échoué.": "Every configured model failed.",
   "Le tour a dépassé la durée maximale (réglable : tools.max_turn_s).": "The turn exceeded the maximum duration (adjustable: tools.max_turn_s).",
+  "Réponse reçue. Le serveur est occupé : la conversation reprend dès qu'une place se libère…": "Answer received. The server is busy: the conversation goes on as soon as a slot is free…",
   "Erreur du fournisseur : nouvelle tentative dans {0} s ({1}/{2})…": "Provider error: retrying in {0} s ({1}/{2})…",
   "Le fournisseur ne répond pas : nouvelle tentative dans {0} s ({1}/{2})…": "No answer from the provider: retrying in {0} s ({1}/{2})…",
   "Fournisseur injoignable : nouvelle tentative dans {0} s ({1}/{2})…": "Provider unreachable: retrying in {0} s ({1}/{2})…",

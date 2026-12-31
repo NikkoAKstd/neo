@@ -4,7 +4,7 @@ One neo server answers everyone: conversations, rooms, scheduled jobs and sub-ag
 
 ## What decides the wait
 
-A turn (a message and its answer) holds a **slot** until its answer ends, tools and approvals included. `tools.max_concurrent_turns` sets the number of slots: 2 by default, up to 64.
+A turn (a message and its answer) holds a **slot** until its answer ends, tools included. While it waits for a person (an approval, a question), it gives its slot back, and takes one again before going on. `tools.max_concurrent_turns` sets the number of slots: 2 by default, up to 64.
 
 While the slots are taken, messages wait. The wait follows from a division: with 8 slots and answers of 20 seconds, the server finishes 24 answers a minute, whatever its processor. **neo itself is rarely the limit**: in the measures below, it stays well under one core and 150 MiB.
 
@@ -20,8 +20,9 @@ Check that your provider accepts that many calls at once, and follow the memory:
 
 ## Who goes first
 
-1. **What someone waits for**: a message, and the results of the sub-agents that go back to a conversation. In order of arrival.
-2. **The rest**: scheduled jobs, Kanban, rooms and calls of the [API](api.md). In order of arrival, and only when nobody of the first group waits.
+1. **What someone just answered**: a conversation, a room or a thread of Slack or Teams goes on after an approval or a question. If no slot is free, the conversation says that it waits for one.
+2. **What someone waits for**: a message, and the results of the sub-agents that go back to a conversation. In order of arrival.
+3. **The rest**: scheduled jobs, Kanban, rooms and calls of the [API](api.md). In order of arrival, and only when nobody of the first two groups waits.
 
 A turn that runs is never stopped to let another pass. A server that people use without a pause makes its scheduled jobs wait: give it more slots.
 
@@ -33,6 +34,7 @@ Nothing grows without a limit:
 |---|---|---|
 | Messages waiting for a slot | `tools.max_waiting_turns` (100) | refused at once, with an explanation; nothing is written |
 | Scheduled jobs and other background turns | as many, counted apart | the run is marked as failed, and says that the server is busy |
+| Turns that wait for a person without a slot | 8 per slot (16 by default) | the turn keeps its slot while it waits |
 | Text sent to a conversation that is already answering | 1 MiB per conversation | refused, with an explanation |
 | Messages waiting in a room | `rooms.max_pending_per_room` | refused |
 
@@ -88,9 +90,9 @@ The other scenarios. The time of a turn is split between the wait, the model, th
 
 ## Known limits
 
-- **In a conversation, an approval holds its slot** until it is answered (5 minutes at most by default, `approval_timeout_s`). With 2 slots, two forgotten cards stop everyone: another reason to raise the slots. Scheduled jobs and Kanban tasks give theirs back while they wait.
+- **A turn that waits for a person** still uses memory, and still counts among the messages accepted (`tools.max_waiting_turns`) until it ends.
 - **Sub-agents** of the whole server make 2 model calls at once by default (`delegation.llm_concurrency`, up to 16). That is what makes the sub-agents of many people slow, not the slots.
-- **Rooms** also have a limit of their own: `rooms.max_concurrent_turns` (3 by default, up to 8).
+- **Rooms** also have a limit of their own: `rooms.max_concurrent_turns` (3 by default, up to 8). An approval that waits in a room holds one of these places, so forgotten cards can stop the other rooms, but nothing else.
 - **The database writes one transaction at a time**, on SQLite and on PostgreSQL. It was not the limit in these measures.
 - **One server is active at a time**, even with [high availability](high-availability.md): a second one takes over, it does not share the load.
 

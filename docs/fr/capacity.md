@@ -4,7 +4,7 @@ Un seul serveur neo répond à tout le monde : conversations, salons, tâches pl
 
 ## Ce qui décide de l'attente
 
-Un tour (un message et sa réponse) occupe une **place** jusqu'à la fin de la réponse, outils et accords compris. `tools.max_concurrent_turns` fixe le nombre de places : 2 par défaut, 64 au plus.
+Un tour (un message et sa réponse) occupe une **place** jusqu'à la fin de la réponse, outils compris. Pendant qu'il attend une personne (un accord, une question), il rend sa place, puis en reprend une avant de continuer. `tools.max_concurrent_turns` fixe le nombre de places : 2 par défaut, 64 au plus.
 
 Quand les places sont prises, les messages attendent. L'attente se calcule par une division : avec 8 places et des réponses de 20 secondes, le serveur termine 24 réponses par minute, quel que soit son processeur. **neo est rarement la limite** : dans les mesures ci-dessous, il reste bien en dessous d'un cœur et de 150 Mio.
 
@@ -20,8 +20,9 @@ Vérifiez que votre fournisseur accepte autant d'appels à la fois, et suivez la
 
 ## Qui passe d'abord
 
-1. **Ce que quelqu'un attend** : un message, et les résultats des sous-agents qui reviennent dans une conversation. Dans l'ordre d'arrivée.
-2. **Le reste** : tâches planifiées, Kanban, salons et appels de l'[API](api.md). Dans l'ordre d'arrivée, et seulement quand personne du premier groupe n'attend.
+1. **Ce à quoi quelqu'un vient de répondre** : une conversation, un salon ou un fil Slack ou Teams reprend après un accord ou une question. Si aucune place n'est libre, la conversation dit qu'elle en attend une.
+2. **Ce que quelqu'un attend** : un message, et les résultats des sous-agents qui reviennent dans une conversation. Dans l'ordre d'arrivée.
+3. **Le reste** : tâches planifiées, Kanban, salons et appels de l'[API](api.md). Dans l'ordre d'arrivée, et seulement quand personne des deux premiers groupes n'attend.
 
 Un tour commencé n'est jamais arrêté pour en laisser passer un autre. Un serveur utilisé sans pause fait donc attendre ses tâches planifiées : donnez-lui plus de places.
 
@@ -33,6 +34,7 @@ Rien ne grossit sans limite :
 |---|---|---|
 | Les messages qui attendent une place | `tools.max_waiting_turns` (100) | refusés aussitôt, avec une explication ; rien n'est écrit |
 | Les tâches planifiées et les autres tours de fond | autant, comptés à part | l'exécution est marquée en échec et dit que le serveur est occupé |
+| Les tours qui attendent une personne sans place | 8 par place (16 par défaut) | le tour garde sa place pendant l'attente |
 | Le texte envoyé à une conversation qui répond déjà | 1 Mio par conversation | refusé, avec une explication |
 | Les messages qui attendent dans un salon | `rooms.max_pending_per_room` | refusés |
 
@@ -88,9 +90,9 @@ Les autres scénarios. La durée d'un tour se partage entre l'attente, le modèl
 
 ## Limites connues
 
-- **Dans une conversation, un accord occupe sa place** tant que personne n'y répond (5 minutes au plus par défaut, `approval_timeout_s`). Avec 2 places, deux cartes oubliées arrêtent tout le monde : une raison de plus d'augmenter les places. Les tâches planifiées et celles du Kanban rendent la leur pendant l'attente.
+- **Un tour qui attend une personne** utilise encore de la mémoire, et compte parmi les messages acceptés (`tools.max_waiting_turns`) jusqu'à sa fin.
 - **Les sous-agents** de tout le serveur font 2 appels au modèle à la fois par défaut (`delegation.llm_concurrency`, 16 au plus). C'est ce qui ralentit les sous-agents de nombreuses personnes, pas les places.
-- **Les salons** ont aussi leur propre limite : `rooms.max_concurrent_turns` (3 par défaut, 8 au plus).
+- **Les salons** ont aussi leur propre limite : `rooms.max_concurrent_turns` (3 par défaut, 8 au plus). Un accord qui attend dans un salon occupe l'une de ces places : des cartes oubliées peuvent donc arrêter les autres salons, mais rien d'autre.
 - **La base écrit une transaction à la fois**, avec SQLite comme avec PostgreSQL. Ce n'était pas la limite dans ces mesures.
 - **Un seul serveur est actif à la fois**, même en [haute disponibilité](high-availability.md) : un second prend la relève, il ne partage pas la charge.
 

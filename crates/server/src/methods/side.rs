@@ -20,7 +20,7 @@
 //!   toute action avec 4004.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use neo_core::llm::ChatMessage;
 use neo_core::TurnInteraction;
@@ -29,8 +29,9 @@ use neo_store::{Role, SessionId, MAX_MESSAGE_BYTES};
 use serde_json::{json, Map, Value};
 use tokio::sync::oneshot;
 
-use super::approvals::ParkClock;
+use super::limiter::Priority;
 use super::prompt::{start_cron_turn, Background};
+use super::seat::Seat;
 use super::turn::BackgroundTurn;
 use super::{handler, params_object, store_error, SessionLayer, Terminal};
 use crate::ws::Ctx;
@@ -221,8 +222,7 @@ async fn background(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Resul
     let interaction: Arc<dyn TurnInteraction> = layer.interaction.clone();
     let turn = BackgroundTurn {
         interaction,
-        permit: Arc::new(Mutex::new(None)),
-        clock: Arc::new(ParkClock::default()),
+        seat: Arc::new(Seat::new(layer.limiter.clone(), Priority::Background)),
         done,
         max_duration: None,
         tap: None,

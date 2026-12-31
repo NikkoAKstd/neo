@@ -140,7 +140,7 @@ impl TurnSupervisor {
             return Err(SpawnError::Closed);
         }
         let room = match class {
-            Priority::Interactive => &self.interactive,
+            Priority::Interactive | Priority::Resumed => &self.interactive,
             Priority::Background => &self.background,
         };
         let room = room

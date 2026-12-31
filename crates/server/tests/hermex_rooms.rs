@@ -1031,6 +1031,8 @@ async fn a_member_that_needs_an_approval_waits_for_the_user_and_then_goes_on() {
     let (srv, mut c) = manual_room().await;
     say(&mut c, 3, "room-1", "e1", "@coder run it").await;
     let action = pending_action(&mut c, "room-1", "approval").await;
+    let free = srv.state.sessions.limiter.available();
+    assert_eq!(free, 2, "no slot is held while the card waits");
     assert_eq!(action["member_id"], "m2");
     assert_eq!(action["execution_generation"], 1);
     assert!(action["task_id"].as_str().unwrap().starts_with("task:"));
