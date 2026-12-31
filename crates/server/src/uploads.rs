@@ -13,12 +13,16 @@
 //!
 //! Écarts assumés : une image n'est jamais redimensionnée ni recodée ; les images d'envoi ne sont
 //! pas rattachées à un profil ni à une session (n'importe quelle session de ce serveur peut les
-//! lire si elle en connaît le nom, qui contient 128 bits aléatoires) ; au plus [`KEEP_IMAGES`]
-//! images sont gardées (les plus anciennes sont supprimées).
+//! lire si elle en connaît le nom, qui contient 128 bits aléatoires).
+//!
+//! Aucun nombre maximal : une image qu'une conversation gardée montre n'est jamais retirée. [`sweep`] retire celles que
+//! plus rien ne montre depuis [`UNSHOWN_DAYS`] jours, et dit le volume restant.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use base64::Engine;
 use neo_core::media::{sniff_image, ImageKind};
@@ -29,8 +33,8 @@ const IMAGES_DIR: &str = "images";
 pub const UPLOAD_PREFIX: &str = "/uploads/";
 /// Octets d'une image envoyée (comme upstream).
 pub const MAX_IMAGE_BYTES: usize = 25 * 1024 * 1024;
-/// Images gardées sur le disque.
-pub const KEEP_IMAGES: usize = 200;
+/// Une image que rien ne montre est gardée ce nombre de jours (brouillon pas encore envoyé, file d'attente).
+pub const UNSHOWN_DAYS: u64 = 30;
 /// Longueur du nom de fichier d'une pièce jointe.
 const MAX_NAME_CHARS: usize = 120;
 
@@ -151,28 +155,41 @@ pub fn store_image(
         let _ = fs::remove_file(dir.join(&name));
         return Err(UploadError::Storage);
     }
-    prune(&dir, KEEP_IMAGES);
     Ok((name, kind))
 }
 
-/// Supprime les plus anciennes images au-delà de `keep` (au mieux : une erreur est ignorée).
-fn prune(dir: &Path, keep: usize) {
-    let Ok(read) = fs::read_dir(dir) else { return };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = read
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let meta = e.metadata().ok()?;
-            meta.is_file()
-                .then(|| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), e.path()))
-        })
-        .collect();
-    if files.len() <= keep {
-        return;
+/// Ce qu'un passage a fait : les images retirées, et les octets qui restent.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Swept {
+    pub removed: usize,
+    pub bytes_left: u64,
+}
+
+/// Retire les images absentes de `shown` et plus vieilles que `keep_unshown` (au mieux : une erreur laisse l'image).
+pub fn sweep(data_dir: &Path, shown: &HashSet<String>, keep_unshown: Duration) -> Swept {
+    let mut out = Swept::default();
+    let Ok(read) = fs::read_dir(images_dir(data_dir)) else {
+        return out;
+    };
+    let now = SystemTime::now();
+    for e in read.filter_map(Result::ok) {
+        let Ok(meta) = e.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|t| now.duration_since(t).ok())
+            .is_some_and(|age| age > keep_unshown);
+        let kept = e.file_name().to_str().is_some_and(|n| shown.contains(n));
+        if old && !kept && fs::remove_file(e.path()).is_ok() {
+            out.removed += 1;
+        } else {
+            out.bytes_left += meta.len();
+        }
     }
-    files.sort();
-    for (_, path) in files.iter().take(files.len() - keep) {
-        let _ = fs::remove_file(path);
-    }
+    out
 }
 
 /// Lit une image envoyée, au plus `max` octets. Le nom doit être un composant sûr et désigner un
@@ -296,27 +313,25 @@ mod tests {
     }
 
     #[test]
-    fn the_oldest_images_go_first() {
+    fn a_shown_image_stays_however_old_and_however_many_there_are() {
         let dir = tempfile::tempdir().unwrap();
         let d = images_dir(dir.path());
         fs::create_dir_all(&d).unwrap();
-        for i in 0..5 {
+        for i in 0..250 {
             let p = d.join(format!("f{i}.png"));
             fs::write(&p, PNG).unwrap();
-            let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1000 + i);
             fs::File::options()
                 .write(true)
                 .open(&p)
                 .unwrap()
-                .set_modified(t)
+                .set_modified(std::time::UNIX_EPOCH)
                 .unwrap();
         }
-        prune(&d, 2);
-        let mut left: Vec<String> = fs::read_dir(&d)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["f3.png", "f4.png"]);
+        fs::write(d.join("fresh.png"), PNG).unwrap();
+        let shown: HashSet<String> = (0..240).map(|i| format!("f{i}.png")).collect();
+        let swept = sweep(dir.path(), &shown, Duration::from_secs(3600));
+        assert_eq!(swept.removed, 10);
+        assert_eq!(swept.bytes_left, 241 * PNG.len() as u64);
+        assert!(d.join("f0.png").exists() && d.join("fresh.png").exists());
     }
 }

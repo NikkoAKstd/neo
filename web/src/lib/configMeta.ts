@@ -481,6 +481,7 @@ export const META: Record<string, Meta> = {
   "audit.enabled": e(["Journal d'audit", "Audit log"], ["Journal chaîné des actions sensibles. Ne peut être éteint qu'en mode personnel.", "Chained log of sensitive actions. Can only be turned off in personal mode."]),
   "audit.retention_days": e(["Conservation du journal d'audit", "Audit log retention"], ["En entreprise : 0 ou au moins 30 jours.", "In enterprise mode: 0 or at least 30 days."], { kind: "int", unit: "j", zero: ["Pour toujours", "Forever"] }),
   "audit.file": e(["Copie du journal vers un fichier", "Copy the log to a file"], ["Chemin absolu d'une copie au format JSON Lines, pour un SIEM.", "Absolute path of a JSON Lines copy, for a SIEM."], { ph: ["(aucune copie)", "(no copy)"] }),
+  "retention.images_warn_mb": e(["Alerte de volume des images", "Image volume warning"], ["Prévenir les administrateurs au-delà de ce volume d'images envoyées. Aucune image qu'une conversation montre n'est supprimée.", "Tell the administrators above this volume of images sent. No image a conversation shows is removed."], { kind: "int", unit: "mo", ph: ["5120", "5120"] }),
   "retention.sessions_days": e(["Suppression des conversations inactives", "Delete inactive conversations"], ["Supprime les conversations sans activité depuis ce nombre de jours (jamais celles épinglées).", "Deletes conversations idle for this many days (never pinned ones)."], { kind: "int", unit: "j", zero: ["Jamais", "Never"] }),
 
   // ------------------------------------------------------------------ serveur et maintenance
