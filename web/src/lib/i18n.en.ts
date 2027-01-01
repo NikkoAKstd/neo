@@ -2194,6 +2194,7 @@ export const EN: Record<string, string> = {
   "Données internes": "Internal data",
   "Modèles absents de ce serveur : {0}": "Models missing on this server: {0}",
   "Dossiers absents de ce serveur : {0}": "Folders missing on this server: {0}",
+  "Vos conversations supprimées dans les 7 jours par la règle de conservation : {0}": "Your conversations the retention rule deletes within 7 days: {0}",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

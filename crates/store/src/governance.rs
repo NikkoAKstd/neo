@@ -528,16 +528,20 @@ impl Store {
         .await
     }
 
-    /// How many conversations [`Store::purge_sessions_before`] would delete with these dates.
+    /// How many conversations [`Store::purge_sessions_before`] would delete with these dates, all of them or those
+    /// of `owner`.
     pub async fn count_sessions_before(
         &self,
         before_ms: i64,
         pinned_before_ms: Option<i64>,
+        owner: Option<&str>,
     ) -> Result<i64> {
+        let owner = owner.map(str::to_owned);
         self.read(move |conn| {
             Ok(conn.query_row(
-                "SELECT COUNT(*) FROM sessions WHERE (pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2)",
-                params![before_ms, pinned_before_ms.unwrap_or(i64::MIN)],
+                "SELECT COUNT(*) FROM sessions WHERE ((pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2)) \
+                 AND (?3 IS NULL OR LOWER(owner) = LOWER(?3))",
+                params![before_ms, pinned_before_ms.unwrap_or(i64::MIN), owner],
                 |r| r.get(0),
             )?)
         })

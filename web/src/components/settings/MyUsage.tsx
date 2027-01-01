@@ -8,12 +8,14 @@ import { useLoad } from "./common";
 export function MyUsage() {
   const m = useLoad(maintenance);
   const budgets = m.data?.budgets;
-  if (!budgets?.length) return null;
+  const due = m.data?.retention_due_week;
+  if (!budgets?.length && !due) return null;
   return (
     <section className="panel form">
       <div className="card-title">{tr("Mon usage")}</div>
+      {due ? <p className="small">{tr("Vos conversations supprimées dans les 7 jours par la règle de conservation : {0}", due)}</p> : null}
       <ul className="rows">
-        {budgets.map((b) => (
+        {(budgets ?? []).map((b) => (
           <li key={b.period}>
             <div className="row-main static">
               <span>
