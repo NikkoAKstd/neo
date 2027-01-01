@@ -58,3 +58,5 @@ Non listé parce que neo ne peut pas le savoir : ce que l'agent va chercher sur 
 ## Derrière un proxy sortant
 
 Le serveur suit `HTTPS_PROXY` et `NO_PROXY` pour ses appels HTTP, et cette vérification fait de même. PostgreSQL ne passe pas par un proxy HTTP. Toutes les parties de neo n'ont pas été vérifiées derrière un proxy : une ligne qui passe ici montre que le proxy laisse passer l'hôte, pas que la fonction a été essayée.
+
+Là où le trafic sortant ne passe que par un proxy HTTP : [derrière un proxy d'entreprise](company-proxy.md).

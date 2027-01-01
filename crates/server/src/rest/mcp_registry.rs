@@ -38,7 +38,7 @@ pub(crate) fn base_url() -> Option<String> {
 }
 
 fn client() -> Result<reqwest::Client, RegistryError> {
-    reqwest::Client::builder()
+    neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(TIMEOUT)
         .user_agent(concat!("neo/", env!("CARGO_PKG_VERSION")))

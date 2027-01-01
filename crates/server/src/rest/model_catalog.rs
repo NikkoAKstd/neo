@@ -303,7 +303,7 @@ pub(crate) async fn fetch_models_doc(
         RestError::bad_request("a variable used by this provider's headers or query is not set")
     })?;
     let url = format!("{}/models", provider.base_url.trim_end_matches('/'));
-    let client = reqwest::Client::builder()
+    let client = neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(TIMEOUT)
         .user_agent(concat!("neo/", env!("CARGO_PKG_VERSION")))

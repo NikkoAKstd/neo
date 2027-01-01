@@ -66,6 +66,10 @@
 #   --tools-network-internal "NOM:PORT CIDR"
 #                             (répétable ; avec allowlist) service du réseau privé, par exemple
 #                             "git.corp.internal:443 10.20.0.5/32"
+#   --tools-proxy URL         proxy de sortie de l'entreprise pour les outils (http://hôte:port)
+#   --tools-proxy-auth-env NOM
+#                             nom de la variable du démon qui contient utilisateur:motdepasse
+#   --tools-no-proxy HOTE     (répétable) hôte joint sans le proxy (nom, ou *.domaine)
 #   --clear-tools-network     retire le plafond et le drop-in (retour à open)
 #   --tools-namespaces allow|deny  le démon d'outils peut-il isoler une commande du réseau ? allow
 #                             (défaut) écrit neo-tools.service.d/isolation.conf
@@ -242,6 +246,9 @@ PROC_SYS=/proc/sys
 TOOLS_NAMESPACES="" # allow, deny ; vide : garder le choix en place, allow s'il n'y en a pas
 TOOLS_NETWORK_ALLOW=()
 TOOLS_NETWORK_INTERNAL=()
+TOOLS_PROXY=""
+TOOLS_PROXY_AUTH_ENV=""
+TOOLS_NO_PROXY=()
 CLEAR_NETWORK=0
 NETWORK_FILE=$ROOTS_DIR/tools-network
 # Démons d'outils par profil.
@@ -424,7 +431,7 @@ parse_args() {
                 fi
                 PER_PROFILE=1
                 ;;
-            --bin-dir | --web-dir | --tools-disk-size | --tools-disk-path | --tailscale-login | --cli-repo | --tools-root | --tools-network | --tools-network-allow | --tools-network-internal | --tools-namespaces | --agent-homes)
+            --bin-dir | --web-dir | --tools-disk-size | --tools-disk-path | --tailscale-login | --cli-repo | --tools-root | --tools-network | --tools-network-allow | --tools-network-internal | --tools-proxy | --tools-proxy-auth-env | --tools-no-proxy | --tools-namespaces | --agent-homes)
                 [ $# -ge 2 ] || die "$1 demande une valeur"
                 case $1 in
                     --tools-network)
@@ -442,6 +449,18 @@ parse_args() {
                     --tools-network-allow)
                         valid_network_entry "$2" || die "--tools-network-allow invalide : $2 (nom DNS exact, hote[:port], ou @pypi @npm @crates @registries ; ni joker, ni adresse IP, ni nom interne)"
                         TOOLS_NETWORK_ALLOW+=("$2")
+                        ;;
+                    --tools-proxy)
+                        [[ $2 =~ ^http://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || die "--tools-proxy invalide : $2 (http://hôte:port, sans identifiants)"
+                        TOOLS_PROXY=$2
+                        ;;
+                    --tools-proxy-auth-env)
+                        [[ $2 =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "--tools-proxy-auth-env invalide : $2 (un NOM de variable)"
+                        TOOLS_PROXY_AUTH_ENV=$2
+                        ;;
+                    --tools-no-proxy)
+                        [[ $2 =~ ^(\*\.)?[A-Za-z0-9.-]+$ ]] || die "--tools-no-proxy invalide : $2"
+                        TOOLS_NO_PROXY+=("$2")
                         ;;
                     --tools-network-internal)
                         valid_internal_entry "$2" || die "--tools-network-internal invalide : $2 (\"nom:port CIDR\" dans un réseau privé, /16 ou plus étroit)"
@@ -733,6 +752,9 @@ check_network_options() {
     if [ "${#TOOLS_NETWORK_ALLOW[@]}" -gt 0 ] && [ "$TOOLS_NETWORK" != allowlist ]; then
         die "--tools-network-allow ne va qu'avec --tools-network allowlist"
     fi
+    if { [ -n "$TOOLS_PROXY" ] || [ -n "$TOOLS_PROXY_AUTH_ENV" ] || [ "${#TOOLS_NO_PROXY[@]}" -gt 0 ]; } && [ -z "$TOOLS_NETWORK" ]; then
+        die "--tools-proxy va avec --tools-network"
+    fi
     if [ "${#TOOLS_NETWORK_INTERNAL[@]}" -gt 0 ] && [ "$TOOLS_NETWORK" != allowlist ]; then
         die "--tools-network-internal ne va qu'avec --tools-network allowlist"
     fi
@@ -760,6 +782,13 @@ network_file_content() {
     for a in "${TOOLS_NETWORK_INTERNAL[@]}"; do
         printf 'internal %s\n' "$a"
     done
+    if [ -n "$TOOLS_PROXY" ]; then
+        printf 'proxy %s\n' "$TOOLS_PROXY"
+        [ -z "$TOOLS_PROXY_AUTH_ENV" ] || printf 'proxy-auth-env %s\n' "$TOOLS_PROXY_AUTH_ENV"
+        for a in "${TOOLS_NO_PROXY[@]}"; do
+            printf 'no-proxy %s\n' "$a"
+        done
+    fi
 }
 
 network_dropin_content() {

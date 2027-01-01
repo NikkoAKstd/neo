@@ -221,6 +221,8 @@ pub struct Proxy {
     internal: Vec<InternalService>,
     resolver: Arc<dyn Resolver>,
     dialer: Arc<dyn Dialer>,
+    /// The company's proxy, for tests; else the declared one.
+    outbound: Option<crate::outbound::Outbound>,
 }
 
 /// Une demande lue : où aller, et ce qu'il faut renvoyer à l'hôte (HTTP clair seulement).
@@ -247,6 +249,7 @@ impl Proxy {
             internal: Vec::new(),
             resolver,
             dialer,
+            outbound: None,
         }
     }
 
@@ -254,6 +257,28 @@ impl Proxy {
     pub fn internal(mut self, services: Vec<InternalService>) -> Proxy {
         self.internal = services;
         self
+    }
+
+    /// Passe par ce proxy d'entreprise (au lieu de celui déclaré pour le processus).
+    pub fn through(mut self, proxy: crate::outbound::Outbound) -> Proxy {
+        self.outbound = Some(proxy);
+        self
+    }
+
+    /// Le proxy d'entreprise par lequel passe cette cible, s'il en faut un. Jamais pour un service interne.
+    fn company_proxy(&self, host: &str, port: u16) -> Option<&crate::outbound::Outbound> {
+        let host = normalize_host(host)?;
+        if self
+            .internal
+            .iter()
+            .any(|s| s.host == host && s.port == port)
+        {
+            return None;
+        }
+        match &self.outbound {
+            Some(p) => Some(p).filter(|p| !p.is_direct(&host)),
+            None => crate::outbound::for_host(&host),
+        }
     }
 
     /// Le proxy d'un navigateur (voir [`Reach::Browser`]).
@@ -268,6 +293,7 @@ impl Proxy {
             internal: Vec::new(),
             resolver,
             dialer,
+            outbound: None,
         }
     }
 
@@ -352,10 +378,18 @@ impl Proxy {
                 return;
             }
         };
-        let mut upstream = match self.connect(&addrs).await {
+        // The destination passed every check: the company's proxy, if any, is then asked for it by name.
+        let connected = match self.company_proxy(&req.host, req.port) {
+            Some(p) => p
+                .tunnel(&req.host, req.port)
+                .await
+                .map_err(|e| e.to_string()),
+            None => self.connect(&addrs).await.map_err(|r| r.text().to_owned()),
+        };
+        let mut upstream = match connected {
             Ok(s) => s,
-            Err(r) => {
-                let _ = respond(&mut client, 502, r.text()).await;
+            Err(why) => {
+                let _ = respond(&mut client, 502, &why).await;
                 return;
             }
         };

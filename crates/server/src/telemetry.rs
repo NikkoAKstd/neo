@@ -161,7 +161,7 @@ impl Telemetry {
             dropped: AtomicU64::new(0),
         });
         let me2 = me.clone();
-        let http = reqwest::Client::builder()
+        let http = neo_core::outbound::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(u64::from(timeout)))
             .build()

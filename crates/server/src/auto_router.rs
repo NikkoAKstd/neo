@@ -174,7 +174,9 @@ impl AutoRouter {
         AutoRouter {
             store,
             config,
-            http: reqwest::Client::new(),
+            http: neo_core::outbound::client_builder()
+                .build()
+                .unwrap_or_default(),
             log: Logger::stderr(),
         }
     }

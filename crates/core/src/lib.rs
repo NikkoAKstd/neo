@@ -20,6 +20,7 @@ pub mod model_catalog;
 pub mod model_meta;
 mod model_table;
 pub mod netpolicy;
+pub mod outbound;
 pub mod plan_mode;
 mod price_table;
 pub mod profile_policy;

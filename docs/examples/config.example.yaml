@@ -99,6 +99,10 @@ update:
 #     obligatoire, /metrics actif, limites par login. Voir docs/enterprise.md. Au plancher de config. ---
 deployment:
   mode: personal                         # personal | enterprise
+  proxy:                                 # proxy de sortie de l'entreprise (les outils ont le leur, fichier du démon)
+    url: ""                              # "http://proxy.corp.example:3128" ; vide : les variables de l'environnement
+    credentials_env: null                # NOM de la variable (.env) qui contient utilisateur:motdepasse
+    no_proxy: []                         # hôtes joints directement : ["*.corp.example"]
 
 # --- Ce que l'interface web montre par défaut ; chaque personne peut choisir autrement dans Réglages > Apparence. ---
 interface:

@@ -64,7 +64,7 @@ impl Billed {
 
 /// Le client HTTP des fournisseurs d'images : aucune redirection suivie (la clé ne suit pas).
 fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+    neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap_or_default()

@@ -218,6 +218,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
              add your Tailscale login to it and restart"
         );
     }
+    // Before anything connects outside.
+    let p = &config.deployment.proxy;
+    if !p.url.is_empty() {
+        let credentials = match &p.credentials_env {
+            Some(name) => Some(
+                neo_store::config::read_secret(&home, name)
+                    .ok_or_else(|| format!("deployment.proxy: the variable {name} is not set"))?,
+            ),
+            None => None,
+        };
+        neo_core::outbound::declare(
+            neo_core::outbound::Outbound::new(&p.url, credentials, &p.no_proxy)
+                .map_err(|e| format!("deployment.proxy: {e}"))?,
+        );
+    }
     let log = Logger::stderr();
     log_startup_warnings(&config, &home, &log);
     // Jusqu'à `signal_task` : un standby attend longtemps, et le premier processus d'un conteneur ignore un signal qu'il ne

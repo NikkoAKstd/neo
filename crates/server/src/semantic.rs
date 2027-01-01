@@ -272,7 +272,8 @@ impl Semantic {
         let settings = config.semantic.clone();
         settings.enabled.then(|| {
             // The key never follows a redirection.
-            let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+            let http =
+                neo_core::outbound::client_builder().redirect(reqwest::redirect::Policy::none());
             // What is said to stay on this machine does not go through the proxy of the environment.
             let http = match target(&config, &settings) {
                 Ok(t) if t.local => http.no_proxy(),

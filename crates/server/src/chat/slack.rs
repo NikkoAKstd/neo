@@ -78,7 +78,7 @@ impl Slack {
     pub fn new(cfg: &SlackSettings, home: &Path) -> Slack {
         let real = cfg.api_url.is_empty();
         Slack {
-            http: reqwest::Client::builder()
+            http: neo_core::outbound::client_builder()
                 .connect_timeout(Duration::from_secs(10))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()

@@ -496,7 +496,14 @@ async fn ask(
 ) -> Option<Probe> {
     match need.from {
         Origin::Server => {
-            let env = |name: &str| std::env::var(name).ok();
+            // With `deployment.proxy`, the check goes the way the clients go.
+            let env = |name: &str| match neo_core::outbound::declared() {
+                Some(p) if name.eq_ignore_ascii_case("https_proxy") => {
+                    (!p.is_direct(&need.host)).then(|| p.address_with_credentials())
+                }
+                Some(_) if name.to_ascii_lowercase().ends_with("_proxy") => None,
+                _ => std::env::var(name).ok(),
+            };
             Some(neo_tools::netprobe::probe(&need.host, need.port, need.wire, PATIENCE, &env).await)
         }
         Origin::Tools => {

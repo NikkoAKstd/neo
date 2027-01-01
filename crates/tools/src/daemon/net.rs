@@ -122,11 +122,35 @@ pub fn parse_network_text(text: &str) -> Result<NetSettings, String> {
             }
             "allow" => s.allow.push(val.to_string()),
             "internal" => s.internal.push(val.to_string()),
+            // The company's proxy, read by [`parse_outbound`].
+            "proxy" | "proxy-auth-env" | "no-proxy" => {}
             _ => return Err(format!("line {n}: unknown directive")),
         }
     }
     s.validate()?;
     Ok(s)
+}
+
+/// The company's proxy declared in the same file (`proxy`, `proxy-auth-env`, `no-proxy`).
+pub fn parse_outbound(
+    text: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Option<crate::outbound::Outbound>, String> {
+    let (mut url, mut auth, mut direct) = (None, None, Vec::new());
+    for line in text.lines().map(str::trim) {
+        match line.split_once(char::is_whitespace) {
+            Some(("proxy", v)) => url = Some(v.trim()),
+            Some(("proxy-auth-env", v)) => auth = Some(v.trim()),
+            Some(("no-proxy", v)) => direct.push(v.trim().to_string()),
+            _ => {}
+        }
+    }
+    let Some(url) = url else { return Ok(None) };
+    let credentials = match auth {
+        Some(name) => Some(env(name).ok_or_else(|| format!("the variable {name} is not set"))?),
+        None => None,
+    };
+    crate::outbound::Outbound::new(url, credentials, &direct).map(Some)
 }
 
 /// Le plafond du démon : le fichier (absent = rien) puis les arguments `--network-mode` et
@@ -138,6 +162,17 @@ pub fn load_network(
     args: &[String],
     trusted_uid: u32,
 ) -> Result<NetSettings, String> {
+    let mut text = read_network_file(file, trusted_uid)?;
+    for a in args {
+        text.push('\n');
+        text.push_str(a);
+    }
+    parse_network_text(&text)
+}
+
+/// The file of the daemon, refused when another than root could have written it. Absent: empty.
+#[cfg(unix)]
+fn read_network_file(file: Option<&Path>, trusted_uid: u32) -> Result<String, String> {
     use std::os::unix::fs::MetadataExt;
     let mut text = String::new();
     if let Some(path) = file {
@@ -162,9 +197,20 @@ pub fn load_network(
             Err(e) => return Err(format!("cannot inspect the network file: {}", e.kind())),
         }
     }
+    Ok(text)
+}
+
+/// The company's proxy of the daemon's file (see [`parse_outbound`]).
+#[cfg(unix)]
+pub fn load_outbound(
+    file: Option<&Path>,
+    args: &[String],
+    trusted_uid: u32,
+) -> Result<Option<crate::outbound::Outbound>, String> {
+    let mut text = read_network_file(file, trusted_uid)?;
     for a in args {
         text.push('\n');
         text.push_str(a);
     }
-    parse_network_text(&text)
+    parse_outbound(&text, &|name| std::env::var(name).ok())
 }

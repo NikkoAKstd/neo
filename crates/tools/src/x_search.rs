@@ -56,7 +56,7 @@ impl XSearchTool {
             endpoint: XAI_ENDPOINT.into(),
             timeout: Duration::from_secs(timeout_s),
             retry_delay: Duration::from_secs(2),
-            http: reqwest::Client::builder()
+            http: neo_core::outbound::client_builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .unwrap_or_default(),

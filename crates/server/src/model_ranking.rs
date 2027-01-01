@@ -141,7 +141,7 @@ async fn read(key: &str, home: &Path) -> Result<usize, String> {
 }
 
 async fn fetch(key: &str) -> Result<HashMap<String, f64>, String> {
-    let client = reqwest::Client::builder()
+    let client = neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(20))
         .user_agent(concat!("neo/", env!("CARGO_PKG_VERSION")))

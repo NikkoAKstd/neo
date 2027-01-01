@@ -53,7 +53,7 @@ impl Cluster {
             .to_owned();
         let ca = reqwest::Certificate::from_pem(&read("ca.crt")?)
             .map_err(|_| "ca.crt of the account: unreadable".to_owned())?;
-        let http = reqwest::Client::builder()
+        let http = neo_core::outbound::client_builder()
             .add_root_certificate(ca)
             .tls_built_in_root_certs(false)
             .redirect(reqwest::redirect::Policy::none())
