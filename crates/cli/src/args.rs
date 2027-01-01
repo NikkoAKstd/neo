@@ -318,6 +318,12 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Create a NEW agent from an archive: persona, description, test cases and sub-agents. Its rights, skills
+    /// and assets are left out, and said. An agent of that name is never touched.
+    ImportAgent {
+        /// A file written by `neo export-agent`.
+        file: std::path::PathBuf,
+    },
     /// Write the message of a Git commit from the staged changes, show it, and commit once you accept it.
     Commit(CommitArgs),
     /// Forget the sign-in kept for a neo that runs elsewhere (`neo --server`, behind a single sign-on).

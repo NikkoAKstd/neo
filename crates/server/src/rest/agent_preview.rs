@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use neo_store::config::{Config, Role};
 use neo_store::profile::DEFAULT_PROFILE;
-use neo_store::profiles::ProfileRegistry;
+use neo_store::profiles::{NewProfile, ProfileRegistry};
 use serde_json::{json, Value};
 
 use super::agent_export::{collect, Needs, FILES, FOLDERS, FORMAT, MAX_FILE, MAX_FILES, MAX_TOTAL};
@@ -165,6 +165,65 @@ pub fn examine_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
     })
 }
 
+/// Writes a NEW agent from the archive, on this server's data folder: persona, description, test cases and
+/// sub-agents. Rights (`config.yaml`), skills and assets are left out. An agent of that name is never touched.
+pub fn import_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
+    let files = read(bytes)?;
+    let name = named(&files)?;
+    let profiles = crate::app::agents_registry(config);
+    if profiles.exists(&name) {
+        return Err(format!(
+            "there is already an agent `{name}` here: nothing was written"
+        ));
+    }
+    let new = NewProfile {
+        name: name.clone(),
+        ..NewProfile::default()
+    };
+    profiles.create(new, &[]).map_err(|e| e.to_string())?;
+    match write_into(&profiles, &name, &files) {
+        Ok((written, left)) => Ok(json!({"name": name, "written": written, "left": left})),
+        Err(why) => {
+            // All or nothing.
+            let _ = profiles.delete(&name);
+            Err(why)
+        }
+    }
+}
+
+type Written = (Vec<String>, Vec<String>);
+
+fn write_into(
+    profiles: &ProfileRegistry,
+    name: &str,
+    files: &BTreeMap<String, Vec<u8>>,
+) -> Result<Written, String> {
+    let dir = profiles.dir(name);
+    let (mut written, mut left) = (Vec::new(), Vec::new());
+    for (path, data) in files.iter().filter(|(p, _)| *p != MANIFEST) {
+        let sub = path
+            .strip_prefix("agents/")
+            .and_then(|f| f.strip_suffix(".md"))
+            .filter(|f| !f.contains('/'));
+        let text = || std::str::from_utf8(data).map_err(|_| format!("{path} is not a text"));
+        if path == "SOUL.md" {
+            profiles
+                .set_soul(name, text()?)
+                .map_err(|e| e.to_string())?;
+        } else if path == "profile.yaml" || path == "tests.yaml" {
+            std::fs::write(dir.join(path), text()?).map_err(|e| format!("{path}: {e}"))?;
+        } else if let Some(agent) = sub {
+            crate::subagents::agents::save(&dir, agent, text()?)
+                .map_err(|e| format!("{path}: {e}"))?;
+        } else {
+            left.push(path.clone());
+            continue;
+        }
+        written.push(path.clone());
+    }
+    Ok((written, left))
+}
+
 pub(super) async fn preview(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -259,5 +318,23 @@ mod tests {
             EntryType::Regular,
         ));
         assert!(named(&newer.unwrap()).unwrap_err().contains("newer"));
+    }
+
+    #[test]
+    fn an_import_writes_a_new_agent_and_leaves_its_rights_out() {
+        let from = tempfile::tempdir().unwrap();
+        std::fs::write(from.path().join("SOUL.md"), "one\n").unwrap();
+        std::fs::write(from.path().join("config.yaml"), "default_model: big\n").unwrap();
+        let bytes = export(from.path(), "lawyer").unwrap();
+        let here = tempfile::tempdir().unwrap();
+        let config = Config::load(here.path()).unwrap();
+        let v = import_here(&config, &bytes).unwrap();
+        assert_eq!(v["written"], json!(["SOUL.md"]));
+        assert_eq!(v["left"], json!(["config.yaml"]));
+        let registry = crate::app::agents_registry(&config);
+        assert_eq!(registry.soul("lawyer").unwrap(), "one");
+        assert!(import_here(&config, &bytes)
+            .unwrap_err()
+            .contains("already an agent"));
     }
 }

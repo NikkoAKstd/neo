@@ -52,6 +52,7 @@ Un résumé suit, et rien n'est écrit avant votre confirmation. Sur un terminal
 | `neo eval FICHIER.yaml [-m MODÈLES] [--json] [--yolo] [--keep] [--only TEXTE]` (bancs d'essai : `--repeat`, `--jobs`, `--allow-commands`, `--no-sandbox`, `--allow-external`, `--out`) | lance des [cas de test](eval.md#cas-de-test--neo-eval) : un message par cas, dans une session neuve, puis des vérifications sur la réponse et les outils appelés ; code 0 si tout passe, 1 sinon |
 | `neo export-agent <nom> [--output FICHIER]` | écrit un agent dans `<nom>.neo-agent.tar`, comme [Exporter](../web/agent-editor.md) de l'éditeur ; n'écrase jamais |
 | `neo preview-agent <fichier> [--json]` | ce qu'un tel fichier contient et changerait ici, et les modèles et dossiers qui manquent ; n'écrit rien, code 2 quand il manque quelque chose |
+| `neo import-agent <fichier>` | crée un NOUVEL agent depuis un tel fichier : personnalité, description, cas de test et sous-agents ; ses droits, compétences et fichiers joints sont laissés de côté, et c'est dit |
 | `neo agents new <nom>` | crée `<dossier de données>/agents/<nom>.md` à partir d'un modèle commenté (jamais d'écrasement) |
 | `neo agents` | liste les [agents personnalisés](customize.md#agents-personnalisés) de `<dossier de données>/agents/*.md` et les fichiers qu'elle n'a pas pu lire (code 1 s'il y en a) |
 | `neo skills list` \| `show` \| `accept` \| `deprecate` \| `revoke` \| `rollback` \| `evaluate` | les [skills écrits par l'agent](../skills.md#la-vie-dun-skill-de-lagent) : état, constats, historique et décisions |
