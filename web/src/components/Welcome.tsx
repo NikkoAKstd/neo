@@ -4,11 +4,13 @@ import { tr } from "@/lib/i18n";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { agentName } from "@/lib/agentName";
 import { apiJson } from "@/lib/api";
 import { getDeployment, type Deployment } from "@/lib/governance";
 import { linkParts } from "@/lib/linkify";
-import { profiles, type Profile } from "@/lib/settings";
+import { chatAccounts, connections, profiles, type Profile } from "@/lib/settings";
+import { setupLeft } from "@/lib/setupLeft";
 
 const SEEN = "neo.welcome";
 
@@ -23,10 +25,12 @@ const remember = () => {
 /** The welcome of a new person (#174): what neo does here, the agents they can use, the company's word. */
 export function WelcomeDialog({ deployment, onClose }: { deployment: Deployment; onClose: () => void }) {
   const [agents, setAgents] = useState<Profile[]>([]);
+  const [left, setLeft] = useState<string[]>([]);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Oracle has its own page and takes no request of its own here.
     profiles().then((all) => setAgents(all.filter((a) => a.name !== "oracle")), () => undefined);
+    void Promise.all([connections().catch(() => []), chatAccounts().catch(() => null)]).then(([c, chat]) => setLeft(setupLeft(c, chat)));
     box.current?.focus();
   }, []);
   const first = agents.find((a) => a.preferred) ?? agents.find((a) => a.is_default) ?? agents[0];
@@ -59,6 +63,21 @@ export function WelcomeDialog({ deployment, onClose }: { deployment: Deployment;
           <p>
             {tr("Pour essayer :")} <i data-content>{example}</i>
           </p>
+        )}
+        {left.length > 0 && (
+          <>
+            <h3>{tr("À configurer")}</h3>
+            <ul>
+              {left.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            <p>
+              <Link href="/settings/?tab=integrations" onClick={onClose}>
+                {tr("Ouvrir les intégrations")}
+              </Link>
+            </p>
+          </>
         )}
         <p className="muted small">{tr("Cet accueil se rouvre depuis l'Aide.")}</p>
         <div className="card-actions">

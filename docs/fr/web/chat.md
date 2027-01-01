@@ -10,7 +10,7 @@ Le premier écran propose l'agent et le projet sous le titre, le modèle sous la
 
 ![Chat : conversation, thème clair](../../assets/screenshots/web/chat-conversation-light.png)
 
-**Accueil.** En mode `enterprise`, une personne sans conversation est accueillie une fois : ce que fait neo, les agents qu'elle peut utiliser, le mot et le contact de l'entreprise, et une chose à essayer. *Aide › Revoir l'accueil* le rouvre.
+**Accueil.** En mode `enterprise`, une personne sans conversation est accueillie une fois : ce que fait neo, les agents qu'elle peut utiliser, le mot et le contact de l'entreprise, et une chose à essayer. Quand il reste quelque chose à configurer (un service à connecter, un compte Slack ou Teams à lier), c'est listé aussi, avec un lien vers *Réglages › Intégrations*. *Aide › Revoir l'accueil* le rouvre.
 
 ![Accueil d'une nouvelle personne](../../assets/screenshots/web/welcome.png)
 
