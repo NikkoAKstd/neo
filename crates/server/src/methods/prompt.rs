@@ -91,6 +91,9 @@ pub(super) async fn submit(
     // Memory watchdog: above the limit, drop the idle caches and refuse.
     if layer.watchdog.over_limit() {
         layer.log_watchdog_refusal();
+        if let Some(g) = layer.governance.get() {
+            g.metrics.refused(true);
+        }
         layer.registry.evict_idle();
         return Err(RpcError::new(codes::OVERLOADED, OVERLOADED_MESSAGE));
     }
@@ -159,7 +162,12 @@ pub(super) async fn submit(
         .supervisor
         .reserve(Priority::Interactive)
         .map_err(|e| match e {
-            SpawnError::Full => RpcError::new(codes::OVERLOADED, TOO_MANY_WAITING),
+            SpawnError::Full => {
+                if let Some(g) = layer.governance.get() {
+                    g.metrics.refused(false);
+                }
+                RpcError::new(codes::OVERLOADED, TOO_MANY_WAITING)
+            }
             SpawnError::Closed => RpcError::new(codes::INTERNAL, "server shutting down"),
         })?;
 

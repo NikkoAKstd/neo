@@ -190,6 +190,9 @@ In personal mode, the log is on by default (useful to know what an agent did whi
 | `neo_running_turns` | gauge | Turns in progress |
 | `neo_turns_total{outcome}` | counter | Finished turns (`ok`, `error`, `interrupted`) |
 | `neo_turn_duration_seconds` | histogram | Duration of turns |
+| `neo_waiting_turns` | gauge | Messages that wait for an answer slot now |
+| `neo_turn_wait_seconds` | histogram | Time a turn waited for its slot (0 when one was free) |
+| `neo_turns_refused_total{reason}` | counter | Messages refused: waiting room full (`queue_full`) or memory (`memory`) |
 | `neo_tokens_total{direction}` | counter | Input and output tokens |
 | `neo_tool_calls_total`, `neo_tool_errors_total` | counter | Tool calls |
 | `neo_access_denied_total`, `neo_rate_limited_total` | counter | Refusals by role / separation, 429 |
