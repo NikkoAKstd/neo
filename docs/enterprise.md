@@ -213,8 +213,8 @@ Do not confuse this with `backup` (private Git repository), which backs up the c
 
 ## Personal data (GDPR)
 
-- **Access / portability**: `GET /api/users/{login}/export` (the login itself, or an administrator) returns a JSON document with the login's profile, its sessions and their messages, its consumption, and what the agents remember about the person (`memory`).
-- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its consumption, its record, its `USER.md`, its shared links, its GitHub and GitLab sign-ins and its phones' subscriptions. The team's `MEMORY.md` is not searched: check there that nothing names the person. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
+- **Access / portability**: `GET /api/users/{login}/export` (the login itself, or an administrator) returns a JSON document with the login's profile, its sessions and their messages, its consumption, and what the agents remember about the person (`memory`). It also holds its artifacts, scheduled and Kanban tasks, shared links, API keys (names only), linked Slack and Teams accounts, approval rules, questions sent to people and watched repositories. No secret is in it.
+- **Erasure**: `DELETE /api/users/{login}` (administrator) deletes its sessions, their messages, its artifacts, scheduled tasks, API keys, approval rules, sign-in tokens, watched repositories, its consumption, its record, its `USER.md`, its shared links, its GitHub and GitLab sign-ins and its phones' subscriptions. The team's `MEMORY.md` is not searched: check there that nothing names the person. What stays for others (a Kanban card, a comment, a message in a room, a version of someone else's artifact) no longer names the person. Audit entries stay (traceability); their lifetime is `audit.retention_days`.
 - **Minimization**: the retention of conversations (`retention.sessions_days`) and of the audit log can be set.
 
 Settings › Organization offers the same actions (exporting, erasing).

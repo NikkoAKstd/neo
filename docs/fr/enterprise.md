@@ -275,10 +275,10 @@ jamais les conversations.
 
 - **Accès / portabilité** : `GET /api/users/{login}/export` (le login lui-même, ou un administrateur) rend un JSON
   avec le profil du login, ses sessions et leurs messages, sa consommation, et ce que les agents retiennent de la
-  personne (`memory`).
-- **Effacement** : `DELETE /api/users/{login}` (administrateur) supprime ses sessions, leurs messages, sa
+  personne (`memory`). Il contient aussi ses artefacts, ses tâches planifiées et Kanban, ses liens partagés, ses clés d'API (noms seuls), ses comptes Slack et Teams liés, ses règles d'approbation, les questions posées à des personnes et les dépôts surveillés. Aucun secret n'y figure.
+- **Effacement** : `DELETE /api/users/{login}` (administrateur) supprime ses sessions, leurs messages, ses artefacts, ses tâches planifiées, ses clés d'API, ses règles d'approbation, ses jetons de connexion, les dépôts qu'il surveille, sa
   consommation, sa fiche, son `USER.md`, ses liens partagés, ses connexions GitHub et GitLab et les abonnements de ses téléphones. Le `MEMORY.md` de l'équipe n'est pas fouillé : vérifiez que rien n'y nomme
-  la personne. Les entrées d'audit restent (obligation de traçabilité) ; leur durée de vie est
+  la personne. Ce qui reste pour les autres (une carte Kanban, un commentaire, un message dans un salon, une version de l'artefact d'autrui) ne nomme plus la personne. Les entrées d'audit restent (obligation de traçabilité) ; leur durée de vie est
   `audit.retention_days`.
 - **Minimisation** : la rétention des conversations (`retention.sessions_days`) et de l'audit se règle.
 
