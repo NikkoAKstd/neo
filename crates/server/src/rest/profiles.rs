@@ -92,10 +92,15 @@ pub(super) async fn list(
     let profiles = tokio::task::spawn_blocking(move || registry.list())
         .await
         .map_err(|_| RestError::internal().into_response())?;
+    let preferred = app.governance.group_agent(&login).await;
     let mut rows: Vec<Value> = Vec::new();
     for p in &profiles {
         if app.governance.may_use_agent(&login, &p.name).await {
-            rows.push(row(&app, p));
+            let mut r = row(&app, p);
+            if preferred.as_deref() == Some(p.name.as_str()) {
+                r["preferred"] = true.into();
+            }
+            rows.push(r);
         }
     }
     Ok(Json(json!({ "profiles": rows })))

@@ -783,7 +783,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
   // appliqué à l'ouverture de la session ; ensuite elle montre la session elle-même.
   const live = !!st.liveId;
   const pre = st.draft;
-  const barProfile = live ? st.profile : (pre.profile ?? profileList.find((p) => p.is_default)?.name ?? profileList[0]?.name);
+  const barProfile = live ? st.profile : (pre.profile ?? profileList.find((p) => p.preferred)?.name ?? profileList.find((p) => p.is_default)?.name ?? profileList[0]?.name);
   const barModel = live ? st.model : (pre.model ?? profileList.find((p) => p.name === barProfile)?.model ?? "");
   const barEffort = (live ? st.reasoningEffort : pre.effort) || "";
   const barApproval = (live ? st.approvalMode : pre.approval) || "manual";
