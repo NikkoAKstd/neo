@@ -399,7 +399,8 @@ impl EnterpriseSettings {
             .filter(|(k, _)| login_matches(k, login))
             .collect();
         mine.sort_by_key(|(k, _)| !k.starts_with("*@"));
-        let own = |f: fn(&UserLimit) -> Option<f64>| mine.iter().filter_map(|(_, l)| f(l)).next_back();
+        let own =
+            |f: fn(&UserLimit) -> Option<f64>| mine.iter().filter_map(|(_, l)| f(l)).next_back();
         let theirs = |f: fn(&UserLimit) -> Option<f64>| {
             self.group_limits
                 .iter()
