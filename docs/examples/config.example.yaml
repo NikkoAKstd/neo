@@ -161,6 +161,7 @@ enterprise:
   user_monthly_usd: 0.0                  # dollars par mois civil et par login (0 : sans limite)
   agent_access: {}                       # qui peut utiliser un agent : {"rh": ["group:RH", "ann@example.com"]}
                                          # absent : tous ; liste vide : les administrateurs seuls
+  company_message: null                  # mot de l'entreprise montré dans l'Aide (texte et adresses web)
   group_agents: {}                       # agent de départ par groupe de l'IdP : {"Support": "helpdesk"}
   group_limits: {}                       # par groupe de l'IdP : {daily_tokens, daily_usd, monthly_tokens,
                                          # monthly_usd} ; dans plusieurs groupes, la plus haute

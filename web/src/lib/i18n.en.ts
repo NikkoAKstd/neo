@@ -2146,6 +2146,8 @@ export const EN: Record<string, string> = {
   "Dans l'ordre : confiez son travail (conversations et artefacts), exportez ses données, puis désactivez le compte. Les liens de partage et les connexions sont fermés à la désactivation. Effacer ses données supprime ce qui n'a pas été confié, tâches planifiées comprises.": "In order: hand over their work (conversations and artifacts), export their data, then disable the account. Shared links and sign-ins are closed when it is disabled. Erasing their data deletes what was not handed over, scheduled tasks included.",
   "Par groupe": "Per group",
   "Par personne": "Per person",
+  "Contact : {0}": "Contact: {0}",
+  "De la part de votre entreprise": "From your company",
   "Notes des réponses": "Answer ratings",
   "Toutes les notes gardées, par agent et par modèle. La part de bonnes réponses s'affiche à partir de {0} notes.": "All the ratings kept, per agent and model. The share of good answers shows from {0} ratings.",
   "Notes": "Ratings",
