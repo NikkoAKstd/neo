@@ -165,6 +165,13 @@ impl SessionLayer {
         }
         // The permissions of the profile, resolved now and frozen with the session. A refused
         // override (it would loosen the global policy) means no session.
+        if let (Some(g), Some(l), Some(_)) = (self.governance.get(), login, code) {
+            if !g.may_use_code(l).await {
+                return Err(crate::methods::invalid_params(
+                    crate::governance::CODE_CLOSED,
+                ));
+            }
+        }
         let policy = self.resolve_policy(&choice.name)?;
         let (mut system_prompt, mut tool_names) = self.frozen_for(false, &choice.name, login).await;
         if let Some(start) = code {

@@ -689,6 +689,11 @@ impl Governance {
         self.may_enter(&owner).await.then_some(owner)
     }
 
+    /// [`may_use_code`] for the callers that hold the governance.
+    pub async fn may_use_code(&self, login: &str) -> bool {
+        may_use_code(&self.store, &self.config, login).await
+    }
+
     /// [`may_use_agent`] for the callers that hold the governance.
     pub async fn may_use_agent(&self, login: &str, agent: &str) -> bool {
         may_use_agent(&self.store, &self.config, login, agent).await
@@ -1311,6 +1316,22 @@ pub async fn may_use_agent(store: &Store, config: &Config, login: &str, agent: &
     }
     e.agent_open(agent, login, &groups_of(store, config, login).await)
 }
+
+/// Whether `login` may use Code mode (`enterprise.code_access`). The local account always may.
+pub async fn may_use_code(store: &Store, config: &Config, login: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || login == crate::auth::LOCAL_LOGIN
+        || e.code_access.is_none()
+    {
+        return true;
+    }
+    e.code_open(login, &groups_of(store, config, login).await)
+}
+
+/// What a person reads when Code mode is not theirs to use.
+pub const CODE_CLOSED: &str =
+    "You may not use Code mode. Nothing was run; the conversation stays readable. Ask an administrator.";
 
 /// What a person reads when a turn is refused because its agent is not theirs to use any more.
 pub const AGENT_CLOSED: &str =

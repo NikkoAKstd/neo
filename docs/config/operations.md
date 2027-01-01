@@ -51,6 +51,7 @@ Speech, images and videos made by the agent's tools, cloned voices and the revie
 | `enterprise.company_message` | `String?` | `null` | A word from the company, in plain text with web addresses, shown to everyone in *Help*, with `auth.contact` |
 | `enterprise.group_turns` | `Map` | `{}` | Answers a person may have running at once, per group of the identity provider (0: no limit). In several groups, the highest; in none, `tools.max_turns_per_person` |
 | `enterprise.group_agents` | `Map` | `{}` | The agent a new conversation starts with, per group, when the person picks none: `{"Support": "helpdesk"}`. In several groups, the first by group name whose agent they may use. |
+| `enterprise.code_access` | `List` | not set | Who may use Code mode: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-code-mode)) |
 | `enterprise.agent_access` | `Map` | `{}` | Who may use an agent, by name: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-an-agent)) |
 | `enterprise.user_limits` | `Map` | `{}` | Limits specific to a login: `{"lead@example.com": {daily_usd: 50}}` |
 | `enterprise.scim.enabled` | `bool` | `false` | SCIM 2.0 provisioning on `/scim/v2` ([enterprise.md](../enterprise.md)) |

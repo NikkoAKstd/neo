@@ -151,6 +151,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 **Not protected yet**: another agent with the same folder attached or a shell can read the files of a closed project; task, artifact and shared-workspace lists may still show the names of things belonging to a closed agent. Oracle refuses to hand work to, or show, a work agent closed to the person asking; its web page and its brief are not checked. Do not rely on this list alone for data an outsider must never see.
 
+### Who can use Code mode
+
+`enterprise.code_access: ["group:Devs", "ann@example.com"]` keeps Code mode for a list (not set: everyone; `[]`: administrators only). For the others the Code menu is not there, no code session can be started, and a turn in a code session opened before is refused.
+
 To see what a given person may use: Settings › Organization, the person's menu, **See their agents** (`GET /api/users/{login}/access`, administrators only).
 
 ## SCIM 2.0 provisioning

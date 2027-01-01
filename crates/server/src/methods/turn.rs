@@ -1114,6 +1114,15 @@ async fn code_refusal(
     cancel: &CancellationToken,
 ) -> Option<String> {
     let code = layer.code.get()?;
+    // Taken off the list since the session was opened: its folder is not worked in any more.
+    if matches!(layer.store.code_session(session).await, Ok(Some(_))) {
+        if let (Some(g), Some(login)) = (layer.governance.get(), layer.acting_login(session).await)
+        {
+            if !g.may_use_code(&login).await {
+                return Some(crate::governance::CODE_CLOSED.into());
+            }
+        }
+    }
     if engine && matches!(layer.store.code_session(session).await, Ok(Some(_))) {
         return Some(
             "a model served by an external harness works in its own folder: choose another model for a code session"
