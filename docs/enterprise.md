@@ -96,7 +96,7 @@ A scheduled task and a Kanban task have an **owner**: the person who created it,
 - **Someone else who changes what a task does** (its instruction, model, provider or destination) takes it: it never runs with the accounts of the person whose words were rewritten. Only its owner or an administrator starts or resumes it.
 - **Team tasks** have no owner and work with the server's identity. Only an administrator creates one (`"owner": "team"`) or gives a task to the team. Tasks that existed before this rule are team tasks and run as before; the Recurring page suggests giving them an owner.
 - **Handing over**: the owner or an administrator offers a task to someone, who has to accept (buttons on the task, or `POST …/owner` and `…/owner/accept` under `/api/cron/jobs/{id}` and `/api/plugins/kanban/tasks/{id}`).
-- **When the owner's account is closed**, or becomes read-only, their tasks are paused at once and the administrators are told (audit `task.paused` and notification). A task that did not run, budget included, says why.
+- **When the owner's account is closed**, or becomes read-only, their tasks are paused at once and the administrators are told: audit `task.paused`, and the webhooks that ask for the event `task.paused` (`webhooks.targets`). A task that did not run, budget included, says why.
 
 In `personal` mode nothing changes.
 
