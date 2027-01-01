@@ -147,6 +147,8 @@ function DeparturePanel({ login, d, onClose }: { login: string; d: Departure; on
     [tr("Tâches planifiées"), d.scheduled_tasks],
     [tr("Tâches du Kanban non terminées"), d.kanban_tasks],
     [tr("Liens de partage"), d.shared_links],
+    [tr("Clés d'API"), d.api_keys],
+    [tr("Comptes Slack et Teams liés"), d.chat_accounts],
     [tr("Connexions à des services"), d.sign_ins.join(", ") || tr("aucun")],
   ];
   return (

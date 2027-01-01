@@ -132,7 +132,7 @@ The same goes for models served by an external harness (`engine-*`), which runs 
 
 A login can be **disabled** (Settings › Organization, or `POST /api/users/{login}/disable`): it is refused (403) even if the identity provider still admits it. **It takes effect at once**: its open tabs and terminals are disconnected, and the agents at work in its conversations stop before their next tool call. A change of role, or a transfer of conversations, disconnects the login in the same way: it comes back with what it has now. An administrator cannot disable themselves. Disabling also **closes what would outlive the account**: the links it shared, and the links to its conversations, stop working and their copies are erased; its GitHub and GitLab sign-ins are removed from the vault (revoke the access at GitHub or GitLab too: neo does not ask them). An account enabled again makes its links and signs in anew.
 
-*Settings › Organization › Users*, **Prepare their departure** in the menu of a person shows what they have: conversations, artifacts, scheduled tasks, unfinished Kanban tasks, shared links and sign-ins to services (numbers and names only, no content; `GET /api/users/{login}/departure`).
+*Settings › Organization › Users*, **Prepare their departure** in the menu of a person shows what they have: conversations, artifacts, scheduled tasks, unfinished Kanban tasks, shared links, API keys, linked Slack and Teams accounts and sign-ins to services (numbers and names only, no content; `GET /api/users/{login}/departure`).
 
 Who owns each kind of data, and where it is enforced: [Isolation between accounts](contributing/tenant-isolation.md).
 
