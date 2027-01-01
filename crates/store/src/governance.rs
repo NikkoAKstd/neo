@@ -113,6 +113,14 @@ fn audit_from_row(r: &crate::sql::Row<'_>) -> crate::sql::Result<AuditEntry> {
     })
 }
 
+/// A part of someone's work, handed over on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Work {
+    Conversations,
+    Artifacts,
+}
+
 /// See [`Store::holdings`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Holdings {
@@ -363,18 +371,30 @@ impl Store {
     }
 
     /// Transfère les sessions de `from` à `to` (départ d'un collaborateur). Rend le nombre transféré.
-    /// Hands the work of `from` over to `to`: conversations, artifacts and their folders. The history of the
-    /// artifacts keeps who wrote each version. Returns how many conversations and artifacts moved.
-    pub async fn work_transfer(&self, from: &str, to: &str) -> Result<(u64, u64)> {
+    /// Hands the work of `from` over to `to`: conversations, artifacts and their folders, or `only` one of the two
+    /// so that different colleagues take them. The history of the artifacts keeps who wrote each version.
+    /// Returns how many conversations and artifacts moved.
+    pub async fn work_transfer(
+        &self,
+        from: &str,
+        to: &str,
+        only: Option<Work>,
+    ) -> Result<(u64, u64)> {
         let (from, to) = (from.to_owned(), to.to_owned());
         self.write(move |conn| {
             let moved = |table: &str| {
                 let sql = format!("UPDATE {table} SET owner = ?2 WHERE LOWER(owner) = LOWER(?1)");
                 conn.execute(&sql, params![from, to]).map(|n| n as u64)
             };
-            let sessions = moved("sessions")?;
-            let artifacts = moved("artifacts")?;
-            moved("artifact_folders")?;
+            let sessions = match only {
+                Some(Work::Artifacts) => 0,
+                _ => moved("sessions")?,
+            };
+            let mut artifacts = 0;
+            if only != Some(Work::Conversations) {
+                artifacts = moved("artifacts")?;
+                moved("artifact_folders")?;
+            }
             Ok((sessions, artifacts))
         })
         .await
