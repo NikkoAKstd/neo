@@ -147,6 +147,22 @@ impl TextToSpeechTool {
         text: &str,
     ) -> Result<(Vec<u8>, u32, String), String> {
         let sid = neo_store::SessionId(ctx.session_id.clone());
+        // A cloned voice goes to its own provider, outside the declared models: the data levels apply to it too.
+        let profile = self
+            .store
+            .get_session(&sid)
+            .await
+            .map_err(|_| "this session cannot be read".to_owned())?
+            .profile;
+        let profiles = neo_store::profiles::ProfileRegistry::new(self.config.data_dir.clone());
+        if let Some(provider) = crate::voices::provider(&self.config, &self.home) {
+            if !neo_store::data_levels::provider_may(&self.config, &profiles, &profile, &provider) {
+                return Err(format!(
+                    "the data of this conversation may not be sent to the provider `{provider}` \
+                     (data levels): no cloned voice here"
+                ));
+            }
+        }
         let owner = self
             .store
             .session_owner(&sid)

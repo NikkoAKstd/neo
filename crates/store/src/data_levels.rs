@@ -54,6 +54,16 @@ pub fn level_of(config: &Config, profiles: &ProfileRegistry, agent: &str) -> Lev
     declared.max(reached.unwrap_or_default())
 }
 
+/// Whether `provider` may receive the data of `agent`, for a call that goes to no declared model.
+pub fn provider_may(
+    config: &Config,
+    profiles: &ProfileRegistry,
+    agent: &str,
+    provider: &str,
+) -> bool {
+    config.data_levels.provider(provider) >= level_of(config, profiles, agent)
+}
+
 /// `allowed` (`None`: every model) without the models whose provider may not receive the data of `agent`.
 /// The result may be empty: the turn is then refused, never sent elsewhere.
 pub fn restrict(

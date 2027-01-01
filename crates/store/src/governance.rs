@@ -347,13 +347,19 @@ impl Store {
     }
 
     /// Transfère les sessions de `from` à `to` (départ d'un collaborateur). Rend le nombre transféré.
-    pub async fn sessions_transfer(&self, from: &str, to: &str) -> Result<u64> {
+    /// Hands the work of `from` over to `to`: conversations, artifacts and their folders. The history of the
+    /// artifacts keeps who wrote each version. Returns how many conversations and artifacts moved.
+    pub async fn work_transfer(&self, from: &str, to: &str) -> Result<(u64, u64)> {
         let (from, to) = (from.to_owned(), to.to_owned());
         self.write(move |conn| {
-            Ok(conn.execute(
-                "UPDATE sessions SET owner = ?2 WHERE owner = ?1 COLLATE NOCASE",
-                params![from, to],
-            )? as u64)
+            let moved = |table: &str| {
+                let sql = format!("UPDATE {table} SET owner = ?2 WHERE LOWER(owner) = LOWER(?1)");
+                conn.execute(&sql, params![from, to]).map(|n| n as u64)
+            };
+            let sessions = moved("sessions")?;
+            let artifacts = moved("artifacts")?;
+            moved("artifact_folders")?;
+            Ok((sessions, artifacts))
         })
         .await
     }

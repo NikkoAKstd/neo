@@ -45,7 +45,7 @@ export const listUsers = () => apiJson<{ users: OrgUser[]; mode: string }>("/api
 export const setUserDisabled = (login: string, disabled: boolean) =>
   apiJson<{ login: string; disabled: boolean }>(`/api/users/${seg(login)}/${disabled ? "disable" : "enable"}`, { method: "POST" });
 export const transferSessions = (login: string, to: string) =>
-  apiJson<{ transferred: number }>(`/api/users/${seg(login)}/transfer?to=${seg(to)}`, { method: "POST" });
+  apiJson<{ transferred: number; artifacts: number }>(`/api/users/${seg(login)}/transfer?to=${seg(to)}`, { method: "POST" });
 export const purgeUser = (login: string) => apiJson<{ deleted_sessions: number }>(`/api/users/${seg(login)}`, { method: "DELETE" });
 export const listAudit = (q: { actor?: string; action?: string; before_id?: number; limit?: number } = {}) => {
   const p = new URLSearchParams();

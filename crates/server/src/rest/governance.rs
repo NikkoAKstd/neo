@@ -292,7 +292,7 @@ pub(super) struct TransferParams {
     to: String,
 }
 
-/// `POST /api/users/{login}/transfer?to=<login>` : les sessions de `login` passent à `to`.
+/// `POST /api/users/{login}/transfer?to=<login>` : les sessions, artefacts et dossiers de `login` passent à `to`.
 pub(super) async fn transfer(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -306,17 +306,17 @@ pub(super) async fn transfer(
     if !valid_login(&login) || !valid_login(&p.to) {
         return RestError::bad_request("invalid login").into_response();
     }
-    match app.store.sessions_transfer(&login, &p.to).await {
-        Ok(n) => {
+    match app.store.work_transfer(&login, &p.to).await {
+        Ok((n, artifacts)) => {
             app.governance.sessions_moved(&login);
             app.governance.audit(
                 &me,
                 "user.transfer",
                 &login,
                 "ok",
-                json!({"to": p.to, "sessions": n}),
+                json!({"to": p.to, "sessions": n, "artifacts": artifacts}),
             );
-            Json(json!({"transferred": n})).into_response()
+            Json(json!({"transferred": n, "artifacts": artifacts})).into_response()
         }
         Err(_) => RestError::internal().into_response(),
     }

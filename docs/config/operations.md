@@ -12,7 +12,9 @@ Deployment mode, database, backups, updates and traces: the `config.yaml` sectio
 
 A conversation takes the highest level of what its agent **can** reach (what is declared for it, and every connector it can use). It is only offered the models whose provider reaches that level, fallbacks and automatic routing included; `models.allowed` still applies, the stricter wins. When none may be used, the turn is refused: nothing goes to another provider. With nothing declared, nothing changes. The agent cannot change these keys.
 
-**Not covered yet**: dictation and speech, images, search by meaning, the reviewer of skills; levels of projects and shared folders on their own; the level kept by work handed to another agent; what a confidential conversation leaves in memory or in the search of past conversations; the audit entry of a refusal.
+Speech, images and videos made by the agent's tools, cloned voices and the review of skills follow the same rule.
+
+**Not covered yet**: dictation and reading aloud from the interface and from chat apps, search by meaning; levels of projects and shared folders on their own; the level kept by work handed to another agent; what a confidential conversation leaves in memory or in the search of past conversations; the audit entry of a refusal.
 
 ## `deployment`, `database`, `audit`, `metrics`, `db_backup`, `retention`, `enterprise` — Deployment modes
 

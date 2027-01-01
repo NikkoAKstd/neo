@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use a4w::*;
 use neo_store::config::{write_secret, Config, ModelEntry, ProviderEntry};
+use neo_store::data_levels::Level;
 use serde_json::{json, Value};
 use support::*;
 
@@ -164,4 +165,48 @@ async fn speech_is_priced_per_character_from_the_declared_input_price() {
     run(&srv, "once").await;
     // 11 characters at 14 $ per million characters.
     assert_eq!(ledger_of(&srv, "speak").await, Some((0, 0, 154_000)));
+}
+
+/// A cloned voice goes to OpenRouter, outside the declared models: the data levels apply to it too.
+#[tokio::test]
+async fn a_cloned_voice_is_refused_when_its_provider_may_not_receive_the_data() {
+    let tts = http(|_| Reply::bytes("audio/mpeg", b"MP3-DATA".to_vec())).await;
+    let runner = Arc::new(MediaRunner::default());
+    let base = tts.base.clone();
+    let srv = start_with_runner(
+        vec![(
+            "go",
+            vec![
+                tool_call(
+                    "t0",
+                    "text_to_speech",
+                    json!({"text": "Hello there", "voice": "mine"}),
+                ),
+                text("done"),
+            ],
+        )],
+        move |c| {
+            declare(c, &base);
+            c.providers.insert(
+                "openrouter".into(),
+                ProviderEntry {
+                    kind: "openai-compatible".into(),
+                    base_url: format!("{base}/v1"),
+                    api_key_env: "TTS_TOOL_KEY".into(),
+                    ..Default::default()
+                },
+            );
+            let levels = &mut c.data_levels;
+            levels
+                .providers
+                .insert("default".into(), Level::Confidential);
+            levels.providers.insert("mouth".into(), Level::Confidential);
+            levels.agents.insert("default".into(), Level::Confidential);
+        },
+        runner,
+    )
+    .await;
+    let (_, out) = run(&srv, "once").await;
+    assert!(out[0].contains("may not be sent"), "{out:?}");
+    assert!(tts.requests().is_empty());
 }
