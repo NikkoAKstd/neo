@@ -1926,6 +1926,20 @@ impl crate::ws::dispatch::Guard for SessionGuard {
                 }
             }
         }
+        // An agent named in the request (`session.create` answers as for an unknown one itself).
+        if method != "session.create" {
+            let named = params.get("profile").or_else(|| {
+                method
+                    .starts_with("profiles.")
+                    .then(|| params.get("name"))
+                    .flatten()
+            });
+            if let Some(agent) = named.and_then(Value::as_str) {
+                if !g.may_use_agent(&ctx.identity.login, agent.trim()).await {
+                    return false;
+                }
+            }
+        }
         // Writing in a conversation of an agent that is not open to the caller (one with no owner, or an
         // administrator's): the owner's own turns are also refused by the budget check.
         if method == "prompt.submit" {

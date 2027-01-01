@@ -47,6 +47,30 @@ async fn get(srv: &Srv, login: &str, uri: &str) -> StatusCode {
         .status()
 }
 
+async fn post(srv: &Srv, login: &str, uri: &str, body: Value) -> StatusCode {
+    let token = srv
+        .state
+        .auth
+        .tokens
+        .issue(login, now())
+        .await
+        .unwrap()
+        .access;
+    router(srv.state.clone())
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}
+
 fn names(v: &Value) -> Vec<String> {
     v["result"]["profiles"]
         .as_array()
@@ -86,6 +110,24 @@ async fn an_agent_with_a_list_does_not_exist_for_the_others() {
         get(&srv, LOGIN, "/api/skills?profile=hr").await,
         StatusCode::NOT_FOUND
     );
+
+    // Its projects and what it remembers are not found either.
+    let project = neo_store::NewProject {
+        name: "payroll".into(),
+        ..Default::default()
+    };
+    let project = srv.state.store.create_project("hr", project).await.unwrap();
+    for uri in [
+        format!("/api/projects/{}/documents", project.id),
+        format!("/api/fs/list?path=/project/{}", project.id),
+    ] {
+        assert_eq!(get(&srv, BOB, &uri).await, StatusCode::NOT_FOUND, "{uri}");
+    }
+    let body = json!({"profile": "hr", "target": "memory", "content": "x"});
+    let post = post(&srv, BOB, "/api/memory/entries", body).await;
+    assert_eq!(post, StatusCode::NOT_FOUND);
+    let v = call(&mut bob, 5, "projects.tree", json!({"profile": "hr"})).await;
+    assert!(!v["error"].is_null(), "{v}");
 
     // A room with that agent: not for someone who may not use it.
     let members = json!([{"member_id": "hr", "profile": "hr", "handle": "hr"}]);

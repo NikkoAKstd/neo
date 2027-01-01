@@ -598,6 +598,17 @@ impl Governance {
         may_use_agent(&self.store, &self.config, login, agent).await
     }
 
+    /// The agents `login` may not use (`enterprise.agent_access`).
+    pub async fn closed_agents(&self, login: &str) -> Vec<String> {
+        let mut closed = Vec::new();
+        for agent in self.config.enterprise.agent_access.keys() {
+            if !self.may_use_agent(login, agent).await {
+                closed.push(agent.clone());
+            }
+        }
+        closed
+    }
+
     /// Désactive ou réactive un login, et l'applique tout de suite.
     pub async fn set_disabled(&self, login: &str, disabled: bool) -> neo_store::Result<()> {
         self.store.user_set_disabled(login, disabled).await?;

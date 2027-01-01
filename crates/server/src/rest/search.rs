@@ -118,7 +118,7 @@ async fn find(app: &AppState, login: &str, uri: &Uri) -> Result<Value, RestError
         "conversations": conversations,
         "artifacts": artifacts,
         "tasks": tasks,
-        "memories": memories(app, login, profile, q, limit as usize),
+        "memories": memories(app, login, profile, &app.governance.closed_agents(login).await, q, limit as usize),
     }))
 }
 
@@ -128,6 +128,7 @@ fn memories(
     app: &AppState,
     login: &str,
     profile: Option<&str>,
+    closed: &[String],
     q: &str,
     limit: usize,
 ) -> Vec<Value> {
@@ -146,7 +147,7 @@ fn memories(
     };
     let mut read: Vec<std::path::PathBuf> = Vec::new();
     let mut out = Vec::new();
-    for name in names {
+    for name in names.into_iter().filter(|n| !closed.contains(n)) {
         let Some(store) = extensions.memory_of(&name, Some(login)) else {
             continue;
         };
@@ -179,12 +180,12 @@ pub(super) async fn documents(
     uri: Uri,
 ) -> Response {
     match authenticate(&app, &headers).await {
-        Ok(_) => answer(passages(&app, &uri).await),
+        Ok(id) => answer(passages(&app, &id.login, &uri).await),
         Err(e) => e.into_response(),
     }
 }
 
-async fn passages(app: &AppState, uri: &Uri) -> Result<Value, RestError> {
+async fn passages(app: &AppState, login: &str, uri: &Uri) -> Result<Value, RestError> {
     let p = Params::parse(uri.query())?;
     let q = query(&p)?;
     let viewer = session_profile(app, p.get("profile"))?;
@@ -194,6 +195,8 @@ async fn passages(app: &AppState, uri: &Uri) -> Result<Value, RestError> {
         .list_projects_visible(&viewer)
         .await
         .map_err(failure)?;
+    let closed = app.governance.closed_agents(login).await;
+    projects.retain(|p| !closed.contains(&p.profile));
     projects.retain(|p| p.workspace.is_some() || p.primary_path.is_some() || !p.folders.is_empty());
     projects.truncate(PROJECTS);
     let asked = projects.len();

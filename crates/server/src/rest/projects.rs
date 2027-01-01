@@ -76,18 +76,21 @@ async fn visible(app: &AppState, who: &str, id: &str) -> Result<Project, RestErr
 
 /// `GET /api/projects`
 pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Response {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let login = match crate::routes_auth::authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return axum::response::IntoResponse::into_response(e),
+    };
     done(
         async {
             let p = Params::parse(uri.query())?;
             let who = viewer(&app, p.get("profile"))?;
-            let projects = app
+            let mut projects = app
                 .store
                 .list_projects_visible(&who)
                 .await
                 .map_err(storage)?;
+            let closed = app.governance.closed_agents(&login).await;
+            projects.retain(|x| !closed.contains(&x.profile));
             Ok(json!({"projects": projects.iter().map(|x| row(x, &who)).collect::<Vec<_>>()}))
         }
         .await,
