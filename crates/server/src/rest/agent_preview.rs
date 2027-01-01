@@ -1,0 +1,229 @@
+//! `POST /api/agent-import/preview` (#175, administrator): what an agent archive holds and what it would change here.
+//! **Nothing is written**: the archive is read in memory and dropped.
+//!
+//! An archive is refused whole when it holds anything `GET /api/profiles/{name}/export` would not have written: another
+//! path, a link, a file too large, a text that looks like a secret, or a format newer than this server knows. The
+//! needs are read again from the files: what the archive says of itself is not trusted.
+
+use std::collections::BTreeMap;
+use std::io::Read;
+use std::path::{Component, Path};
+
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use neo_store::config::Role;
+use neo_store::profile::DEFAULT_PROFILE;
+use serde_json::{json, Value};
+
+use super::agent_export::{collect, Needs, FILES, FOLDERS, FORMAT, MAX_FILE, MAX_FILES, MAX_TOTAL};
+use super::RestError;
+use crate::app::AppState;
+use crate::routes_auth::authenticate;
+
+const MANIFEST: &str = "neo-agent.json";
+/// The files, their headers and the padding of a tar.
+pub(super) const MAX_BODY: usize = MAX_TOTAL + MAX_FILES * 1024;
+
+/// The path of an entry as an export writes it, or `None`.
+fn allowed(path: &Path) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(p) => parts.push(p.to_str().filter(|p| !p.starts_with('.'))?),
+            _ => return None,
+        }
+    }
+    let ok = match parts.as_slice() {
+        [one] => FILES.contains(one) || *one == "config.yaml" || *one == MANIFEST,
+        [first, ..] => FOLDERS.contains(first),
+        [] => false,
+    };
+    ok.then(|| parts.join("/"))
+}
+
+/// The files of an archive by their path, or why it is refused.
+fn read(bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let bad = || "this is not an agent archive".to_owned();
+    let mut out = BTreeMap::new();
+    let mut total = 0;
+    let mut archive = tar::Archive::new(bytes);
+    for entry in archive.entries().map_err(|_| bad())? {
+        let mut entry = entry.map_err(|_| bad())?;
+        let path = entry.path().map_err(|_| bad())?.into_owned();
+        let shown = path.display().to_string();
+        if !entry.header().entry_type().is_file() {
+            return Err(format!("{shown} is not a plain file"));
+        }
+        let name = allowed(&path).ok_or_else(|| format!("{shown} is not part of an agent"))?;
+        if entry.size() > MAX_FILE {
+            return Err(format!("{name} is too large"));
+        }
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).map_err(|_| bad())?;
+        total += data.len();
+        // The manifest names the secrets an agent reads: an export does not check it either.
+        if name != MANIFEST && std::str::from_utf8(&data).is_ok_and(crate::backup::looks_secret) {
+            return Err(format!("{name} holds what looks like a secret"));
+        }
+        if out.insert(name.clone(), data).is_some() {
+            return Err(format!("{name} is there twice"));
+        }
+        if out.len() > MAX_FILES || total > MAX_TOTAL {
+            return Err("this archive is too large".into());
+        }
+    }
+    Ok(out)
+}
+
+/// The name the archive gives its agent, once its format is one this server reads.
+fn named(files: &BTreeMap<String, Vec<u8>>) -> Result<String, String> {
+    let manifest: Value = files
+        .get(MANIFEST)
+        .and_then(|b| serde_json::from_slice(b).ok())
+        .ok_or("this is not an agent archive")?;
+    match manifest["format"].as_u64() {
+        Some(f) if f >= 1 && f <= u64::from(FORMAT) => {}
+        Some(_) => return Err("this file was made by a newer neo: update this server".into()),
+        None => return Err("this is not an agent archive".into()),
+    }
+    manifest["name"]
+        .as_str()
+        .and_then(|n| neo_store::profile::canonical_profile_name(n).ok())
+        .ok_or_else(|| "the name of the agent is not valid".to_owned())
+}
+
+/// What `files` would change in `current` (the agent of that name here, if there is one), and what they need.
+fn compare(
+    name: &str,
+    mut files: BTreeMap<String, Vec<u8>>,
+    current: Option<BTreeMap<String, Vec<u8>>>,
+) -> Value {
+    let needs = Needs::of(&files);
+    files.remove(MANIFEST);
+    let exists = current.is_some();
+    let current = current.unwrap_or_default();
+    let mut changes: BTreeMap<&str, &str> = files
+        .iter()
+        .map(|(path, data)| {
+            let what = match current.get(path) {
+                None => "new",
+                Some(old) if old == data => "same",
+                Some(_) => "changed",
+            };
+            (path.as_str(), what)
+        })
+        .collect();
+    for path in current.keys().filter(|p| !files.contains_key(*p)) {
+        changes.insert(path, "only_here");
+    }
+    let changes: Vec<Value> = changes
+        .iter()
+        .map(|(path, what)| json!({"path": path, "status": what}))
+        .collect();
+    json!({"name": name, "exists": exists, "files": changes, "needs": needs})
+}
+
+pub(super) async fn preview(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    if app.governance.role(&login).await != Role::Admin {
+        return RestError::Detail(
+            StatusCode::FORBIDDEN,
+            "your role does not allow this".into(),
+        )
+        .into_response();
+    }
+    let profiles = app.sessions.profiles.clone();
+    let done = tokio::task::spawn_blocking(move || {
+        let files = read(&body)?;
+        let name = named(&files)?;
+        let current = if profiles.exists(&name) {
+            Some(collect(&profiles.dir(&name), name == DEFAULT_PROFILE)?)
+        } else {
+            None
+        };
+        Ok::<_, String>(compare(&name, files, current))
+    })
+    .await;
+    match done {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(why)) => RestError::Detail(StatusCode::BAD_REQUEST, why).into_response(),
+        Err(_) => RestError::internal().into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::agent_export::export;
+    use super::*;
+
+    fn tar_of(path: &str, data: &[u8], kind: tar::EntryType) -> Vec<u8> {
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(kind);
+        header.set_size(data.len() as u64);
+        // The name is written as given: the builder would refuse a step up.
+        header.as_mut_bytes()[..path.len()].copy_from_slice(path.as_bytes());
+        header.set_cksum();
+        tar.append(&header, data).unwrap();
+        tar.into_inner().unwrap()
+    }
+
+    #[test]
+    fn an_export_is_read_back_and_compared() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("SOUL.md"), "one\n").unwrap();
+        std::fs::write(tmp.path().join("config.yaml"), "default_model: big\n").unwrap();
+        let files = read(&export(tmp.path(), "lawyer").unwrap()).unwrap();
+        assert_eq!(named(&files).unwrap(), "lawyer");
+        let mut current = files.clone();
+        current.remove(MANIFEST);
+        current.insert("SOUL.md".into(), b"two\n".to_vec());
+        current.insert("profile.yaml".into(), b"x\n".to_vec());
+        let v = compare("lawyer", files, Some(current));
+        assert_eq!(
+            v["files"],
+            json!([
+                {"path": "SOUL.md", "status": "changed"},
+                {"path": "config.yaml", "status": "same"},
+                {"path": "profile.yaml", "status": "only_here"},
+            ])
+        );
+        assert_eq!(v["needs"]["models"], json!(["big"]));
+    }
+
+    #[test]
+    fn what_an_export_never_writes_is_refused() {
+        use tar::EntryType;
+        for path in [
+            "../x",
+            "/etc/passwd",
+            ".env",
+            "memories/USER.md",
+            "skills/../.env",
+        ] {
+            let why = read(&tar_of(path, b"x", EntryType::Regular)).unwrap_err();
+            assert!(why.contains("not part of an agent"), "{path}: {why}");
+        }
+        let link = read(&tar_of("SOUL.md", b"", EntryType::Symlink)).unwrap_err();
+        assert!(link.contains("not a plain file"), "{link}");
+        let token = format!("token: ghp_{}\n", "a1B2".repeat(9));
+        let why = read(&tar_of("SOUL.md", token.as_bytes(), EntryType::Regular)).unwrap_err();
+        assert!(why.contains("secret"), "{why}");
+        let newer = read(&tar_of(
+            MANIFEST,
+            br#"{"format": 99, "name": "a"}"#,
+            EntryType::Regular,
+        ));
+        assert!(named(&newer.unwrap()).unwrap_err().contains("newer"));
+    }
+}

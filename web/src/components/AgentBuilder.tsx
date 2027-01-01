@@ -23,6 +23,7 @@ import { Markdown } from "./Markdown";
 import { ToolView } from "./ToolView";
 import { DiffBlock } from "./TurnSummary";
 import { Info } from "./Info";
+import { AgentFilePreview } from "./AgentFilePreview";
 
 /** Les nœuds du canevas : l'agent au centre, ses réglages à gauche, ses sous-agents à droite. */
 type Sel = "agent" | "model" | "rights" | "tools" | "skills" | "mcp" | "http" | "memory" | `sub:${string}`;
@@ -88,6 +89,7 @@ export function AgentBuilder() {
         <button type="button" className="btn" disabled={!b} title={tr("Une archive de l'agent, sans sa mémoire, ses conversations ni ses secrets")} onClick={() => void exportAgent(name).then(() => setErr(""), fail)}>
           <Icon name="download" size={14} /> {tr("Exporter")}
         </button>
+        <AgentFilePreview />
       </header>
       <Err text={err} />
       {note && <p className="muted small" role="status">{note}</p>}
