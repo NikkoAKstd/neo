@@ -550,8 +550,8 @@ async fn a_child_over_its_time_limit_ends_in_timeout() {
         neo_server::subagents::CHILD_TIMEOUT,
         Duration::from_secs(600)
     );
-    srv.subagents()
-        .set_child_timeout(Duration::from_millis(300));
+    // Long enough for the child to raise its card on a loaded machine: it must time out while it waits there.
+    srv.subagents().set_child_timeout(Duration::from_secs(3));
     let mut c = connect(&srv).await;
     let (rt, _stored) = create(&mut c).await;
     let mut rx = srv.subagents().subscribe();
