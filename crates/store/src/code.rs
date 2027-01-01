@@ -198,6 +198,7 @@ fn env_row(r: &Row<'_>) -> crate::sql::Result<CodeEnvironment> {
         network: serde_json::from_str(&network).unwrap_or(NetSettings {
             mode: neo_core::netpolicy::NetMode::Deny,
             allow: Vec::new(),
+            ..Default::default()
         }),
         variables: serde_json::from_str(&variables).unwrap_or_default(),
         setup: r.get(4)?,

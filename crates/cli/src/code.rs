@@ -690,7 +690,11 @@ async fn new_environment(
     let e = CodeEnvironment {
         id: String::new(),
         name,
-        network: NetSettings { mode, allow },
+        network: NetSettings {
+            mode,
+            allow,
+            ..Default::default()
+        },
         variables,
         secrets: Default::default(),
         setup,

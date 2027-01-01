@@ -63,6 +63,9 @@
 #                             Recommandé : allowlist ou deny (docs/fr/contributing/security/threat-model-network-packages.md)
 #   --tools-network-allow HOTE[:PORT] | @pypi | @npm | @crates | @registries
 #                             (répétable ; avec --tools-network allowlist) hôtes joignables
+#   --tools-network-internal "NOM:PORT CIDR"
+#                             (répétable ; avec allowlist) service du réseau privé, par exemple
+#                             "git.corp.internal:443 10.20.0.5/32"
 #   --clear-tools-network     retire le plafond et le drop-in (retour à open)
 #   --tools-namespaces allow|deny  le démon d'outils peut-il isoler une commande du réseau ? allow
 #                             (défaut) écrit neo-tools.service.d/isolation.conf
@@ -238,6 +241,7 @@ TOOLS_NETWORK=""
 PROC_SYS=/proc/sys
 TOOLS_NAMESPACES="" # allow, deny ; vide : garder le choix en place, allow s'il n'y en a pas
 TOOLS_NETWORK_ALLOW=()
+TOOLS_NETWORK_INTERNAL=()
 CLEAR_NETWORK=0
 NETWORK_FILE=$ROOTS_DIR/tools-network
 # Démons d'outils par profil.
@@ -420,7 +424,7 @@ parse_args() {
                 fi
                 PER_PROFILE=1
                 ;;
-            --bin-dir | --web-dir | --tools-disk-size | --tools-disk-path | --tailscale-login | --cli-repo | --tools-root | --tools-network | --tools-network-allow | --tools-namespaces | --agent-homes)
+            --bin-dir | --web-dir | --tools-disk-size | --tools-disk-path | --tailscale-login | --cli-repo | --tools-root | --tools-network | --tools-network-allow | --tools-network-internal | --tools-namespaces | --agent-homes)
                 [ $# -ge 2 ] || die "$1 demande une valeur"
                 case $1 in
                     --tools-network)
@@ -438,6 +442,10 @@ parse_args() {
                     --tools-network-allow)
                         valid_network_entry "$2" || die "--tools-network-allow invalide : $2 (nom DNS exact, hote[:port], ou @pypi @npm @crates @registries ; ni joker, ni adresse IP, ni nom interne)"
                         TOOLS_NETWORK_ALLOW+=("$2")
+                        ;;
+                    --tools-network-internal)
+                        valid_internal_entry "$2" || die "--tools-network-internal invalide : $2 (\"nom:port CIDR\" dans un réseau privé, /16 ou plus étroit)"
+                        TOOLS_NETWORK_INTERNAL+=("$2")
                         ;;
                     --tools-root)
                         valid_root_spec "$2" || die "--tools-root invalide : $2 (forme nom:ro|rw:/chemin/absolu normalisé, nom [a-z][a-z0-9_-]{0,31} différent de workspace, ni /, ni chemin système ou d'état, ni /home, /var, /mnt, /media eux-mêmes)"
@@ -696,8 +704,27 @@ valid_network_entry() { # ENTRÉE : @préréglage, ou hôte[:port] (nom DNS exac
     return 0
 }
 
+valid_internal_entry() { # ENTRÉE : "nom:port CIDR" (le démon revérifie tout au démarrage)
+    local target range host port net prefix
+    [[ $1 =~ ^([^\ ]+)\ ([^\ ]+)$ ]] || return 1
+    target=${BASH_REMATCH[1]} range=${BASH_REMATCH[2]}
+    [[ $target =~ ^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?):([0-9]{1,5})$ ]] || return 1
+    host=${BASH_REMATCH[1],,} port=${BASH_REMATCH[3]}
+    [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ] || return 1
+    case $host in localhost | *.localhost | metadata*) return 1 ;; esac
+    [[ ${host##*.} =~ ^[0-9]+$ ]] && return 1
+    [[ $range =~ ^([0-9a-fA-F:.]+)/([0-9]{1,3})$ ]] || return 1
+    net=${BASH_REMATCH[1],,} prefix=$((10#${BASH_REMATCH[2]}))
+    case $net in
+        10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*) [ "$prefix" -ge 16 ] && [ "$prefix" -le 32 ] ;;
+        fd7a:115c:a1e0:*) return 1 ;;
+        f[cd][0-9a-f][0-9a-f]:*) [ "$prefix" -ge 48 ] && [ "$prefix" -le 128 ] ;;
+        *) return 1 ;;
+    esac
+}
+
 check_network_options() {
-    if [ "$CLEAR_NETWORK" = 1 ] && { [ -n "$TOOLS_NETWORK" ] || [ "${#TOOLS_NETWORK_ALLOW[@]}" -gt 0 ]; }; then
+    if [ "$CLEAR_NETWORK" = 1 ] && { [ -n "$TOOLS_NETWORK" ] || [ "${#TOOLS_NETWORK_ALLOW[@]}" -gt 0 ] || [ "${#TOOLS_NETWORK_INTERNAL[@]}" -gt 0 ]; }; then
         die "--clear-tools-network et --tools-network s'excluent"
     fi
     if [ "$TOOLS_NAMESPACES" = deny ] && { [ "$TOOLS_NETWORK" = allowlist ] || [ "$TOOLS_NETWORK" = deny ]; }; then
@@ -706,7 +733,13 @@ check_network_options() {
     if [ "${#TOOLS_NETWORK_ALLOW[@]}" -gt 0 ] && [ "$TOOLS_NETWORK" != allowlist ]; then
         die "--tools-network-allow ne va qu'avec --tools-network allowlist"
     fi
-    if [ "$TOOLS_NETWORK" = allowlist ] && [ "${#TOOLS_NETWORK_ALLOW[@]}" -eq 0 ]; then
+    if [ "${#TOOLS_NETWORK_INTERNAL[@]}" -gt 0 ] && [ "$TOOLS_NETWORK" != allowlist ]; then
+        die "--tools-network-internal ne va qu'avec --tools-network allowlist"
+    fi
+    if [ "${#TOOLS_NETWORK_INTERNAL[@]}" -gt 32 ]; then
+        die "--tools-network-internal : 32 entrées au plus"
+    fi
+    if [ "$TOOLS_NETWORK" = allowlist ] && [ "${#TOOLS_NETWORK_ALLOW[@]}" -eq 0 ] && [ "${#TOOLS_NETWORK_INTERNAL[@]}" -eq 0 ]; then
         die "--tools-network allowlist demande au moins un --tools-network-allow (sinon deny)"
     fi
     if [ "${#TOOLS_NETWORK_ALLOW[@]}" -gt 64 ]; then
@@ -724,6 +757,9 @@ network_file_content() {
     for a in "${TOOLS_NETWORK_ALLOW[@]}"; do
         printf 'allow %s\n' "$a"
     done
+    for a in "${TOOLS_NETWORK_INTERNAL[@]}"; do
+        printf 'internal %s\n' "$a"
+    done
 }
 
 network_dropin_content() {
@@ -733,16 +769,29 @@ network_dropin_content() {
     printf '# réseau (unshare) : RestrictNamespaces=yes les interdit. Coût : les commandes gardent la\n'
     printf '# surface noyau des espaces de noms non privilégiés (docs/fr/contributing/security/threat-model-network-packages.md).\n'
     printf 'RestrictNamespaces=user net\n'
+    # Le filtre IP de l'unité refuse les réseaux privés : seules les plages déclarées y font exception.
+    local a
+    for a in "${TOOLS_NETWORK_INTERNAL[@]}"; do
+        printf 'IPAddressAllow=%s\n' "${a##* }"
+    done
 }
 
 network_yaml_fragment() {
     printf 'tools:\n  network:\n    mode: %s\n' "$TOOLS_NETWORK"
     if [ "$TOOLS_NETWORK" = allowlist ]; then
-        printf '    allow:\n'
         local a
-        for a in "${TOOLS_NETWORK_ALLOW[@]}"; do
-            printf '      - "%s"\n' "$a"
-        done
+        if [ "${#TOOLS_NETWORK_ALLOW[@]}" -gt 0 ]; then
+            printf '    allow:\n'
+            for a in "${TOOLS_NETWORK_ALLOW[@]}"; do
+                printf '      - "%s"\n' "$a"
+            done
+        fi
+        if [ "${#TOOLS_NETWORK_INTERNAL[@]}" -gt 0 ]; then
+            printf '    internal:\n'
+            for a in "${TOOLS_NETWORK_INTERNAL[@]}"; do
+                printf '      - "%s"\n' "$a"
+            done
+        fi
     fi
 }
 

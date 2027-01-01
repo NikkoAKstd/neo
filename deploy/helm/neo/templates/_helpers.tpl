@@ -215,6 +215,10 @@ volumes:
     - --network-allow
     - {{ . | quote }}
     {{- end }}
+    {{- range .root.Values.tools.network.internal }}
+    - --network-internal
+    - {{ . | quote }}
+    {{- end }}
     {{- end }}
   securityContext:
     runAsUser: 0

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use neo_core::netpolicy::{NetMode, NetSettings};
 use neo_tools::daemon::net::parse_network_text;
-use neo_tools::daemon::netproxy::{serve, split_authority, Dialer, Proxy, Resolver};
+use neo_tools::daemon::netproxy::{serve, split_authority, Dialer, Proxy, Resolver, SystemDialer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -367,4 +367,73 @@ fn authority_parsing() {
 #[test]
 fn the_default_policy_is_open_and_deny_is_representable() {
     assert_eq!(NetSettings::default().mode, NetMode::Open);
+}
+
+/// A declared internal service: its name and port only, and only inside its range, checked at every request.
+#[tokio::test]
+async fn an_internal_service_is_reached_inside_its_range_only() {
+    let policy =
+        parse_network_text("mode allowlist\ninternal git.corp.internal:443 10.20.0.0/24").unwrap();
+    let dns = Arc::new(FakeDns {
+        map: [(
+            "git.corp.internal".to_owned(),
+            vec!["10.20.0.7".parse().unwrap()],
+        )]
+        .into(),
+        calls: AtomicUsize::new(0),
+    });
+    let proxy = Proxy::with(
+        Vec::new(),
+        dns,
+        Arc::new(FakeDialer {
+            to: "127.0.0.1:9".parse().unwrap(),
+            dialed: Mutex::new(Vec::new()),
+        }),
+    )
+    .internal(policy.internal_services());
+    let ok = proxy.authorize("git.corp.internal", 443).await.unwrap();
+    assert_eq!(ok, ["10.20.0.7:443".parse::<SocketAddr>().unwrap()]);
+    // Another port, another host of the same range.
+    assert!(proxy.authorize("git.corp.internal", 22).await.is_err());
+    assert!(proxy.authorize("other.corp.internal", 443).await.is_err());
+
+    for outside in ["10.20.1.7", "127.0.0.1", "169.254.169.254", "93.184.216.34"] {
+        let dns = Arc::new(FakeDns {
+            map: [(
+                "git.corp.internal".to_owned(),
+                vec!["10.20.0.7".parse().unwrap(), outside.parse().unwrap()],
+            )]
+            .into(),
+            calls: AtomicUsize::new(0),
+        });
+        let proxy = Proxy::with(Vec::new(), dns, Arc::new(SystemDialer))
+            .internal(policy.internal_services());
+        assert!(
+            proxy.authorize("git.corp.internal", 443).await.is_err(),
+            "{outside}"
+        );
+    }
+}
+
+/// The server cannot open what the daemon's file does not declare.
+#[test]
+fn an_internal_service_needs_the_daemon_and_the_server() {
+    let file = parse_network_text("mode allowlist\ninternal a.corp:443 10.0.0.0/24").unwrap();
+    let asked = NetSettings {
+        mode: NetMode::Allowlist,
+        internal: vec![
+            "a.corp:443 10.0.0.0/24".into(),
+            "b.corp:443 10.0.0.0/24".into(),
+        ],
+        ..NetSettings::default()
+    };
+    let both = neo_tools::daemon::net::effective(&file, Some(&asked));
+    assert_eq!(both.internal, ["a.corp:443 10.0.0.0/24"]);
+    let open = NetSettings::default();
+    assert_eq!(
+        neo_tools::daemon::net::effective(&open, Some(&asked))
+            .internal
+            .len(),
+        0
+    );
 }

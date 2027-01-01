@@ -184,6 +184,7 @@ async fn sh(app: &AppState, repo: &Repo, body: &str) -> Result<Out, RestError> {
         &NetSettings {
             mode: NetMode::Deny,
             allow: Vec::new(),
+            ..Default::default()
         },
     );
     let (tx, _rx) = mpsc::channel(1);

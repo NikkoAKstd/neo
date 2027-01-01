@@ -7,6 +7,7 @@ fn st(mode: NetMode, allow: &[&str]) -> NetSettings {
     NetSettings {
         mode,
         allow: allow.iter().map(|s| s.to_string()).collect(),
+        ..Default::default()
     }
 }
 
@@ -108,6 +109,7 @@ fn validation_ties_entries_to_the_allowlist_mode() {
     let big = NetSettings {
         mode: NetMode::Allowlist,
         allow: many,
+        ..Default::default()
     };
     assert!(big.validate().is_err());
 }

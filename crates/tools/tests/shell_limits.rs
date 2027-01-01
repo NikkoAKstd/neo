@@ -675,6 +675,7 @@ mod privileged {
         NetSettings {
             mode,
             allow: allow.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
         }
     }
 

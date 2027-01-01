@@ -831,6 +831,7 @@ fn set_policy_validates_before_writing_and_keeps_other_keys() {
             network: Some(neo_core::netpolicy::NetSettings {
                 mode: NetMode::Allowlist,
                 allow: vec![],
+                ..Default::default()
             }),
             ..Default::default()
         }),
@@ -875,6 +876,7 @@ fn set_policy_validates_before_writing_and_keeps_other_keys() {
             network: Some(neo_core::netpolicy::NetSettings {
                 mode: NetMode::Deny,
                 allow: vec![],
+                ..Default::default()
             }),
             packages: Some(PackagesMode::Deny),
             // Complété (identifiants par profil).

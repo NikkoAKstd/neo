@@ -49,7 +49,7 @@ In the main file, this section only has one key: `profiles.agent_create` allows 
 
 ## `registries` — Company package registries
 
-For environments without direct access to the Internet: packages come from an internal registry (JFrog Artifactory, Sonatype Nexus, Azure Artifacts, Gitea…). The registries are given **to the programs that install packages** as environment variables: the MCP servers started by `npx`/`uvx` (`mcp_servers`, plugins) and the `shell_exec` / `execute_code` calls (environments per project, `pip`, `npm`, `uv`, `go`).
+For environments without direct access to the Internet: packages come from an internal registry (JFrog Artifactory, Sonatype Nexus, Azure Artifacts, Gitea…). The registries are given **to the programs that install packages** as environment variables: the MCP servers started by `npx`/`uvx` (`mcp_servers`, plugins) and the `shell_exec` / `execute_code` calls (environments per project, `pip`, `npm`, `uv`, `go`). A registry on a private address must also be declared as an [internal service](../administration/network-and-packages.md#internal-services-a-private-registry-git-server-or-api).
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|

@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use futures::StreamExt;
+use neo_core::netpolicy::InternalService;
 use neo_store::config::{is_engine_kind, Config};
 use neo_tools::client::ToolClient;
 use neo_tools::mcp_client::McpDaemonClient;
@@ -44,6 +45,9 @@ pub struct Need {
     pub uses: Vec<String>,
     /// `deployment.private_hosts` names it: a public address is a failure.
     pub must_private: bool,
+    /// A declared internal service: every address must be in its range (`tools.network.internal`).
+    #[serde(skip)]
+    pub internal: Option<InternalService>,
 }
 
 #[derive(Default)]
@@ -259,6 +263,15 @@ pub fn needs(config: &Config, home: &Path) -> Vec<Need> {
                 }
             }
         }
+        for s in config.tools.network.internal_services() {
+            n.add(
+                Tools,
+                &s.host,
+                s.port,
+                Wire::Plain,
+                "tools.network.internal",
+            );
+        }
         for entry in &config.tools.network.allow {
             if let Some((host, port)) = entry.rsplit_once(':') {
                 if let Ok(port) = port.parse() {
@@ -333,9 +346,14 @@ pub fn needs(config: &Config, home: &Path) -> Vec<Need> {
     }
 
     let private = &config.deployment.private_hosts;
+    let services = config.tools.network.internal_services();
     n.0.into_iter()
         .map(|((from, host, port), (wire, uses))| Need {
             must_private: private.iter().any(|p| names(p, &host)),
+            internal: services
+                .iter()
+                .find(|s| from == Origin::Tools && s.host == host && s.port == port)
+                .cloned(),
             from,
             host,
             port,
@@ -410,6 +428,33 @@ fn judge(need: &Need, probe: Option<&Probe>) -> (&'static str, String) {
         .map(|x| format!(", through the proxy {x}"))
         .unwrap_or_default();
     let detail = &p.detail;
+    if let Some(s) = &need.internal {
+        let outside = p
+            .addresses
+            .iter()
+            .any(|a| a.parse().map_or(true, |ip| !s.permits(ip)));
+        if outside {
+            return (
+                "fail",
+                format!(
+                    "{at}: resolves to {}, outside the declared range {}/{}: the proxy refuses it",
+                    p.addresses.join(", "),
+                    s.net,
+                    s.prefix
+                ),
+            );
+        }
+        if p.step == Step::Connect {
+            return (
+                "fail",
+                format!(
+                    "{at}: no connection to {} ({detail}): the firewall of the tool daemon \
+                     (install.sh --tools-network-internal, IPAddressAllow=) or of the network refuses it",
+                    p.addresses.join(", ")
+                ),
+            );
+        }
+    }
     match p.step {
         Step::Done if need.must_private && p.private == Some(false) => (
             "fail",
@@ -564,6 +609,7 @@ mod tests {
             wire: Wire::Postgres,
             uses: vec!["database".into()],
             must_private: true,
+            internal: None,
         };
         let mut probe = Probe {
             step: Step::Done,

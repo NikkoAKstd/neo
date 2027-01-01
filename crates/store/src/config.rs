@@ -2416,11 +2416,13 @@ impl ToolsSettings {
                         .chain(CRATES_HOSTS.iter())
                         .copied()
                         .collect();
-                    if !self
-                        .network
-                        .rules()
-                        .iter()
-                        .any(|r| known.contains(&r.host.as_str()))
+                    // A declared internal service is a registry one may install from, too.
+                    if self.network.internal.is_empty()
+                        && !self
+                            .network
+                            .rules()
+                            .iter()
+                            .any(|r| known.contains(&r.host.as_str()))
                     {
                         return bad("tools.packages: approve needs a package registry in \
                              tools.network.allow (for instance `@registries`)"
