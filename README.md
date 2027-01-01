@@ -14,7 +14,7 @@ English · [Français](README.fr.md)
 
 # neo
 
-**neo** is an AI agent you host yourself. You talk to it from a browser, a terminal or your editor. It answers, and it also acts: it reads and writes files, runs commands, searches the web and works on your repositories. **Every risky action waits for your approval.**
+**neo** is an AI agent you host yourself: someone technical sets it up, then anyone can use it, for themselves or a whole team. You talk to it from a browser, a terminal or your editor. It answers, and it also acts: it reads and writes files, runs commands, searches the web and works on your repositories. **Every risky action waits for your approval.**
 
 Your conversations stay on your machine. Only the messages sent to the model leave it, for the provider you chose, or go nowhere at all with a local model.
 
