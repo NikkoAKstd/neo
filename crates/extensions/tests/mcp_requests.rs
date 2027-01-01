@@ -260,9 +260,10 @@ fn a_plugin_definition_cannot_enable_oauth_elicitation_or_sampling() {
         secrets: vec![],
         error: None,
         oauth: true,
+        personal: true,
         elicitation: true,
         sampling: true,
     }
     .restricted_to_plugin();
-    assert!(d.require_approval && !d.oauth && !d.elicitation && !d.sampling);
+    assert!(d.require_approval && !d.oauth && !d.personal && !d.elicitation && !d.sampling);
 }

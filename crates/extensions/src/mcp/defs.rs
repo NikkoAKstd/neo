@@ -139,6 +139,7 @@ impl McpServerDef {
         self.allow.clear();
         self.files_write.clear();
         self.oauth = false;
+        self.personal = false;
         self.elicitation = false;
         self.sampling = false;
         self
