@@ -1354,6 +1354,19 @@ pub async fn may_use_code(store: &Store, config: &Config, login: &str) -> bool {
     e.code_open(login, &groups_of(store, config, login).await)
 }
 
+/// Whether `login` may use the server's token on a forge (`enterprise.shared_token_access`). The local account
+/// always may.
+pub async fn may_use_shared_token(store: &Store, config: &Config, login: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || login == crate::auth::LOCAL_LOGIN
+        || e.shared_token_access.is_none()
+    {
+        return true;
+    }
+    e.shared_token_open(login, &groups_of(store, config, login).await)
+}
+
 /// What `retention` reaches `within` days from now.
 fn expiry(
     keep: &neo_store::deployment_config::RetentionSettings,
