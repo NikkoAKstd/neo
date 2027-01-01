@@ -33,3 +33,5 @@ For a proxy that asks for a password, add `--tools-proxy-auth-env PROXY_CREDENTI
 - Not covered: the `git` clone of Code mode and local MCP servers follow their own environment variables; Slack's live connection (socket mode) connects directly.
 - A proxy that decrypts traffic: add its certificate authority to the system trust store.
 - A refusal is said as such (`the company proxy asks for credentials…`), and the credentials never appear in messages.
+
+With a company vault: [secrets from the company's vault](company-vault.md).

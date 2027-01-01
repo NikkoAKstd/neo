@@ -2562,10 +2562,21 @@ pub struct VaultSettings {
     /// de l'utilisateur du serveur, hors du dossier de données). Vide : la clé vient de
     /// `NEO_VAULT_KEY` ; sans l'une ni l'autre, le coffre est indisponible.
     pub key_file: String,
+    /// ABSOLUTE path of a folder of secrets, one file per name, filled by Kubernetes, Docker or a vault tool. Its
+    /// values win over `.env`, the environment and neo's vault, and are read again at each use. Empty: none.
+    pub secrets_folder: String,
 }
 
 impl VaultSettings {
     fn validate(&self) -> Result<(), ConfigError> {
+        let f = self.secrets_folder.trim();
+        if !f.is_empty()
+            && (f.len() > 4096 || f.contains(['\0', '\n', '\r']) || !Path::new(f).is_absolute())
+        {
+            return Err(ConfigError::Invalid(
+                "vault.secrets_folder must be an absolute path (or empty)".into(),
+            ));
+        }
         let k = self.key_file.trim();
         if k.is_empty() {
             return Ok(());

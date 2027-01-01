@@ -93,6 +93,7 @@ const GROUPS = [
     ["high-availability", "High availability", "Haute disponibilité"],
     ["network", "Network", "Réseau"],
     ["company-proxy", "Behind a company proxy", "Derrière un proxy d'entreprise"],
+    ["company-vault", "Secrets from the company vault", "Secrets du coffre de l'entreprise"],
     ["capacity", "Capacity", "Capacité"],
     ["migration", "Updates and backups", "Mises à jour et sauvegardes"],
     ["recovery", "Disaster recovery", "Reprise après incident"],

@@ -538,6 +538,7 @@ export const META: Record<string, Meta> = {
   "registries.username_env": e(["Variable de l'identifiant des registres", "Registry username variable"], undefined),
   "registries.password_env": e(["Variable du mot de passe des registres", "Registry password variable"], undefined),
   "registries.ca_file": e(["Autorité de certification de l'entreprise", "Company certificate authority"], ["Chemin absolu du fichier PEM.", "Absolute path of the PEM file."], { ph: ["/chemin/ca.pem", "/path/ca.pem"] }),
+  "vault.secrets_folder": e(["Dossier de secrets", "Secrets folder"], ["Chemin absolu d'un dossier rempli par Kubernetes, Docker ou l'outil du coffre : un fichier par nom, qui passe avant .env et le coffre de neo.", "Absolute path of a folder filled by Kubernetes, Docker or the vault's tool: one file per name, winning over .env and neo's vault."], { kind: "text" }),
   "vault.key_file": e(["Fichier de clé du coffre", "Vault key file"], ["Chemin absolu du fichier de clé du coffre de secrets (32 octets en base64, droits 0600 ou 0400). Vide : la clé vient de la variable NEO_VAULT_KEY ; sans l'une ni l'autre, le coffre est indisponible.", "Absolute path of the secrets vault key file (32 bytes in base64, mode 0600 or 0400). Empty: the key comes from the NEO_VAULT_KEY variable; with neither, the vault is unavailable."], { ph: ["(variable NEO_VAULT_KEY)", "(NEO_VAULT_KEY variable)"] }),
 };
 

@@ -35,7 +35,10 @@ const PURGE_PERIOD: Duration = Duration::from_secs(3600);
 const USAGE: &str = "\
 neo-server: the Neo agent server (web page, REST and WebSocket)
 
-Usage: neo-server [--help | --version]
+Usage: neo-server [--help | --version | vault-rekey NEW_KEY_FILE]
+
+vault-rekey writes neo's vault again under the key of the file (32 bytes in base64); then give that key to
+the server (vault.key_file, NEO_VAULT_KEY or the secrets folder) and restart it.
 
 It takes no other option: everything is set in config.yaml, in the data folder
 (NEO_HOME, default ~/.neo), written on the first launch.
@@ -45,6 +48,32 @@ To configure a provider and a key:  neo setup
 To check an installation:           neo doctor
 ";
 
+/// `vault-rekey`: the vault of this data folder, written again under the key of `file`.
+fn rekey(file: Option<String>) -> ExitCode {
+    let done = (|| -> Result<usize, String> {
+        let file = file.ok_or("give the file that holds the new key")?;
+        let key = std::fs::read_to_string(&file)
+            .map_err(|e| format!("cannot read {file}: {}", e.kind()))?;
+        neo_store::legacy::env();
+        let home = resolve_home(|k| std::env::var(k).ok()).map_err(|e| e.to_string())?;
+        let config = Config::load(&home).map_err(|e| e.to_string())?;
+        neo_store::secrets_folder::register_folder(&home, &config.vault.secrets_folder);
+        neo_store::secrets::Vault::from_config(&config, &home)
+            .rekey(&key)
+            .map_err(|e| e.to_string())
+    })();
+    match done {
+        Ok(n) => {
+            println!("neo-server: vault written again under the new key ({n} secrets). Give it to the server and restart it.");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("neo-server: vault-rekey: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `--help` and `--version` answer and leave. Any other argument is ignored, as it always was, and now said
 /// so. `None`: run the server.
 fn answer_args(mut args: impl Iterator<Item = String>) -> Option<ExitCode> {
@@ -52,6 +81,7 @@ fn answer_args(mut args: impl Iterator<Item = String>) -> Option<ExitCode> {
     match first.as_str() {
         "-h" | "--help" | "help" => print!("{USAGE}"),
         "-V" | "--version" | "version" => println!("neo-server {}", neo_server::VERSION),
+        "vault-rekey" => return Some(rekey(args.next())),
         other => {
             eprintln!("neo-server: WARNING argument {other} ignored (see --help)");
             return None;
@@ -217,6 +247,19 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             "neo-server: WARNING auth.allowed_logins is empty, so every login is denied; \
              add your Tailscale login to it and restart"
         );
+    }
+    // The company's folder of secrets, before anything reads one. Never inside the data or home folders, which
+    // the agent and the backups reach.
+    let folder = config.vault.secrets_folder.trim();
+    if !folder.is_empty() {
+        let path = std::path::Path::new(folder);
+        if [home.as_path(), config.data_dir.as_path()]
+            .iter()
+            .any(|d| path.starts_with(d) || d.starts_with(path))
+        {
+            return Err("vault.secrets_folder must not be in the data or home folder".into());
+        }
+        neo_store::secrets_folder::register_folder(&home, folder);
     }
     // Before anything connects outside.
     let p = &config.deployment.proxy;

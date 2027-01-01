@@ -197,7 +197,7 @@ pub(super) async fn config_schema(State(app): State<AppState>, headers: HeaderMa
 const SET_MARK: &str = "••••";
 
 /// `GET /api/env` : les variables de secrets que `config.yaml` déclare, jamais leur valeur.
-/// `is_set` : l'environnement du serveur OU le coffre la fournit ; `source` : `env` ou `vault`.
+/// `is_set` : l'environnement du serveur OU le coffre la fournit ; `source` : `company`, `env` ou `vault`.
 pub(super) async fn get_env(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Reply {
     if let Err(r) = authed(&app, &headers).await {
         return r;
@@ -469,7 +469,7 @@ async fn put_env_inner(app: &AppState, req: Request<Body>) -> Result<Value, Rest
         p.relay_changed();
     }
     let by_env = neo_store::secrets::resolve_secret_source(&app.secrets.home, &key)
-        .is_some_and(|(v, s)| s == neo_store::secrets::SecretSource::Env && !v.trim().is_empty());
+        .is_some_and(|(v, s)| s != neo_store::secrets::SecretSource::Vault && !v.trim().is_empty());
     Ok(json!({
         "ok": true,
         "key": key,

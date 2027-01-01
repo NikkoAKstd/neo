@@ -129,6 +129,10 @@ neo-tools-work-{{ .profile }}
 
 {{/* Un pod d'outils (dict "root" $ "profile" … "resources" … "agent" bool) : le démon, et le bout de la liaison. Pas de
 fsGroup : le démon prend lui-même possession de son volume, et le kubelet n'a pas à en parcourir tous les fichiers. */}}
+{{- define "neo.secretsFolder" -}}
+{{- if or .Values.secrets.folder.secretName .Values.secrets.folder.secretProviderClass }}true{{ end }}
+{{- end -}}
+
 {{- define "neo.toolsPodSpec" -}}
 automountServiceAccountToken: false
 enableServiceLinks: false

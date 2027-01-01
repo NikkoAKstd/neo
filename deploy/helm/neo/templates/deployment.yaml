@@ -180,6 +180,10 @@ spec:
           resources: {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
             - { name: data, mountPath: /data }
+            {{- if include "neo.secretsFolder" . }}
+            # Les secrets de l'entreprise (vault.secrets_folder), pour le serveur seul.
+            - { name: company-secrets, mountPath: /run/neo-secrets, readOnly: true }
+            {{- end }}
             {{- if include "neo.identityToken" . }}
             # Le jeton de l'identité : ici, et dans oauth2-proxy si la connexion s'en sert. Nulle part ailleurs.
             - { name: identity-token, mountPath: /var/run/secrets/neo-identity, readOnly: true }
@@ -410,6 +414,17 @@ spec:
         - name: seed
           configMap:
             name: neo-config
+        {{- if .Values.secrets.folder.secretName }}
+        - name: company-secrets
+          secret:
+            secretName: {{ .Values.secrets.folder.secretName }}
+        {{- else if .Values.secrets.folder.secretProviderClass }}
+        - name: company-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes: { secretProviderClass: {{ .Values.secrets.folder.secretProviderClass | quote }} }
+        {{- end }}
         {{- if include "neo.identityToken" . }}
         - name: identity-token
           projected:

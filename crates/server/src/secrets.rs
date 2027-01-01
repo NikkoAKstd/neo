@@ -79,6 +79,7 @@ impl Secrets {
     /// Ouvre le coffre d'après la config, l'enregistre pour `home` (dès lors, `read_secret` le
     /// consulte) et prépare le masquage.
     pub fn install(config: Arc<Config>, home: &Path) -> Arc<Secrets> {
+        neo_store::secrets_folder::register_folder(home, &config.vault.secrets_folder);
         let vault = Arc::new(Vault::from_config(&config, home));
         register_vault(home, vault.clone());
         Arc::new(Secrets {

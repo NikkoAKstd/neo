@@ -26,6 +26,12 @@ llm:
 config: ""
 
 secrets:
+  # Le dossier de secrets de l'entreprise, monté dans /run/neo-secrets pour le serveur seul : un fichier par nom de
+  # variable, relu à chaque usage. Mettez aussi `vault: { secrets_folder: /run/neo-secrets }` dans config.yaml.
+  # Un Secret existant (secretName), ou un SecretProviderClass du pilote CSI Secrets Store (secretProviderClass).
+  folder:
+    secretName: ""
+    secretProviderClass: ""
   # Clés des modèles et secrets MCP : soit un Secret existant, soit des paires NOM: valeur (gardées dans les valeurs Helm).
   llm:
     existingSecret: ""
