@@ -174,6 +174,10 @@ const TEAM: &[&str] = &[
 /// The REST routes: `(prefix, who may reach what is under it)`. The longest prefix wins.
 const ROUTES: &[(&str, &str)] = &[
     ("/api/sessions", "conversations: owner, or administrator"),
+    (
+        "/api/ratings",
+        "ratings: counts per agent and model, administrator only",
+    ),
     ("/api/profiles/sessions", "conversations: filtered by owner"),
     ("/api/search", "conversations: filtered by owner"),
     ("/api/offline", "conversations: filtered by owner"),
@@ -468,6 +472,9 @@ async fn an_identifier_alone_opens_nothing() {
         ("GET", format!("/api/sessions/{stored}/mutation-snapshot")),
         ("GET", format!("/api/sessions/{stored}/shares")),
         ("GET", format!("/api/sessions/{stored}/interviews")),
+        ("GET", format!("/api/sessions/{stored}/ratings")),
+        ("PUT", format!("/api/sessions/{stored}/ratings/1")),
+        ("DELETE", format!("/api/sessions/{stored}/ratings/1")),
         ("POST", format!("/api/sessions/{stored}/shares")),
         ("DELETE", format!("/api/sessions/{stored}")),
         ("GET", format!("/api/fs/list?session_id={stored}&path=.")),

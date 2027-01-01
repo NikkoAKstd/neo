@@ -136,6 +136,8 @@ const P = {
   chevronLeft: <path d="m15 6-6 6 6 6" />,
   chevronUp: <path d="m6 15 6-6 6 6" />,
   check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  thumbUp: <path d="M7 11v9H4v-9h3zm0 0 4-7c1.4 0 2.2 1 2 2.4L12.500 9H18a2 2 0 0 1 2 2.4l-1.2 7A2 2 0 0 1 16.800 20H7" />,
+  thumbDown: <path d="M7 13V4H4v9h3zm0 0 4 7c1.4 0 2.2-1 2-2.400L12.500 15H18a2 2 0 0 0 2-2.400l-1.2-7A2 2 0 0 0 16.800 4H7" />,
   alert: (
     <>
       <path d="M12 3.5 2.8 19.5a1 1 0 0 0 .9 1.5h16.6a1 1 0 0 0 .9-1.5L12 3.5Z" />

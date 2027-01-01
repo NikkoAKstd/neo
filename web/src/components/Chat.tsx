@@ -1,6 +1,8 @@
 "use client";
 
 import { agentName } from "@/lib/agentName";
+import { useRatings } from "@/lib/ratings";
+import { RateAnswer } from "./RateAnswer";
 import { hasUnsaved } from "@/lib/unsaved";
 import { copyText } from "@/lib/clipboard";
 import { tr } from "@/lib/i18n";
@@ -270,7 +272,7 @@ const toolFailedRaw = (r: unknown): boolean => !!r && typeof (r as { error?: unk
 const isStep = (next: ReturnType<typeof groupItems>[number] | undefined): boolean => !!next && (next.kind === "tools" || next.item.kind === "tool" || next.item.kind === "assistant");
 
 /** Actions d'une réponse, visibles au survol ou au clavier : copier le texte, lire à voix haute, reprendre d'ici. */
-function AnswerActions({ text, step, onBranch, pinned, onPin, onRegenerate }: { text: string; /** Texte d'une étape, suivi d'outils : les actions ne prennent pas de place. */ step?: boolean; onBranch?: () => void; pinned?: boolean; onPin?: () => void; onRegenerate?: () => void }) {
+function AnswerActions({ text, step, onBranch, pinned, onPin, onRegenerate, rate }: { rate?: React.ReactNode; text: string; /** Texte d'une étape, suivi d'outils : les actions ne prennent pas de place. */ step?: boolean; onBranch?: () => void; pinned?: boolean; onPin?: () => void; onRegenerate?: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className={`msg-actions${step ? " step" : ""}`}>
@@ -288,6 +290,7 @@ function AnswerActions({ text, step, onBranch, pinned, onPin, onRegenerate }: { 
         <Icon name={copied ? "check" : "copy"} size={14} />
         <span className="act-txt">{copied ? tr("Copié") : tr("Copier")}</span>
       </button>
+      {rate}
       <SpeakButton text={text} />
       {onRegenerate && (
         <button type="button" className="msg-act" title={tr("Refaire la réponse : l'échange est retiré puis votre message est renvoyé")} onClick={onRegenerate}>
@@ -322,7 +325,7 @@ function routeLabel(r: { tier: string; effort?: string; fallback?: boolean }): s
   return r.effort ? tr("{0} · effort {1}", tier, tr(ROUTE_EFFORTS[r.effort] ?? r.effort)) : tier;
 }
 
-function ItemView({ item, reasoning, fresh, step, session, onBranch, pinned, onPin, onEdit, onRegenerate, plan }: { session?: string; item: Item; reasoning: Reasoning; fresh?: boolean; step?: boolean; onBranch?: () => void; pinned?: boolean; onPin?: () => void; onEdit?: () => void; onRegenerate?: () => void; plan?: { steps: Step[]; latest: boolean } }) {
+function ItemView({ rate, item, reasoning, fresh, step, session, onBranch, pinned, onPin, onEdit, onRegenerate, plan }: { rate?: React.ReactNode; session?: string; item: Item; reasoning: Reasoning; fresh?: boolean; step?: boolean; onBranch?: () => void; pinned?: boolean; onPin?: () => void; onEdit?: () => void; onRegenerate?: () => void; plan?: { steps: Step[]; latest: boolean } }) {
   const enter = fresh ? " enter" : "";
   const notice = item.kind === "user" ? codeNotice(item.text) : null;
   const answers = item.kind === "user" ? interviewAnswers(item.text) : null;
@@ -378,7 +381,7 @@ function ItemView({ item, reasoning, fresh, step, session, onBranch, pinned, onP
           {item.text && <Markdown text={item.text} />}
           {item.streaming && <span className="caret" aria-hidden />}
           {item.route && <div className="msg-route">{routeLabel(item.route)}</div>}
-          {item.text && !item.streaming && <AnswerActions text={item.text} step={step} onBranch={onBranch} pinned={pinned} onPin={onPin} onRegenerate={onRegenerate} />}
+          {item.text && !item.streaming && <AnswerActions rate={step ? undefined : rate} text={item.text} step={step} onBranch={onBranch} pinned={pinned} onPin={onPin} onRegenerate={onRegenerate} />}
           {item.interrupted && <div className="muted small">{tr("— interrompu")}</div>}
           {item.cut && <div className="muted small">{tr("— réponse incomplète : le modèle a atteint sa limite de sortie. Demandez-lui de continuer.")}</div>}
         </div>
@@ -859,6 +862,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
     });
   const jumpTo = (id: number) => scroller.current?.querySelector(`[data-item="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   const turnChanges = useTurnChanges(st);
+  const [ratings, rate] = useRatings(st.storedId, st.conn === "open");
   const suggestions = useSuggestions(st.items.length === 0, st.conn === "open", st.storedId, profileList.find((p) => p.name === barProfile)?.examples);
   // Rang de chaque réponse non vide de l'assistant : sert à retrouver le message côté serveur.
   const answerRank = useMemo(() => {
@@ -1363,6 +1367,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                   : undefined
               }
               onEdit={b.item.kind === "user" && b.item.id === lastUser?.id && !st.running && live && !isCronReport(b.item.text) && !codeNotice(b.item.text) && !interviewAnswers(b.item.text) ? () => void editLast() : undefined}
+              rate={b.item.kind === "assistant" && b.item.rowId !== undefined ? <RateAnswer value={ratings.get(b.item.rowId)} onRate={(r) => void rate((b.item as { rowId: number }).rowId, r).catch(fail)} /> : undefined}
               onRegenerate={b.item.kind === "assistant" && b.item.id === lastAssistantId && !st.running && live && lastUserText ? regenerate : undefined}
               onBranch={
                 b.item.kind === "assistant" && answerRank.has(b.item.id) && !st.running

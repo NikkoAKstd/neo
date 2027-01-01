@@ -54,6 +54,8 @@ For a file, the card shows what will be written (the content, or the lines remov
 
 **Files read.** The result of `read_file`, once the tool call is opened, is shown with the colours of the file's language and its line numbers in the margin: copying leaves them out.
 
+**Rate an answer.** Under the final answer of a turn, two buttons say whether it was good or bad; for a bad one you can name why (wrong, incomplete, too long, not what was asked). There is one rating per person and per answer: press again to take it back. Your ratings are part of your data export and erasure, and leave with the conversation. The agent does not see them. Administrators read counts per agent and model, without any conversation or name, at `GET /api/ratings`.
+
 **Stop asking for what you always accept.** After you accept the same command three times, the next card suggests a rule: *Accept and stop asking for* `cargo test …`. Nothing changes until you press it. The rule is narrow:
 
 - it only covers your own conversations, with that agent, in that folder;

@@ -59,6 +59,7 @@ pub mod profile;
 pub mod profile_policy;
 pub mod profiles;
 mod projects;
+mod ratings;
 mod repo;
 pub mod rooms;
 pub mod rooms_config;
@@ -129,6 +130,7 @@ pub use kanban::{
     STATUSES as KANBAN_STATUSES,
 };
 pub use oracle::{NewOracleWork, OracleSessionRow, OracleWork, MAX_ORACLE_REPORT, ORACLE_SOURCE};
+pub use ratings::{Rating, RatingTotal, RATING_REASONS};
 pub use scim::{
     new_scim_id, GroupMembersChange, ScimGroup, ScimUser, ScimUserFields, MAX_SCIM_GROUPS,
     MAX_SCIM_MEMBERS,
