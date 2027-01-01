@@ -181,7 +181,7 @@ impl ClientCredentials {
             .entry(key)
             .or_default()
             .clone();
-        let http = reqwest::Client::builder()
+        let http = crate::outbound::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(FETCH_TIMEOUT)
             .build()

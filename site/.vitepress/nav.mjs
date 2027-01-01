@@ -92,6 +92,7 @@ const GROUPS = [
     ["enterprise", "Enterprise mode", "Mode entreprise"],
     ["high-availability", "High availability", "Haute disponibilité"],
     ["network", "Network", "Réseau"],
+    ["company-proxy", "Behind a company proxy", "Derrière un proxy d'entreprise"],
     ["capacity", "Capacity", "Capacité"],
     ["migration", "Updates and backups", "Mises à jour et sauvegardes"],
     ["recovery", "Disaster recovery", "Reprise après incident"],

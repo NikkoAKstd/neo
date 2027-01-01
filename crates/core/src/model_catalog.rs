@@ -336,7 +336,7 @@ impl ModelCatalog {
 
 /// Télécharge et lit le catalogue.
 pub async fn download(url: &str, now: i64) -> Result<ModelCatalog, String> {
-    let client = reqwest::Client::builder()
+    let client = crate::outbound::client_builder()
         .timeout(Duration::from_secs(90))
         .user_agent(concat!("neo/", env!("CARGO_PKG_VERSION")))
         .build()

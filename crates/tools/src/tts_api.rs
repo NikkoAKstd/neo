@@ -55,7 +55,7 @@ pub fn mime_of(format: &str) -> &'static str {
 
 /// Le provider rend l'enregistrement du texte.
 pub async fn synthesize(r: &SpeechRequest<'_>) -> Result<Vec<u8>, String> {
-    let http = reqwest::Client::builder()
+    let http = neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(r.timeout)
         .build()

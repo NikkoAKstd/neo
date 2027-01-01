@@ -263,7 +263,7 @@ impl Rest {
     pub(super) fn new(forge: Forge, api: &str, web: &str) -> Rest {
         Rest {
             forge,
-            http: reqwest::Client::builder()
+            http: neo_core::outbound::client_builder()
                 .timeout(TIMEOUT)
                 .user_agent("neo")
                 .build()

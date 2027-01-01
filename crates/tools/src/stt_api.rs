@@ -65,7 +65,7 @@ pub fn multipart_body(r: &TranscribeRequest<'_>) -> Vec<u8> {
 
 /// Le provider rend le texte de l'enregistrement (vide : rien n'a été dit).
 pub async fn transcribe(r: &TranscribeRequest<'_>) -> Result<String, String> {
-    let http = reqwest::Client::builder()
+    let http = neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(r.timeout)
         .build()

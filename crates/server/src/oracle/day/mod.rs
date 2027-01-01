@@ -88,7 +88,7 @@ async fn feed(raw: &str) -> Result<String, String> {
             a.follow()
         }
     });
-    let client = reqwest::Client::builder()
+    let client = neo_core::outbound::client_builder()
         .timeout(FETCH_TIMEOUT)
         .redirect(same)
         .build()

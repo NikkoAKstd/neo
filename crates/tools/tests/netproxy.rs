@@ -437,3 +437,69 @@ fn an_internal_service_needs_the_daemon_and_the_server() {
         0
     );
 }
+
+/// Behind a company proxy: the destination is checked first, then asked to that proxy by name; an internal service and a
+/// refused address never reach it.
+#[tokio::test]
+async fn an_allowed_connection_goes_through_the_company_proxy_after_the_checks() {
+    let company = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = company.local_addr().unwrap().port();
+    let asked = Arc::new(Mutex::new(String::new()));
+    let seen = asked.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut c, _) = company.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let n = c.read(&mut buf).await.unwrap();
+            seen.lock()
+                .unwrap()
+                .push_str(&String::from_utf8_lossy(&buf[..n]));
+            c.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                .await
+                .unwrap();
+        }
+    });
+    let rules = parse_network_text("mode allowlist\nallow pypi.org\nallow rebound.example")
+        .unwrap()
+        .rules();
+    let dns = Arc::new(FakeDns {
+        map: [
+            (
+                "pypi.org".to_owned(),
+                vec!["93.184.216.34".parse().unwrap()],
+            ),
+            (
+                "rebound.example".to_owned(),
+                vec!["10.0.0.1".parse().unwrap()],
+            ),
+        ]
+        .into(),
+        calls: AtomicUsize::new(0),
+    });
+    let dialer = Arc::new(FakeDialer {
+        to: "127.0.0.1:9".parse().unwrap(),
+        dialed: Mutex::new(Vec::new()),
+    });
+    let outbound =
+        neo_core::outbound::Outbound::new(&format!("http://127.0.0.1:{port}"), None, &[]).unwrap();
+    let proxy = Arc::new(Proxy::with(rules, dns, dialer.clone()).through(outbound));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let _handle = serve(listener, proxy);
+
+    let ask = |host: &'static str| async move {
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        c.write_all(format!("CONNECT {host}:443 HTTP/1.1\r\n\r\n").as_bytes())
+            .await
+            .unwrap();
+        let mut buf = [0u8; 256];
+        let n = c.read(&mut buf).await.unwrap();
+        String::from_utf8_lossy(&buf[..n]).into_owned()
+    };
+    assert!(ask("pypi.org").await.starts_with("HTTP/1.1 200"));
+    assert!(ask("rebound.example").await.starts_with("HTTP/1.1 403"));
+    let asked = asked.lock().unwrap().clone();
+    assert!(asked.starts_with("CONNECT pypi.org:443"), "{asked}");
+    assert!(!asked.contains("rebound"));
+    assert!(dialer.dialed.lock().unwrap().is_empty(), "never directly");
+}

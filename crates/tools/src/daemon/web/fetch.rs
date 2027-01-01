@@ -397,9 +397,17 @@ async fn pinned_client(
     let port = url
         .port_or_known_default()
         .ok_or_else(|| "no port".to_string())?;
-    let mut builder = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
+    // A declared company proxy: the destination is judged here as always, then asked to the proxy by name.
+    let through = url
+        .host_str()
+        .filter(|_| policy.internal.is_none())
+        .and_then(crate::outbound::for_host);
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    let mut builder = match through {
+        Some(p) => client.proxy(p.for_reqwest()),
+        None => client.no_proxy(),
+    };
+    builder = builder
         .user_agent("neo-web-fetch/1")
         .connect_timeout(Duration::from_secs(10));
     match url.host() {
@@ -418,7 +426,9 @@ async fn pinned_client(
             for a in &addrs {
                 policy.check(*a, port)?;
             }
-            builder = builder.resolve(name, SocketAddr::new(addrs[0], port));
+            if through.is_none() {
+                builder = builder.resolve(name, SocketAddr::new(addrs[0], port));
+            }
         }
         None => return Err("the URL has no host".to_string()),
     }

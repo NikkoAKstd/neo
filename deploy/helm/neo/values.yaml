@@ -132,6 +132,10 @@ tools:
     # Services du réseau privé, avec allowlist : "nom:port CIDR", par exemple "git.corp.internal:443 10.20.0.5/32".
     # À déclarer aussi dans tools.network.internal de config.yaml.
     internal: []
+    # Le proxy de sortie de l'entreprise pour les outils : "http://proxy.corp.example:3128" (sans identifiants ici).
+    # Le serveur a sa propre déclaration, deployment.proxy de config.yaml.
+    proxy: ""
+    noProxy: []
   # Les fichiers et projets de l'agent, sur le volume `neo-tools-work` : ils survivent au pod.
   workspace:
     # false : un dossier temporaire, vidé avec le pod. Avec postgresHa (deux pods) en mode sidecar, il l'est aussi tant que

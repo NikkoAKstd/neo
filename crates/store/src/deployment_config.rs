@@ -53,6 +53,20 @@ pub struct DeploymentSettings {
     /// `name` or `*.domain`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub private_hosts: Vec<String>,
+    /// The company's outbound proxy. No `url`: the variables of the environment count, as before.
+    pub proxy: ProxySettings,
+}
+
+/// `deployment.proxy`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ProxySettings {
+    /// `http://host:port`.
+    pub url: String,
+    /// NAME of the variable (`.env`) holding `user:password`. Absent: none.
+    pub credentials_env: Option<String>,
+    /// Hosts reached directly: a name or `*.domain`.
+    pub no_proxy: Vec<String>,
 }
 
 // ------------------------------------------------------------------ metrics
@@ -433,6 +447,11 @@ pub fn validate_all(
     database: &DatabaseSettings,
 ) -> Result<(), ConfigError> {
     database.validate()?;
+    let p = &deployment.proxy;
+    if !p.url.is_empty() {
+        neo_core::outbound::Outbound::new(&p.url, None, &p.no_proxy)
+            .map_err(|e| ConfigError::Invalid(format!("deployment.proxy: {e}")))?;
+    }
     metrics.validate()?;
     audit.validate(deployment.mode)?;
     db_backup.validate()?;

@@ -189,7 +189,7 @@ impl OsvChecker {
     }
 
     fn build(endpoint: String, on_error: OnError, disk: Option<PathBuf>) -> OsvChecker {
-        let client = reqwest::Client::builder()
+        let client = neo_core::outbound::client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(TIMEOUT)
             .timeout(TIMEOUT)

@@ -83,7 +83,7 @@ async fn read_json(mut resp: reqwest::Response, key: &str) -> Result<(u16, Value
 /// `billed` est rempli dès que le travail annonce son coût (`usage.cost`).
 pub async fn generate(r: &VideoRequest<'_>, billed: &mut Billed) -> Result<Vec<u8>, String> {
     let deadline = Instant::now() + r.timeout;
-    let http = reqwest::Client::builder()
+    let http = neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap_or_default();

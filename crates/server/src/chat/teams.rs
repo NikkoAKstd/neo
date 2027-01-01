@@ -120,7 +120,7 @@ impl Teams {
             }
         };
         Teams {
-            http: reqwest::Client::builder()
+            http: neo_core::outbound::client_builder()
                 .connect_timeout(Duration::from_secs(10))
                 .redirect(reqwest::redirect::Policy::none())
                 .build()

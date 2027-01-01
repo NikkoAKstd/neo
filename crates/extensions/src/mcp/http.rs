@@ -30,7 +30,7 @@ const EXPIRED: &str = "MCP session expired";
 /// de connexion de 10 s. Pas de repli sur un client par défaut : il suivrait les
 /// redirections.
 pub fn http_client() -> Result<reqwest::Client, McpError> {
-    reqwest::Client::builder()
+    neo_core::outbound::client_builder()
         .redirect(redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
         .build()

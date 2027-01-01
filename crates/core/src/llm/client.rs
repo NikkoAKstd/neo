@@ -579,7 +579,7 @@ impl LlmClient {
     pub fn new(cfg: LlmConfig) -> LlmClient {
         // No total `timeout`: a stream may legitimately last long. Idle gaps and
         // time-to-headers are bounded in `stream`.
-        let http = reqwest::Client::builder()
+        let http = crate::outbound::client_builder()
             .connect_timeout(cfg.request_timeout)
             .build()
             .expect("reqwest client (rustls) must build");

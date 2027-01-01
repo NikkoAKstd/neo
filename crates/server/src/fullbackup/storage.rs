@@ -85,7 +85,7 @@ impl Storage {
             .to
             .as_deref()
             .ok_or_else(|| Error("backup.full.to is not set".into()))?;
-        let http = reqwest::Client::builder()
+        let http = neo_core::outbound::client_builder()
             .connect_timeout(std::time::Duration::from_secs(20))
             .read_timeout(std::time::Duration::from_secs(300))
             .redirect(reqwest::redirect::Policy::none())

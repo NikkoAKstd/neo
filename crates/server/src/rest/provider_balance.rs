@@ -195,7 +195,7 @@ async fn remote(
     let extras = cfg
         .provider_extras(home, name)
         .ok_or_else(|| "a variable of the provider's headers is missing".to_owned())?;
-    let client = reqwest::Client::builder()
+    let client = neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(TIMEOUT)
         .user_agent(concat!("neo/", env!("CARGO_PKG_VERSION")))

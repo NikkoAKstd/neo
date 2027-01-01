@@ -95,7 +95,7 @@ impl RelaySender {
 }
 
 fn client() -> Option<reqwest::Client> {
-    reqwest::Client::builder()
+    neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(TIMEOUT)
         .user_agent(concat!("neo-push/", env!("CARGO_PKG_VERSION")))

@@ -208,7 +208,7 @@ impl std::fmt::Debug for WebSearchTool {
 }
 
 fn http_client() -> reqwest::Client {
-    reqwest::Client::builder()
+    neo_core::outbound::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap_or_default()

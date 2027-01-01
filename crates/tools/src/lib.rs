@@ -7,6 +7,7 @@ pub mod desktop;
 pub mod image_api;
 #[cfg(unix)]
 pub mod netprobe;
+pub use neo_core::outbound;
 pub mod stt_api;
 pub mod tts_api;
 pub mod video_api;

@@ -215,6 +215,14 @@ volumes:
     - --network-allow
     - {{ . | quote }}
     {{- end }}
+    {{- with .root.Values.tools.network.proxy }}
+    - --network-proxy
+    - {{ . | quote }}
+    {{- end }}
+    {{- range .root.Values.tools.network.noProxy }}
+    - --network-no-proxy
+    - {{ . | quote }}
+    {{- end }}
     {{- range .root.Values.tools.network.internal }}
     - --network-internal
     - {{ . | quote }}

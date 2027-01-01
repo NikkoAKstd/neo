@@ -91,6 +91,11 @@ fn main() {
             ("--network-mode", Some(v)) => network_lines.push(format!("mode {v}")),
             ("--network-allow", Some(v)) => network_lines.push(format!("allow {v}")),
             ("--network-internal", Some(v)) => network_lines.push(format!("internal {v}")),
+            ("--network-proxy", Some(v)) => network_lines.push(format!("proxy {v}")),
+            ("--network-proxy-auth-env", Some(v)) => {
+                network_lines.push(format!("proxy-auth-env {v}"))
+            }
+            ("--network-no-proxy", Some(v)) => network_lines.push(format!("no-proxy {v}")),
             ("--max-live", Some(v)) => match v.parse::<usize>() {
                 Ok(n) if (1..=16).contains(&n) => max_live = Some(n),
                 _ => usage("--max-live needs a number from 1 to 16"),
@@ -201,6 +206,15 @@ fn main() {
     // The daemon's own network policy. A file or arguments that are refused leave the daemon
     // with `deny` (fail closed): no shell or script call gets any network, and it says so.
     let nfile = network_file.map(std::path::PathBuf::from);
+    match neo_tools::daemon::net::load_outbound(nfile.as_deref(), &network_lines, 0) {
+        Ok(Some(p)) => neo_tools::outbound::declare(p),
+        Ok(None) => {}
+        // Without its proxy the daemon would connect directly: it does not start.
+        Err(e) => {
+            eprintln!("neo-toolrunner: the company proxy is refused: {e}");
+            std::process::exit(2);
+        }
+    }
     config.network = match neo_tools::daemon::net::load_network(nfile.as_deref(), &network_lines, 0)
     {
         Ok(n) => n,
@@ -250,7 +264,7 @@ fn main() {
         eprintln!(
             "usage: neo-toolrunner --socket PATH --workspaces PATH [--quota-bytes N] \
              [--roots-file PATH] [--root NAME:ro|rw:/PATH]... [--network-file PATH] \
-             [--network-mode deny|allowlist|open] [--network-allow HOST[:PORT]|@preset]... [--network-internal \"NAME:PORT CIDR\"]... \
+             [--network-mode deny|allowlist|open] [--network-allow HOST[:PORT]|@preset]... [--network-internal \"NAME:PORT CIDR\"]... [--network-proxy URL] [--network-no-proxy HOST]... \
              [--browser PATH]"
         );
         eprintln!(

@@ -501,7 +501,7 @@ impl WebPush {
     fn client(&self) -> Option<&reqwest::Client> {
         self.client
             .get_or_init(|| {
-                reqwest::Client::builder()
+                neo_core::outbound::client_builder()
                     .redirect(reqwest::redirect::Policy::none())
                     .timeout(TIMEOUT)
                     .user_agent(concat!("neo-webpush/", env!("CARGO_PKG_VERSION")))
