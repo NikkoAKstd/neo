@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Err, useLoad } from "./common";
 import { Icon } from "../Icon";
 import { LiveTries } from "./LiveTries";
-import { doctorChecks, doctorFix, modelChecks, type DoctorCheck } from "@/lib/settings";
+import { doctorChecks, doctorFix, modelChecks, networkChecks, type DoctorCheck } from "@/lib/settings";
 import { errorText } from "@/lib/rpc";
 
 const TAG: Record<string, string> = { ok: "ok", warn: "warn", fail: "bad" };
@@ -20,11 +20,11 @@ export function DoctorPanel() {
   const [busy, setBusy] = useState(false);
   const [models, setModels] = useState<DoctorCheck[]>([]);
 
-  const askModels = async () => {
+  const ask = async (what: () => Promise<{ checks: DoctorCheck[] }>) => {
     setBusy(true);
     setErr("");
     try {
-      setModels((await modelChecks()).checks);
+      setModels((await what()).checks);
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -77,8 +77,11 @@ export function DoctorPanel() {
         <button type="button" className="btn" disabled={busy} onClick={() => d.reload()}>
           <Icon name="refresh" size={15} />{" "}{tr("Relancer le diagnostic")}
         </button>
-        <button type="button" className="btn" disabled={busy} title={tr("Demande à chaque provider sa liste de modèles, sans en appeler un")} onClick={() => void askModels()}>
+        <button type="button" className="btn" disabled={busy} title={tr("Demande à chaque provider sa liste de modèles, sans en appeler un")} onClick={() => void ask(modelChecks)}>
           {busy ? tr("Vérification…") : tr("Vérifier les modèles")}
+        </button>
+        <button type="button" className="btn" disabled={busy} title={tr("Nom, connexion et certificat de chaque hôte nécessaire ; rien d'autre n'est envoyé")} onClick={() => void ask(networkChecks)}>
+          {tr("Vérifier le réseau")}
         </button>
       </div>
       {msg && <div className="banner ok">{msg}</div>}

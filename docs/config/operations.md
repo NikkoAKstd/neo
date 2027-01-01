@@ -8,6 +8,7 @@ Deployment mode, database, backups, updates and traces: the `config.yaml` sectio
 
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
+| `deployment.private_hosts` | `[String]` | `[]` | Hosts (`name` or `*.domain`) that must resolve to a private address ([network](../network.md)) |
 | `deployment.mode` | `personal` \| `enterprise` | `personal` | Deployment mode |
 | `database.url_env` | `String?` | `null` | Name of the variable (`.env`) that holds the URL `postgres://…`: the database moves to PostgreSQL, with high availability ([high-availability.md](../high-availability.md)); `null`: SQLite |
 | `metrics.enabled` | `bool?` | `null` | `GET /metrics` (Prometheus); `null`: on in `enterprise` only |

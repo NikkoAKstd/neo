@@ -16,9 +16,13 @@ pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: U
     if let Err(r) = authed(&app, &headers).await {
         return r;
     }
-    // `?models=1` : les modèles déclarés seulement, demandés à leurs providers.
-    let models = Params::parse(uri.query()).is_ok_and(|q| q.get("models") == Some("1"));
-    let checks = if models {
+    // `?models=1` : les modèles déclarés seulement, demandés à leurs providers ; `?network=1` : les hôtes
+    // nécessaires, essayés d'où ils sont joints (la route est réservée aux administrateurs).
+    let params = Params::parse(uri.query());
+    let asked = |name: &str| params.as_ref().is_ok_and(|q| q.get(name) == Some("1"));
+    let checks = if asked("network") {
+        crate::netcheck::run(&app).await
+    } else if asked("models") {
         crate::model_check::run(&app.models.config(), &app.secrets.home).await
     } else {
         crate::doctor::run(&app).await

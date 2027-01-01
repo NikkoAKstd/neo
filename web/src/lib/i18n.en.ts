@@ -3451,6 +3451,8 @@ export const EN: Record<string, string> = {
   "Demande à chaque provider sa liste de modèles, sans en appeler un": "Asks each provider for its model list, without calling any model",
   "Vérification…": "Checking…",
   "Vérifier les modèles": "Check the models",
+  "Vérifier le réseau": "Check the network",
+  "Nom, connexion et certificat de chaque hôte nécessaire ; rien d'autre n'est envoyé": "Name, connection and certificate of each host needed; nothing else is sent",
   "{0} : tous les modèles déclarés existent ({1})": "{0}: every declared model exists ({1})",
   "{0} : {1} n'est plus proposé par {2}. Le plus proche : {3}": "{0}: {1} is no longer offered by {2}. Closest: {3}",
   "{0} : {1} n'est plus proposé par {2}": "{0}: {1} is no longer offered by {2}",

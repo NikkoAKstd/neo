@@ -66,6 +66,7 @@ A summary follows, and nothing is written before you confirm. On a terminal the 
 | `neo models update` | downloads the model sheets ([models.dev](https://models.dev)): efforts, images, prices, context. `--file` reads a file already downloaded, `--reset` goes back to the built-in tables |
 | `neo doctor` | read-only checks: folder, `config.yaml`, database and full-text index, the default model's key; code 1 if there is a failure |
 | `neo doctor --models` | also asks each provider whether it still offers the declared models, and names the closest one to those that have disappeared |
+| `neo doctor --network` | [checks the network](../network.md): every host this configuration needs (name, connection, certificate); `--export` only lists them |
 | `neo doctor --live` | also [uses your accounts for real](#trying-your-accounts-neo-doctor---live): models, GitHub, GitLab, calendars, mailbox, voice; says what works and what the test cost |
 | `neo logout <ADDRESS>` | forgets the sign-in kept for a [remote server](remote.md) behind an SSO |
 

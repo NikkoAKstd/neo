@@ -463,6 +463,8 @@ async fn handle(
             Request::Ping {} => send(&out, &Response::Pong).await,
             // Role: the stdio MCP servers run in the MCP daemon
             // (`neo-toolrunner --mcp`, another uid), never here.
+            // The tool daemon probes through an `Exec` call.
+            Request::NetProbe { .. } => send(&out, &error("", "role_refused")).await,
             Request::McpStart { server, seq, .. } => {
                 let r = super::mcp::mcp_error(server, "role_refused", "start", seq);
                 send(&out, &r).await;

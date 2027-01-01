@@ -331,6 +331,14 @@ pub enum Command {
         /// calendars and mailbox are read, the voice speaks and listens. Nothing is written anywhere.
         #[arg(long)]
         live: bool,
+        /// Check only the network: every host neo needs with this configuration, reached (name, connection,
+        /// certificate) from the part that connects. Nothing is sent beyond the TLS handshake.
+        #[arg(long, conflicts_with_all = ["models", "live"])]
+        network: bool,
+        /// With --network: write the list of hosts and do not connect, for the network team.
+        #[arg(long, value_name = "FORMAT", requires = "network", value_parser = ["table", "json"],
+              num_args = 0..=1, default_missing_value = "table")]
+        export: Option<String>,
     },
     /// The declared models: context, price per million tokens, effort levels.
     Models {

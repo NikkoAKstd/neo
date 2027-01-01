@@ -2056,6 +2056,7 @@ dependencies = [
  "reqwest",
  "rustix",
  "rustls",
+ "rustls-native-certs",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -2077,6 +2078,7 @@ dependencies = [
  "tree-sitter-rust",
  "tree-sitter-typescript",
  "url",
+ "webpki-roots",
  "zip",
 ]
 

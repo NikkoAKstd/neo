@@ -5,6 +5,8 @@ pub mod browser;
 pub mod clock;
 pub mod desktop;
 pub mod image_api;
+#[cfg(unix)]
+pub mod netprobe;
 pub mod stt_api;
 pub mod tts_api;
 pub mod video_api;

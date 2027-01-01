@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::StreamExt;
 use neo_core::llm::Levels;
@@ -171,6 +172,43 @@ pub async fn doctor(home: &Path, models: bool, out: Sink) -> Result<u8> {
 
 fn plural(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+/// `neo doctor --network`: the hosts the configuration needs, checked from where each is reached;
+/// with `export`, only listed. 1 if one fails.
+pub async fn network(home: &Path, export: Option<&str>, out: Sink) -> Result<u8> {
+    let config = Engine::load_config(home)?;
+    let needs = neo_server::netcheck::needs(&config, home);
+    if let Some(format) = export {
+        if format == "json" {
+            put(
+                &out,
+                &format!(
+                    "{}\n",
+                    serde_json::to_string_pretty(&needs)
+                        .map_err(|e| crate::CliError(e.to_string()))?
+                ),
+            );
+        } else {
+            put(&out, &neo_server::netcheck::table(&needs));
+        }
+        return Ok(0);
+    }
+    let wait = Duration::from_secs(3);
+    let tools = neo_server::app::connect_tools(&config, home, wait).await;
+    let mcp = neo_server::app::connect_mcp(&config, wait).await;
+    let checked = neo_server::netcheck::check(needs, tools.as_deref(), mcp.as_deref()).await;
+    let mut failed = false;
+    for c in checked {
+        let level = match c.level {
+            "ok" => Level::Ok,
+            "warn" => Level::Warn,
+            _ => Level::Fail,
+        };
+        failed |= matches!(level, Level::Fail);
+        line(&out, &level, &c.text);
+    }
+    Ok(u8::from(failed))
 }
 
 /// `neo doctor --live` : se sert de chaque accès pour de vrai, quelques-uns à la fois, dans l'ordre de la liste.

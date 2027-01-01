@@ -64,8 +64,16 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             }
             Ok(code)
         }
-        Some(Command::Doctor { models, live }) => {
+        Some(Command::Doctor {
+            models,
+            live,
+            network,
+            export,
+        }) => {
             let home = home_dir()?;
+            if network {
+                return crate::models::network(&home, export.as_deref(), out).await;
+            }
             let code = crate::models::doctor(&home, models, out.clone()).await?;
             if !live {
                 return Ok(code);

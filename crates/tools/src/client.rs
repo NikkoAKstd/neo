@@ -381,7 +381,8 @@ impl Inner {
             | Response::EngineStarted { .. }
             | Response::EngineLine { .. }
             | Response::EngineExited { .. }
-            | Response::EngineError { .. } => {
+            | Response::EngineError { .. }
+            | Response::NetProbed { .. } => {
                 self.stale.fetch_add(1, Ordering::Relaxed);
             }
         }
