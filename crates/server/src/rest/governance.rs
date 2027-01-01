@@ -349,9 +349,11 @@ pub(super) async fn set_disabled(
 #[derive(Deserialize)]
 pub(super) struct TransferParams {
     to: String,
+    only: Option<neo_store::Work>,
 }
 
-/// `POST /api/users/{login}/transfer?to=<login>` : les sessions, artefacts et dossiers de `login` passent à `to`.
+/// `POST /api/users/{login}/transfer?to=<login>[&only=conversations|artifacts]` : les sessions, artefacts et dossiers
+/// de `login` passent à `to`, ou une des deux parts.
 pub(super) async fn transfer(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -365,7 +367,7 @@ pub(super) async fn transfer(
     if !valid_login(&login) || !valid_login(&p.to) {
         return RestError::bad_request("invalid login").into_response();
     }
-    match app.store.work_transfer(&login, &p.to).await {
+    match app.store.work_transfer(&login, &p.to, p.only).await {
         Ok((n, artifacts)) => {
             app.governance.sessions_moved(&login);
             app.governance.audit(
@@ -373,7 +375,7 @@ pub(super) async fn transfer(
                 "user.transfer",
                 &login,
                 "ok",
-                json!({"to": p.to, "sessions": n, "artifacts": artifacts}),
+                json!({"to": p.to, "sessions": n, "artifacts": artifacts, "only": p.only.map(|w| format!("{w:?}").to_lowercase())}),
             );
             Json(json!({"transferred": n, "artifacts": artifacts})).into_response()
         }

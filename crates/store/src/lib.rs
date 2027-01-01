@@ -121,7 +121,7 @@ pub use extensions::{
 pub use fan_out_runs::{FanOutAgentRow, FanOutRow};
 pub use feed::{FeedEntry, FEED_KEEP};
 pub use governance::{
-    AuditCheck, AuditEntry, AuditQuery, Holdings, NewAudit, UserRow, AUDIT_GENESIS,
+    AuditCheck, AuditEntry, AuditQuery, Holdings, NewAudit, UserRow, Work, AUDIT_GENESIS,
 };
 pub use interviews::Interview;
 pub use kanban::{
