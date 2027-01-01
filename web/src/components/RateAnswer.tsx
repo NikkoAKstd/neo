@@ -7,7 +7,7 @@ import { Icon } from "./Icon";
 const LABELS: Record<Reason, string> = { wrong: "Faux", incomplete: "Incomplet", too_long: "Trop long", not_asked: "Pas ce qui était demandé" };
 
 /** « Bonne » ou « mauvaise » sous une réponse ; pour une mauvaise, une raison au choix. */
-export function RateAnswer({ value, onRate }: { value?: Rating; onRate: (r: Rating | null) => void }) {
+export function RateAnswer({ value, onRate, onTestCase }: { value?: Rating; onRate: (r: Rating | null) => void; onTestCase?: () => void }) {
   return (
     <>
       <button type="button" className={`msg-act${value?.good === true ? " on" : ""}`} aria-pressed={value?.good === true} aria-label={tr("Bonne réponse")} title={tr("Bonne réponse")} onClick={() => onRate(value?.good === true ? null : { good: true })}>
@@ -23,6 +23,11 @@ export function RateAnswer({ value, onRate }: { value?: Rating; onRate: (r: Rati
               {tr(LABELS[r])}
             </button>
           ))}
+          {onTestCase && (
+            <button type="button" className="msg-act" onClick={onTestCase}>
+              {tr("Préparer un cas de test")}
+            </button>
+          )}
         </span>
       )}
     </>
