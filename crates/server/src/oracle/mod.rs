@@ -1045,6 +1045,7 @@ impl Oracle {
         }
         let layer = self.layer()?;
         Self::check_work_agent(&layer, &s)?;
+        Self::check_may_use(&layer, req.asker.as_deref(), &s.work_profile).await?;
         let (work, session) = if let Some(id) = req.work_id {
             let w = self.store.oracle_work_get(id).await.map_err(serr)?;
             if w.closed_at.is_some() {
@@ -1138,6 +1139,20 @@ impl Oracle {
         let text = format!("{prompt}{REPORT_FOOTER}");
         self.start(&layer, work.clone(), session, text).await?;
         Ok(work)
+    }
+
+    /// An agent closed to the person asking (`enterprise.agent_access`) is not there for them through Oracle either.
+    pub(crate) async fn check_may_use(
+        layer: &Arc<SessionLayer>,
+        asker: Option<&str>,
+        agent: &str,
+    ) -> Result<(), String> {
+        if let (Some(login), Some(g)) = (asker, layer.governance.get()) {
+            if !g.may_use_agent(login, agent).await {
+                return Err(format!("the work agent `{agent}` does not exist"));
+            }
+        }
+        Ok(())
     }
 
     /// Une session peut-elle recevoir un tour d'Oracle ? En entreprise, jamais la session d'une autre personne
