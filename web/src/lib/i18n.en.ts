@@ -2107,6 +2107,7 @@ export const EN: Record<string, string> = {
   "Fermer l'artefact": "Close artifact",
   " (actuelle)": " (current)",
   " · vous": " · you",
+  "Télécharger les tableaux au format Excel": "Download the tables as Excel",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
