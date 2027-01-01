@@ -37,6 +37,7 @@ import {
 import { ago } from "@/lib/sessions";
 import { downloadFile, fetchObjectUrl } from "@/lib/files";
 import { wordDocument } from "@/lib/docx";
+import { presentation } from "@/lib/pptx";
 import { printDocument } from "@/lib/printDocument";
 import { csvTable, markdownTables, workbook, type Table } from "@/lib/xlsx";
 import { HttpError } from "@/lib/api";
@@ -188,6 +189,9 @@ const downloadExcel = (a: Artifact, tables: Table[]) =>
 
 const downloadWord = (a: Artifact, content: string) =>
   save(fileName(a).replace(/\.[^.]+$/, ".docx"), wordDocument(content) as BlobPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+
+const downloadPowerPoint = (a: Artifact, content: string) =>
+  save(fileName(a).replace(/\.[^.]+$/, ".pptx"), presentation(content, a.title) as BlobPart, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
 
 /**
  * Un artefact ouvert : en-tête (titre, type, version), bascule Aperçu / Code, historique des versions, copie,
@@ -412,6 +416,7 @@ export function ArtifactDetail({
               ? [{ label: tr("Télécharger les tableaux au format Excel"), icon: "download" as const, onSelect: () => downloadExcel(art, tablesOf(art, ver.content)) }]
               : []),
             ...(art.kind === "markdown" ? [{ label: tr("Télécharger au format Word"), icon: "download" as const, onSelect: () => downloadWord(art, ver.content) }] : []),
+            ...(art.kind === "markdown" ? [{ label: tr("Télécharger au format PowerPoint"), icon: "download" as const, onSelect: () => downloadPowerPoint(art, ver.content) }] : []),
             ...(art.kind === "markdown" ? [{ label: tr("Imprimer ou enregistrer en PDF"), icon: "download" as const, onSelect: () => printDocument(fileName(art).replace(/\.[^.]+$/, ""), ver.content) }] : []),
             { label: tr("Renommer"), icon: "pencil", onSelect: () => setRenaming(art.title) },
             { label: tr("Déplacer…"), icon: "folder", onSelect: () => setMoving(true) },
