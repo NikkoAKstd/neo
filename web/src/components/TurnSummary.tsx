@@ -7,16 +7,26 @@ import { errorText } from "@/lib/rpc";
 import { changesLine, countDiff } from "@/lib/turnchanges";
 import type { TurnChanges } from "@/lib/useTurnChanges";
 import { diffNumbers } from "@/lib/diffNumbers";
+import { diffColors } from "@/lib/diffColors";
 import { Icon } from "./Icon";
 
 export function DiffBlock({ text, label, className }: { text: string; label?: string; className?: string }) {
   const lines = text.split("\n");
   const numbers = diffNumbers(lines);
+  const colours = diffColors(lines);
   return (
     <pre className={className ? `diff ${className}` : "diff"} aria-label={label} tabIndex={0}>
       {lines.map((l, i) => (
         <div key={i} data-n={numbers?.[i]} className={l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : ""}>
-          {l || " "}
+          {colours[i] == null ? (
+            l || " "
+          ) : (
+            <>
+              {l[0]}
+              {/* highlight.js escapes what it is given: the file is shown, never interpreted. */}
+              <span dangerouslySetInnerHTML={{ __html: colours[i]! }} />
+            </>
+          )}
         </div>
       ))}
     </pre>

@@ -138,6 +138,7 @@ retention:
   images_warn_mb: 5120                   # prévenir les administrateurs au-delà de ce volume d'images (aucune image montrée n'est supprimée)
   sessions_days: 0                       # 0 : tout garder ; sinon 7..=36500 jours sans activité
   pinned_days: 0                         # 0 : l'épingle garde pour toujours ; sinon au moins sessions_days
+  agents: {}                             # durée propre à un agent, ex. { rh: 180 } (7..=36500)
   hold: []                               # logins sous séquestre (motif et date de revue à noter ici)
 
 # --- Réglages qui ne valent qu'en deployment.mode: enterprise. ---

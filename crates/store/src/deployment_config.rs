@@ -202,6 +202,8 @@ pub struct RetentionSettings {
     pub images_warn_mb: Option<u32>,
     /// Logins sous séquestre : rien de leurs conversations n'est supprimé, ni par la durée, ni à la demande.
     pub hold: Vec<String>,
+    /// Durée propre aux conversations d'un agent, en jours, à la place de `sessions_days`.
+    pub agents: std::collections::BTreeMap<String, u32>,
 }
 
 impl RetentionSettings {
@@ -221,6 +223,11 @@ impl RetentionSettings {
                     .into(),
             ));
         }
+        if self.agents.values().any(|d| !(7..=36_500).contains(d)) {
+            return Err(ConfigError::Invalid(
+                "retention: agents durations must be 7..=36500".into(),
+            ));
+        }
         if self
             .hold
             .iter()
@@ -231,6 +238,11 @@ impl RetentionSettings {
             ));
         }
         Ok(())
+    }
+
+    /// Whether any conversation is ever deleted by a duration.
+    pub fn deletes(&self) -> bool {
+        self.sessions_days > 0 || !self.agents.is_empty()
     }
 
     /// Whether the conversations of `login` are under a hold.
@@ -793,6 +805,7 @@ mod retention_tests {
         let ok = |sessions_days, pinned_days| {
             RetentionSettings {
                 hold: vec![],
+                agents: Default::default(),
                 sessions_days,
                 pinned_days,
                 images_warn_mb: None,
