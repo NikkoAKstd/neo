@@ -12,8 +12,10 @@
 //! waiting RESUMED turn (someone just answered its card, see
 //! [`super::seat::Seat`]), then to the oldest INTERACTIVE one (a prompt the
 //! user typed, a sub-agent delivery), and to the oldest BACKGROUND one (a
-//! cron run) only when no other turn waits. FIFO within a class. A slot that
-//! is free is taken at once by any class (none is held back).
+//! cron run) only when no other turn waits. Within a class, people take turns:
+//! the slot goes to whoever has the fewest turns running, then to the oldest
+//! of theirs; a person alone is served in order. A slot that is free is taken
+//! at once by any class (none is held back).
 //!
 //! A [`TurnPermit`] releases its slot when dropped, so a slot is returned on
 //! completion, error, cancellation, panic and task abort alike. A slot is
@@ -21,7 +23,7 @@
 //! gone (cancelled, its task aborted) drops the permit, which passes the slot
 //! on to the next one.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
@@ -43,16 +45,55 @@ pub enum Priority {
 
 struct Waiter {
     id: u64,
+    /// The person the turn is for; `""`: the server's own work.
+    who: String,
     tx: oneshot::Sender<TurnPermit>,
 }
 
 #[derive(Default)]
 struct State {
     free: usize,
+    /// Slots held, for each person.
+    running: HashMap<String, usize>,
     next_id: u64,
     resumed: VecDeque<Waiter>,
     interactive: VecDeque<Waiter>,
     background: VecDeque<Waiter>,
+}
+
+impl State {
+    fn begin(&mut self, who: &str) {
+        *self.running.entry(who.to_owned()).or_default() += 1;
+    }
+
+    fn end(&mut self, who: &str) {
+        if let Some(n) = self.running.get_mut(who) {
+            *n -= 1;
+            if *n == 0 {
+                self.running.remove(who);
+            }
+        }
+    }
+
+    /// The waiter the next slot goes to, counted as running from now.
+    fn next(&mut self) -> Option<Waiter> {
+        let running = &self.running;
+        let queue = [
+            &mut self.resumed,
+            &mut self.interactive,
+            &mut self.background,
+        ]
+        .into_iter()
+        .find(|q| !q.is_empty())?;
+        // The first of those with the fewest: the one who has waited longest.
+        let (at, _) = queue
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, w)| running.get(&w.who).copied().unwrap_or(0))?;
+        let waiter = queue.remove(at)?;
+        self.begin(&waiter.who);
+        Some(waiter)
+    }
 }
 
 struct Inner {
@@ -64,17 +105,14 @@ impl Inner {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Gives a freed slot to the next waiter still there, else back to the pool.
-    fn release(self: &Arc<Self>) {
+    /// Gives the slot `who` freed to the next waiter still there, else back to the pool.
+    fn release(self: &Arc<Self>, who: &str) {
+        let mut who = who.to_owned();
         loop {
             let waiter = {
                 let mut s = self.lock();
-                match s
-                    .resumed
-                    .pop_front()
-                    .or_else(|| s.interactive.pop_front())
-                    .or_else(|| s.background.pop_front())
-                {
+                s.end(&who);
+                match s.next() {
                     Some(w) => w,
                     None => {
                         s.free += 1;
@@ -82,10 +120,12 @@ impl Inner {
                     }
                 }
             };
+            who = waiter.who;
             // Sent outside the lock: a refused permit is disarmed (no
             // recursive release) and the slot goes to the next waiter.
             match waiter.tx.send(TurnPermit {
                 inner: Some(self.clone()),
+                who: who.clone(),
             }) {
                 Ok(()) => return,
                 Err(mut p) => p.inner = None,
@@ -112,12 +152,13 @@ pub struct TurnLimiter {
 #[must_use = "dropping the permit frees the slot"]
 pub struct TurnPermit {
     inner: Option<Arc<Inner>>,
+    who: String,
 }
 
 impl Drop for TurnPermit {
     fn drop(&mut self) {
         if let Some(inner) = self.inner.take() {
-            inner.release();
+            inner.release(&self.who);
         }
     }
 }
@@ -169,6 +210,16 @@ impl TurnLimiter {
         priority: Priority,
         cancel: &CancellationToken,
     ) -> Option<TurnPermit> {
+        self.acquire_for(priority, "", cancel).await
+    }
+
+    /// [`Self::acquire_with`], for a turn of the person `who`.
+    pub async fn acquire_for(
+        &self,
+        priority: Priority,
+        who: &str,
+        cancel: &CancellationToken,
+    ) -> Option<TurnPermit> {
         if cancel.is_cancelled() {
             return None;
         }
@@ -176,14 +227,20 @@ impl TurnLimiter {
             let mut s = self.inner.lock();
             if s.free > 0 {
                 s.free -= 1;
+                s.begin(who);
                 return Some(TurnPermit {
                     inner: Some(self.inner.clone()),
+                    who: who.to_owned(),
                 });
             }
             let (tx, rx) = oneshot::channel();
             let id = s.next_id;
             s.next_id += 1;
-            let w = Waiter { id, tx };
+            let w = Waiter {
+                id,
+                who: who.to_owned(),
+                tx,
+            };
             match priority {
                 Priority::Resumed => s.resumed.push_back(w),
                 Priority::Interactive => s.interactive.push_back(w),
