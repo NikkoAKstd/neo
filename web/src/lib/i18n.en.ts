@@ -2126,6 +2126,7 @@ export const EN: Record<string, string> = {
   "« {0} » n'est pas un login connu.": "“{0}” is not a known login.",
   "{0} conversation(s) et {1} artefact(s) confiés à {2}.": "{0} conversation(s) and {1} artifact(s) handed over to {2}.",
   "Confier son travail à…": "Hand over their work to…",
+  "Une archive de l'agent, sans sa mémoire, ses conversations ni ses secrets": "An archive of the agent, without its memory, its conversations or its secrets",
   "Le serveur est occupé : votre message est le prochain.": "The server is busy: your message is next.",
   "Le serveur est occupé : 1 message avant le vôtre.": "The server is busy: 1 message before yours.",
   "Le serveur est occupé : {0} messages avant le vôtre.": "The server is busy: {0} messages before yours.",

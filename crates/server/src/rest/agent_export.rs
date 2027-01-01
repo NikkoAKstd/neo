@@ -1,0 +1,190 @@
+//! `GET /api/profiles/{name}/export` (#175, administrator): one archive with what makes the agent, without its
+//! memory, its conversations or its secrets.
+//!
+//! The archive holds readable text files and a `neo-agent.json` that names the format. Two exports of an agent that
+//! did not change are identical: the files are sorted, and the archive holds no date and no owner. A text that looks
+//! like a secret stops the export and says where it is.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Path as Segment, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use neo_store::config::Role;
+use neo_store::profile::DEFAULT_PROFILE;
+use serde_json::json;
+
+use super::RestError;
+use crate::app::AppState;
+use crate::routes_auth::authenticate;
+
+/// The version of the layout of the archive.
+const FORMAT: u32 = 1;
+const MAX_FILE: u64 = 2 * 1024 * 1024;
+const MAX_FILES: usize = 4000;
+const MAX_TOTAL: usize = 32 * 1024 * 1024;
+/// What may leave with an agent, beside `agents/` and `skills/`. Never the memory, the database or a `.env`.
+const FILES: [&str; 2] = ["SOUL.md", "profile.yaml"];
+const FOLDERS: [&str; 3] = ["agents", "skills", "assets"];
+
+/// The files of the agent under `dir`, by their path in the archive. The `config.yaml` of the `default` agent is the
+/// one of the server: it stays.
+fn collect(dir: &Path, is_default: bool) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut out = BTreeMap::new();
+    let mut total = 0;
+    let mut wanted: Vec<String> = FILES.iter().map(|f| (*f).to_owned()).collect();
+    if !is_default {
+        wanted.push("config.yaml".into());
+    }
+    wanted.extend(FOLDERS.iter().map(|f| (*f).to_owned()));
+    while let Some(rel) = wanted.pop() {
+        let path = dir.join(&rel);
+        // A link is not followed: it could lead out of the agent.
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() {
+            for e in std::fs::read_dir(&path).map_err(|_| format!("cannot read {rel}"))? {
+                let name = e.map_err(|_| format!("cannot read {rel}"))?.file_name();
+                let Some(name) = name.to_str().filter(|n| !n.starts_with('.')) else {
+                    continue;
+                };
+                wanted.push(format!("{rel}/{name}"));
+            }
+        } else if meta.is_file() {
+            if meta.len() > MAX_FILE {
+                return Err(format!("{rel} is too large to export"));
+            }
+            let bytes = std::fs::read(&path).map_err(|_| format!("cannot read {rel}"))?;
+            if std::str::from_utf8(&bytes).is_ok_and(crate::backup::looks_secret) {
+                return Err(format!(
+                    "{rel} holds what looks like a secret: remove it, then export again"
+                ));
+            }
+            total += bytes.len();
+            out.insert(rel, bytes);
+            if out.len() > MAX_FILES || total > MAX_TOTAL {
+                return Err("this agent is too large to export".into());
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn archive(files: &BTreeMap<String, Vec<u8>>) -> std::io::Result<Vec<u8>> {
+    let mut tar = tar::Builder::new(Vec::new());
+    for (path, bytes) in files {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_mtime(0);
+        header.set_uid(0);
+        header.set_gid(0);
+        tar.append_data(&mut header, path, bytes.as_slice())?;
+    }
+    tar.into_inner()
+}
+
+/// The archive of the agent `name` whose folder is `dir`.
+pub fn export(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
+    let mut files = collect(dir, name == DEFAULT_PROFILE)?;
+    let manifest = json!({"format": FORMAT, "name": name, "neo": env!("CARGO_PKG_VERSION")});
+    files.insert(
+        "neo-agent.json".into(),
+        format!("{manifest:#}\n").into_bytes(),
+    );
+    archive(&files).map_err(|_| "cannot write the archive".into())
+}
+
+pub(super) async fn get(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    name: Result<Segment<String>, PathRejection>,
+) -> Response {
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    if app.governance.role(&login).await != Role::Admin {
+        return RestError::Detail(
+            StatusCode::FORBIDDEN,
+            "your role does not allow this".into(),
+        )
+        .into_response();
+    }
+    let name = name.map(|Segment(s)| s).unwrap_or_default();
+    let Some(name) = neo_store::profile::canonical_profile_name(&name)
+        .ok()
+        .filter(|n| app.sessions.profiles.exists(n))
+    else {
+        return RestError::not_found("Profile does not exist.").into_response();
+    };
+    let dir = app.sessions.profiles.dir(&name);
+    let (agent, file) = (name.clone(), format!("{name}.neo-agent.tar"));
+    match tokio::task::spawn_blocking(move || export(&dir, &agent)).await {
+        Ok(Ok(bytes)) => {
+            app.governance
+                .audit(&login, "agent.export", &name, "ok", json!({}));
+            (
+                [
+                    (header::CONTENT_TYPE, "application/x-tar".to_owned()),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=\"{file}\""),
+                    ),
+                ],
+                bytes,
+            )
+                .into_response()
+        }
+        Ok(Err(why)) => RestError::Detail(StatusCode::CONFLICT, why).into_response(),
+        Err(_) => RestError::internal().into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_archive_holds_the_agent_and_never_its_memory_or_a_secret() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("SOUL.md"), "You help with leases.\n").unwrap();
+        std::fs::write(dir.join("config.yaml"), "model: {}\n").unwrap();
+        std::fs::write(dir.join(".env"), "KEY=1\n").unwrap();
+        std::fs::create_dir_all(dir.join("memories")).unwrap();
+        std::fs::write(dir.join("memories/USER.md"), "private").unwrap();
+        std::fs::create_dir_all(dir.join("skills/lease")).unwrap();
+        std::fs::write(dir.join("skills/lease/SKILL.md"), "# Lease\n").unwrap();
+
+        let names = |bytes: &[u8]| -> Vec<String> {
+            tar::Archive::new(bytes)
+                .entries()
+                .unwrap()
+                .map(|e| e.unwrap().path().unwrap().display().to_string())
+                .collect()
+        };
+        let first = export(dir, "lawyer").unwrap();
+        assert_eq!(
+            names(&first),
+            [
+                "SOUL.md",
+                "config.yaml",
+                "neo-agent.json",
+                "skills/lease/SKILL.md"
+            ]
+        );
+        // Nothing changed: the same bytes.
+        assert_eq!(export(dir, "lawyer").unwrap(), first);
+        // The configuration of the default agent is the server's.
+        assert!(!names(&export(dir, "default").unwrap()).contains(&"config.yaml".to_owned()));
+
+        let token = format!("token: ghp_{}\n", "a1B2".repeat(9));
+        std::fs::write(dir.join("skills/lease/SKILL.md"), token).unwrap();
+        let why = export(dir, "lawyer").unwrap_err();
+        assert!(why.contains("skills/lease/SKILL.md"), "{why}");
+    }
+}
