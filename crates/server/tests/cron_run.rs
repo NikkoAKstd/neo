@@ -39,7 +39,10 @@ fn recorded_preamble() -> String {
 }
 
 async fn cron_srv(routes: Vec<(&str, Vec<neo_testkit::Scripted>)>) -> Srv {
-    start_with(routes, |c| c.cron.enabled = true).await
+    let srv = start_with(routes, |c| c.cron.enabled = true).await;
+    // The scheduler starts in its own task: a trigger before it runs is refused as unavailable.
+    eventually("the scheduler runs", || srv.state.cron.is_running()).await;
+    srv
 }
 
 /// A job due one second ago (the scheduler picks it at its next wake-up).
