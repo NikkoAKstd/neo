@@ -409,7 +409,7 @@ tools:
   network:
     mode: open
     allow: []
-    # internal: ["git.corp.internal:443 10.20.0.5/32"]   # services du réseau privé (allowlist), aussi à déclarer au démon
+    internal: []                          # services privés avec allowlist, ex. "git.corp.internal:443 10.20.0.5/32" ; aussi à déclarer au démon
     # exemple : mode: allowlist  /  allow: ["@pypi", "@npm", "api.example.com:8443"]
 
   # Installation de paquets dans l'espace de la session : deny (défaut) | approve (une carte
