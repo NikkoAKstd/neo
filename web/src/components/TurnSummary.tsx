@@ -6,13 +6,16 @@ import { gitDiff } from "@/lib/files";
 import { errorText } from "@/lib/rpc";
 import { changesLine, countDiff } from "@/lib/turnchanges";
 import type { TurnChanges } from "@/lib/useTurnChanges";
+import { diffNumbers } from "@/lib/diffNumbers";
 import { Icon } from "./Icon";
 
 export function DiffBlock({ text, label }: { text: string; label?: string }) {
+  const lines = text.split("\n");
+  const numbers = diffNumbers(lines);
   return (
     <pre className="diff" aria-label={label}>
-      {text.split("\n").map((l, i) => (
-        <div key={i} className={l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : ""}>
+      {lines.map((l, i) => (
+        <div key={i} data-n={numbers?.[i]} className={l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : ""}>
           {l || " "}
         </div>
       ))}
