@@ -553,6 +553,18 @@ pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: U
             if let Some(w) = wanted.as_deref().filter(|w| *w != "default") {
                 jobs.retain(|j| j.profile == w);
             }
+            // The name of a closed agent is not given away by the team's tasks. One's own stays, to remove it.
+            let closed = match who.login.as_deref() {
+                Some(me) => app.governance.closed_agents(me).await,
+                None => Vec::new(),
+            };
+            jobs.retain(|j| {
+                !closed.contains(&j.profile)
+                    || j.owner
+                        .as_deref()
+                        .zip(who.login.as_deref())
+                        .is_some_and(|(o, me)| o.eq_ignore_ascii_case(me))
+            });
             let hooks = if details {
                 app.store.cron_hooks().await.map_err(storage)?
             } else {
