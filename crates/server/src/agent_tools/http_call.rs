@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use neo_core::netpolicy::{rules_allow, NetMode, NetSettings};
+use neo_core::netpolicy::{NetMode, NetSettings};
 use neo_core::{ApprovalSpec, Tool, ToolCtx, ToolOutput};
 use neo_store::config::Config;
 use neo_store::http_tools::{fill, json_escape, url_escape, HttpToolEntry};
@@ -66,14 +66,21 @@ pub(crate) async fn send(
     let port = parsed.port_or_known_default().unwrap_or(443);
     match net.mode {
         NetMode::Deny => return Err("the network is off for this agent".into()),
-        NetMode::Allowlist if !rules_allow(&net.rules(), host, port) => {
+        NetMode::Allowlist if !net.reaches(host, port) => {
             return Err(format!(
                 "the network policy of this agent does not allow {host}"
             ));
         }
         _ => {}
     }
-    let policy = Policy::strict_for_hosts(vec![host.to_owned()]);
+    let internal = net
+        .internal_services()
+        .into_iter()
+        .find(|s| s.host == host && s.port == port);
+    let policy = match internal {
+        Some(s) => Policy::internal(s),
+        None => Policy::strict_for_hosts(vec![host.to_owned()]),
+    };
     let resolver = SystemResolver;
     http_with(
         method, url, headers, body, timeout_s, max, true, &policy, &resolver,

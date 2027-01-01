@@ -124,6 +124,7 @@ impl Workspace<'_> {
             &NetSettings {
                 mode: NetMode::Deny,
                 allow: Vec::new(),
+                ..Default::default()
             },
         );
         let (ok, text) = self.call(args, LOCAL_TIMEOUT).await?;

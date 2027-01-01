@@ -4,7 +4,7 @@
 //!   neo-toolrunner --socket PATH --workspaces PATH [--quota-bytes N]
 //!                     [--profile NAME] [--roots-file PATH] [--root NAME:ro|rw:/ABSOLUTE/PATH]...
 //!                     [--network-file PATH] [--network-mode deny|allowlist|open]
-//!                     [--network-allow HOST[:PORT]|@preset]...
+//!                     [--network-allow HOST[:PORT]|@preset]... [--network-internal "NAME:PORT CIDR"]...
 //!                     [--browser PATH]    (the Chromium of the `browser` tool; default: the system's)
 //!                     [--peer-uid UID]    (only this uid may connect; no systemd socket unit, e.g. Kubernetes)
 //!                     [--allow-root]      (neo-tools-root.service only: docs/fr/contributing/security/root-tools.md)
@@ -90,6 +90,7 @@ fn main() {
             ("--network-file", Some(v)) => network_file = Some(v),
             ("--network-mode", Some(v)) => network_lines.push(format!("mode {v}")),
             ("--network-allow", Some(v)) => network_lines.push(format!("allow {v}")),
+            ("--network-internal", Some(v)) => network_lines.push(format!("internal {v}")),
             ("--max-live", Some(v)) => match v.parse::<usize>() {
                 Ok(n) if (1..=16).contains(&n) => max_live = Some(n),
                 _ => usage("--max-live needs a number from 1 to 16"),
@@ -208,6 +209,7 @@ fn main() {
             neo_core::netpolicy::NetSettings {
                 mode: neo_core::netpolicy::NetMode::Deny,
                 allow: Vec::new(),
+                ..Default::default()
             }
         }
     };
@@ -248,7 +250,7 @@ fn main() {
         eprintln!(
             "usage: neo-toolrunner --socket PATH --workspaces PATH [--quota-bytes N] \
              [--roots-file PATH] [--root NAME:ro|rw:/PATH]... [--network-file PATH] \
-             [--network-mode deny|allowlist|open] [--network-allow HOST[:PORT]|@preset]... \
+             [--network-mode deny|allowlist|open] [--network-allow HOST[:PORT]|@preset]... [--network-internal \"NAME:PORT CIDR\"]... \
              [--browser PATH]"
         );
         eprintln!(

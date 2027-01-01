@@ -58,6 +58,35 @@ tools:
 sudo systemctl daemon-reload && sudo systemctl restart neo-tools neo
 ```
 
+## Internal services (a private registry, Git server or API)
+
+Agents reach no private address, not even a listed host. To open **one service**, declare its exact name, its port and the private range it must resolve to. Both sides, as always:
+
+```bash
+sudo ./install.sh update --tools-network allowlist \
+  --tools-network-internal "nexus.corp.internal:443 10.20.0.5/32" \
+  --tools-network-internal "git.corp.internal:443 10.20.0.6/32"
+```
+
+```yaml
+tools:
+  network:
+    mode: allowlist
+    internal: ["nexus.corp.internal:443 10.20.0.5/32", "git.corp.internal:443 10.20.0.6/32"]
+  packages: approve
+registries:
+  npm: "https://nexus.corp.internal/repository/npm/"
+  pypi: "https://nexus.corp.internal/repository/pypi/simple"
+```
+
+- Only in `allowlist` mode. The range is inside `10/8`, `172.16/12`, `192.168/16` or `fc00::/7`, `/16` (IPv6: `/48`) or narrower; prefer `/32`.
+- Every address of the name must be in the range, at every request: a DNS answer that changes is refused. Loopback, cloud metadata, the tailnet and neo's own machine stay refused, as do any other port or host of the range.
+- Applies to the agent's commands and to declared HTTP tools. `web_fetch`, the agent's browser and **local MCP servers** still reach no private address.
+- The installer opens the ranges in the IP filter of the tool daemon (`IPAddressAllow=`). With the Helm chart, set `tools.network.internal` in the values.
+- Each agent profile can have its own list in its `tools.network`.
+- A certificate signed by your company's authority: `registries.ca_file`, and the system trust store for the other tools.
+- `neo doctor --network` tries each service and says whether the name, the range or the firewall stops it.
+
 ## 4. Checking
 
 ```bash

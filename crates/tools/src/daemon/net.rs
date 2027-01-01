@@ -17,7 +17,7 @@
 
 use std::path::Path;
 
-use neo_core::netpolicy::{HostRule, NetMode, NetSettings};
+use neo_core::netpolicy::{HostRule, InternalService, NetMode, NetSettings};
 
 /// Plus grand fichier de politique réseau, en octets.
 pub const NETWORK_FILE_MAX: usize = 16 * 1024;
@@ -32,20 +32,33 @@ pub enum NetPlan {
     /// Espace de noms réseau vide.
     Deny,
     /// Espace de noms réseau vide + proxy filtrant limité à ces hôtes.
-    Allow(Vec<HostRule>),
+    Allow(Vec<HostRule>, Vec<InternalService>),
 }
 
 /// Politique effective d'un appel : le plafond du démon, resserré par la demande du serveur. Une
 /// demande invalide est traitée comme `deny`.
 pub fn effective(ceiling: &NetSettings, requested: Option<&NetSettings>) -> NetSettings {
-    match requested {
-        None => ceiling.clone(),
+    let mut eff = match requested {
+        None => return ceiling.clone(),
         Some(r) if r.validate().is_err() => ceiling.meet(&NetSettings {
             mode: NetMode::Deny,
             allow: Vec::new(),
+            ..Default::default()
         }),
         Some(r) => ceiling.meet(r),
+    };
+    // Un service interne demande les DEUX déclarations : celle du démon et celle du serveur.
+    let declared = ceiling.internal_services();
+    eff.internal = eff
+        .internal_services()
+        .iter()
+        .filter(|s| declared.contains(s))
+        .map(InternalService::render)
+        .collect();
+    if eff.mode == NetMode::Allowlist && eff.allow.is_empty() && eff.internal.is_empty() {
+        eff.mode = NetMode::Deny;
     }
+    eff
 }
 
 pub fn plan(eff: &NetSettings) -> NetPlan {
@@ -53,11 +66,11 @@ pub fn plan(eff: &NetSettings) -> NetPlan {
         NetMode::Open => NetPlan::Open,
         NetMode::Deny => NetPlan::Deny,
         NetMode::Allowlist => {
-            let rules = eff.rules();
-            if rules.is_empty() {
+            let (rules, internal) = (eff.rules(), eff.internal_services());
+            if rules.is_empty() && internal.is_empty() {
                 NetPlan::Deny
             } else {
-                NetPlan::Allow(rules)
+                NetPlan::Allow(rules, internal)
             }
         }
     }
@@ -108,6 +121,7 @@ pub fn parse_network_text(text: &str) -> Result<NetSettings, String> {
                 };
             }
             "allow" => s.allow.push(val.to_string()),
+            "internal" => s.internal.push(val.to_string()),
             _ => return Err(format!("line {n}: unknown directive")),
         }
     }

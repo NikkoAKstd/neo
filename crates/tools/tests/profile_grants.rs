@@ -353,10 +353,12 @@ async fn the_session_network_replaces_the_tool_network_and_the_daemon_keeps_its_
     let list = |h: &str| NetSettings {
         mode: NetMode::Allowlist,
         allow: vec![h.into()],
+        ..Default::default()
     };
     let deny = NetSettings {
         mode: NetMode::Deny,
         allow: vec![],
+        ..Default::default()
     };
     // outil open + session deny -> deny
     let t = tool(

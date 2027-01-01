@@ -25,7 +25,9 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use neo_core::netpolicy::{is_internal_name, normalize_host, rules_allow, HostRule};
+use neo_core::netpolicy::{
+    is_internal_name, normalize_host, rules_allow, HostRule, InternalService,
+};
 use neo_core::site_policy::{SitePolicy, SiteRefusal};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -66,6 +68,10 @@ pub enum Refusal {
     ResolveFailed,
     /// Une adresse de la réponse est interne.
     Address(SsrfRefusal),
+    /// Un service interne résolu hors de la plage déclarée.
+    OutsideRange,
+    /// Un service interne qui désigne cette machine.
+    ThisMachine,
     /// Aucune adresse n'a répondu.
     Unreachable,
     /// La politique de sites (`web.policy`) ; navigateur seulement.
@@ -85,6 +91,8 @@ impl Refusal {
             Refusal::NoAddress => "the name has no address",
             Refusal::ResolveFailed => "the name could not be resolved",
             Refusal::Address(_) => "the name resolves to an internal address",
+            Refusal::OutsideRange => "the internal service resolves outside its declared range",
+            Refusal::ThisMachine => "the internal service is this machine",
             Refusal::Unreachable => "the host did not answer",
             Refusal::Site(SiteRefusal::Denied) => "this site is blocked by web.policy.deny",
             Refusal::Site(_) => "this site is not in web.policy.allow",
@@ -142,6 +150,23 @@ pub fn check_resolved(ips: &[IpAddr]) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Un service interne : TOUTES les adresses dans sa plage, et aucune qui soit cette machine (neo lui-même).
+fn check_internal(s: &InternalService, ips: &[IpAddr]) -> Result<(), Refusal> {
+    if ips.is_empty() {
+        return Err(Refusal::NoAddress);
+    }
+    for ip in ips {
+        if !s.permits(*ip) {
+            return Err(Refusal::OutsideRange);
+        }
+        // Une adresse qu'on peut lier est celle d'une interface d'ici.
+        if std::net::UdpSocket::bind((*ip, 0)).is_ok() {
+            return Err(Refusal::ThisMachine);
+        }
+    }
+    Ok(())
+}
+
 /// Résolution de noms (remplaçable dans les tests).
 #[async_trait::async_trait]
 pub trait Resolver: Send + Sync {
@@ -192,6 +217,8 @@ enum Reach {
 
 pub struct Proxy {
     reach: Reach,
+    /// Les services du réseau privé déclarés (jamais pour le navigateur).
+    internal: Vec<InternalService>,
     resolver: Arc<dyn Resolver>,
     dialer: Arc<dyn Dialer>,
 }
@@ -217,9 +244,16 @@ impl Proxy {
     ) -> Proxy {
         Proxy {
             reach: Reach::Listed(rules),
+            internal: Vec::new(),
             resolver,
             dialer,
         }
+    }
+
+    /// Ajoute les services internes : un nom et un port déclarés, résolus dans leur plage seulement.
+    pub fn internal(mut self, services: Vec<InternalService>) -> Proxy {
+        self.internal = services;
+        self
     }
 
     /// Le proxy d'un navigateur (voir [`Reach::Browser`]).
@@ -231,6 +265,7 @@ impl Proxy {
     ) -> Proxy {
         Proxy {
             reach: Reach::Browser { rules, sites },
+            internal: Vec::new(),
             resolver,
             dialer,
         }
@@ -262,13 +297,21 @@ impl Proxy {
     /// Jugement complet d'une cible : nom, liste, résolution, adresses. Renvoie les adresses
     /// vérifiées (à utiliser telles quelles).
     pub async fn authorize(&self, host_raw: &str, port: u16) -> Result<Vec<SocketAddr>, Refusal> {
-        let host = self.check_name(host_raw, port)?;
+        let service = normalize_host(host_raw)
+            .and_then(|h| self.internal.iter().find(|s| s.host == h && s.port == port));
+        let host = match service {
+            Some(s) => s.host.clone(),
+            None => self.check_name(host_raw, port)?,
+        };
         let ips =
             match tokio::time::timeout(CONNECT_TIMEOUT, self.resolver.resolve(&host, port)).await {
                 Ok(Ok(v)) => v,
                 _ => return Err(Refusal::ResolveFailed),
             };
-        check_resolved(&ips)?;
+        match service {
+            Some(s) => check_internal(s, &ips)?,
+            None => check_resolved(&ips)?,
+        }
         Ok(ips
             .into_iter()
             .map(|ip| SocketAddr::new(ip, port))

@@ -532,11 +532,12 @@ fn probe_packages(tools: &crate::config::ToolsSettings) -> Result<(), String> {
                 .chain(CRATES_HOSTS.iter())
                 .copied()
                 .collect();
-            if tools
-                .network
-                .rules()
-                .iter()
-                .any(|r| known.contains(&r.host.as_str()))
+            if !tools.network.internal.is_empty()
+                || tools
+                    .network
+                    .rules()
+                    .iter()
+                    .any(|r| known.contains(&r.host.as_str()))
             {
                 Ok(())
             } else {

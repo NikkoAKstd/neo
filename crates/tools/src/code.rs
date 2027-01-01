@@ -73,6 +73,7 @@ mod net_tests {
         let deny = NetSettings {
             mode: NetMode::Deny,
             allow: vec![],
+            ..Default::default()
         };
         let a = daemon_args("x", Some("@p"), &deny);
         assert_eq!(a["net"]["mode"], "deny");
@@ -80,6 +81,7 @@ mod net_tests {
         let list = NetSettings {
             mode: NetMode::Allowlist,
             allow: vec!["@pypi".into()],
+            ..Default::default()
         };
         assert_eq!(daemon_args("x", None, &list)["net"]["allow"][0], "@pypi");
     }

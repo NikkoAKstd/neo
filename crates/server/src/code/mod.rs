@@ -1411,6 +1411,7 @@ pub fn network_from(v: &Value) -> Result<NetSettings, String> {
         return Ok(NetSettings {
             mode: NetMode::Open,
             allow: Vec::new(),
+            ..Default::default()
         });
     }
     serde_json::from_value(v.clone()).map_err(|_| "network: {mode, allow} expected".into())

@@ -60,6 +60,8 @@ pub struct Policy {
     /// A human allowed a PRIVATE destination (loopback, RFC 1918, CGNAT, ULA) on any port: only
     /// [`Policy::searxng`] sets it. Metadata addresses (link-local) stay refused.
     allow_private: bool,
+    /// A declared service of the private network (`tools.network.internal`): its port, its range.
+    internal: Option<neo_core::netpolicy::InternalService>,
     /// The site policy (`web.policy`): judged on the host NAME of every hop, before
     /// the resolution. `None` or empty: no effect.
     site: Option<std::sync::Arc<neo_core::site_policy::SitePolicy>>,
@@ -163,13 +165,30 @@ impl Policy {
         }
     }
 
+    /// The strict policy for one declared internal service: this name, this port, addresses of its range.
+    pub fn internal(service: neo_core::netpolicy::InternalService) -> Policy {
+        Policy {
+            internal: Some(service.clone()),
+            ..Policy::strict_for_hosts(vec![service.host])
+        }
+    }
+
     fn any_port(&self) -> bool {
-        !self.exempt.is_empty() || self.allow_private
+        !self.exempt.is_empty() || self.allow_private || self.internal.is_some()
     }
 
     fn check(&self, ip: IpAddr, port: u16) -> Result<(), String> {
         if self.exempt.contains(&SocketAddr::new(ip, port)) {
             return Ok(());
+        }
+        if let Some(s) = &self.internal {
+            // A bindable address is one of this machine's own.
+            if port == s.port && s.permits(ip) && std::net::UdpSocket::bind((ip, 0)).is_err() {
+                return Ok(());
+            }
+            return Err(format!(
+                "refused: {ip} is not the declared internal service"
+            ));
         }
         if self.allow_private {
             use super::ssrf::SsrfRefusal;

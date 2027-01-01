@@ -253,7 +253,7 @@ pub(in crate::daemon) struct Isolation {
 impl Isolation {
     pub(in crate::daemon) fn new(plan: &super::net::NetPlan) -> Result<Isolation, String> {
         let pair = match plan {
-            super::net::NetPlan::Allow(_) => Some(
+            super::net::NetPlan::Allow(..) => Some(
                 std::os::unix::net::UnixStream::pair()
                     .map_err(|e| format!("cannot create the network channel: {e}"))?,
             ),
@@ -280,7 +280,7 @@ impl Isolation {
     /// Variables d'environnement à ajouter à la commande.
     pub(in crate::daemon) fn env(&self) -> Vec<(&'static str, &'static str)> {
         match self.plan {
-            super::net::NetPlan::Allow(_) => super::net::proxy_env(),
+            super::net::NetPlan::Allow(..) => super::net::proxy_env(),
             _ => Vec::new(),
         }
     }
@@ -302,7 +302,7 @@ impl Isolation {
 
     /// Après `spawn` : reçoit le socket d'écoute et lance le proxy. `None` hors `allowlist`.
     pub(in crate::daemon) fn started(self) -> Result<Option<super::netproxy::ProxyHandle>, String> {
-        let super::net::NetPlan::Allow(rules) = self.plan else {
+        let super::net::NetPlan::Allow(rules, internal) = self.plan else {
             return Ok(None);
         };
         let Some((ours, theirs)) = self.pair else {
@@ -316,7 +316,7 @@ impl Isolation {
             .map_err(|e| format!("cannot set up the network proxy of the call: {e}"))?;
         let listener = tokio::net::TcpListener::from_std(std_listener)
             .map_err(|e| format!("cannot set up the network proxy of the call: {e}"))?;
-        let proxy = std::sync::Arc::new(super::netproxy::Proxy::new(rules));
+        let proxy = std::sync::Arc::new(super::netproxy::Proxy::new(rules).internal(internal));
         Ok(Some(super::netproxy::serve(listener, proxy)))
     }
 }

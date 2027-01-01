@@ -16,6 +16,7 @@ fn s(mode: NetMode, allow: &[&str]) -> NetSettings {
     NetSettings {
         mode,
         allow: allow.iter().map(|x| x.to_string()).collect(),
+        ..Default::default()
     }
 }
 
@@ -31,7 +32,7 @@ fn without_a_ceiling_the_server_policy_decides() {
         &open,
         Some(&s(NetMode::Allowlist, &["pypi.org"])),
     )) {
-        NetPlan::Allow(r) => assert_eq!(r.len(), 1),
+        NetPlan::Allow(r, _) => assert_eq!(r.len(), 1),
         p => panic!("{p:?}"),
     }
 }
@@ -62,7 +63,7 @@ fn a_server_request_can_never_loosen_the_ceiling() {
         &ceiling,
         Some(&s(NetMode::Allowlist, &["pypi.org", "evil.example.com"])),
     )) {
-        NetPlan::Allow(r) => {
+        NetPlan::Allow(r, _) => {
             assert_eq!(r.len(), 1);
             assert_eq!(r[0].host, "pypi.org");
         }

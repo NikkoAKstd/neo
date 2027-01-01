@@ -49,7 +49,7 @@ Dans le fichier principal, cette section n'a qu'une clé : `profiles.agent_creat
 
 ## `registries` — Registres de paquets d'entreprise
 
-Pour les environnements sans accès direct à Internet : les paquets viennent d'un registre interne (Artifactory JFrog, Sonatype
+Pour les environnements sans accès direct à Internet : les paquets viennent d'un registre interne (Artifactory JFrog, Sonatype Un registre sur une adresse privée se déclare aussi comme [service interne](../administration/network-and-packages.md#services-internes-registre-serveur-git-ou-api-privés).
 Nexus, Azure Artifacts, Gitea…). Les registres sont donnés **aux programmes qui installent des paquets** sous forme de
 variables d'environnement : les serveurs MCP lancés par `npx`/`uvx` (`mcp_servers`, plugins) et les appels `shell_exec` /
 `execute_code` (environnements par projet, `pip`, `npm`, `uv`, `go`).

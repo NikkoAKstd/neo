@@ -158,6 +158,7 @@ impl EffectivePolicy {
             network: NetSettings {
                 mode: NetMode::Deny,
                 allow: Vec::new(),
+                ..Default::default()
             },
             overridden: true,
             // Fermé : si la liste du profil est la chose illisible, elle ne doit pas disparaître.
@@ -369,6 +370,7 @@ mod tests {
             network: NetSettings {
                 mode: NetMode::Allowlist,
                 allow: vec!["pypi.org".into()],
+                ..Default::default()
             },
             ..EffectivePolicy::default()
         };

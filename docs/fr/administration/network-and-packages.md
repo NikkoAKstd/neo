@@ -58,6 +58,35 @@ tools:
 sudo systemctl daemon-reload && sudo systemctl restart neo-tools neo
 ```
 
+## Services internes (registre, serveur Git ou API privés)
+
+Les agents n'atteignent aucune adresse privée, même pour un hôte listé. Pour ouvrir **un service**, déclarez son nom exact, son port et la plage privée où il doit se résoudre. Des deux côtés, comme toujours :
+
+```bash
+sudo ./install.sh update --tools-network allowlist \
+  --tools-network-internal "nexus.corp.internal:443 10.20.0.5/32" \
+  --tools-network-internal "git.corp.internal:443 10.20.0.6/32"
+```
+
+```yaml
+tools:
+  network:
+    mode: allowlist
+    internal: ["nexus.corp.internal:443 10.20.0.5/32", "git.corp.internal:443 10.20.0.6/32"]
+  packages: approve
+registries:
+  npm: "https://nexus.corp.internal/repository/npm/"
+  pypi: "https://nexus.corp.internal/repository/pypi/simple"
+```
+
+- En mode `allowlist` seulement. La plage est dans `10/8`, `172.16/12`, `192.168/16` ou `fc00::/7`, en `/16` (IPv6 : `/48`) ou plus étroit ; préférez `/32`.
+- Toutes les adresses du nom doivent être dans la plage, à chaque demande : une réponse DNS qui change est refusée. Le loopback, les métadonnées cloud, le tailnet et la machine de neo restent refusés, comme tout autre port ou hôte de la plage.
+- Vaut pour les commandes de l'agent et les outils HTTP déclarés. `web_fetch`, le navigateur de l'agent et les **serveurs MCP locaux** n'atteignent toujours aucune adresse privée.
+- L'installeur ouvre les plages dans le filtre IP du démon d'outils (`IPAddressAllow=`). Avec le chart Helm, réglez `tools.network.internal` dans les valeurs.
+- Chaque profil d'agent peut avoir sa propre liste dans son `tools.network`.
+- Un certificat signé par l'autorité de votre entreprise : `registries.ca_file`, et le magasin de confiance du système pour les autres outils.
+- `neo doctor --network` essaie chaque service et dit si le nom, la plage ou le pare-feu l'arrête.
+
 ## 4. Vérifier
 
 ```bash
