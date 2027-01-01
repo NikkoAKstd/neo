@@ -200,9 +200,19 @@ async fn the_conversations_about_to_be_deleted_are_counted() {
         })
         .await
         .unwrap();
-    assert_eq!(store.count_sessions_before(0, None).await.unwrap(), 0);
+    assert_eq!(store.count_sessions_before(0, None, None).await.unwrap(), 0);
     assert_eq!(
-        store.count_sessions_before(i64::MAX, None).await.unwrap(),
+        store
+            .count_sessions_before(i64::MAX, None, None)
+            .await
+            .unwrap(),
         1
+    );
+    assert_eq!(
+        store
+            .count_sessions_before(i64::MAX, None, Some("ann"))
+            .await
+            .unwrap(),
+        0
     );
 }

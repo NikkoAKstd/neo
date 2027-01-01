@@ -9,6 +9,8 @@ export type Maintenance = {
   message: { text: string; until_ms: number } | null;
   /** Les budgets de la personne connectée (mode `enterprise`), quand elle a une limite. */
   budgets?: Budget[];
+  /** Les conversations de la personne que la conservation supprime dans les 7 jours. */
+  retention_due_week?: number;
   /** Pour les administrateurs seulement. */
   answers?: number;
   /** Les réponses qui retiennent le redémarrage (celles qui n'attendent pas une personne). */
