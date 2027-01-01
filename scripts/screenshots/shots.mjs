@@ -327,7 +327,7 @@ const fakeSubagents = () => async ({ context }) => {
   const tool = (id, name, context, args, result, seconds) => ({ kind: "tool", id, name, context, args, ...(result ? { status: "done", result, seconds } : { status: "running" }) });
   const steps = [
     { kind: "text", text: "Je lis le test, puis je le relance en boucle pour voir l'échec." },
-    tool("t1", "read_file", "src/lock.rs", { path: "src/lock.rs" }, { output: "pub fn acquire(&self) -> Guard {\n    while self.held.load(Relaxed) {}\n    self.held.store(true, Relaxed);\n    Guard(self)\n}" }, 0.1),
+    tool("t1", "read_file", "src/lock.rs", { path: "src/lock.rs" }, { output: "1|pub fn acquire(&self) -> Guard {\n2|    while self.held.load(Relaxed) {}\n3|    self.held.store(true, Relaxed);\n4|    Guard(self)\n5|}" }, 0.1),
     tool("t2", "shell_exec", "cargo test lock -- --test-threads=8", { command: "cargo test lock -- --test-threads=8", timeout_s: 120 }, { output: "running 3 tests\ntest lock::fairness ... ok\ntest lock::reentry ... ok\ntest lock::two_holders ... FAILED", exit_code: 101 }, 12.4),
     { kind: "text", text: "Deux fils passent ensemble : la lecture et l'écriture du drapeau sont séparées." },
     tool("t3", "search_files", "Relaxed", { pattern: "Relaxed", path: "src" }, { output: "src/lock.rs\n  2: while self.held.load(Relaxed) {}\n  3: self.held.store(true, Relaxed);" }, 0.2),
@@ -924,6 +924,7 @@ export const WEB_SHOTS = [
       await openSession("Test instable (verrou)", "course")({ page });
       await page.locator(".sub-bar .btn").click();
       await page.locator(".sub-panel details.tool", { hasText: "threads=8" }).locator("summary").click();
+      await page.locator(".sub-panel details.tool", { hasText: "src/lock.rs" }).first().locator("summary").click();
     }, settleMs: 700 },
   { id: "web/chat-approval-rule", title: "Chat : au bout de trois accords pour la même commande, la carte propose de ne plus demander", path: "/", waitFor: ".approval-rule", before: fakeApproval(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
   { id: "web/chat-interview", title: "Chat : les questions que l'agent a préparées pour quelqu'un sans compte, avec le lien à lui envoyer", path: "/", waitFor: ".interview-card", before: fakeInterview(), prepare: openSession("Test instable (verrou)", "course"), settleMs: 700 },
