@@ -2144,6 +2144,8 @@ export const EN: Record<string, string> = {
   "Liens de partage": "Shared links",
   "Connexions à des services": "Sign-ins to services",
   "Dans l'ordre : confiez son travail (conversations et artefacts), exportez ses données, puis désactivez le compte. Les liens de partage et les connexions sont fermés à la désactivation. Effacer ses données supprime ce qui n'a pas été confié, tâches planifiées comprises.": "In order: hand over their work (conversations and artifacts), export their data, then disable the account. Shared links and sign-ins are closed when it is disabled. Erasing their data deletes what was not handed over, scheduled tasks included.",
+  "Par groupe": "Per group",
+  "Par personne": "Per person",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
