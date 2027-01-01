@@ -137,6 +137,10 @@ pub struct Holdings {
     pub chat_accounts: u64,
 }
 
+fn is_held(held: &[String], owner: Option<&str>) -> bool {
+    owner.is_some_and(|o| held.iter().any(|h| h.eq_ignore_ascii_case(o)))
+}
+
 impl Store {
     // ------------------------------------------------------------------ audit
 
@@ -504,18 +508,26 @@ impl Store {
         before_ms: i64,
         pinned_before_ms: Option<i64>,
         skip: Vec<String>,
+        held: Vec<String>,
     ) -> Result<Vec<String>> {
         self.write(move |conn| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let ids: Vec<String> = {
                 let mut stmt = tx.prepare(
-                    "SELECT id FROM sessions WHERE (pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2) \
-                     ORDER BY updated_at LIMIT 500",
+                    "SELECT id, owner FROM sessions WHERE (pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2) \
+                     ORDER BY updated_at",
                 )?;
                 let rows = stmt
-                    .query_map(params![before_ms, pinned_before_ms.unwrap_or(i64::MIN)], |r| r.get(0))?
-                    .collect::<crate::sql::Result<Vec<String>>>()?;
-                rows.into_iter().filter(|id| !skip.contains(id)).collect()
+                    .query_map(params![before_ms, pinned_before_ms.unwrap_or(i64::MIN)], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                    })?
+                    .collect::<crate::sql::Result<Vec<_>>>()?;
+                // Filtered before the batch is cut: held or running ones never fill it.
+                rows.into_iter()
+                    .filter(|(id, owner)| !skip.contains(id) && !is_held(&held, owner.as_deref()))
+                    .map(|(id, _)| id)
+                    .take(500)
+                    .collect()
             };
             for id in &ids {
                 tx.execute("DELETE FROM messages WHERE session_id = ?1", params![id])?;
@@ -529,21 +541,27 @@ impl Store {
     }
 
     /// How many conversations [`Store::purge_sessions_before`] would delete with these dates, all of them or those
-    /// of `owner`.
+    /// of `owner`. Those of the `held` logins are not counted.
     pub async fn count_sessions_before(
         &self,
         before_ms: i64,
         pinned_before_ms: Option<i64>,
         owner: Option<&str>,
+        held: Vec<String>,
     ) -> Result<i64> {
         let owner = owner.map(str::to_owned);
         self.read(move |conn| {
-            Ok(conn.query_row(
-                "SELECT COUNT(*) FROM sessions WHERE ((pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2)) \
+            let mut stmt = conn.prepare(
+                "SELECT owner FROM sessions WHERE ((pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2)) \
                  AND (?3 IS NULL OR LOWER(owner) = LOWER(?3))",
-                params![before_ms, pinned_before_ms.unwrap_or(i64::MIN), owner],
-                |r| r.get(0),
-            )?)
+            )?;
+            let owners = stmt
+                .query_map(
+                    params![before_ms, pinned_before_ms.unwrap_or(i64::MIN), owner],
+                    |r| r.get::<_, Option<String>>(0),
+                )?
+                .collect::<crate::sql::Result<Vec<_>>>()?;
+            Ok(owners.iter().filter(|o| !is_held(&held, o.as_deref())).count() as i64)
         })
         .await
     }

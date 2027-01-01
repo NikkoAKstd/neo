@@ -470,6 +470,12 @@ pub(super) async fn purge_user(
     if !valid_login(&login) {
         return RestError::bad_request("invalid login").into_response();
     }
+    if app.governance.held(&login) {
+        app.governance
+            .audit(&me, "user.purge", &login, "refused", json!({"hold": true}));
+        return RestError::Detail(StatusCode::CONFLICT, crate::governance::HELD.into())
+            .into_response();
+    }
     // First what the agents remember about them: a failure leaves the login in the list, to try again.
     if let Some(ext) = app.sessions.extensions.clone() {
         let who = login.clone();

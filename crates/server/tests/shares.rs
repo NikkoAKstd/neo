@@ -208,3 +208,17 @@ async fn disabling_an_account_closes_its_links_and_removes_its_sign_ins() {
     assert_eq!(st, StatusCode::NOT_FOUND);
     assert!(srv.state.store.shares_of(&id, 0).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_hold_refuses_deletion_and_erasure() {
+    let srv = start_with(vec![], |c| c.retention.hold = vec![LOGIN.into()]).await;
+    let mut c = connect(&srv).await;
+    let (_, id) = create(&mut c).await;
+    say(&srv, &id, Role::User, "hello", None).await;
+    let me = token(&srv, LOGIN).await;
+    for uri in [format!("/api/sessions/{id}"), format!("/api/users/{LOGIN}")] {
+        let (st, v) = http(&srv, "DELETE", &uri, Some(&me), Value::Null).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{uri}: {v}");
+        assert!(v.to_string().contains("under a hold"), "{v}");
+    }
+}

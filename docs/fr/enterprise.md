@@ -283,6 +283,7 @@ Pour les traces, voir `telemetry` (OpenTelemetry) dans [`telemetry`](config/oper
   heure, par lots) ; les sessions en cours ne le sont jamais, et les **épinglées** seulement selon `retention.pinned_days`.
 - Avant de changer une durée, un administrateur peut voir dans Réglages › Organisation combien de conversations la règle en vigueur supprime dans les 7 jours. Chaque personne voit le nombre des siennes dans Réglages › Usage, sous **Mon usage**.
 - `retention.pinned_days` : les conversations épinglées ont leur propre durée, au moins égale à la précédente ; sans elle (0), l'épingle garde pour toujours.
+- `retention.hold: ["ann@example.com"]` place des personnes sous séquestre, par exemple le temps d'un litige : leurs conversations ne sont pas supprimées par les durées, ni elles ni personne ne peut en supprimer une (ni un agent qui en détient), et `DELETE /api/users/{login}` est refusé. Notez le motif et une date de revue en commentaire dans `config.yaml`. Le séquestre ne fige pas le contenu : rembobiner ou relancer un message modifie toujours une conversation.
 
 Ne confondez pas avec `backup` (dépôt Git privé) : celui-ci sauvegarde la configuration, les profils et les skills,
 jamais les conversations.

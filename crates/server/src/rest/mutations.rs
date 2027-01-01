@@ -310,6 +310,12 @@ async fn delete_inner(
     if id.is_empty() || id.len() > MAX_ID_BYTES {
         return absent();
     }
+    if app.governance.held_session(id).await {
+        return Err(RestError::Detail(
+            StatusCode::CONFLICT,
+            crate::governance::HELD.into(),
+        ));
+    }
     // A running turn owns the session: refuse (our own rule, not recorded).
     // The guard also keeps a turn from starting while the rows are deleted.
     let guard = app

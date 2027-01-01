@@ -67,6 +67,7 @@ pub(super) async fn delete(
             ACTIVE_SESSION,
             "cannot delete an active session",
         )),
+        Err(DeleteFailure::Held) => Err(RpcError::new(ACTIVE_SESSION, crate::governance::HELD)),
         Err(DeleteFailure::NotFound) => Err(session_not_found()),
         Err(DeleteFailure::Storage(e)) => Err(store_error(e)),
     }
@@ -74,6 +75,8 @@ pub(super) async fn delete(
 
 /// Pourquoi une session ne se supprime pas.
 pub(super) enum DeleteFailure {
+    /// The owner is under a hold.
+    Held,
     /// Un tour (ou une autre suppression) la possède.
     Busy,
     NotFound,
@@ -87,6 +90,11 @@ pub(super) async fn delete_stored_session(
     layer: &SessionLayer,
     id: &str,
 ) -> Result<(), DeleteFailure> {
+    if let Some(g) = layer.governance.get() {
+        if g.held_session(id).await {
+            return Err(DeleteFailure::Held);
+        }
+    }
     let guard = match layer.registry.begin_delete(id) {
         Ok(g) => g,
         Err(BeginError::Busy | BeginError::Unknown) => return Err(DeleteFailure::Busy),
