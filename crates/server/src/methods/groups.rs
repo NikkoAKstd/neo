@@ -341,7 +341,39 @@ async fn capabilities(
 }
 
 /// `groups.list {limit?, offset?, include_disbanded?}` → `{rooms, next_offset}`.
-async fn list(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Value, RpcError> {
+impl SessionLayer {
+    /// Whether `login` may use every agent of the room. A room that cannot be read is left to its method.
+    pub(crate) async fn may_use_room(&self, login: &str, room_id: &str) -> bool {
+        match self.store.get_room(room_id, true).await {
+            Ok(room) => {
+                self.may_use_all(
+                    login,
+                    room.members.iter().map(|m| {
+                        m.get("profile")
+                            .and_then(Value::as_str)
+                            .unwrap_or("default")
+                    }),
+                )
+                .await
+            }
+            Err(_) => true,
+        }
+    }
+
+    async fn may_use_all<'a>(&self, login: &str, agents: impl Iterator<Item = &'a str>) -> bool {
+        let Some(g) = self.governance.get() else {
+            return true;
+        };
+        for a in agents {
+            if !g.may_use_agent(login, a).await {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+async fn list(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Value, RpcError> {
     // Once per start, off the request's path: the hidden sessions of rooms that no longer exist.
     tokio::spawn(rooms::sweep_orphans(layer.clone()));
     let p = params_object(&params)?;
@@ -361,8 +393,14 @@ async fn list(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Valu
         .map_err(|e| failure(e, LIST_FAILED, LIST_FAILED))?;
     let next = (rooms.len() as i64 == limit).then_some(offset + limit);
     let links = layer.store.room_workspaces().await.unwrap_or_default();
+    let mut open = Vec::with_capacity(rooms.len());
+    for r in &rooms {
+        if layer.may_use_room(&ctx.identity.login, &r.room_id).await {
+            open.push(r);
+        }
+    }
     Ok(json!({
-        "rooms": rooms.iter().map(|r| {
+        "rooms": open.iter().map(|r| {
             let mut v = room_json(r, false);
             if let Some(w) = links.get(&r.room_id) {
                 v["workspace"] = json!(w);
@@ -378,7 +416,7 @@ async fn list(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Valu
 /// `workspace` : un workspace partagé dont `profile` (défaut `default`) est owner ou membre. Le salon y
 /// est rattaché : la session cachée de chaque membre y travaille (mêmes fichiers pour tous). Sans
 /// `members`, les membres sont l'owner et les membres du workspace (handle = nom du profil, `neo` pour le profil racine).
-async fn create(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Value, RpcError> {
+async fn create(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Value, RpcError> {
     require_enabled(&layer)?;
     let p = params_object(&params)?;
     let room_id = id_param(&p, "room_id", CREATE_ROOM)?;
@@ -432,6 +470,19 @@ async fn create(layer: Arc<SessionLayer>, _ctx: Ctx, params: Value) -> Result<Va
         }
     }
     let members = members_param(&layer, &p)?;
+    if !layer
+        .may_use_all(
+            &ctx.identity.login,
+            members.iter().map(|m| {
+                m.get("profile")
+                    .and_then(Value::as_str)
+                    .unwrap_or("default")
+            }),
+        )
+        .await
+    {
+        return Err(room_error(CREATE_ROOM, "no such agent"));
+    }
     let (room, idempotent) = layer
         .store
         .create_room(&room_id, &name, members, GATEWAY_ID)

@@ -1918,6 +1918,25 @@ impl crate::ws::dispatch::Guard for SessionGuard {
         let Some(g) = self.0.governance.get() else {
             return true;
         };
+        // A room is for those who may use ALL its agents.
+        if method.starts_with("groups.") && method != "groups.create" {
+            if let Some(room) = params.get("room_id").and_then(Value::as_str) {
+                if !self.0.may_use_room(&ctx.identity.login, room).await {
+                    return false;
+                }
+            }
+        }
+        // Writing in a conversation of an agent that is not open to the caller (one with no owner, or an
+        // administrator's): the owner's own turns are also refused by the budget check.
+        if method == "prompt.submit" {
+            for id in self.sessions(params) {
+                if let Ok(rec) = self.0.store.get_session(&neo_store::SessionId(id)).await {
+                    if !g.may_use_agent(&ctx.identity.login, &rec.profile).await {
+                        return false;
+                    }
+                }
+            }
+        }
         if !g.isolation() {
             return true;
         }

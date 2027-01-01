@@ -807,6 +807,13 @@ async fn turn(app: &AppState, p: &dyn Platform, m: &Message, thread: &ChatThread
         }
         text = files::with_files(app, &text, &taken);
     }
+    // Someone else writes in the thread: they must be allowed its agent too.
+    let agent = app.store.get_session(&id).await.map(|r| r.profile);
+    if let Ok(agent) = agent {
+        if !app.governance.may_use_agent(&login, &agent).await {
+            return only(crate::governance::AGENT_CLOSED.to_owned());
+        }
+    }
     // A thread several people write in uses nobody's personal accounts, save when its owner asks.
     app.governance.mark_shared_turn(
         &id.0,

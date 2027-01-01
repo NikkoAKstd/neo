@@ -1869,6 +1869,22 @@ async fn roles_layer(
         );
         return denied();
     }
+    // An agent that is not open to the caller does not exist for them: named in the query or in the path.
+    // Their own conversations (`/api/sessions`) stay readable.
+    if !path.starts_with("/api/sessions") {
+        for agent in agents_named(&path, req.uri().query().unwrap_or_default()) {
+            if !g.may_use_agent(&id.login, &agent).await {
+                g.metrics
+                    .access_denied
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return (
+                    axum::http::StatusCode::NOT_FOUND,
+                    axum::Json(serde_json::json!({"detail": "Profile not found"})),
+                )
+                    .into_response();
+            }
+        }
+    }
     let res = next.run(req).await;
     if write {
         let status = res.status();
@@ -1882,6 +1898,24 @@ async fn roles_layer(
         );
     }
     res
+}
+
+/// The agents a REST request names: `?profile=` and `/api/profiles/{name}/…`, decoded.
+fn agents_named(path: &str, query: &str) -> Vec<String> {
+    let decode = |s: &str| {
+        percent_encoding::percent_decode_str(&s.replace('+', " "))
+            .decode_utf8_lossy()
+            .into_owned()
+    };
+    let in_path = path
+        .strip_prefix("/api/profiles/")
+        .and_then(|rest| rest.split('/').next());
+    let in_query = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(k, _)| decode(k) == "profile")
+        .map(|(_, v)| v);
+    in_path.into_iter().chain(in_query).map(decode).collect()
 }
 
 /// Counts every HTTP response by status class (`/metrics`).

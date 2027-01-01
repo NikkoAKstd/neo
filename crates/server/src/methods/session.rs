@@ -157,6 +157,12 @@ impl SessionLayer {
         tweak: Tweak<'_>,
     ) -> Result<neo_store::SessionRecord, RpcError> {
         let choice = self.choose_profile(profile)?;
+        if let (Some(g), Some(l)) = (self.governance.get(), login) {
+            if !g.may_use_agent(l, &choice.name).await {
+                // As an agent that does not exist.
+                return Err(crate::methods::invalid_params("Profile does not exist."));
+            }
+        }
         // The permissions of the profile, resolved now and frozen with the session. A refused
         // override (it would loosen the global policy) means no session.
         let policy = self.resolve_policy(&choice.name)?;

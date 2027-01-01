@@ -83,14 +83,20 @@ pub(super) async fn list(
     State(app): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, Response> {
-    authenticate(&app, &headers)
+    let login = authenticate(&app, &headers)
         .await
-        .map_err(IntoResponse::into_response)?;
+        .map_err(IntoResponse::into_response)?
+        .login;
     let registry = app.sessions.profiles.clone();
     let profiles = tokio::task::spawn_blocking(move || registry.list())
         .await
         .map_err(|_| RestError::internal().into_response())?;
-    let rows: Vec<Value> = profiles.iter().map(|p| row(&app, p)).collect();
+    let mut rows: Vec<Value> = Vec::new();
+    for p in &profiles {
+        if app.governance.may_use_agent(&login, &p.name).await {
+            rows.push(row(&app, p));
+        }
+    }
     Ok(Json(json!({ "profiles": rows })))
 }
 

@@ -1,0 +1,100 @@
+//! `enterprise.agent_access`: an agent with a list is only there for those on it (and the administrators).
+
+mod support;
+
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
+use neo_server::router;
+
+use neo_store::deployment_config::DeploymentMode;
+use serde_json::{json, Value};
+use support::*;
+use tower::ServiceExt;
+
+const BOB: &str = "bob@example.com";
+
+async fn srv() -> Srv {
+    start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise
+            .agent_access
+            .insert("hr".into(), vec![LOGIN.into()]);
+        std::fs::create_dir_all(c.data_dir.join("profiles/hr")).unwrap();
+    })
+    .await
+}
+
+async fn get(srv: &Srv, login: &str, uri: &str) -> StatusCode {
+    let token = srv
+        .state
+        .auth
+        .tokens
+        .issue(login, now())
+        .await
+        .unwrap()
+        .access;
+    router(srv.state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(uri)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
+}
+
+fn names(v: &Value) -> Vec<String> {
+    v["result"]["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_agent_with_a_list_does_not_exist_for_the_others() {
+    let srv = srv().await;
+    let mut ann = connect(&srv).await;
+    let mut bob = connect_as(&srv, BOB).await;
+
+    let v = call(&mut ann, 1, "profiles.list", json!({})).await;
+    assert!(names(&v).contains(&"hr".to_owned()), "{v}");
+    let v = call(&mut bob, 1, "profiles.list", json!({})).await;
+    assert!(!names(&v).contains(&"hr".to_owned()), "{v}");
+
+    let mine = call(&mut ann, 2, "session.create", json!({"profile": "hr"})).await;
+    assert!(mine["error"].is_null(), "{mine}");
+    let refused = call(&mut bob, 2, "session.create", json!({"profile": "hr"})).await;
+    let unknown = call(&mut bob, 3, "session.create", json!({"profile": "nope"})).await;
+    assert!(!refused["error"].is_null(), "{refused}");
+    assert_eq!(refused["error"]["message"], unknown["error"]["message"]);
+
+    // REST: named in the query or in the path, it is not there.
+    for uri in [
+        "/api/memory?profile=hr",
+        "/api/skills?profile=h%72",
+        "/api/profiles/hr/soul",
+    ] {
+        assert_eq!(get(&srv, BOB, uri).await, StatusCode::NOT_FOUND, "{uri}");
+    }
+    assert_ne!(
+        get(&srv, LOGIN, "/api/skills?profile=hr").await,
+        StatusCode::NOT_FOUND
+    );
+
+    // A room with that agent: not for someone who may not use it.
+    let members = json!([{"member_id": "hr", "profile": "hr", "handle": "hr"}]);
+    let v = call(
+        &mut bob,
+        4,
+        "groups.create",
+        json!({"room_id": "r1", "name": "R", "members": members}),
+    )
+    .await;
+    assert!(!v["error"].is_null(), "{v}");
+}

@@ -253,6 +253,9 @@ pub struct EnterpriseSettings {
     pub user_limits: BTreeMap<String, UserLimit>,
     /// Limits of the people of a group of the identity provider. Someone in several gets the highest of each.
     pub group_limits: BTreeMap<String, UserLimit>,
+    /// Who may use an agent, by its name: logins, `*@domain` and `group:<name>`. An agent with no entry is
+    /// open to everyone; an empty list, to administrators only.
+    pub agent_access: BTreeMap<String, Vec<String>>,
     /// Provisionnement SCIM 2.0 par l'IdP (`/scim/v2`).
     pub scim: ScimSettings,
 }
@@ -296,6 +299,7 @@ impl Default for EnterpriseSettings {
             user_monthly_usd: 0.0,
             user_limits: BTreeMap::new(),
             group_limits: BTreeMap::new(),
+            agent_access: BTreeMap::new(),
             scim: ScimSettings::default(),
         }
     }
@@ -366,7 +370,34 @@ impl EnterpriseSettings {
                 return bad("user_limits and group_limits: dollars must be a positive number");
             }
         }
+        for (agent, who) in &self.agent_access {
+            if agent.is_empty() || agent.len() > 64 {
+                return bad("agent_access keys must be agent names");
+            }
+            if who.iter().any(|w| {
+                let w = w.strip_prefix("group:").unwrap_or(w);
+                w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
+            }) {
+                return bad("agent_access entries are logins, *@domain or group:<name>");
+            }
+        }
         Ok(())
+    }
+
+    /// Whether `login`, a member of `groups`, may use `agent`. Administrators always may.
+    pub fn agent_open(&self, agent: &str, login: &str, groups: &[String]) -> bool {
+        let Some(list) = self.agent_access.get(agent) else {
+            return true;
+        };
+        if self.admins.iter().any(|a| login_matches(a, login))
+            || self.role_from_groups(groups) == Role::Admin
+        {
+            return true;
+        }
+        list.iter().any(|w| match w.strip_prefix("group:") {
+            Some(g) => groups.iter().any(|m| m.eq_ignore_ascii_case(g)),
+            None => login_matches(w, login),
+        })
     }
 
     /// Le rôle donné par les groupes : le plus strict des groupes reconnus ; sans groupe reconnu,
@@ -540,6 +571,24 @@ pub fn validate_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_with_a_list_is_open_to_it_and_to_administrators_only() {
+        let mut e = EnterpriseSettings {
+            admins: vec!["boss@ex.com".into()],
+            ..EnterpriseSettings::default()
+        };
+        e.agent_access
+            .insert("hr".into(), vec!["group:HR".into(), "ann@ex.com".into()]);
+        e.agent_access.insert("nobody".into(), Vec::new());
+        let hr = vec!["hr".to_owned()];
+        assert!(e.agent_open("hr", "ann@ex.com", &[]));
+        assert!(e.agent_open("hr", "bob@ex.com", &hr));
+        assert!(!e.agent_open("hr", "bob@ex.com", &[]));
+        assert!(e.agent_open("hr", "boss@ex.com", &[]));
+        assert!(!e.agent_open("nobody", "ann@ex.com", &hr));
+        assert!(e.agent_open("other", "bob@ex.com", &[]));
+    }
 
     fn daily(e: &EnterpriseSettings, login: &str) -> (u64, f64) {
         let l = e.person_limits(login, &[]);
