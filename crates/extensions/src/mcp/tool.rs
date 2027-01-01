@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use neo_core::{ApprovalSpec, DynamicTools, Tool, ToolCtx, ToolOutput};
 use serde_json::{json, Value};
 
-use super::content::render_redacted;
+use super::content::{render_redacted, McpCallResult};
 use super::defs::ToolGrant;
 use super::pool::McpPool;
 use super::{mcp_tool_name, redact, ServerCall, ServerRequests, MCP_OUTPUT_MAX_BYTES};
@@ -31,6 +31,18 @@ pub trait McpGate: Send + Sync {
     /// connection may be used.
     async fn route(&self, server: &str, _tool: &str, _session_id: &str) -> Result<String, String> {
         Ok(server.to_owned())
+    }
+
+    /// What the result holds beyond short text (files, images, a long text), kept for the conversation: the
+    /// result as the model will read it. By default, unchanged.
+    async fn keep(
+        &self,
+        _server: &str,
+        _session_id: &str,
+        _secrets: &[String],
+        result: McpCallResult,
+    ) -> McpCallResult {
+        result
     }
 }
 
@@ -168,7 +180,16 @@ impl Tool for McpTool {
             .call_with(&connection, &self.tool, args, &ctx.cancel, server_call)
             .await
         {
-            Ok(r) => match render_redacted(&r, &self.secrets) {
+            Ok(r) => match render_redacted(
+                &match &self.gate {
+                    Some(g) => {
+                        g.keep(&self.server, &ctx.session_id, &self.secrets, r)
+                            .await
+                    }
+                    None => r,
+                },
+                &self.secrets,
+            ) {
                 (Ok(content), truncated) => Ok(ToolOutput { content, truncated }),
                 (Err(text), _) => Err(text),
             },

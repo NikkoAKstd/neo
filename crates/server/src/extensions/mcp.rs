@@ -876,6 +876,8 @@ pub struct McpService {
     oauth: Option<Arc<OAuthManager>>,
     /// Élicitation et sampling : le serveur hôte de la session.
     host: RwLock<Option<Arc<dyn neo_extensions::mcp::McpHost>>>,
+    /// The file service, where what a connector sends back is kept (see `mcp_files`).
+    files: RwLock<Option<Arc<neo_tools::client::ToolClient>>>,
     osv: OsvSlot,
     /// Pour dire les limites, tenues ailleurs.
     call_timeout: Duration,
@@ -906,6 +908,17 @@ impl Withheld {
 
 #[async_trait]
 impl McpGate for McpService {
+    async fn keep(
+        &self,
+        server: &str,
+        session_id: &str,
+        secrets: &[String],
+        result: neo_extensions::mcp::McpCallResult,
+    ) -> neo_extensions::mcp::McpCallResult {
+        let files = self.files.read().unwrap_or_else(|p| p.into_inner()).clone();
+        super::mcp_files::keep(files, server, session_id, secrets, result).await
+    }
+
     async fn route(&self, server: &str, tool: &str, session_id: &str) -> Result<String, String> {
         let Some(pool) = self.pool.as_ref() else {
             return Ok(server.to_owned());
@@ -1099,6 +1112,7 @@ impl McpService {
             log,
             oauth,
             host: RwLock::new(None),
+            files: RwLock::new(None),
             osv,
             call_timeout: Duration::from_secs(m.call_timeout_s),
             memory_max_mb: m.memory_max_mb,
@@ -1140,6 +1154,11 @@ impl McpService {
     #[doc(hidden)]
     pub fn set_osv_for_tests(&self, c: Arc<OsvChecker>) {
         *self.osv.write().unwrap_or_else(|p| p.into_inner()) = Some(c);
+    }
+
+    /// Where files sent back by a connector are written.
+    pub fn set_files(&self, files: Option<Arc<neo_tools::client::ToolClient>>) {
+        *self.files.write().unwrap_or_else(|p| p.into_inner()) = files;
     }
 
     /// Branche l'hôte des requêtes de serveur (à appeler avant [`McpService::dynamic_tools`]).

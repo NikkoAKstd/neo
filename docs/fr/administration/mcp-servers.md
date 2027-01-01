@@ -113,6 +113,10 @@ mcp_servers:
 
 Le jeton est gardé dans le coffre de neo, jamais réaffiché et masqué dans les journaux. Sans lui, l'appel est refusé ; il n'y a pas de repli sur un jeton partagé. neo ne le teste pas à l'enregistrement.
 
+## Les fichiers renvoyés par un connecteur
+
+Une image, un son, un fichier ou une ressource que renvoie un outil est écrit dans l'espace de travail de la conversation, sous `connectors/<serveur>/`, et l'agent reçoit son chemin (un petit fichier texte lui est aussi donné tel quel). Un résultat de plus de 50 Kio est coupé pour l'agent, et il est gardé en entier dans un fichier. Le type vient du contenu, le nom est nettoyé, rien n'est ouvert ni exécuté, les secrets connus sont masqués dans les textes, et un fichier fait au plus 10 Mio (20 Mio par résultat). Sans espace de travail inscriptible, l'agent en est informé avec la raison. Les liens ne sont pas suivis, et rien n'est encore affiché dans la conversation.
+
 ## 7. Vérifier
 
 ```bash
