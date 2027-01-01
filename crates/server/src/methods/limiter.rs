@@ -273,6 +273,16 @@ impl TurnLimiter {
         s.resumed.len() + s.interactive.len() + s.background.len()
     }
 
+    /// Turns of `who` that wait for a slot right now.
+    pub fn waiting_of(&self, who: &str) -> usize {
+        let s = self.inner.lock();
+        [&s.resumed, &s.interactive, &s.background]
+            .iter()
+            .flat_map(|q| q.iter())
+            .filter(|w| w.who == who)
+            .count()
+    }
+
     /// Free slots right now.
     pub fn available(&self) -> usize {
         self.inner.lock().free
@@ -384,6 +394,10 @@ mod own_limit_tests {
         // Polled once: it takes its place in the queue.
         let polled = tokio::time::timeout(std::time::Duration::ZERO, &mut second).await;
         assert!(polled.is_err() && limiter.waiting() == 1);
+        assert_eq!(
+            (limiter.waiting_of("ann"), limiter.waiting_of("bob")),
+            (1, 0)
+        );
         assert!(limiter.at_own_limit("ann"));
         // A slot stays free: someone else takes it without waiting.
         let bob = limiter.acquire_for(Priority::Interactive, "bob", &go).await;
