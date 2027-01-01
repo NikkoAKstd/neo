@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { tr } from "@/lib/i18n";
-import { day, openShared, type Shared } from "@/lib/shares";
+import { continueShared, day, openShared, type Shared } from "@/lib/shares";
 import { Transcript } from "./Transcript";
 
 /** La page d'un lien partagé : la conversation, à lire. Aucun compte, aucune autre requête que celle du lien. */
@@ -12,6 +12,14 @@ export function SharedPage() {
     setState("loading");
     openShared(window.location.hash).then((s) => setState(s ?? "gone"), () => setState("error"));
   }, []);
+  const [copy, setCopy] = useState<"idle" | "busy" | "failed">("idle");
+  const continueMine = (shared: Shared) => {
+    setCopy("busy");
+    continueShared(shared).then(
+      (id) => window.location.assign(`/?id=${encodeURIComponent(id)}`),
+      () => setCopy("failed"),
+    );
+  };
   useEffect(() => {
     load();
     window.addEventListener("hashchange", load);
@@ -33,6 +41,11 @@ export function SharedPage() {
         <p>{tr("Copie du {0} · lien valable jusqu'au {1}", day(state.created_at), day(state.expires_at))}</p>
       </header>
       <Transcript messages={state.messages} />
+      <footer>
+        <button type="button" className="btn" disabled={copy === "busy"} onClick={() => continueMine(state)}>{tr("Continuer dans ma conversation")}</button>
+        <p className="muted small">{tr("Vous recevez votre propre copie des messages, sans les outils ni les fichiers. Il faut être connecté à ce neo.")}</p>
+        {copy === "failed" && <p className="small" role="alert">{tr("La copie n'a pas pu être créée : connectez-vous à ce neo avec un compte qui peut écrire, puis rouvrez le lien.")}</p>}
+      </footer>
     </main>
   );
 }
