@@ -142,6 +142,18 @@ pub async fn run(app: &AppState) -> Vec<Check> {
         Err(e) => out.push(check("database", "fail", format!("database: {e}"))),
     }
     out.extend(identity_checks(app, &cfg, &home).await);
+    let long = app.governance.metrics.recent_long_waits();
+    if long >= crate::governance::LONG_WAITS_SAID {
+        out.push(check(
+            "waiting",
+            "warn",
+            format!(
+                "{long} answers waited a minute or more for a slot in the last hour: raise \
+                 tools.max_concurrent_turns (now {}) if the machine and the provider allow it",
+                cfg.tools.max_concurrent_turns
+            ),
+        ));
+    }
     if cfg.deployment.mode.is_enterprise() && !cfg.enterprise.agent_access.is_empty() {
         let people = app.store.users_list().await.unwrap_or_default();
         for (agent, list) in &cfg.enterprise.agent_access {
