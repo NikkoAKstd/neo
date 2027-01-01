@@ -1,0 +1,1 @@
+-- Nothing here: SQLite compares logins without case where a query says `COLLATE NOCASE`. See the PostgreSQL file.
