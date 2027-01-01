@@ -1345,6 +1345,18 @@ pub async fn may_use_code(store: &Store, config: &Config, login: &str) -> bool {
     e.code_open(login, &groups_of(store, config, login).await)
 }
 
+/// Whether `login` may make sharing links (`enterprise.share_access`). The local account always may.
+pub async fn may_share(store: &Store, config: &Config, login: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || login == crate::auth::LOCAL_LOGIN
+        || e.share_access.is_none()
+    {
+        return true;
+    }
+    e.share_open(login, &groups_of(store, config, login).await)
+}
+
 /// What a person reads when Code mode is not theirs to use.
 pub const CODE_CLOSED: &str =
     "You may not use Code mode. Nothing was run; the conversation stays readable. Ask an administrator.";

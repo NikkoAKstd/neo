@@ -2195,6 +2195,7 @@ export const EN: Record<string, string> = {
   "Modèles absents de ce serveur : {0}": "Models missing on this server: {0}",
   "Dossiers absents de ce serveur : {0}": "Folders missing on this server: {0}",
   "Vos conversations supprimées dans les 7 jours par la règle de conservation : {0}": "Your conversations the retention rule deletes within 7 days: {0}",
+  "Vous ne pouvez pas créer de lien de partage : demandez à un administrateur.": "You may not make a sharing link: ask an administrator.",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
