@@ -269,7 +269,7 @@ export const marketplaceInstall = (id: string, name: string, confirmUnverified: 
   apiJson<{ ok: boolean; name: string; revision: string; pinned: boolean; warnings: string[] }>(`/api/dashboard/marketplaces/${encodeURIComponent(id)}/install`, { method: "POST", ...body({ name, confirm_unverified: confirmUnverified, accept_caution: acceptCaution }) });
 
 // ---- Profils
-export type Profile = { name: string; display_name?: string; description?: string; is_default: boolean; model?: string; provider?: string; skill_count?: number };
+export type Profile = { name: string; display_name?: string; description?: string; examples?: string[]; is_default: boolean; model?: string; provider?: string; skill_count?: number };
 export const profiles = async () => (await apiJson<{ profiles: Profile[] }>("/api/profiles")).profiles;
 export const createProfile = (name: string) => apiJson("/api/profiles", { method: "POST", ...body({ name }) });
 export const deleteProfile = (name: string) => apiJson(`/api/profiles/${encodeURIComponent(name)}`, { method: "DELETE" });

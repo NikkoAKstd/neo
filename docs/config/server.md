@@ -31,6 +31,14 @@ The name is in lowercase (`a-z`, `0-9`, `-`), and cannot be `authorization`, `co
 
 A profile is not described in this file. It has its own folder, `profiles/<name>/`, with its personality (`SOUL.md`) and its settings (`config.yaml`). The simplest is to create it in the interface, on the **Agents** page.
 
+An empty conversation suggests what to ask. Whoever makes an agent can write up to four requests of their own, which take the place of the general ones, in `profiles/<name>/profile.yaml`:
+
+```yaml
+examples:
+  - Draft the job offer for a warehouse operator
+  - What does the collective agreement say about leave?
+```
+
 In `profiles/<name>/config.yaml`, a key that is present **replaces** the main file's; an absent key inherits it. Example:
 
 ```yaml

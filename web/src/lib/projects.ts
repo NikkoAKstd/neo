@@ -95,7 +95,7 @@ export const shareProject = (id: string, profiles: string[], profile?: string) =
 export const moveSession = (sessionKey: string, cwd: string) =>
   rpc<{ cwd: string }>("session.workspace.move", { session_key: sessionKey, cwd });
 
-export type ProfileInfo = { name: string; display_name?: string; description?: string; is_default?: boolean; model?: string };
+export type ProfileInfo = { name: string; display_name?: string; description?: string; examples?: string[]; is_default?: boolean; model?: string };
 
 export async function listProfiles(): Promise<ProfileInfo[]> {
   const r = await rpc<{ profiles: ProfileInfo[] }>("profiles.list", { include_sessions: false });

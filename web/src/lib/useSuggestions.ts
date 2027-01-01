@@ -10,7 +10,7 @@ import { buildSuggestions, pickTask, type Context, type Suggestion } from "./sug
  * Suggestions de l'écran vide. Chaque source est facultative et silencieuse en cas d'échec (pas de dépôt git,
  * pas de Kanban, pas de session) : on retombe alors sur les suggestions génériques.
  */
-export function useSuggestions(enabled: boolean, connected: boolean, storedId: string | null): Suggestion[] {
+export function useSuggestions(enabled: boolean, connected: boolean, storedId: string | null, examples?: string[]): Suggestion[] {
   const [ctx, setCtx] = useState<Context>({});
   useEffect(() => {
     if (!enabled || !connected) return;
@@ -35,5 +35,5 @@ export function useSuggestions(enabled: boolean, connected: boolean, storedId: s
       live = false;
     };
   }, [enabled, connected, storedId]);
-  return buildSuggestions(ctx);
+  return buildSuggestions({ ...ctx, examples });
 }

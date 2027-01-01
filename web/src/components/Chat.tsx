@@ -859,7 +859,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
     });
   const jumpTo = (id: number) => scroller.current?.querySelector(`[data-item="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   const turnChanges = useTurnChanges(st);
-  const suggestions = useSuggestions(st.items.length === 0, st.conn === "open", st.storedId);
+  const suggestions = useSuggestions(st.items.length === 0, st.conn === "open", st.storedId, profileList.find((p) => p.name === barProfile)?.examples);
   // Rang de chaque réponse non vide de l'assistant : sert à retrouver le message côté serveur.
   const answerRank = useMemo(() => {
     const m = new Map<number, number>();

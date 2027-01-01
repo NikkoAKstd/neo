@@ -20,7 +20,12 @@ pub const UI_META_BOTS_KEY: &str = "neo-bots";
 /// Son nom dans les profils exportés avant le renommage.
 const OLD_UI_META_BOTS_KEY: &str = "hermes-bots";
 
-const PROFILE_YAML_KEYS: [&str; 6] = [
+/// Requests shown in an empty conversation with this agent, at most, and the longest of them.
+const MAX_EXAMPLES: usize = 4;
+const MAX_EXAMPLE_CHARS: usize = 200;
+
+const PROFILE_YAML_KEYS: [&str; 7] = [
+    "examples",
     "description",
     "description_auto",
     "display_name",
@@ -125,6 +130,8 @@ pub fn suggest_profile_name(name: &str) -> String {
 /// Métadonnées d'un `profile.yaml`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileMeta {
+    /// `examples`: requests written by whoever made the agent.
+    pub examples: Vec<String>,
     pub description: String,
     pub description_auto: bool,
     pub display_name: String,
@@ -141,6 +148,7 @@ pub struct ProfileMeta {
 impl Default for ProfileMeta {
     fn default() -> Self {
         Self {
+            examples: Vec::new(),
             description: String::new(),
             description_auto: false,
             display_name: String::new(),
@@ -200,6 +208,20 @@ pub fn parse_profile_meta(yaml: &str) -> ProfileMetaReport {
     }
     let meta = &mut report.meta;
     meta.description = text(map.get("description"));
+    if let Some(Value::Array(items)) = map.get("examples") {
+        meta.examples = items
+            .iter()
+            .map(|item| {
+                text(Some(item))
+                    .trim()
+                    .chars()
+                    .take(MAX_EXAMPLE_CHARS)
+                    .collect::<String>()
+            })
+            .filter(|e| !e.is_empty())
+            .take(MAX_EXAMPLES)
+            .collect();
+    }
     meta.description_auto = matches!(map.get("description_auto"), Some(Value::Bool(true)));
     meta.display_name = text(map.get("display_name"));
     if let Some(Value::Array(items)) = map.get("previous_names") {

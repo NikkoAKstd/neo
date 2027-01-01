@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { GENERIC, buildSuggestions, pickTask } from "./suggestions";
+import { CODE, GENERIC, buildSuggestions, pickTask } from "./suggestions";
 
 describe("buildSuggestions", () => {
   it("falls back to the generic ones", () => {
     expect(buildSuggestions({})).toEqual(GENERIC);
+  });
+  it("offers the code ones in a repository only", () => {
+    expect(buildSuggestions({ git: { changed: 0 } })).toEqual(CODE);
+  });
+  it("shows the examples of the agent in place of the generic ones", () => {
+    const examples = ["Prépare la paie", "Résume la convention", "c", "d"];
+    const s = buildSuggestions({ examples, git: { changed: 2 }, recent: { id: "s1", title: "Hier", messages: 3 } });
+    expect(s.map((x) => x.id)).toEqual(["recent", "ex-0", "ex-1", "ex-2", "ex-3"]);
+    expect(s[1]).toMatchObject({ kind: "draft", text: "Prépare la paie" });
   });
   it("puts the context first and keeps at most four", () => {
     const s = buildSuggestions({ recent: { id: "s1", title: "Migrer la base", messages: 6 }, git: { changed: 3 }, task: { title: "Corriger le CI", status: "blocked" } });
