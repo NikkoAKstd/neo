@@ -158,6 +158,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/users/{login}/export", get(governance::export_user))
         .route("/api/users/{login}/access", get(governance::access))
+        .route("/api/users/{login}/departure", get(governance::departure))
         .route("/api/users/{login}/transfer", post(governance::transfer))
         .route(
             "/api/users/{login}/{action}",

@@ -23,6 +23,8 @@ use serde_json::{json, Value};
 
 use super::RestError;
 use crate::app::AppState;
+use crate::code::forge::Forge;
+use crate::code::CodeMode;
 use crate::routes_auth::authenticate;
 
 async fn admin(app: &AppState, headers: &HeaderMap) -> Result<String, Response> {
@@ -275,6 +277,36 @@ pub(super) async fn access(
         }
     }
     Json(json!({"agents": agents, "closed": closed})).into_response()
+}
+
+/// `GET /api/users/{login}/departure`: what they have, before deciding what becomes of it. Numbers and names of
+/// services only, never the content of their work.
+pub(super) async fn departure(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(login): Path<String>,
+) -> Response {
+    if let Err(r) = admin(&app, &headers).await {
+        return r;
+    }
+    if !valid_login(&login) {
+        return RestError::bad_request("invalid login").into_response();
+    }
+    let Ok(held) = app.store.holdings(&login).await else {
+        return RestError::internal().into_response();
+    };
+    let mut sign_ins: Vec<String> = [Forge::GitHub, Forge::GitLab]
+        .into_iter()
+        .filter(|f| CodeMode::has_sign_in(&app.secrets, &login, *f))
+        .map(|f| f.label().to_owned())
+        .collect();
+    if let Some(m) = app.mcp_service() {
+        let connected = m.connections(&login).into_iter().filter(|c| c.1);
+        sign_ins.extend(connected.map(|c| c.0));
+    }
+    let mut out = json!(held);
+    out["sign_ins"] = json!(sign_ins);
+    Json(out).into_response()
 }
 
 /// `POST /api/users/{login}/disable` et `/enable`.

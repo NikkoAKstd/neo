@@ -23,6 +23,8 @@ import {
   type OrgUser,
   transferSessions,
   userAccess,
+  userDeparture,
+  type Departure,
 } from "@/lib/governance";
 import { Info } from "../Info";
 
@@ -62,7 +64,7 @@ function DeploymentPanel() {
   );
 }
 
-function UserRow({ u, others, onChange, setErr, setDone }: { u: OrgUser; others: string[]; onChange: () => void; setErr: (s: string) => void; setDone: (s: string) => void }) {
+function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: OrgUser; others: string[]; onChange: () => void; setErr: (s: string) => void; setDone: (s: string) => void; onDeparture: (d: Departure) => void }) {
   const handOver = async () => {
     const to = (await askText({ title: tr("Confier le travail de {0}", u.login), help: tr("Ses conversations, ses artefacts et leurs dossiers passent à la personne indiquée. Ce que les agents ont retenu d'elle ne la suit pas. Logins connus : {0}", others.join(", ")), label: tr("Login de la personne qui reprend"), ok: tr("Confier") }))?.trim();
     if (!to) return;
@@ -76,6 +78,7 @@ function UserRow({ u, others, onChange, setErr, setDone }: { u: OrgUser; others:
       setDone(tr("{0} conversation(s) et {1} artefact(s) confiés à {2}.", r.transferred, r.artifacts, login));
     });
   };
+  const prepareDeparture = () => act(async () => onDeparture(await userDeparture(u.login)));
   const showAccess = () =>
     act(async () => {
       const r = await userAccess(u.login);
@@ -115,6 +118,7 @@ function UserRow({ u, others, onChange, setErr, setDone }: { u: OrgUser; others:
                     (ok) => void (ok && act(() => setUserDisabled(u.login, !u.disabled))),
                   ),
               },
+              { label: tr("Préparer son départ"), icon: "download", onSelect: () => void prepareDeparture() },
               { label: tr("Voir ses agents"), icon: "shield", onSelect: () => void showAccess() },
               { label: tr("Confier son travail à…"), icon: "rooms", disabled: others.length === 0, onSelect: () => void handOver() },
               { kind: "separator" },
@@ -135,11 +139,34 @@ function UserRow({ u, others, onChange, setErr, setDone }: { u: OrgUser; others:
   );
 }
 
+/** What a person has, and what happens to it: the actions stay those of their row. */
+function DeparturePanel({ login, d, onClose }: { login: string; d: Departure; onClose: () => void }) {
+  const rows: Array<[string, string | number]> = [
+    [tr("Conversations"), d.sessions],
+    [tr("Artefacts"), d.artifacts],
+    [tr("Tâches planifiées"), d.scheduled_tasks],
+    [tr("Tâches du Kanban non terminées"), d.kanban_tasks],
+    [tr("Liens de partage"), d.shared_links],
+    [tr("Connexions à des services"), d.sign_ins.join(", ") || tr("aucun")],
+  ];
+  return (
+    <div className="form" role="region" aria-label={tr("Départ de {0}", login)}>
+      <div className="card-title">{tr("Départ de {0}", login)}</div>
+      <ul className="muted small" style={{ margin: 0, paddingLeft: 18 }}>
+        {rows.map(([name, value]) => <li key={name}>{name}{colon()}<b>{value}</b></li>)}
+      </ul>
+      <p className="muted small">{tr("Dans l'ordre : confiez son travail (conversations et artefacts), exportez ses données, puis désactivez le compte. Les liens de partage et les connexions sont fermés à la désactivation. Effacer ses données supprime ce qui n'a pas été confié, tâches planifiées comprises.")}</p>
+      <div><button type="button" className="btn" onClick={onClose}>{tr("Fermer")}</button></div>
+    </div>
+  );
+}
+
 /** Logins connus : rôle, sessions, consommation sur 30 jours ; désactiver, exporter, effacer (RGPD). */
 function UsersPanel() {
   const users = useLoad(listUsers);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
+  const [leaving, setLeaving] = useState<{ login: string; d: Departure } | null>(null);
   const rows = users.data?.users ?? [];
   return (
     <section className="panel form">
@@ -162,12 +189,13 @@ function UsersPanel() {
             </thead>
             <tbody>
               {rows.map((u) => (
-                <UserRow key={u.login} u={u} others={rows.filter((o) => o.login !== u.login && !o.disabled).map((o) => o.login)} onChange={users.reload} setErr={setErr} setDone={setDone} />
+                <UserRow key={u.login} u={u} others={rows.filter((o) => o.login !== u.login && !o.disabled).map((o) => o.login)} onChange={users.reload} setErr={setErr} setDone={setDone} onDeparture={(d) => setLeaving({ login: u.login, d })} />
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {leaving && <DeparturePanel login={leaving.login} d={leaving.d} onClose={() => setLeaving(null)} />}
     </section>
   );
 }
