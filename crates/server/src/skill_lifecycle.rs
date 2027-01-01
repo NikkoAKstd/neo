@@ -843,6 +843,9 @@ impl Reviewer for ModelReviewer {
             .map(|c| c.model)
             .or_else(|| self.default_model.clone())
             .ok_or("no model is configured")?;
+        let model =
+            crate::aux_model::for_data(&layer.mcfg(), &layer.profiles, DEFAULT_PROFILE, model)
+                .ok_or("no model may receive these data")?;
         let messages = [
             ("system", REVIEW_SYSTEM.to_owned()),
             ("user", format!("<skill>\n{text}\n</skill>")),
