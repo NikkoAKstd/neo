@@ -35,6 +35,8 @@ export type Builder = {
   description?: string | null;
   model?: string | null;
   soul: string;
+  /** Cas de test de l'agent (`tests.yaml`, comme `neo eval`), vide quand il n'en a pas. */
+  tests: string;
   policy: Policy;
   policy_yaml: string;
   policy_error: string | null;
@@ -63,6 +65,8 @@ export const saveMcp = (name: string, servers: string[] | null) =>
 export const saveHttpTools = (name: string, tools: Record<string, HttpTool>) =>
   apiJson(`${base(name)}/http-tools`, { method: "PUT", ...body({ tools }) });
 export const emptyHttpTool = (): HttpTool => ({ description: "", method: "GET", url: "https://", headers: {}, params: [], body: null, timeout_s: 20 });
+export const saveTests = (name: string, text: string) =>
+  apiJson(`${base(name)}/tests`, { method: "PUT", ...body({ text }) });
 export const saveSubagent = (name: string, agent: string, text: string) =>
   apiJson(`${base(name)}/subagents/${encodeURIComponent(agent)}`, { method: "PUT", ...body({ text }) });
 export const deleteSubagent = (name: string, agent: string) =>

@@ -91,6 +91,7 @@ async fn get_inner(app: &AppState, login: &str, name: &str) -> Result<Value, Res
     let name = canonical(app, name)?;
     let registry = app.sessions.profiles.clone();
     let dir = agents_dir(app, &name);
+    let dir_of_tests = dir.join(TESTS_FILE);
     let n = name.clone();
     let (info, soul, policy, subs) = tokio::task::spawn_blocking(move || {
         let info = registry.get(&n);
@@ -188,6 +189,7 @@ async fn get_inner(app: &AppState, login: &str, name: &str) -> Result<Value, Res
         "description": info.meta.description,
         "model": info.default_model,
         "soul": soul,
+        "tests": std::fs::read_to_string(dir_of_tests).unwrap_or_default(),
         "policy_yaml": policy_text,
         "policy": policy_json,
         "policy_error": policy_error,
@@ -342,6 +344,65 @@ pub(super) async fn validate(
             }
         }
         Ok::<Value, RestError>(out)
+    }
+    .await;
+    done(r)
+}
+
+/// The file of the test cases of an agent, as `neo eval` reads them.
+const TESTS_FILE: &str = "tests.yaml";
+
+/// Why `text` is not a file of test cases.
+fn check_tests(text: &str) -> Result<(), String> {
+    if crate::backup::looks_secret(text) {
+        return Err("this holds what looks like a secret".into());
+    }
+    let value: Value = serde_saphyr::from_str(text).map_err(|e| format!("not valid YAML: {e}"))?;
+    match value.get("cases").and_then(Value::as_array) {
+        Some(cases) if !cases.is_empty() => Ok(()),
+        _ => Err("`cases` must be a list with at least one case".into()),
+    }
+}
+
+/// `PUT /api/profiles/{name}/tests {text}`: keeps the test cases with the agent; an empty text removes them.
+pub(super) async fn put_tests(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    name: Result<Path<String>, PathRejection>,
+    req: Request<Body>,
+) -> Response {
+    let who = match authenticate(&app, &headers).await {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+    let name = name.map(|Path(s)| s).unwrap_or_default();
+    let r = async {
+        let name = canonical(&app, &name)?;
+        let body = json_body(req).await?;
+        let text = body
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or_else(|| RestError::bad_request("text must be a string"))?
+            .to_owned();
+        let path = agents_dir(&app, &name).join(TESTS_FILE);
+        if text.trim().is_empty() {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(RestError::internal())
+                }
+                _ => {}
+            }
+        } else {
+            check_tests(&text).map_err(|e| RestError::bad_request(&e))?;
+            // Beside it first, then renamed: a reader never sees half a file.
+            let tmp = path.with_extension("yaml.tmp");
+            std::fs::write(&tmp, &text)
+                .and_then(|()| std::fs::rename(&tmp, &path))
+                .map_err(|_| RestError::internal())?;
+        }
+        app.governance
+            .audit(&who.login, "agent.tests.save", &name, "ok", json!({}));
+        Ok::<Value, RestError>(json!({"ok": true}))
     }
     .await;
     done(r)
@@ -720,4 +781,18 @@ fn fresh_mcp(
     neo_store::config::Config::load(home)
         .map(|c| c.mcp_servers)
         .unwrap_or_else(|_| app.config.mcp_servers.clone())
+}
+
+#[cfg(test)]
+mod tests_file {
+    use super::check_tests;
+
+    #[test]
+    fn a_file_of_test_cases_has_cases_and_no_secret() {
+        assert!(check_tests("cases:\n  - name: a\n    message: hi\n").is_ok());
+        assert!(check_tests("cases: []\n").is_err());
+        assert!(check_tests("just text").is_err());
+        let token = format!("cases:\n  - message: ghp_{}\n", "a1B2".repeat(9));
+        assert!(check_tests(&token).unwrap_err().contains("secret"));
+    }
 }

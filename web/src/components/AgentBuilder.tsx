@@ -7,7 +7,7 @@ import { tr } from "@/lib/i18n";
 import { Icon, type IconName } from "./Icon";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { exportAgent,
-  buildSubagent, changed, deleteSubagent, saveMcp, saveSkills, saveHttpTools, emptyHttpTool, type HttpTool, emptySub, lineDiff, loadOffsets, saveOffsets, clampOffset, type Offsets, loadBuilder, parseSubagent, saveMeta, savePolicy, saveSubagent, validateSubagent,
+  buildSubagent, changed, deleteSubagent, saveMcp, saveSkills, saveHttpTools, emptyHttpTool, type HttpTool, emptySub, lineDiff, loadOffsets, saveOffsets, clampOffset, type Offsets, loadBuilder, parseSubagent, saveMeta, savePolicy, saveSubagent, saveTests, validateSubagent,
   type Builder, type DiffLine, type Policy, type SubForm,
 } from "@/lib/agentBuilder";
 import { writeSoul } from "@/lib/memory";
@@ -549,6 +549,7 @@ function Source({ b, onDone, onFail, leave }: Common & { leave: (go: () => void)
   const files: File[] = [
     { id: "soul", label: "SOUL.md", text: b.soul },
     ...(b.is_default ? [] : [{ id: "policy", label: tr("config.yaml (droits)"), text: b.policy_yaml }]),
+    { id: "tests", label: "tests.yaml", text: b.tests },
     ...b.subagents.map((s) => ({ id: `sub:${s.name}`, label: `agents/${s.name}.md`, text: s.text })),
   ];
   const [id, setId] = useState("soul");
@@ -560,6 +561,7 @@ function Source({ b, onDone, onFail, leave }: Common & { leave: (go: () => void)
   const write = () => {
     if (id === "soul") return writeSoul(b.name, text);
     if (id === "policy") return savePolicy(b.name, { yaml: text });
+    if (id === "tests") return saveTests(b.name, text);
     return saveSubagent(b.name, id.slice(4), text);
   };
   const check = () => {

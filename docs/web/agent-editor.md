@@ -25,6 +25,10 @@ The **Editor** button of an agent (Settings › Agents) opens a **canvas of node
 
 Reserved for administrators; each write is recorded in the audit log. API: `GET|PUT /api/profiles/{name}/builder`, `PUT /api/profiles/{name}/policy`, `PUT …/skills`, `PUT …/mcp`, `PUT …/http-tools`, `POST …/builder/validate`, `PUT|DELETE …/subagents/{agent}`.
 
+## Test cases kept with the agent
+
+In the **Source** view, `tests.yaml` holds the agent's test cases, in the format of [`neo eval`](../cli/eval.md). It is saved with the agent and travels with its export. Run it with `neo eval <agent folder>/tests.yaml`; name the agent with `profile:` in the file.
+
 ## Exporting an agent
 
 **Export**, at the top of the editor, downloads `<name>.neo-agent.tar`: readable text files with the personality, the description, the sub-agents, the skills, the avatar and, except for the `default` agent (whose configuration is the server's), its model, rights, MCP servers and HTTP tools. Never its memory, its conversations or a `.env`. A text that looks like a secret stops the export and names the file. Two exports of an unchanged agent are identical, so that Git shows real differences. Administrators only (`GET /api/profiles/{name}/export`); importing this archive on another server comes later. **Examine a file…**, next to *Export* (`POST /api/agent-import/preview`), reads such an archive and shows whether the agent exists here, which files are new, different or only here, what it needs, and which of its models and folders this server does not have. Nothing is written; an archive holding anything an export would not have written is refused. Its `neo-agent.json` lists what another server needs for it to work: the models, MCP servers, names of secrets (never a value) and host folders its YAML files name.

@@ -38,6 +38,10 @@ Un formulaire décrit l'appel (`http_tools` de la `config.yaml` de l'agent) : l'
 - Le modèle ne fournit que le nom de l'outil et les valeurs des paramètres, par l'outil `http_call`, offert seulement aux agents qui déclarent au moins un outil.
 - **Chaque appel demande une approbation**, respecte la politique réseau de la session et refuse les adresses privées et les redirections. La réponse est marquée non fiable.
 
+## Des cas de test gardés avec l'agent
+
+Dans la vue **Source**, `tests.yaml` contient les cas de test de l'agent, au format de [`neo eval`](../cli/eval.md). Il est enregistré avec l'agent et part avec son export. On le lance avec `neo eval <dossier de l'agent>/tests.yaml` ; le fichier nomme l'agent avec `profile:`.
+
 ## Exporter un agent
 
 **Exporter**, en haut de l'éditeur, télécharge `<nom>.neo-agent.tar` : des fichiers texte lisibles avec la personnalité, la description, les sous-agents, les skills, l'avatar et, sauf pour l'agent `default` (dont la configuration est celle du serveur), son modèle, ses droits, ses serveurs MCP et ses outils HTTP. Jamais sa mémoire, ses conversations ni un `.env`. Un texte qui ressemble à un secret arrête l'export et nomme le fichier. Deux exports d'un agent inchangé sont identiques : Git montre les vraies différences. Réservé aux administrateurs (`GET /api/profiles/{nom}/export`) ; l'import de cette archive sur un autre serveur viendra plus tard. **Examiner un fichier…**, à côté d'*Exporter* (`POST /api/agent-import/preview`), lit une telle archive et montre si l'agent existe ici, quels fichiers sont nouveaux, différents ou présents seulement ici, ce qu'il lui faut, et lesquels de ses modèles et dossiers manquent sur ce serveur. Rien n'est écrit ; une archive qui contient ce qu'un export n'aurait pas écrit est refusée. Son `neo-agent.json` liste ce qu'il faut à un autre serveur pour qu'il fonctionne : les modèles, serveurs MCP, noms de secrets (jamais une valeur) et dossiers de l'hôte que ses fichiers YAML nomment.
