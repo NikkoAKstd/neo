@@ -24,3 +24,7 @@ The **Editor** button of an agent (Settings › Agents) opens a **canvas of node
 ![Agent editor: source view](../assets/screenshots/web/agent-builder-source-en.png)
 
 Reserved for administrators; each write is recorded in the audit log. API: `GET|PUT /api/profiles/{name}/builder`, `PUT /api/profiles/{name}/policy`, `PUT …/skills`, `PUT …/mcp`, `PUT …/http-tools`, `POST …/builder/validate`, `PUT|DELETE …/subagents/{agent}`.
+
+## Exporting an agent
+
+**Export**, at the top of the editor, downloads `<name>.neo-agent.tar`: readable text files with the personality, the description, the sub-agents, the skills, the avatar and, except for the `default` agent (whose configuration is the server's), its model, rights, MCP servers and HTTP tools. Never its memory, its conversations or a `.env`. A text that looks like a secret stops the export and names the file. Two exports of an unchanged agent are identical, so that Git shows real differences. Administrators only (`GET /api/profiles/{name}/export`); importing this archive on another server comes later.

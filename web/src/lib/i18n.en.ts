@@ -2119,6 +2119,7 @@ export const EN: Record<string, string> = {
   "Incomplet": "Incomplete",
   "Trop long": "Too long",
   "Pas ce qui était demandé": "Not what was asked",
+  "Une archive de l'agent, sans sa mémoire, ses conversations ni ses secrets": "An archive of the agent, without its memory, its conversations or its secrets",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
