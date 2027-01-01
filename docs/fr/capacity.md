@@ -6,6 +6,8 @@ Un seul serveur neo répond à tout le monde : conversations, salons, tâches pl
 
 Un tour (un message et sa réponse) occupe une **place** jusqu'à la fin de la réponse, outils compris. Pendant qu'il attend une personne (un accord, une question), il rend sa place, puis en reprend une avant de continuer. `tools.max_concurrent_turns` fixe le nombre de places : 2 par défaut, 64 au plus.
 
+*Réglages › Système › Docteur* avertit quand au moins trois réponses ont attendu une minute ou plus une place dans la dernière heure.
+
 Quand les places sont prises, les messages attendent. Les personnes passent à tour de rôle : une place libérée va à celle qui a le moins de réponses en cours, puis à celle qui attend depuis le plus longtemps ; dix conversations d'une personne ne font donc pas attendre les autres derrière elles. Une personne seule sur le serveur utilise toutes les places. (Ce à quoi quelqu'un vient de répondre passe toujours d'abord, et les tâches planifiées en dernier.) Un message qui attend dit combien sont servis avant lui, jamais de qui ils sont ; **Arrêter** le retire. L'attente se calcule par une division : avec 8 places et des réponses de 20 secondes, le serveur termine 24 réponses par minute, quel que soit son processeur. **neo est rarement la limite** : dans les mesures ci-dessous, il reste bien en dessous d'un cœur et de 150 Mio.
 
 Pour un serveur que plusieurs personnes partagent, augmentez d'abord les places :

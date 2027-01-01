@@ -6,6 +6,8 @@ One neo server answers everyone: conversations, rooms, scheduled jobs and sub-ag
 
 A turn (a message and its answer) holds a **slot** until its answer ends, tools included. While it waits for a person (an approval, a question), it gives its slot back, and takes one again before going on. `tools.max_concurrent_turns` sets the number of slots: 2 by default, up to 64.
 
+*Settings › System › Doctor* warns when at least three answers waited a minute or more for a slot in the last hour.
+
 While the slots are taken, messages wait. People take turns: a freed slot goes to whoever has the fewest answers in progress, then to the one who has waited the longest, so that ten conversations of one person do not make the others wait behind them. Someone alone on the server uses every slot. (What someone just answered still comes first, and scheduled runs last.) A message that waits says how many are served before it, never whose they are; **Stop** withdraws it. The wait follows from a division: with 8 slots and answers of 20 seconds, the server finishes 24 answers a minute, whatever its processor. **neo itself is rarely the limit**: in the measures below, it stays well under one core and 150 MiB.
 
 For a server that several people share, raise the slots first:

@@ -99,7 +99,15 @@ pub struct Metrics {
     wait_buckets: [AtomicU64; TURN_BUCKETS.len()],
     wait_count: AtomicU64,
     wait_ms_sum: AtomicU64,
+    /// When the last long waits ended, oldest first, for the Doctor.
+    long_waits: std::sync::Mutex<std::collections::VecDeque<std::time::Instant>>,
 }
+
+/// A wait for a slot that long is one people notice.
+pub const LONG_WAIT_S: f64 = 60.0;
+/// The Doctor looks at the long waits of this last while, and warns from [`LONG_WAITS_SAID`] of them.
+const LONG_WAIT_WINDOW: std::time::Duration = std::time::Duration::from_secs(3600);
+pub const LONG_WAITS_SAID: usize = 3;
 
 impl Metrics {
     pub fn http_status(&self, status: u16) {
@@ -117,6 +125,21 @@ impl Metrics {
         self.wait_count.fetch_add(1, Ordering::Relaxed);
         self.wait_ms_sum
             .fetch_add((seconds * 1000.0).max(0.0) as u64, Ordering::Relaxed);
+        if seconds >= LONG_WAIT_S {
+            let mut all = self.long_waits.lock().unwrap_or_else(|p| p.into_inner());
+            if all.len() >= 1000 {
+                all.pop_front();
+            }
+            all.push_back(std::time::Instant::now());
+        }
+    }
+
+    /// How many turns waited [`LONG_WAIT_S`] or more for a slot in the last hour (the 1000 latest kept).
+    pub fn recent_long_waits(&self) -> usize {
+        let all = self.long_waits.lock().unwrap_or_else(|p| p.into_inner());
+        all.iter()
+            .filter(|at| at.elapsed() < LONG_WAIT_WINDOW)
+            .count()
     }
 
     /// A new message was refused: the waiting room is full, or the server is short of memory.
@@ -1403,6 +1426,9 @@ mod tests {
         m.http_status(503);
         m.turn("ok", 3.0, Some((10, 5)), 2, 1);
         m.waited(7.0);
+        assert_eq!(m.recent_long_waits(), 0);
+        m.waited(LONG_WAIT_S);
+        assert_eq!(m.recent_long_waits(), 1);
         m.refused(false);
         let t = m.render(DeploymentMode::Personal, 1, 0, 4, None);
         assert!(t.contains("neo_waiting_turns 4"));
