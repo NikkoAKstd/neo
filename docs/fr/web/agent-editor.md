@@ -38,6 +38,10 @@ Un formulaire décrit l'appel (`http_tools` de la `config.yaml` de l'agent) : l'
 - Le modèle ne fournit que le nom de l'outil et les valeurs des paramètres, par l'outil `http_call`, offert seulement aux agents qui déclarent au moins un outil.
 - **Chaque appel demande une approbation**, respecte la politique réseau de la session et refuse les adresses privées et les redirections. La réponse est marquée non fiable.
 
+## Exporter un agent
+
+**Exporter**, en haut de l'éditeur, télécharge `<nom>.neo-agent.tar` : des fichiers texte lisibles avec la personnalité, la description, les sous-agents, les skills, l'avatar et, sauf pour l'agent `default` (dont la configuration est celle du serveur), son modèle, ses droits, ses serveurs MCP et ses outils HTTP. Jamais sa mémoire, ses conversations ni un `.env`. Un texte qui ressemble à un secret arrête l'export et nomme le fichier. Deux exports d'un agent inchangé sont identiques : Git montre les vraies différences. Réservé aux administrateurs (`GET /api/profiles/{nom}/export`) ; l'import de cette archive sur un autre serveur viendra plus tard.
+
 ## Qui peut modifier un agent
 
 Réservé aux administrateurs ; chaque écriture est consignée au journal d'audit (`agent.policy.update`, `agent.subagent.save`, `agent.subagent.delete`, `agent.meta.update`, `agent.http_tools.update`, `agent.http_call` à chaque appel). API : `GET|PUT /api/profiles/{nom}/builder`, `PUT /api/profiles/{nom}/policy`, `PUT …/skills`, `PUT …/mcp`, `PUT …/http-tools`, `POST …/builder/validate`, `PUT|DELETE …/subagents/{agent}`.

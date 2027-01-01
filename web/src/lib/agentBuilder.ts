@@ -1,6 +1,6 @@
 // Éditeur d'agent (canevas) : REST de crates/server/src/rest/agent_builder.rs.
 
-import { apiJson } from "./api";
+import { apiFetch, apiJson } from "./api";
 
 const J = { "Content-Type": "application/json" };
 const body = (o: unknown) => ({ headers: J, body: JSON.stringify(o) });
@@ -175,3 +175,18 @@ export const saveOffsets = (name: string, o: Offsets): void => {
 /** Garde un décalage tel que la boîte (largeur w, position naturelle nx) reste dans la zone [lo, hi]. */
 export const clampOffset = (v: number, natural: number, size: number, lo: number, hi: number): number =>
   Math.min(Math.max(v, lo - natural), Math.max(hi - natural - size, lo - natural));
+
+/** Télécharge l'archive de l'agent ; un refus (secret trouvé…) est rendu avec les mots du serveur. */
+export async function exportAgent(name: string): Promise<void> {
+  const res = await apiFetch(`${base(name)}/export`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { detail?: string } | null;
+    throw new Error(body?.detail ?? `HTTP ${res.status}`);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${name}.neo-agent.tar`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5_000);
+}

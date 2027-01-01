@@ -6,7 +6,7 @@ import { askConfirm } from "./Dialogs";
 import { tr } from "@/lib/i18n";
 import { Icon, type IconName } from "./Icon";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
+import { exportAgent,
   buildSubagent, changed, deleteSubagent, saveMcp, saveSkills, saveHttpTools, emptyHttpTool, type HttpTool, emptySub, lineDiff, loadOffsets, saveOffsets, clampOffset, type Offsets, loadBuilder, parseSubagent, saveMeta, savePolicy, saveSubagent, validateSubagent,
   type Builder, type DiffLine, type Policy, type SubForm,
 } from "@/lib/agentBuilder";
@@ -85,6 +85,9 @@ export function AgentBuilder() {
             </button>
           ))}
         </div>
+        <button type="button" className="btn" disabled={!b} title={tr("Une archive de l'agent, sans sa mémoire, ses conversations ni ses secrets")} onClick={() => void exportAgent(name).then(() => setErr(""), fail)}>
+          <Icon name="download" size={14} /> {tr("Exporter")}
+        </button>
       </header>
       <Err text={err} />
       {note && <p className="muted small" role="status">{note}</p>}

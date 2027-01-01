@@ -7,6 +7,7 @@
 //! never echoed back (see [`echo`]).
 
 pub mod access_log;
+mod agent_export;
 mod agent_import;
 mod ai_edit;
 mod analytics;
@@ -101,6 +102,7 @@ pub fn routes() -> Router<AppState> {
             axum::routing::put(profiles::put_avatar),
         )
         .route("/api/profiles/active", get(profiles::active))
+        .route("/api/profiles/{name}/export", get(agent_export::get))
         .route(
             "/api/profiles/{name}/builder",
             get(agent_builder::get).put(agent_builder::put_meta),

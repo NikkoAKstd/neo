@@ -2119,6 +2119,7 @@ export const EN: Record<string, string> = {
   "Incomplet": "Incomplete",
   "Trop long": "Too long",
   "Pas ce qui était demandé": "Not what was asked",
+  "Une archive de l'agent, sans sa mémoire, ses conversations ni ses secrets": "An archive of the agent, without its memory, its conversations or its secrets",
   "Le serveur est occupé : votre message est le prochain.": "The server is busy: your message is next.",
   "Le serveur est occupé : 1 message avant le vôtre.": "The server is busy: 1 message before yours.",
   "Le serveur est occupé : {0} messages avant le vôtre.": "The server is busy: {0} messages before yours.",
