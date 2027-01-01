@@ -50,8 +50,9 @@ export const setUserDisabled = (login: string, disabled: boolean) =>
   apiJson<{ login: string; disabled: boolean }>(`/api/users/${seg(login)}/${disabled ? "disable" : "enable"}`, { method: "POST" });
 export type Departure = { sessions: number; artifacts: number; scheduled_tasks: number; kanban_tasks: number; shared_links: number; api_keys: number; chat_accounts: number; sign_ins: string[] };
 export const userDeparture = (login: string) => apiJson<Departure>(`/api/users/${seg(login)}/departure`);
-export const transferSessions = (login: string, to: string) =>
-  apiJson<{ transferred: number; artifacts: number }>(`/api/users/${seg(login)}/transfer?to=${seg(to)}`, { method: "POST" });
+export type Work = "conversations" | "artifacts";
+export const transferSessions = (login: string, to: string, only?: Work) =>
+  apiJson<{ transferred: number; artifacts: number }>(`/api/users/${seg(login)}/transfer?to=${seg(to)}${only ? `&only=${only}` : ""}`, { method: "POST" });
 export const purgeUser = (login: string) => apiJson<{ deleted_sessions: number }>(`/api/users/${seg(login)}`, { method: "DELETE" });
 export const listAudit = (q: { actor?: string; action?: string; before_id?: number; limit?: number } = {}) => {
   const p = new URLSearchParams();

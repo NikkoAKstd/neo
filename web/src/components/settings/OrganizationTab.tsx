@@ -21,7 +21,7 @@ import {
   setUserDisabled,
   verifyAudit,
   type OrgUser,
-  transferSessions,
+  transferSessions, type Work,
   userAccess,
   userDeparture,
   type Departure,
@@ -65,8 +65,8 @@ function DeploymentPanel() {
 }
 
 function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: OrgUser; others: string[]; onChange: () => void; setErr: (s: string) => void; setDone: (s: string) => void; onDeparture: (d: Departure) => void }) {
-  const handOver = async () => {
-    const to = (await askText({ title: tr("Confier le travail de {0}", u.login), help: tr("Ses conversations, ses artefacts et leurs dossiers passent à la personne indiquée. Ce que les agents ont retenu d'elle ne la suit pas. Logins connus : {0}", others.join(", ")), label: tr("Login de la personne qui reprend"), ok: tr("Confier") }))?.trim();
+  const handOver = async (only?: Work) => {
+    const to = (await askText({ title: tr("Confier le travail de {0}", u.login), help: only === "conversations" ? tr("Seules ses conversations passent à la personne indiquée. Logins connus : {0}", others.join(", ")) : only === "artifacts" ? tr("Seuls ses artefacts et leurs dossiers passent à la personne indiquée. Logins connus : {0}", others.join(", ")) : tr("Ses conversations, ses artefacts et leurs dossiers passent à la personne indiquée. Ce que les agents ont retenu d'elle ne la suit pas. Logins connus : {0}", others.join(", ")), label: tr("Login de la personne qui reprend"), ok: tr("Confier") }))?.trim();
     if (!to) return;
     const login = others.find((o) => o.toLowerCase() === to.toLowerCase());
     if (!login) {
@@ -74,7 +74,7 @@ function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: Org
       return;
     }
     await act(async () => {
-      const r = await transferSessions(u.login, login);
+      const r = await transferSessions(u.login, login, only);
       setDone(tr("{0} conversation(s) et {1} artefact(s) confiés à {2}.", r.transferred, r.artifacts, login));
     });
   };
@@ -121,6 +121,8 @@ function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: Org
               { label: tr("Préparer son départ"), icon: "download", onSelect: () => void prepareDeparture() },
               { label: tr("Voir ses agents"), icon: "shield", onSelect: () => void showAccess() },
               { label: tr("Confier son travail à…"), icon: "rooms", disabled: others.length === 0, onSelect: () => void handOver() },
+              { label: tr("Confier ses conversations à…"), icon: "rooms", disabled: others.length === 0, onSelect: () => void handOver("conversations") },
+              { label: tr("Confier ses artefacts à…"), icon: "rooms", disabled: others.length === 0, onSelect: () => void handOver("artifacts") },
               { kind: "separator" },
               {
                 label: tr("Effacer ses données"),

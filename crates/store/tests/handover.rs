@@ -1,6 +1,6 @@
 //! Handing over the work of someone who leaves (#183).
 
-use neo_store::{NewArtifact, NewSession, Store};
+use neo_store::{NewArtifact, NewSession, Store, Work};
 
 #[tokio::test]
 async fn conversations_and_artifacts_move_together() {
@@ -33,12 +33,31 @@ async fn conversations_and_artifacts_move_together() {
     };
     store.artifact_create(artifact).await.unwrap();
 
-    assert_eq!(store.work_transfer("alice", "bob").await.unwrap(), (1, 1));
+    // One part to one colleague, the other to another.
+    let (conversations, files) = (Some(Work::Conversations), Some(Work::Artifacts));
+    assert_eq!(
+        store
+            .work_transfer("alice", "bob", conversations)
+            .await
+            .unwrap(),
+        (1, 0)
+    );
+    assert_eq!(
+        store.work_transfer("alice", "carol", files).await.unwrap(),
+        (0, 1)
+    );
+    assert_eq!(
+        store.work_transfer("carol", "bob", None).await.unwrap(),
+        (0, 1)
+    );
     assert_eq!(
         store.session_owner(&session).await.unwrap().as_deref(),
         Some("bob")
     );
     let export = store.export_user("bob").await.unwrap();
     assert_eq!(export["artifacts"].as_array().unwrap().len(), 1);
-    assert_eq!(store.work_transfer("alice", "bob").await.unwrap(), (0, 0));
+    assert_eq!(
+        store.work_transfer("alice", "bob", None).await.unwrap(),
+        (0, 0)
+    );
 }
