@@ -45,7 +45,7 @@ mod profiles;
 mod projects;
 mod prompt;
 pub mod queue;
-mod registry;
+pub(crate) mod registry;
 mod rollback;
 pub mod rooms;
 mod runs;
@@ -400,6 +400,8 @@ pub struct SessionParts {
     pub memory_review: std::sync::OnceLock<Arc<crate::skill_review::SkillReviewer>>,
     /// Oracle, the assistant that runs Neo (see `crate::oracle`): set once the state is assembled.
     pub oracle: std::sync::OnceLock<Arc<crate::oracle::Oracle>>,
+    /// Planned restarts: set once the state is assembled.
+    pub maintenance: std::sync::OnceLock<Arc<crate::maintenance::Maintenance>>,
     /// The durable runs of the turns (see `crate::runs`); unset on a layer whose agent has no
     /// journal.
     pub runs: std::sync::OnceLock<Arc<crate::runs::Runs>>,
@@ -539,6 +541,7 @@ impl SessionLayer {
             computers: std::sync::OnceLock::new(),
             memory_review: std::sync::OnceLock::new(),
             oracle: std::sync::OnceLock::new(),
+            maintenance: Default::default(),
             runs: std::sync::OnceLock::new(),
             tracing: std::sync::OnceLock::new(),
             code: std::sync::OnceLock::new(),
@@ -586,6 +589,24 @@ impl SessionLayer {
             turn_actors: Default::default(),
             compares: compare::Compares::default(),
         })
+    }
+
+    /// A restart waits: new messages are kept, scheduled tasks do not start.
+    pub fn draining(&self) -> bool {
+        self.maintenance.get().is_some_and(|m| m.draining())
+    }
+
+    /// Handles the messages kept while a restart waited (after it, or once it is called off).
+    pub fn replay_held(self: &Arc<Self>, held: Vec<crate::maintenance::Held>) {
+        for h in held {
+            self.set_queued_actor(&h.session, &h.login);
+            if queue::enqueue(self, &h.session, &h.text, h.hidden).is_err() {
+                self.log.warn(&format!(
+                    "kept message dropped session={} (too much text waits)",
+                    h.session
+                ));
+            }
+        }
     }
 
     /// The profile a new session runs under: `requested` (absent, empty and `default` mean the

@@ -100,6 +100,24 @@ pub(super) async fn submit(
         .await
         .unwrap_or(text);
 
+    // A restart waits: the message is kept on disk and handled after it.
+    if let Some(m) = layer.maintenance.get().filter(|m| m.draining()) {
+        let kept = m.hold(crate::maintenance::Held {
+            session: session.stored_id.clone(),
+            text,
+            hidden,
+            login: ctx.identity.login.clone(),
+        });
+        if !kept {
+            return Err(RpcError::new(
+                codes::OVERLOADED,
+                "neo is about to restart: send your message again in a moment",
+            ));
+        }
+        session.sinks.attach(ctx.emitter());
+        return Ok(json!({"status": "held"}));
+    }
+
     // One turn per session: refused at once, never interleaved. The turn's
     // token descends from the server shutdown token, not from the connection.
     // `queued: true` (the client's own queue drain): behind a running turn, or behind a message

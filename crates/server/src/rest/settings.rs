@@ -16,7 +16,7 @@
 //! `/api/model/options` ne liste que les modèles permis au profil (`models.allowed`),
 //! `/api/model/auxiliary` ajoute le modèle effectif par créneau.
 
-use axum::body::{to_bytes, Body};
+use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::State;
 use axum::http::{HeaderMap, Request, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -284,21 +284,130 @@ pub(super) fn vault_failure(e: neo_store::secrets::VaultError) -> RestError {
     }
 }
 
-/// `POST /api/server/restart` : arrête le serveur proprement (tours en cours interrompus, réponses
-/// partielles gardées) puis le fait sortir avec le code 75 : un superviseur qui relance sur échec
-/// (l'unité systemd, `Restart=on-failure`) le remet en route avec `config.yaml` relue. Sans
-/// superviseur, le serveur reste arrêté. La réponse part avant l'arrêt.
-pub(super) async fn restart(State(app): State<AppState>, headers: HeaderMap) -> Reply {
+/// `POST /api/server/restart {now?, wait_s?}` : redémarrage planifié. neo laisse les réponses en cours
+/// finir (au plus `wait_s`, par défaut `server.restart_wait_s` ; une réponse qui attend une personne ne
+/// le retient pas), garde les nouveaux messages, puis sort avec le code 75 : un superviseur qui relance
+/// sur échec (l'unité systemd, `Restart=on-failure`) le remet en route avec `config.yaml` relue. Sans
+/// superviseur, le serveur reste arrêté. `now` : tout de suite.
+pub(super) async fn restart(State(app): State<AppState>, headers: HeaderMap, body: Bytes) -> Reply {
     if let Err(r) = authed(&app, &headers).await {
         return r;
     }
-    let shutdown = app.shutdown.clone();
-    tokio::spawn(async move {
-        // Le temps de rendre la réponse au client.
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        crate::app::request_restart(&shutdown);
-    });
+    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let now = body["now"] == true;
+    let wait = body["wait_s"]
+        .as_u64()
+        .unwrap_or_else(|| u64::from(app.models.config().server.restart_wait_s))
+        .min(3600);
+    let wait = std::time::Duration::from_secs(if now { 0 } else { wait });
+    let Some(m) = app.sessions.maintenance.get().cloned() else {
+        return RestError::internal().into_response();
+    };
+    // One waiter: a second request only moves the end of the wait.
+    let first = !m.draining();
+    m.start(wait);
+    if first {
+        let (app, m) = (app.clone(), m.clone());
+        tokio::spawn(async move {
+            // Le temps de rendre la réponse au client.
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            if m.wait(&app.sessions.registry).await {
+                crate::app::request_restart(&app.shutdown);
+            }
+        });
+    }
     Json(json!({"ok": true, "restarting": true})).into_response()
+}
+
+/// `DELETE /api/server/restart` : le redémarrage attendu est annulé, les messages gardés sont traités.
+pub(super) async fn cancel_restart(State(app): State<AppState>, headers: HeaderMap) -> Reply {
+    if let Err(r) = authed(&app, &headers).await {
+        return r;
+    }
+    if let Some(m) = app.sessions.maintenance.get() {
+        let held = m.cancel();
+        app.sessions.replay_held(held);
+    }
+    Json(json!({"ok": true})).into_response()
+}
+
+/// `PUT /api/server/message {text, hours}` : le message de l'administrateur à tout le monde ; un texte
+/// vide l'efface.
+pub(super) async fn put_message(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Reply {
+    if let Err(r) = authed(&app, &headers).await {
+        return r;
+    }
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let text = body["text"].as_str().unwrap_or("").trim().to_owned();
+    if text.chars().count() > 500 {
+        return RestError::bad_request("the message holds 500 characters at most").into_response();
+    }
+    let hours = body["hours"].as_i64().unwrap_or(24).clamp(1, 168);
+    let notice = (!text.is_empty()).then(|| crate::maintenance::Notice {
+        text: text.clone(),
+        until_ms: chrono::Utc::now().timestamp_millis() + hours * 3_600_000,
+        by: login.clone(),
+    });
+    let Some(m) = app.sessions.maintenance.get() else {
+        return RestError::internal().into_response();
+    };
+    if m.set_notice(notice).is_err() {
+        return RestError::internal().into_response();
+    }
+    app.governance.audit(
+        &login,
+        "maintenance.message",
+        "",
+        "ok",
+        json!({"text": text, "hours": hours}),
+    );
+    Json(json!({"ok": true})).into_response()
+}
+
+/// `GET /api/maintenance` : ce que chacun voit (redémarrage attendu, message) ; les nombres sont pour
+/// les administrateurs.
+pub(super) async fn maintenance(State(app): State<AppState>, headers: HeaderMap) -> Reply {
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    let m = app.sessions.maintenance.get();
+    let draining = m
+        .and_then(|m| m.drain())
+        .map(|d| json!({"since_ms": d.since_ms, "deadline_ms": d.deadline_ms}));
+    let notice = m
+        .and_then(|m| m.notice())
+        .map(|n| json!({"text": n.text, "until_ms": n.until_ms}));
+    let mut out = json!({"draining": draining, "message": notice});
+    let admin = !app.governance.enterprise()
+        || app.governance.role(&login).await == neo_store::config::Role::Admin;
+    if admin {
+        let turns = app.sessions.registry.running_turns();
+        let mut people = std::collections::BTreeSet::new();
+        for (s, _) in &turns {
+            let id = neo_store::SessionId(s.stored_id.clone());
+            if let Ok(Some(owner)) = app.store.session_owner(&id).await {
+                people.insert(owner.to_ascii_lowercase());
+            }
+        }
+        let now = crate::app::now_secs() as f64;
+        out["answers"] = json!(turns.len());
+        out["holding"] = json!(crate::maintenance::busy(&app.sessions.registry));
+        out["people"] = json!(people.len());
+        out["oldest_s"] = json!(turns
+            .iter()
+            .map(|(_, t)| (now - t.started_at).max(0.0) as u64)
+            .max());
+    }
+    Json(out).into_response()
 }
 
 /// The MCP pool reads the secrets of its servers when it loads them: reload it when one changes, so a secret replaced

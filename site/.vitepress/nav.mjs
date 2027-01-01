@@ -85,6 +85,7 @@ const GROUPS = [
     ["administration/compact-output", "Shortened command output", "Sorties de commandes raccourcies"],
     ["administration/mcp-servers", "MCP servers", "Serveurs MCP"],
     ["administration/mcp-permissions", "Rights of MCP servers", "Droits des serveurs MCP"],
+    ["administration/restarts", "Restarts and updates", "Redémarrages et mises à jour"],
     ["administration/provider-failures", "When a provider fails", "Quand un fournisseur échoue"],
     ["administration/credential-commands", "Commands with credentials", "Commandes à identifiants"],
     ["administration/verify-isolation", "Check the isolation", "Vérifier l'isolation"],

@@ -141,6 +141,10 @@ impl CronService {
 
     /// Handles every due job; returns when the next one is due.
     async fn schedule_due(self: &Arc<Self>, set: &mut JoinSet<()>) -> Option<Instant> {
+        // A restart waits: what is due stays due, and runs once after it.
+        if self.layer.draining() {
+            return Some(Instant::now() + Duration::from_secs(5));
+        }
         let log = &self.layer.log;
         let now = Utc::now();
         let mut jobs = match self.store.list_jobs().await {

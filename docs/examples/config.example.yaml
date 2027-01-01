@@ -21,6 +21,8 @@ auth:
 # --- Le serveur écoute en loopback derrière `tailscale serve` (jamais `funnel`). ---
 server:
   listen: 127.0.0.1:9119
+  restart_wait_s: 300                    # un redémarrage planifié attend au plus ce temps les réponses en cours (0..=3600)
+  stop_wait_s: 20                        # idem à l\'arrêt demandé par le système (SIGTERM) : sous le délai qu\'il laisse
 
 # --- Traces d'un tour (modèle, outils, approbations, sous-agents), sans aucun contenu ; voir docs/fr/tracing.md. ---
 telemetry:
@@ -90,6 +92,7 @@ update:
   repo: NikkoAKstd/neo           # proprietaire/depot des releases
   check_interval_h: 168                  # 1..=720 (168 : une fois par semaine)
   idle_min: 10                           # minutes sans tour ni connexion avant l'installation (5..=1440)
+  window: null                           # UTC, "03:00" ou "sun 03:00" : installation dans cette fenêtre
 
 # --- Mode de déploiement. `personal` (défaut) : un opérateur, rien ne contraint l'usage individuel.
 #     `enterprise` (alias `corp`) : chaque login ne voit que ses sessions, rôles par groupes de l'IdP, audit

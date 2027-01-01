@@ -474,6 +474,9 @@ impl AppState {
             oracle.bind_shared(&config.enterprise.admins);
         }
         let _ = sessions.oracle.set(oracle.clone());
+        let _ = sessions
+            .maintenance
+            .set(crate::maintenance::Maintenance::new(&config.data_dir));
         if let Some(c) = link.computers() {
             let _ = sessions.computers.set(c);
         }

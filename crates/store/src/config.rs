@@ -1445,6 +1445,21 @@ pub struct UpdateSettings {
     pub check_interval_h: u32,
     /// Minutes sans tour en cours ni connexion avant une installation automatique (5..=1440).
     pub idle_min: u32,
+    /// Maintenance window of the automatic installation, UTC: `03:00` every day, or `sun 03:00`.
+    /// Set, neo installs then, after a planned restart's wait, instead of waiting to be idle.
+    pub window: Option<String>,
+}
+
+/// `(day of the week from Monday = 0, minutes since midnight)` of `update.window`.
+pub fn parse_window(s: &str) -> Option<(Option<u8>, u16)> {
+    const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+    let (day, time) = match s.split_once(' ') {
+        Some((d, t)) => (Some(DAYS.iter().position(|x| *x == d)? as u8), t),
+        None => (None, s),
+    };
+    let (h, m) = time.split_once(':')?;
+    let (h, m): (u16, u16) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60 && time.len() == 5).then_some((day, h * 60 + m))
 }
 
 impl Default for UpdateSettings {
@@ -1455,6 +1470,7 @@ impl Default for UpdateSettings {
             repo: "NikkoAKstd/neo".to_owned(),
             check_interval_h: 168,
             idle_min: 10,
+            window: None,
         }
     }
 }
@@ -1482,6 +1498,13 @@ impl UpdateSettings {
         }
         if !(5..=1440).contains(&self.idle_min) {
             return bad("idle_min must be in 5..=1440");
+        }
+        if self
+            .window
+            .as_deref()
+            .is_some_and(|w| parse_window(w).is_none())
+        {
+            return bad("window is `03:00` or `sun 03:00` (UTC)");
         }
         Ok(())
     }
@@ -1789,12 +1812,18 @@ impl TelemetrySettings {
 pub struct ServerSettings {
     /// Must be loopback: the server sits behind `tailscale serve`.
     pub listen: SocketAddr,
+    /// A planned restart waits this long for the answers in progress (seconds, 0..=3600).
+    pub restart_wait_s: u32,
+    /// The same when the system stops neo (SIGTERM): keep it below the time the system gives.
+    pub stop_wait_s: u32,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
         Self {
             listen: SocketAddr::from(([127, 0, 0, 1], 9119)),
+            restart_wait_s: 300,
+            stop_wait_s: 20,
         }
     }
 }
@@ -4249,6 +4278,11 @@ impl Config {
     pub fn validate(&self) -> Result<(), ConfigError> {
         if !self.server.listen.ip().is_loopback() {
             return Err(ConfigError::NonLoopbackListen(self.server.listen));
+        }
+        if self.server.restart_wait_s > 3600 || self.server.stop_wait_s > 3600 {
+            return Err(ConfigError::Invalid(
+                "server: restart_wait_s and stop_wait_s go from 0 to 3600".into(),
+            ));
         }
         self.auth.validate()?;
         self.interface.validate()?;
