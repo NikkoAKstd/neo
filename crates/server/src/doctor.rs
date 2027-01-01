@@ -73,6 +73,49 @@ fn on_path(program: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// What stands for a secret with the identity of the machine: asked for a token now, so that a
+/// refusal is read here, with the name of the identity, and not at the next message.
+async fn identity_checks(app: &AppState, cfg: &Config, home: &Path) -> Vec<Check> {
+    let mut out = Vec::new();
+    if let Ok(Some(url)) = cfg.database.postgres_url(home) {
+        match neo_store::check_database_identity(&url).await {
+            Some(Ok(who)) => out.push(check(
+                "database_identity",
+                "ok",
+                format!("database: a token is given to the {who}"),
+            )),
+            Some(Err(e)) => out.push(check("database_identity", "fail", format!("database: {e}"))),
+            None => {}
+        }
+    }
+    let teams = &app.config.chat.teams;
+    let secret = neo_store::config::read_secret(home, &teams.secret_env);
+    if teams.enabled && secret.is_none() && crate::chat::teams::identity_file().is_some() {
+        let bot = crate::chat::teams::Teams::new(teams, home);
+        let asked = match bot.proof(None) {
+            Ok(proof) => bot
+                .ask_token(&proof)
+                .await
+                .map_err(|(why, status)| format!("{why}, HTTP {status}")),
+            Err(e) => Err(e),
+        };
+        let app_id = &teams.app_id;
+        out.push(match asked {
+            Ok(_) => check(
+                "teams_identity",
+                "ok",
+                format!("teams: Microsoft accepts the pod's identity for app {app_id}"),
+            ),
+            Err(why) => check(
+                "teams_identity",
+                "fail",
+                format!("teams: Microsoft refuses the pod's identity for app {app_id} ({why})"),
+            ),
+        });
+    }
+    out
+}
+
 pub async fn run(app: &AppState) -> Vec<Check> {
     let home = app.db_path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let mut out = Vec::new();
@@ -98,6 +141,7 @@ pub async fn run(app: &AppState) -> Vec<Check> {
         }
         Err(e) => out.push(check("database", "fail", format!("database: {e}"))),
     }
+    out.extend(identity_checks(app, &cfg, &home).await);
     // Every provider a model uses: a key present, a harness command installed.
     let models = cfg.effective_models();
     let providers = cfg.effective_providers();

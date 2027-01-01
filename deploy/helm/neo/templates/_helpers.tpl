@@ -20,13 +20,52 @@
 {{- fail "publicIngress.host: another name than ingress.host, or every path would be public" -}}
 {{- end -}}
 {{- end -}}
-{{- if and (not .Values.secrets.sso.existingSecret) (or (not .Values.secrets.sso.clientSecret) (not .Values.secrets.sso.cookieSecret)) -}}
+{{- if include "neo.ssoIdentity" . -}}
+{{- if not (and .Values.identity.enabled .Values.identity.clientId) -}}
+{{- fail "sso.env.OAUTH2_PROXY_ENTRA_ID_FEDERATED_TOKEN_AUTH: needs identity.enabled, identity.clientId and identity.tenantId" -}}
+{{- end -}}
+{{- if and (not .Values.secrets.sso.existingSecret) (not .Values.secrets.sso.cookieSecret) -}}
+{{- fail "secrets.sso: give existingSecret, or cookieSecret" -}}
+{{- end -}}
+{{- else if and (not .Values.secrets.sso.existingSecret) (or (not .Values.secrets.sso.clientSecret) (not .Values.secrets.sso.cookieSecret)) -}}
 {{- fail "secrets.sso: give existingSecret, or both clientSecret and cookieSecret" -}}
 {{- end -}}
 {{- end -}}
 {{- if and .Values.publicIngress.enabled (ne .Values.variant "ingress") -}}
 {{- fail "publicIngress: only with variant ingress" -}}
 {{- end -}}
+{{- if and .Values.identity.enabled (ne (empty .Values.identity.clientId) (empty .Values.identity.tenantId)) -}}
+{{- fail "identity: clientId and tenantId go together" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* L'identité du pod : le compte qu'il porte, le jeton projeté, et qui l'utilise. */}}
+{{- define "neo.serviceAccount" -}}
+{{- if and .Values.identity.enabled .Values.identity.serviceAccountName -}}
+{{- .Values.identity.serviceAccountName -}}
+{{- else if and .Values.tools.enabled (eq .Values.tools.mode "agents") -}}
+neo-agents
+{{- else if .Values.identity.enabled -}}
+neo-identity
+{{- else -}}
+default
+{{- end -}}
+{{- end -}}
+
+{{/* "1" : un jeton est projeté (Azure). Sans clientId, seul le compte sert (Google : serveur de métadonnées). */}}
+{{- define "neo.identityToken" -}}
+{{- if and .Values.identity.enabled .Values.identity.clientId -}}1{{- end -}}
+{{- end -}}
+
+{{- define "neo.ssoIdentity" -}}
+{{- if and (eq .Values.variant "ingress") (eq (toString (default "" .Values.sso.env.OAUTH2_PROXY_ENTRA_ID_FEDERATED_TOKEN_AUTH)) "true") -}}1{{- end -}}
+{{- end -}}
+
+{{- define "neo.identityEnv" -}}
+- { name: AZURE_CLIENT_ID, value: {{ .Values.identity.clientId | quote }} }
+- { name: AZURE_TENANT_ID, value: {{ .Values.identity.tenantId | quote }} }
+- { name: AZURE_AUTHORITY_HOST, value: {{ .Values.identity.authorityHost | quote }} }
+- { name: AZURE_FEDERATED_TOKEN_FILE, value: /var/run/secrets/neo-identity/token }
 {{- end -}}
 
 {{/* Les modes des outils. */}}

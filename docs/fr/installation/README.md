@@ -9,6 +9,7 @@ Il y a six façons d'installer neo. Répondez à deux questions : **où** doit-i
 | J'ai un cluster Kubernetes et mon équipe utilise Tailscale | **Kubernetes + Tailscale** | [kubernetes-tailscale.md](kubernetes-tailscale.md) |
 | J'ai un cluster Kubernetes et un annuaire d'entreprise (Okta, Entra ID, Keycloak, Google…) | **Kubernetes + SSO** | [kubernetes-sso.md](kubernetes-sso.md) |
 | …et l'interface doit rester sur un réseau privé, Teams devant tout de même l'atteindre | **Réseau privé** | [kubernetes-private.md](kubernetes-private.md) |
+| …et aucun secret client ni mot de passe de base ne doit être gardé | **Identité du pod** | [kubernetes-identity.md](kubernetes-identity.md) |
 | Je veux tout sur mon poste, outils isolés compris | **Docker Sandboxes** (Mac, Windows, Linux) | [docker-sandboxes.md](docker-sandboxes.md) |
 | Je veux neo dans mon terminal ou mon éditeur, sans serveur | **Poste local** (Mac, Linux) | [poste-local.md](local.md) |
 

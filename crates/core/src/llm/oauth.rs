@@ -109,6 +109,52 @@ fn slots() -> &'static Mutex<HashMap<String, Arc<Slot>>> {
     SLOTS.get_or_init(Default::default)
 }
 
+/// The identity Azure gives a pod (workload identity): no secret, a token Kubernetes writes in a file
+/// and renews. The variables are the ones Azure's own libraries read; the Helm chart sets them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AzureWorkload {
+    pub client_id: String,
+    pub tenant_id: String,
+    pub token_file: String,
+    /// `https://login.microsoftonline.com` unless the cloud is another.
+    pub authority: String,
+}
+
+/// The variable that names the file: its presence says the pod has an identity.
+pub const AZURE_TOKEN_FILE_ENV: &str = "AZURE_FEDERATED_TOKEN_FILE";
+
+impl AzureWorkload {
+    /// From the environment `get` reads; the error names the variable that is missing.
+    pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Result<AzureWorkload, String> {
+        let need = |name: &str| {
+            get(name)
+                .filter(|v| !v.trim().is_empty())
+                .ok_or_else(|| format!("{name} is not set"))
+        };
+        Ok(AzureWorkload {
+            client_id: need("AZURE_CLIENT_ID")?,
+            tenant_id: need("AZURE_TENANT_ID")?,
+            token_file: need(AZURE_TOKEN_FILE_ENV)?,
+            authority: need("AZURE_AUTHORITY_HOST")
+                .unwrap_or_else(|_| "https://login.microsoftonline.com".into())
+                .trim_end_matches('/')
+                .to_owned(),
+        })
+    }
+
+    /// How to ask for an access token of `scope` with this identity.
+    pub fn oauth(&self, scope: &str) -> OAuthParams {
+        OAuthParams {
+            grant: Grant::ClientAssertion,
+            token_url: format!("{}/{}/oauth2/v2.0/token", self.authority, self.tenant_id),
+            client_id: self.client_id.clone(),
+            scope: Some(scope.to_owned()),
+            assertion_file: Some(self.token_file.clone()),
+            ..OAuthParams::default()
+        }
+    }
+}
+
 /// A [`TokenSource`] speaking to a token endpoint.
 pub struct ClientCredentials {
     params: OAuthParams,

@@ -117,7 +117,7 @@ neo ne peut pas vérifier lui-même que Microsoft joint son adresse : l'écran d
 1. Dans le [Developer Portal de Teams](https://dev.teams.microsoft.com), ou avec une ressource *Azure Bot*, enregistrez un bot **single tenant**. Notez l'identifiant d'application et celui de l'annuaire (tenant), et créez un secret client.
 2. Donnez-lui l'adresse ci-dessus comme *messaging endpoint*, et activez le canal Teams.
 3. Copiez le dossier [`examples/teams`](../examples/teams/manifest.json) : dans `manifest.json`, remplacez les deux `00000000-…` par l'identifiant d'application, et `neo.example.com` par votre adresse. Mettez les trois fichiers dans un zip, sans dossier, et ajoutez l'application dans le centre d'administration de Teams (*Applications Teams → Gérer les applications → Charger*).
-4. Donnez le secret à neo, dans le coffre ou dans `.env` : `TEAMS_APP_SECRET=…`
+4. Donnez le secret à neo, dans le coffre ou dans `.env` : `TEAMS_APP_SECRET=…` (sur Kubernetes, [l'identité du pod](installation/kubernetes-identity.md) peut le remplacer)
 5. Dans `config.yaml`, puis redémarrez :
 
    ```yaml
