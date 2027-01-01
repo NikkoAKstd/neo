@@ -1124,6 +1124,22 @@ impl Governance {
         Ok(dest)
     }
 
+    /// How many conversations the retention rule deletes within `days` from now; `None` without a rule.
+    pub async fn retention_due(&self, days: u32) -> Option<i64> {
+        let keep = &self.config.retention;
+        if keep.sessions_days == 0 {
+            return None;
+        }
+        let before = |kept: u32| {
+            crate::app::now_secs() * 1000 - i64::from(kept.saturating_sub(days)) * 86_400_000
+        };
+        let pinned = (keep.pinned_days > 0).then(|| before(keep.pinned_days));
+        self.store
+            .count_sessions_before(before(keep.sessions_days), pinned)
+            .await
+            .ok()
+    }
+
     /// Ce que la WebUI doit savoir du mode (aucun secret).
     pub fn describe(&self) -> Value {
         let c = &self.config;

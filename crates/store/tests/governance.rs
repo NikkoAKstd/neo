@@ -185,3 +185,24 @@ async fn old_unpinned_sessions_are_purged_and_the_database_is_snapshotted() {
         .unwrap();
     assert_eq!(gone, vec![b.id.0.clone()]);
 }
+
+#[tokio::test]
+async fn the_conversations_about_to_be_deleted_are_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = neo_store::Store::open(&dir.path().join("neo.db")).unwrap();
+    store
+        .create_session(neo_store::NewSession {
+            model: "m".into(),
+            system_prompt: "sys".into(),
+            tools_json: "[]".into(),
+            mcp_tools_json: "[]".into(),
+            cwd: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(store.count_sessions_before(0, None).await.unwrap(), 0);
+    assert_eq!(
+        store.count_sessions_before(i64::MAX, None).await.unwrap(),
+        1
+    );
+}

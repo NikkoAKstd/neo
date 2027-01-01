@@ -2188,6 +2188,7 @@ export const EN: Record<string, string> = {
   "Confier ses artefacts à…": "Hand over their artifacts to…",
   "Seules ses conversations passent à la personne indiquée. Logins connus : {0}": "Only their conversations move to the person named. Known logins: {0}",
   "Seuls ses artefacts et leurs dossiers passent à la personne indiquée. Logins connus : {0}": "Only their artifacts and folders move to the person named. Known logins: {0}",
+  "Conversations supprimées par cette règle dans les 7 jours : {0}": "Conversations this rule deletes within 7 days: {0}",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

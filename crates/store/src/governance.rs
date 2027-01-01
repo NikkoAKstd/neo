@@ -528,6 +528,22 @@ impl Store {
         .await
     }
 
+    /// How many conversations [`Store::purge_sessions_before`] would delete with these dates.
+    pub async fn count_sessions_before(
+        &self,
+        before_ms: i64,
+        pinned_before_ms: Option<i64>,
+    ) -> Result<i64> {
+        self.read(move |conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*) FROM sessions WHERE (pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2)",
+                params![before_ms, pinned_before_ms.unwrap_or(i64::MIN)],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+    }
+
     /// Supprime toutes les données d'un login : ses sessions, ses artefacts, sa consommation, sa fiche. Le journal d'audit
     /// est gardé (obligation de traçabilité), le login y reste. Rend le nombre de sessions supprimées.
     pub async fn purge_user(&self, login: &str) -> Result<u64> {
