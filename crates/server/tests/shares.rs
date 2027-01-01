@@ -210,6 +210,23 @@ async fn disabling_an_account_closes_its_links_and_removes_its_sign_ins() {
 }
 
 #[tokio::test]
+async fn only_those_on_the_list_make_links_and_their_links_stop_with_it() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+        c.enterprise.share_access = Some(vec![]);
+    })
+    .await;
+    let mut c = connect(&srv).await;
+    let (_, id) = create(&mut c).await;
+    say(&srv, &id, Role::User, "hello", None).await;
+    let me = token(&srv, LOGIN).await;
+    let links = format!("/api/sessions/{id}/shares");
+    let (st, v) = http(&srv, "POST", &links, Some(&me), json!({"days": 7})).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
+    assert!(v.to_string().contains("may not make sharing links"), "{v}");
+}
+
+#[tokio::test]
 async fn a_hold_refuses_deletion_and_erasure() {
     let srv = start_with(vec![], |c| c.retention.hold = vec![LOGIN.into()]).await;
     let mut c = connect(&srv).await;

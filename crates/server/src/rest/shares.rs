@@ -130,6 +130,12 @@ async fn make(
             "sharing links are turned off (interface.share_days)".into(),
         ));
     }
+    if !crate::governance::may_share(&app.store, &app.config, login).await {
+        return Err(RestError::Detail(
+            StatusCode::FORBIDDEN,
+            "you may not make sharing links: ask an administrator".into(),
+        ));
+    }
     let days = days
         .filter(|d| (1..=max).contains(d))
         .ok_or_else(|| RestError::bad_request(&format!("days must be in 1..={max}")))?;
@@ -207,6 +213,10 @@ async fn open(State(app): State<AppState>, headers: HeaderMap, Path(id): Path<St
         Ok(None) => return gone(),
         Err(e) => return failure(e).into_response(),
     };
+    // A link of someone who may no longer share stops, and works again if they may.
+    if !crate::governance::may_share(&app.store, &app.config, &share.login).await {
+        return gone();
+    }
     let said = serde_json::from_str::<Value>(&share.body).unwrap_or_default();
     let body = json!({
         "title": share.title,

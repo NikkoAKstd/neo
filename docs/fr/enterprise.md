@@ -195,6 +195,10 @@ Pour qui n'est pas sur la liste, l'agent n'existe pas : il n'est pas listé, auc
 
 Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le menu de la personne, **Voir ses agents** (`GET /api/users/{login}/access`, réservé aux administrateurs).
 
+### Qui peut créer des liens de partage
+
+`enterprise.share_access: ["group:Support"]` réserve les [liens de partage](web/chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres n'en créent pas, et les liens qu'ils avaient créés ne s'ouvrent plus ; ils se rouvrent si la personne revient dans la liste.
+
 ## Provisionnement SCIM 2.0
 
 L'IdP (Okta, Entra ID, Keycloak, OneLogin…) peut créer, désactiver et ranger les logins dans des groupes par SCIM 2.0,

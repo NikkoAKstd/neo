@@ -63,6 +63,7 @@ export function shareError(e: unknown): string {
   if (m.includes("too many links")) return tr("Trop de liens pour cette conversation : supprimez-en un.");
   if (m.includes("too long to share")) return tr("Cette conversation est trop longue pour être partagée.");
   if (m.includes("nothing to share")) return tr("Il n'y a encore rien à partager.");
+  if (m.includes("may not make sharing links")) return tr("Vous ne pouvez pas créer de lien de partage : demandez à un administrateur.");
   if (m.includes("turned off")) return tr("Le partage est désactivé sur ce serveur.");
   return m;
 }
