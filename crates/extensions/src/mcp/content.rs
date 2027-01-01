@@ -76,6 +76,11 @@ pub(crate) fn render_redacted(
             );
             continue;
         }
+        // A link: what it is, and its address, so that the agent can ask the connector for the file.
+        if kind == "resource_link" {
+            parts.push(link(item, secrets));
+            continue;
+        }
         let (mime, bytes) = match kind {
             "image" | "audio" => (str_field(item, "mimeType"), b64_len(item.get("data"))),
             "resource" => {
@@ -86,10 +91,6 @@ pub(crate) fn render_redacted(
                 };
                 (str_field(res, "mimeType"), n)
             }
-            "resource_link" => (
-                str_field(item, "mimeType"),
-                item.get("size").and_then(Value::as_u64).unwrap_or(0),
-            ),
             _ => (None, 0),
         };
         let kind = if kind.is_empty() { "unknown" } else { kind };
@@ -125,6 +126,29 @@ pub(crate) fn render_redacted(
     (out, truncated)
 }
 
+fn link(item: &Value, secrets: &[String]) -> String {
+    let field = |k: &str, max: usize| {
+        let v = super::redact(str_field(item, k).unwrap_or(""), secrets);
+        clean(&v, max)
+    };
+    let (name, mime, uri) = (field("name", 120), field("mimeType", 64), field("uri", 500));
+    let mut said = vec![if name.is_empty() {
+        "no name".into()
+    } else {
+        name
+    }];
+    if !mime.is_empty() {
+        said.push(mime);
+    }
+    if let Some(size) = item.get("size").and_then(Value::as_u64) {
+        said.push(format!("{size} bytes"));
+    }
+    format!(
+        "[link to a file, not downloaded: {} | {uri}]",
+        said.join(", ")
+    )
+}
+
 fn str_field<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     v.get(k).and_then(Value::as_str)
 }
@@ -132,6 +156,10 @@ fn str_field<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 /// Étiquette venue du serveur (type, mime) : 64 octets au plus, caractères de contrôle et
 /// crochets remplacés (la ligne reste une seule ligne lisible).
 fn label(s: &str) -> String {
+    clean(s, 64)
+}
+
+fn clean(s: &str, max: usize) -> String {
     let cleaned: String = s
         .chars()
         .map(|c| {
@@ -142,7 +170,7 @@ fn label(s: &str) -> String {
             }
         })
         .collect();
-    super::clip(&cleaned, 64)
+    super::clip(&cleaned, max)
 }
 
 /// Octets décodés d'une chaîne base64 (estimation exacte pour une entrée bien formée).
@@ -177,4 +205,24 @@ pub(crate) fn head_tail(s: String, max: usize) -> String {
     out.push_str(&marker);
     out.push_str(&s[tail..]);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_link_to_a_file_says_what_it_is_and_where() {
+        let item = json!({"type": "resource_link", "name": "Q3 [draft]\n", "mimeType": "application/pdf",
+            "size": 1200, "uri": "crm://files/7?key=SECRET123"});
+        let result = McpCallResult {
+            content: vec![item],
+            ..McpCallResult::default()
+        };
+        assert_eq!(
+            render_redacted(&result, &["SECRET123".into()]).0.unwrap(),
+            "[link to a file, not downloaded: Q3 ?draft??, application/pdf, 1200 bytes | crm://files/7?key=***]"
+        );
+    }
 }
