@@ -28,6 +28,25 @@ function Conversations({ list }: { list: MonthNamed[] }) {
   );
 }
 
+function Spenders({ title, list }: { title: string; list?: Array<{ name: string; usd: number }> }) {
+  if (!list?.length) return null;
+  const max = Math.max(0.000001, ...list.map((s) => s.usd));
+  return (
+    <>
+      <h3 className="month-h">{title}</h3>
+      <ul className="mrows">
+        {list.slice(0, 20).map((s) => (
+          <li key={s.name} title={s.name}>
+            <span className="mrow-name" data-content>{s.name}</span>
+            <span className="mrow-track"><span style={{ transform: `scaleX(${s.usd / max})` }} /></span>
+            <span className="mrow-val">{formatUsd(s.usd)}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function Lead({ s }: { s: MonthSaving }) {
   return (
     <li className="month-lead">
@@ -85,6 +104,8 @@ export function MonthPanel() {
               ))}
             </ul>
           )}
+          <Spenders title={tr("Par groupe")} list={d.by_group} />
+          <Spenders title={tr("Par personne")} list={d.by_person} />
           {d.savings.length > 0 && (
             <>
               <h3 className="month-h">

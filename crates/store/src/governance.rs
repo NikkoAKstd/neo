@@ -419,6 +419,28 @@ impl Store {
         .await
     }
 
+    /// What each login spent from `from` to `to` (excluded), `YYYY-MM-DD`, per model.
+    pub async fn user_ledger_between(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<(String, String, Spent)>> {
+        let (from, to) = (from.to_owned(), to.to_owned());
+        self.read(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT login, model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached) FROM user_ledger \
+                 WHERE day >= ?1 AND day < ?2 GROUP BY login, model ORDER BY login, model",
+            )?;
+            let rows = stmt
+                .query_map(params![from, to], |r| {
+                    Ok((r.get(0)?, r.get(1)?, Spent::from_row(r, 2)?))
+                })?
+                .collect::<crate::sql::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await
+    }
+
     /// Les jetons des `days` derniers jours, par login : `(login, entrée, sortie)`.
     pub async fn user_ledger_totals(&self, days: u32) -> Result<Vec<(String, u64, u64)>> {
         self.read(move |conn| {
