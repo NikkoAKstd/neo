@@ -58,6 +58,8 @@ function DeploymentPanel() {
           <li>{v.retention_days ? tr("Conservation des conversations : {0} jours", v.retention_days) : tr("Conservation des conversations : illimitée")}</li>
           {v.retention_due_week !== undefined && <li>{tr("Conversations supprimées par cette règle dans les 7 jours : {0}", v.retention_due_week)}</li>}
           {v.pinned_retention_days ? <li>{tr("Conversations épinglées : {0} jours", v.pinned_retention_days)}</li> : null}
+          {Object.entries(v.retention_agents ?? {}).map(([agent, days]) => <li key={agent}>{tr("Conversations de l'agent « {0} » : {1} jours, à la place de la durée générale", agent, days)}</li>)}
+          {v.retention_holds ? <li>{tr("Personnes sous séquestre, dont rien n'est supprimé : {0}", v.retention_holds)}</li> : null}
           {v.mode === "enterprise" && <li>{v.rate_limit_per_min ? tr("Limite : {0} requêtes par minute et par login", v.rate_limit_per_min) : tr("Pas de limite de requêtes")}</li>}
         </ul>
       )}
