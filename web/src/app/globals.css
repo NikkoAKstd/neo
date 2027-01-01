@@ -3714,3 +3714,4 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
   .print-document button { display: none !important; }
   .print-document :is(pre, table, img) { break-inside: avoid; }
 }
+.rate-comment { width: min(260px, 100%); padding-block: 2px; font-size: var(--t12); }

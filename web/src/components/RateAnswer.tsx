@@ -19,10 +19,25 @@ export function RateAnswer({ value, onRate, onTestCase }: { value?: Rating; onRa
       {value?.good === false && (
         <span className="rate-reasons" role="group" aria-label={tr("Pourquoi ?")}>
           {REASONS.map((r) => (
-            <button key={r} type="button" className={`msg-act${value.reason === r ? " on" : ""}`} aria-pressed={value.reason === r} onClick={() => onRate({ good: false, reason: value.reason === r ? null : r })}>
+            <button key={r} type="button" className={`msg-act${value.reason === r ? " on" : ""}`} aria-pressed={value.reason === r} onClick={() => onRate({ good: false, reason: value.reason === r ? null : r, comment: value.comment })}>
               {tr(LABELS[r])}
             </button>
           ))}
+          <input
+            key={value.comment ?? ""}
+            className="input rate-comment"
+            defaultValue={value.comment ?? ""}
+            maxLength={1000}
+            placeholder={tr("Un commentaire (facultatif)")}
+            aria-label={tr("Un commentaire (facultatif)")}
+            onBlur={(e) => {
+              const comment = e.target.value.trim();
+              if (comment !== (value.comment ?? "")) onRate({ good: false, reason: value.reason, comment: comment || null });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+            }}
+          />
           {onTestCase && (
             <button type="button" className="msg-act" onClick={onTestCase}>
               {tr("Préparer un cas de test")}
