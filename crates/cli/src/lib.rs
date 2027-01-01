@@ -9,6 +9,7 @@
 //! (voir [`front`]).
 
 pub mod acp;
+mod agent_file;
 mod agent_folders;
 pub mod args;
 pub mod attach;
