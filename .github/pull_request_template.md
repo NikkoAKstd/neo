@@ -11,7 +11,8 @@ Title: type(scope): description. It becomes the commit, the release note and the
 
 ## Why
 
-<!-- The need, or the bug. "Fixes #123" closes the issue when this reaches main. -->
+<!-- The need, or the bug. "Closes #123" closes the issue when this is merged into develop. If this only does part
+     of it, write "Part of #123": the issue stays open. -->
 
 ## How it was checked
 

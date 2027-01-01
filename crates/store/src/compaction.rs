@@ -664,6 +664,12 @@ impl Store {
                 .split_whitespace()
                 .any(|t| !t.starts_with('"') && !t.ends_with('*') && t.to_lowercase() == term)
         };
+        // Marked as typed too: a word whose `s` is its own (`préavis`) is then shown whole.
+        let typed: Vec<String> = clauses
+            .iter()
+            .filter(|c| !c.negated)
+            .flat_map(|c| c.alts.iter().map(|a| fold(a)))
+            .collect();
         let clauses: Vec<Clause> = clauses
             .into_iter()
             .map(|c| Clause {
@@ -686,6 +692,7 @@ impl Store {
             .iter()
             .filter(|c| !c.negated)
             .flat_map(|c| c.alts.clone())
+            .chain(typed)
             .collect();
         let limit = q.limit.clamp(1, MAX_SEARCH_LIMIT) as usize;
         let offset = q.offset.min(MAX_SEARCH_OFFSET) as usize;
