@@ -556,6 +556,15 @@ pub async fn run(spec: TurnSpec) {
     let stored = SessionId(session.stored_id.clone());
     let started = Instant::now();
 
+    // People take turns on the slots: the turn waits as its owner's.
+    if let Ok(Some(owner)) = layer
+        .store
+        .session_owner(&SessionId(session.stored_id.clone()))
+        .await
+    {
+        seat.for_person(&owner);
+    }
+
     // At most N turns run process-wide: wait for a slot here (the response
     // already went out), observing cancellation. A turn cancelled while
     // waiting never reached the model: it ends with the one interrupt frame.

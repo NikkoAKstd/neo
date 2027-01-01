@@ -15,6 +15,8 @@ use super::limiter::{Priority, TurnLimiter, TurnPermit};
 
 #[derive(Default)]
 struct State {
+    /// The person the turn is for.
+    who: String,
     permit: Option<TurnPermit>,
     /// Set while the slot is given back: one of the places for the turns that wait for a person.
     away: Option<OwnedSemaphorePermit>,
@@ -51,9 +53,15 @@ impl Seat {
         self.state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// Whose turn it is, so that people share the slots. Said before [`Self::take`].
+    pub fn for_person(&self, who: &str) {
+        who.clone_into(&mut self.lock().who);
+    }
+
     /// The first slot of the turn; `false` when `cancel` fires first.
     pub async fn take(&self, priority: Priority, cancel: &CancellationToken) -> bool {
-        let Some(permit) = self.limiter.acquire_with(priority, cancel).await else {
+        let who = self.lock().who.clone();
+        let Some(permit) = self.limiter.acquire_for(priority, &who, cancel).await else {
             return false;
         };
         self.lock().permit = Some(permit);
@@ -85,7 +93,8 @@ impl Seat {
     /// The turn goes on: it has a slot when this returns `true`. `false` when `cancel` fires first.
     pub async fn resume(&self, cancel: &CancellationToken) -> bool {
         let permit = if self.is_away() {
-            match self.limiter.acquire_with(self.back, cancel).await {
+            let who = self.lock().who.clone();
+            match self.limiter.acquire_for(self.back, &who, cancel).await {
                 Some(p) => Some(p),
                 None => return false,
             }
