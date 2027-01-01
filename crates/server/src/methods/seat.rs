@@ -60,8 +60,22 @@ impl Seat {
 
     /// The first slot of the turn; `false` when `cancel` fires first.
     pub async fn take(&self, priority: Priority, cancel: &CancellationToken) -> bool {
+        self.take_told(priority, cancel, |_| {}).await
+    }
+
+    /// [`Self::take`], saying with `tell` how many turns are served first while it waits.
+    pub async fn take_told(
+        &self,
+        priority: Priority,
+        cancel: &CancellationToken,
+        tell: impl FnMut(usize) + Send,
+    ) -> bool {
         let who = self.lock().who.clone();
-        let Some(permit) = self.limiter.acquire_for(priority, &who, cancel).await else {
+        let Some(permit) = self
+            .limiter
+            .acquire_told(priority, &who, cancel, tell)
+            .await
+        else {
             return false;
         };
         self.lock().permit = Some(permit);

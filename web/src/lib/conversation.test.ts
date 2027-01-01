@@ -31,6 +31,13 @@ describe("rate limit (429)", () => {
     expect(run([waiting, ev("status.update", { kind: "slot_taken", text: "" })]).status).toBe("");
   });
 
+  it("says how many messages are served first while a message waits", () => {
+    const queued = (ahead: number) => run([ev("status.update", { kind: "queued", ahead, text: "x" })]).status;
+    expect(queued(0)).toMatch(/prochain|next/);
+    expect(queued(3)).toContain("3");
+    expect(run([ev("status.update", { kind: "queued", ahead: 2, text: "x" }), ev("status.update", { kind: "slot_taken", text: "" })]).status).toBe("");
+  });
+
   it("ignores the other status updates", () => {
     expect(run([ev("status.update", { kind: "compacting", text: "x" })]).status).toBe("");
   });
