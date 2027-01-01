@@ -78,6 +78,7 @@ async fn a_turn_is_refused_rather_than_sent_to_a_lower_provider() {
         c.data_levels
             .agents
             .insert("default".into(), Level::Confidential);
+        c.audit.enabled = true;
     })
     .await;
     let mut c = connect(&srv).await;
@@ -93,4 +94,21 @@ async fn a_turn_is_refused_rather_than_sent_to_a_lower_provider() {
         0,
         "nothing left for the provider"
     );
+    // The journal is written in the background.
+    for _ in 0..200 {
+        let entries = srv
+            .state
+            .store
+            .audit_list(neo_store::AuditQuery {
+                limit: 100,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        if entries.iter().any(|e| e.action == "data_levels.refused") {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the refusal is not in the journal");
 }
