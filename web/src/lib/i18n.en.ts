@@ -2173,6 +2173,8 @@ export const EN: Record<string, string> = {
   "À configurer": "To set up",
   "Ouvrir les intégrations": "Open integrations",
   "Exporter en JSON": "Export as JSON",
+  "pertinence": "relevance",
+  "date": "date",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

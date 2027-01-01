@@ -78,6 +78,7 @@ async fn find(app: &AppState, login: &str, uri: &Uri) -> Result<Value, RestError
     let left_out = ["tool".to_owned(), "oneshot".to_owned()];
     let (said, artifacts, tasks) = tokio::join!(
         app.store.search_messages(SearchQuery {
+            by_relevance: true,
             query: q,
             profile,
             exclude_sources: &left_out,
