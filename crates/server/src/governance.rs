@@ -1130,7 +1130,7 @@ impl Governance {
     }
 
     /// How many conversations the retention rule deletes within `days` from now; `None` without a rule.
-    pub async fn retention_due(&self, days: u32) -> Option<i64> {
+    pub async fn retention_due(&self, days: u32, owner: Option<&str>) -> Option<i64> {
         let keep = &self.config.retention;
         if keep.sessions_days == 0 {
             return None;
@@ -1140,7 +1140,7 @@ impl Governance {
         };
         let pinned = (keep.pinned_days > 0).then(|| before(keep.pinned_days));
         self.store
-            .count_sessions_before(before(keep.sessions_days), pinned)
+            .count_sessions_before(before(keep.sessions_days), pinned, owner)
             .await
             .ok()
     }

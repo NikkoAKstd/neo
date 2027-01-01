@@ -220,7 +220,7 @@ For traces, see [`telemetry`](config/operations.md#telemetry--traces-and-opentel
 
   On Kubernetes, put `dir` on a volume that is backed up (snapshot): the copy is local. On PostgreSQL ([high availability](high-availability.md)), these copies are disabled: back up the database with `pg_dump` or the managed offer's backups.
 - `retention.sessions_days`: conversations **without activity** for that number of days are deleted (every hour, in batches); sessions in progress never are, and **pinned** ones only after `retention.pinned_days`, which is at least as long (0, the default: a pin keeps for ever).
-- Before changing a duration, an administrator can see in Settings › Organization how many conversations the rule now in force deletes within 7 days.
+- Before changing a duration, an administrator can see in Settings › Organization how many conversations the rule now in force deletes within 7 days. Each person sees the number of their own in Settings › Usage, under **My usage**.
 
 Do not confuse this with `backup` (private Git repository), which backs up the configuration, profiles and skills, never the conversations.
 

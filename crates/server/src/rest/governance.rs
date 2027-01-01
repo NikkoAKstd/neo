@@ -99,7 +99,7 @@ pub(super) async fn deployment(State(app): State<AppState>, headers: HeaderMap) 
             d["role"] = json!(role.as_str());
             // Counts everybody's conversations: for an administrator only.
             if role == Role::Admin {
-                if let Some(due) = app.governance.retention_due(7).await {
+                if let Some(due) = app.governance.retention_due(7, None).await {
                     d["retention_due_week"] = json!(due);
                 }
             }
