@@ -577,6 +577,7 @@ pub async fn run(spec: TurnSpec) {
     // At most N turns run process-wide: wait for a slot here (the response
     // already went out), observing cancellation. A turn cancelled while
     // waiting never reached the model: it ends with the one interrupt frame.
+    let asked = Instant::now();
     let mut queued = false;
     let taken = seat
         .take_told(priority, &cancel, |ahead| {
@@ -587,6 +588,13 @@ pub async fn run(spec: TurnSpec) {
             );
         })
         .await;
+    if let Some(g) = layer.governance.get().filter(|_| taken) {
+        g.metrics.waited(if queued {
+            asked.elapsed().as_secs_f64()
+        } else {
+            0.0
+        });
+    }
     if queued && taken {
         session.broadcast("status.update", json!({"kind": "slot_taken", "text": ""}));
     }

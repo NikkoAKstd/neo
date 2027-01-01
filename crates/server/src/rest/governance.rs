@@ -71,9 +71,13 @@ pub(crate) async fn metrics(State(app): State<AppState>, headers: HeaderMap) -> 
         .full
         .enabled
         .then(|| crate::fullbackup::State::read(&config.data_dir));
-    let body = g
-        .metrics
-        .render(g.mode(), app.connections.count(), running, full.as_ref());
+    let body = g.metrics.render(
+        g.mode(),
+        app.connections.count(),
+        running,
+        app.sessions.limiter.waiting(),
+        full.as_ref(),
+    );
     (
         [(
             http::header::CONTENT_TYPE,

@@ -94,12 +94,39 @@ pub struct Metrics {
     pub db_backup_failures: AtomicU64,
     pub sessions_purged: AtomicU64,
     pub automations_skipped: AtomicU64,
+    refused_queue_full: AtomicU64,
+    refused_memory: AtomicU64,
+    wait_buckets: [AtomicU64; TURN_BUCKETS.len()],
+    wait_count: AtomicU64,
+    wait_ms_sum: AtomicU64,
 }
 
 impl Metrics {
     pub fn http_status(&self, status: u16) {
         let i = (status / 100).clamp(1, 5) as usize - 1;
         self.http[i].fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// A turn got its slot after `seconds` of waiting (0 when one was free). No login.
+    pub fn waited(&self, seconds: f64) {
+        for (i, b) in TURN_BUCKETS.iter().enumerate() {
+            if seconds <= *b {
+                self.wait_buckets[i].fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        self.wait_count.fetch_add(1, Ordering::Relaxed);
+        self.wait_ms_sum
+            .fetch_add((seconds * 1000.0).max(0.0) as u64, Ordering::Relaxed);
+    }
+
+    /// A new message was refused: the waiting room is full, or the server is short of memory.
+    pub fn refused(&self, memory: bool) {
+        if memory {
+            &self.refused_memory
+        } else {
+            &self.refused_queue_full
+        }
+        .fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn turn(
@@ -138,6 +165,7 @@ impl Metrics {
         mode: DeploymentMode,
         ws_connections: usize,
         running_turns: usize,
+        waiting_turns: usize,
         full_backup: Option<&crate::fullbackup::State>,
     ) -> String {
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
@@ -197,6 +225,18 @@ impl Metrics {
             "neo_turn_duration_seconds_bucket{{le=\"+Inf\"}} {total}\nneo_turn_duration_seconds_sum {:.3}\nneo_turn_duration_seconds_count {total}\n",
             g(&self.turn_ms_sum) as f64 / 1000.0
         ));
+        s.push_str("# HELP neo_turn_wait_seconds Time a turn waited for an answer slot.\n# TYPE neo_turn_wait_seconds histogram\n");
+        for (i, b) in TURN_BUCKETS.iter().enumerate() {
+            s.push_str(&format!(
+                "neo_turn_wait_seconds_bucket{{le=\"{b}\"}} {}\n",
+                g(&self.wait_buckets[i])
+            ));
+        }
+        let waited = g(&self.wait_count);
+        s.push_str(&format!(
+            "neo_turn_wait_seconds_bucket{{le=\"+Inf\"}} {waited}\nneo_turn_wait_seconds_sum {:.3}\nneo_turn_wait_seconds_count {waited}\n",
+            g(&self.wait_ms_sum) as f64 / 1000.0
+        ));
         let mut metric = |name: &str, kind: &str, help: &str, lines: &[(String, u64)]| {
             s.push_str(&format!("# HELP {name} {help}\n# TYPE {name} {kind}\n"));
             for (labels, v) in lines {
@@ -236,6 +276,24 @@ impl Metrics {
             "gauge",
             "Turns running now.",
             &one(running_turns as u64),
+        );
+        metric(
+            "neo_waiting_turns",
+            "gauge",
+            "Messages that wait for an answer slot now.",
+            &one(waiting_turns as u64),
+        );
+        metric(
+            "neo_turns_refused_total",
+            "counter",
+            "New messages refused because the server is full.",
+            &[
+                (
+                    "{reason=\"queue_full\"}".into(),
+                    g(&self.refused_queue_full),
+                ),
+                ("{reason=\"memory\"}".into(), g(&self.refused_memory)),
+            ],
         );
         metric(
             "neo_audit_events_total",
@@ -1277,7 +1335,13 @@ mod tests {
         m.http_status(200);
         m.http_status(503);
         m.turn("ok", 3.0, Some((10, 5)), 2, 1);
-        let t = m.render(DeploymentMode::Personal, 1, 0, None);
+        m.waited(7.0);
+        m.refused(false);
+        let t = m.render(DeploymentMode::Personal, 1, 0, 4, None);
+        assert!(t.contains("neo_waiting_turns 4"));
+        assert!(t.contains("neo_turns_refused_total{reason=\"queue_full\"} 1"));
+        assert!(t.contains("neo_turn_wait_seconds_bucket{le=\"10\"} 1"));
+        assert!(t.contains("neo_turn_wait_seconds_bucket{le=\"5\"} 0"));
         assert!(t.contains("neo_http_requests_total{status=\"2xx\"} 1"));
         assert!(t.contains("neo_http_requests_total{status=\"5xx\"} 1"));
         assert!(t.contains("neo_turn_duration_seconds_bucket{le=\"5\"} 1"));

@@ -247,6 +247,9 @@ réservée à un administrateur ou, pour un scraper, à `Authorization: Bearer <
 | `neo_running_turns` | gauge | Tours en cours |
 | `neo_turns_total{outcome}` | counter | Tours terminés (`ok`, `error`, `interrupted`) |
 | `neo_turn_duration_seconds` | histogram | Durée des tours |
+| `neo_waiting_turns` | gauge | Messages qui attendent une place de réponse |
+| `neo_turn_wait_seconds` | histogram | Temps qu'un tour a attendu sa place (0 quand une était libre) |
+| `neo_turns_refused_total{reason}` | counter | Messages refusés : file pleine (`queue_full`) ou mémoire (`memory`) |
 | `neo_tokens_total{direction}` | counter | Jetons d'entrée et de sortie |
 | `neo_tool_calls_total`, `neo_tool_errors_total` | counter | Appels d'outils |
 | `neo_access_denied_total`, `neo_rate_limited_total` | counter | Refus de rôle / cloisonnement, 429 |

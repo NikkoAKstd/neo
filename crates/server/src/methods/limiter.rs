@@ -221,6 +221,12 @@ impl TurnLimiter {
         }
     }
 
+    /// Turns that wait for a slot right now.
+    pub fn waiting(&self) -> usize {
+        let s = self.inner.lock();
+        s.resumed.len() + s.interactive.len() + s.background.len()
+    }
+
     /// Free slots right now.
     pub fn available(&self) -> usize {
         self.inner.lock().free
