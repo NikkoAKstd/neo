@@ -115,6 +115,46 @@ async fn the_excerpt_shows_the_word_even_when_the_title_has_it() {
     assert_eq!(snippet(&only_title), "nothing here");
 }
 
+/// Accents and the plural ending do not matter, and the query language keeps its meaning.
+#[tokio::test]
+async fn accents_and_plurals_are_ignored() {
+    let f = fx().await;
+    let due = f
+        .chat(
+            "default",
+            &[(Role::User, "Quelle est l'Échéance du contrat ?")],
+        )
+        .await;
+    let news = f
+        .chat("default", &[(Role::User, "the news of today")])
+        .await;
+    let only = |id: &SessionId| vec![id.0.clone()];
+    assert_eq!(f.find("echeance").await, only(&due));
+    assert_eq!(f.find("ÉCHÉANCE").await, only(&due));
+    assert_eq!(f.find("contrats").await, only(&due));
+    assert_eq!(f.find("\"echeance du contrat\"").await, only(&due));
+    // A quoted word, a `prefix*` and an excluded word keep their ending.
+    assert_eq!(f.find("\"contrats\"").await, Vec::<String>::new());
+    assert_eq!(f.find("contrats*").await, Vec::<String>::new());
+    assert_eq!(f.find("today NOT news").await, Vec::<String>::new());
+    assert_eq!(f.find("today NOT contrats").await, only(&news));
+    let page = f
+        .store
+        .search_messages(SearchQuery {
+            query: "echeance",
+            profile: Some("default"),
+            limit: 10,
+            ..SearchQuery::default()
+        })
+        .await
+        .unwrap();
+    assert!(
+        page.hits[0].snippet.contains(">>>Échéance<<<"),
+        "{:?}",
+        page.hits[0].snippet
+    );
+}
+
 #[tokio::test]
 async fn finds_content_and_marks_the_match() {
     let f = fx().await;

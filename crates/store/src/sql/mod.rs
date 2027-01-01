@@ -47,7 +47,9 @@ fn values<P: Params>(p: P) -> Result<Vec<Value>> {
 impl Connection {
     /// Une base SQLite en mémoire (tests).
     pub fn open_in_memory() -> Result<Connection> {
-        Ok(Connection::Lite(rusqlite::Connection::open_in_memory()?))
+        let c = rusqlite::Connection::open_in_memory()?;
+        crate::fold::register(&c)?;
+        Ok(Connection::Lite(c))
     }
 
     /// La base est-elle PostgreSQL ?
