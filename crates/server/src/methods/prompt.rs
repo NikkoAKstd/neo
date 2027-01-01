@@ -28,6 +28,8 @@ use crate::tracing::Why;
 use crate::ws::{Ctx, SpawnError};
 
 /// Said when `tools.max_waiting_turns` is reached; nothing is written.
+const OWN_WAITING: &str =
+    "you already have as many messages waiting for an answer as one person may: send this one once one is answered";
 const TOO_MANY_WAITING: &str =
     "the server is busy: too many messages already wait for an answer, send yours again in a moment";
 
@@ -153,6 +155,19 @@ pub(super) async fn submit(
         drop(guard);
         layer.registry.forget_idle(&session.stored_id);
         return Err(session_not_found());
+    }
+
+    // One person's waiting messages may have their own bound (`tools.max_waiting_per_person`).
+    let most = layer.root_config.tools.max_waiting_per_person;
+    if most > 0 {
+        if let Ok(Some(owner)) = layer.store.session_owner(&stored).await {
+            if layer.limiter.waiting_of(&owner) >= most {
+                if let Some(g) = layer.governance.get() {
+                    g.metrics.refused(false);
+                }
+                return Err(RpcError::new(codes::OVERLOADED, OWN_WAITING));
+            }
+        }
     }
 
     // Room for the turn is reserved BEFORE anything is written: a refused

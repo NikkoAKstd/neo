@@ -2165,6 +2165,7 @@ export const EN: Record<string, string> = {
   "Cet accueil se rouvre depuis l'Aide.": "This welcome opens again from Help.",
   "Commencer": "Start",
   "Revoir l'accueil": "Show the welcome again",
+  "Un commentaire (facultatif)": "A comment (optional)",
   "Télécharger au format PowerPoint": "Download as PowerPoint",
   "Comptes Slack et Teams liés": "Linked Slack and Teams accounts",
   "Connecter votre compte {0}": "Connect your {0} account",

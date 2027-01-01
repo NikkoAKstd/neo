@@ -6,7 +6,7 @@ import { apiJson } from "./api";
 /** Why an answer was bad, as the server names it. */
 export const REASONS = ["wrong", "incomplete", "too_long", "not_asked"] as const;
 export type Reason = (typeof REASONS)[number];
-export type Rating = { good: boolean; reason?: Reason | null };
+export type Rating = { good: boolean; reason?: Reason | null; comment?: string | null };
 
 const base = (session: string) => `/api/sessions/${encodeURIComponent(session)}/ratings`;
 
@@ -18,7 +18,7 @@ export function useRatings(session: string | null, connected: boolean): [Map<num
     if (!session || !connected) return;
     let live = true;
     apiJson<{ ratings: Array<Rating & { message_id: number }> }>(base(session))
-      .then((r) => live && setRatings(new Map(r.ratings.map((x) => [x.message_id, { good: x.good, reason: x.reason }]))))
+      .then((r) => live && setRatings(new Map(r.ratings.map((x) => [x.message_id, { good: x.good, reason: x.reason, comment: x.comment }]))))
       .catch(() => undefined);
     return () => {
       live = false;
