@@ -1095,7 +1095,17 @@ impl Governance {
     /// Ce que la WebUI doit savoir du mode (aucun secret).
     pub fn describe(&self) -> Value {
         let c = &self.config;
+        let text = |t: &Option<String>| {
+            t.as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_owned)
+        };
+        let company = self.enterprise().then(|| {
+            json!({"message": text(&c.enterprise.company_message), "contact": text(&c.auth.contact)})
+        });
         json!({
+            "company": company,
             "mode": self.mode().as_str(),
             "session_isolation": self.isolation(),
             "audit": c.audit.active(self.mode()),

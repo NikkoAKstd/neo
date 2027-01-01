@@ -2,6 +2,9 @@ import { apiFetch, apiJson } from "./api";
 
 /** Ce que le serveur dit de son mode de déploiement (`GET /api/deployment`). */
 export type Deployment = {
+  /** A word from the company and who to ask, in `enterprise` mode. */
+  company?: { message: string | null; contact: string | null } | null;
+
   mode: "personal" | "enterprise";
   session_isolation: boolean;
   audit: boolean;

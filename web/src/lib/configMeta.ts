@@ -57,6 +57,7 @@ const OF_KEY: Record<string, string> = {
   "enterprise.group_limits": "org",
   "enterprise.agent_access": "org",
   "enterprise.group_agents": "org",
+  "enterprise.company_message": "org",
   "tools.mcp_code_mode": "mcp",
 };
 const OF_PREFIX: Record<string, string> = {
@@ -484,6 +485,7 @@ export const META: Record<string, Meta> = {
   "enterprise.user_monthly_tokens": e(["Jetons par mois et par utilisateur", "Tokens per month per user"], undefined, { kind: "int", zero: ["Sans limite", "No limit"] }),
   "enterprise.user_monthly_usd": e(["Dollars par mois et par utilisateur", "Dollars per month per user"], undefined, { kind: "float", zero: ["Sans limite", "No limit"] }),
   "enterprise.group_limits": e(["Limites par groupe", "Limits per group"], ["Par groupe du fournisseur d'identité : daily_tokens, daily_usd, monthly_tokens, monthly_usd. Dans plusieurs groupes, la plus haute s'applique.", "Per group of the identity provider: daily_tokens, daily_usd, monthly_tokens, monthly_usd. In several groups, the highest applies."], { kind: "json" }),
+  "enterprise.company_message": e(["Message de l'entreprise", "Company message"], ["Texte simple, avec des adresses web, montré à tous dans l'Aide avec le contact d'accès.", "Plain text, with web addresses, shown to everyone in Help with the access contact."], { kind: "text" }),
   "enterprise.group_agents": e(["Agent par défaut d'un groupe", "Default agent of a group"], ["Par groupe du fournisseur d'identité : le nom de l'agent avec lequel une nouvelle conversation commence quand la personne n'en choisit pas.", "Per group of the identity provider: the name of the agent a new conversation starts with when the person picks none."], { kind: "json" }),
   "enterprise.agent_access": e(["Qui peut utiliser un agent", "Who may use an agent"], ["Par nom d'agent : des logins, *@domaine ou group:<nom>. Un agent absent est ouvert à tous ; une liste vide, aux administrateurs seuls.", "By agent name: logins, *@domain or group:<name>. An agent not listed is open to everyone; an empty list, to administrators only."], { kind: "json" }),
   "data_levels.providers": e(["Données permises par fournisseur", "Data each provider may receive"], ["Par nom de fournisseur : public, internal ou confidential. Un fournisseur absent ne reçoit que le public, dès qu'un agent ou un connecteur a un niveau.", "By provider name: public, internal or confidential. A provider not listed only receives public data, as soon as an agent or a connector has a level."], { kind: "json" }),

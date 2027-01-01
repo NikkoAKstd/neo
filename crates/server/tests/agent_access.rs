@@ -239,3 +239,16 @@ async fn the_month_spend_adds_up_by_person_and_by_group() {
     assert_eq!(groups.len(), 2);
     assert!(groups.iter().all(|g| g.usd == 2.0));
 }
+
+#[tokio::test]
+async fn the_company_message_is_given_with_the_contact() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.enterprise.company_message = Some("  Rules: https://example.com/ai  ".into());
+        c.auth.contact = Some("it@example.com".into());
+    })
+    .await;
+    let company = srv.state.governance.describe()["company"].clone();
+    assert_eq!(company["message"], "Rules: https://example.com/ai");
+    assert_eq!(company["contact"], "it@example.com");
+}

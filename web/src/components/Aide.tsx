@@ -3,6 +3,8 @@
 import { tr } from "@/lib/i18n";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { getDeployment, type Deployment } from "@/lib/governance";
+import { linkParts } from "@/lib/linkify";
 import { NEWS, SEEN_KEY, tourHref, unread } from "@/lib/whatsnew";
 import { Icon, type IconName } from "./Icon";
 
@@ -43,6 +45,26 @@ const SETTINGS: Array<{ name: string; what: string }> = [
   { name: tr("Effort"), what: tr("Combien le modèle réfléchit avant de répondre : plus c'est haut, plus c'est lent et coûteux.") },
   { name: tr("Valider le plan"), what: tr("L'assistant vous montre son plan et attend votre feu vert avant d'agir.") },
 ];
+
+/** What the company says to its people (`enterprise.company_message`, `auth.contact`). */
+function Company() {
+  const [company, setCompany] = useState<Deployment["company"]>(null);
+  useEffect(() => {
+    getDeployment().then((d) => setCompany(d.company), () => undefined);
+  }, []);
+  const lines = [company?.message, company?.contact && tr("Contact : {0}", company.contact)].filter((t): t is string => !!t);
+  if (!lines.length) return null;
+  return (
+    <section className="panel" aria-label={tr("De la part de votre entreprise")}>
+      <h2 className="aide-h">{tr("De la part de votre entreprise")}</h2>
+      {lines.map((line) => (
+        <p key={line} className="pre" data-content>
+          {linkParts(line).map((p, i) => (p.href ? <a key={i} href={p.href} target="_blank" rel="noreferrer noopener">{p.text}</a> : p.text))}
+        </p>
+      ))}
+    </section>
+  );
+}
 
 /** Les nouveautés, avec « Montre-moi » : ouvre l'écran et fait clignoter l'élément. Lues dès qu'on quitte la page. */
 function WhatsNew() {
