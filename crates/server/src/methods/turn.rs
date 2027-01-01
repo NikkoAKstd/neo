@@ -500,6 +500,15 @@ async fn smart_resume(layer: &SessionLayer, stored: &SessionId, user_row_id: i64
 }
 
 /// Runs the turn to its end. Never panics outward: a panic of `run_turn`
+/// What a turn that waits for a slot says of its place. Never who the others are.
+fn queued_text(ahead: usize) -> String {
+    match ahead {
+        0 => "The server is busy: your message is next.".into(),
+        1 => "The server is busy: 1 message before yours.".into(),
+        n => format!("The server is busy: {n} messages before yours."),
+    }
+}
+
 /// becomes an `error` terminal.
 pub async fn run(spec: TurnSpec) {
     let TurnSpec {
@@ -568,7 +577,20 @@ pub async fn run(spec: TurnSpec) {
     // At most N turns run process-wide: wait for a slot here (the response
     // already went out), observing cancellation. A turn cancelled while
     // waiting never reached the model: it ends with the one interrupt frame.
-    if !seat.take(priority, &cancel).await {
+    let mut queued = false;
+    let taken = seat
+        .take_told(priority, &cancel, |ahead| {
+            queued = true;
+            session.broadcast(
+                "status.update",
+                json!({"kind": "queued", "ahead": ahead, "text": queued_text(ahead)}),
+            );
+        })
+        .await;
+    if queued && taken {
+        session.broadcast("status.update", json!({"kind": "slot_taken", "text": ""}));
+    }
+    if !taken {
         drop(guard);
         let terminal = Terminal::Interrupted {
             text: String::new(),

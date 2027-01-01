@@ -4,7 +4,7 @@
 
 - Une branche part de `develop` et sa pull request vise `develop` ; seuls `develop` et `hotfix/*` vont vers `main`. Le corps suit `.github/pull_request_template.md`.
 - Le titre de la PR est un Conventional Commit (`feat(web): …`, `fix: …`, `!` pour une rupture) : il décide de la version et devient la note de version. Écrivez-le pour la personne qui utilise neo.
-- **Ne changez jamais un numéro de version** (Cargo.toml, extension VS Code) : `release.yml` le calcule. Merge sur `develop` = préversion `X.Y.Z-rc.N` ; `develop` fusionné dans `main` par un commit de merge = version stable.
+- **Ne changez jamais un numéro de version** (Cargo.toml, extension VS Code) : `release.yml` le calcule. Un merge sur `develop` ne publie rien : une préversion `X.Y.Z-rc.N` se déclenche à la main, à la clôture de chaque phase du plan (Actions › Release › Run workflow, `prerelease`, sur `develop`) ; `develop` fusionné dans `main` par un commit de merge = version stable.
 - Détails : `docs/contributing/ci-cd.md`.
 
 ## Captures d'écran de l'interface : à tenir à jour
