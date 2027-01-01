@@ -9,6 +9,7 @@
 pub mod access_log;
 mod agent_export;
 mod agent_import;
+mod agent_preview;
 mod ai_edit;
 mod analytics;
 mod api_keys;
@@ -103,6 +104,12 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/profiles/active", get(profiles::active))
         .route("/api/profiles/{name}/export", get(agent_export::get))
+        .route(
+            "/api/agent-import/preview",
+            post(agent_preview::preview).layer(axum::extract::DefaultBodyLimit::max(
+                agent_preview::MAX_BODY,
+            )),
+        )
         .route(
             "/api/profiles/{name}/builder",
             get(agent_builder::get).put(agent_builder::put_meta),

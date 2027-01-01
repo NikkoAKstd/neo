@@ -21,17 +21,17 @@ use crate::app::AppState;
 use crate::routes_auth::authenticate;
 
 /// The version of the layout of the archive.
-const FORMAT: u32 = 1;
-const MAX_FILE: u64 = 2 * 1024 * 1024;
-const MAX_FILES: usize = 4000;
-const MAX_TOTAL: usize = 32 * 1024 * 1024;
+pub(super) const FORMAT: u32 = 1;
+pub(super) const MAX_FILE: u64 = 2 * 1024 * 1024;
+pub(super) const MAX_FILES: usize = 4000;
+pub(super) const MAX_TOTAL: usize = 32 * 1024 * 1024;
 /// What may leave with an agent, beside `agents/` and `skills/`. Never the memory, the database or a `.env`.
-const FILES: [&str; 2] = ["SOUL.md", "profile.yaml"];
-const FOLDERS: [&str; 3] = ["agents", "skills", "assets"];
+pub(super) const FILES: [&str; 2] = ["SOUL.md", "profile.yaml"];
+pub(super) const FOLDERS: [&str; 3] = ["agents", "skills", "assets"];
 
 /// The files of the agent under `dir`, by their path in the archive. The `config.yaml` of the `default` agent is the
 /// one of the server: it stays.
-fn collect(dir: &Path, is_default: bool) -> Result<BTreeMap<String, Vec<u8>>, String> {
+pub(super) fn collect(dir: &Path, is_default: bool) -> Result<BTreeMap<String, Vec<u8>>, String> {
     let mut out = BTreeMap::new();
     let mut total = 0;
     let mut wanted: Vec<String> = FILES.iter().map(|f| (*f).to_owned()).collect();
@@ -89,7 +89,7 @@ fn archive(files: &BTreeMap<String, Vec<u8>>) -> std::io::Result<Vec<u8>> {
 
 /// What a server must have for this agent to work, read from its YAML files: names only, never a value.
 #[derive(Default, serde::Serialize)]
-struct Needs {
+pub(super) struct Needs {
     models: BTreeSet<String>,
     mcp_servers: BTreeSet<String>,
     /// Names of the variables or secrets it reads: `…_env: NAME` and `${NAME}`.
@@ -99,7 +99,7 @@ struct Needs {
 }
 
 impl Needs {
-    fn of(files: &BTreeMap<String, Vec<u8>>) -> Needs {
+    pub(super) fn of(files: &BTreeMap<String, Vec<u8>>) -> Needs {
         let mut needs = Needs::default();
         for (path, bytes) in files {
             let Ok(text) = std::str::from_utf8(bytes) else {

@@ -3716,3 +3716,4 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
 }
 .search-sort { width: auto; padding-block: 2px; font-size: var(--t12); }
 .rate-comment { width: min(260px, 100%); padding-block: 2px; font-size: var(--t12); }
+.agent-preview { flex-basis: 100%; max-height: 50vh; overflow: auto; }
