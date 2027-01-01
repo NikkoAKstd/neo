@@ -250,6 +250,33 @@ pub(super) async fn users(State(app): State<AppState>, headers: HeaderMap) -> Re
     Json(json!({"users": out, "mode": app.governance.mode().as_str()})).into_response()
 }
 
+/// `GET /api/users/{login}/access`: the agents this person may use and those closed to them.
+pub(super) async fn access(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(login): Path<String>,
+) -> Response {
+    if let Err(r) = admin(&app, &headers).await {
+        return r;
+    }
+    if !valid_login(&login) {
+        return RestError::bad_request("invalid login").into_response();
+    }
+    let registry = app.sessions.profiles.clone();
+    let Ok(profiles) = tokio::task::spawn_blocking(move || registry.list()).await else {
+        return RestError::internal().into_response();
+    };
+    let (mut agents, mut closed) = (Vec::new(), Vec::new());
+    for p in profiles {
+        if app.governance.may_use_agent(&login, &p.name).await {
+            agents.push(p.name);
+        } else {
+            closed.push(p.name);
+        }
+    }
+    Json(json!({"agents": agents, "closed": closed})).into_response()
+}
+
 /// `POST /api/users/{login}/disable` et `/enable`.
 pub(super) async fn set_disabled(
     State(app): State<AppState>,

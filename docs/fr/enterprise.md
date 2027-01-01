@@ -186,6 +186,8 @@ Pour qui n'est pas sur la liste, l'agent n'existe pas : il n'est pas listé, auc
 
 **Pas encore protégé** : un autre agent qui a le même dossier, ou un terminal, peut lire les fichiers d'un projet fermé ; les listes de tâches, d'artefacts et d'espaces partagés peuvent encore montrer le nom d'éléments d'un agent fermé ; et Oracle n'est pas vérifié. Ne comptez pas sur cette seule liste pour des données qu'un tiers ne doit jamais voir.
 
+Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le menu de la personne, **Voir ses agents** (`GET /api/users/{login}/access`, réservé aux administrateurs).
+
 ## Provisionnement SCIM 2.0
 
 L'IdP (Okta, Entra ID, Keycloak, OneLogin…) peut créer, désactiver et ranger les logins dans des groupes par SCIM 2.0,

@@ -140,3 +140,46 @@ async fn an_agent_with_a_list_does_not_exist_for_the_others() {
     .await;
     assert!(!v["error"].is_null(), "{v}");
 }
+
+#[tokio::test]
+async fn an_administrator_sees_which_agents_a_person_may_use() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.admins = vec!["boss@example.com".into()];
+        c.enterprise
+            .agent_access
+            .insert("hr".into(), vec![LOGIN.into()]);
+        std::fs::create_dir_all(c.data_dir.join("profiles/hr")).unwrap();
+    })
+    .await;
+    let token = srv
+        .state
+        .auth
+        .tokens
+        .issue("boss@example.com", now())
+        .await
+        .unwrap()
+        .access;
+    let response = router(srv.state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/users/{BOB}/access"))
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let v: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(v["closed"], serde_json::json!(["hr"]));
+    assert!(v["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a == "default"));
+}

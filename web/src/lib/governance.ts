@@ -42,6 +42,7 @@ const seg = (s: string) => encodeURIComponent(s);
 
 export const getDeployment = () => apiJson<Deployment>("/api/deployment");
 export const listUsers = () => apiJson<{ users: OrgUser[]; mode: string }>("/api/users");
+export const userAccess = (login: string) => apiJson<{ agents: string[]; closed: string[] }>(`/api/users/${seg(login)}/access`);
 export const setUserDisabled = (login: string, disabled: boolean) =>
   apiJson<{ login: string; disabled: boolean }>(`/api/users/${seg(login)}/${disabled ? "disable" : "enable"}`, { method: "POST" });
 export const transferSessions = (login: string, to: string) =>
