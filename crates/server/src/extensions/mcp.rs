@@ -843,6 +843,8 @@ pub struct McpService {
     data_dir: PathBuf,
     store: Store,
     allow_launchers: bool,
+    /// The MCP daemon, which the network check asks.
+    daemon: Option<Arc<McpDaemonClient>>,
     /// `None` : `mcp.enabled` est faux (rien ne démarre jamais).
     pool: Option<Arc<McpPool>>,
     enablement: Arc<StoreEnablement>,
@@ -976,6 +978,7 @@ impl McpService {
                 Some(config.data_dir.join("cache").join("osv_check.json")),
             ))
         })));
+        let asked = daemon.clone();
         let pool = m.enabled.then(|| {
             McpPool::new(
                 PoolSettings {
@@ -1027,6 +1030,7 @@ impl McpService {
             data_dir: config.data_dir.clone(),
             store,
             allow_launchers: m.allow_launchers,
+            daemon: asked,
             pool,
             enablement,
             loaded: RwLock::new(Loaded {
@@ -1051,6 +1055,11 @@ impl McpService {
         svc.sync_all_profiles();
         svc.sync_clients();
         svc
+    }
+
+    /// The client of the MCP daemon, when there is one.
+    pub fn daemon(&self) -> Option<&Arc<McpDaemonClient>> {
+        self.daemon.as_ref()
     }
 
     /// Remplace le journal (tests) ; les transports stdio le partagent.

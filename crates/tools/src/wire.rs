@@ -6,6 +6,7 @@
 //! by the daemon) reject unknown fields; responses (parsed by the server) are
 //! lenient so an older server tolerates new daemon fields.
 
+use crate::netprobe::{Probe, Wire as ProbeWire};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
@@ -148,6 +149,14 @@ pub enum Request {
         ok: bool,
         content: String,
     },
+    /// MCP role only: can this daemon reach `host:port` (`neo doctor --network`)? Answered by
+    /// [`Response::NetProbed`] with the same `seq`.
+    NetProbe {
+        seq: u64,
+        host: String,
+        port: u16,
+        wire: ProbeWire,
+    },
     /// MCP role only: starts the stdio MCP server `server` (one name, one
     /// process). `env` holds the server's declared variables, secrets
     /// included: the daemon never logs it. `seq` is chosen by the client and
@@ -252,6 +261,11 @@ pub enum Response {
         code: String,
     },
     Pong,
+    /// The answer to a [`Request::NetProbe`].
+    NetProbed {
+        seq: u64,
+        probe: Probe,
+    },
     /// The daemon no longer waits for this callback (its request was
     /// abandoned: timeout or dropped); the server may stop working on it. A
     /// later `CallbackResult` for it is ignored.
@@ -350,6 +364,18 @@ pub enum Response {
 impl std::fmt::Debug for Request {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Request::NetProbe {
+                seq,
+                host,
+                port,
+                wire,
+            } => f
+                .debug_struct("NetProbe")
+                .field("seq", seq)
+                .field("host", host)
+                .field("port", port)
+                .field("wire", wire)
+                .finish(),
             Request::Exec {
                 call_id,
                 session_id,

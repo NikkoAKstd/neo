@@ -321,6 +321,14 @@ impl DaemonRunner {
 impl server::ToolRunner for DaemonRunner {
     async fn exec(&self, call: server::ExecCall, ctx: server::CallCtx) -> Result<Output, String> {
         // Asked by the diagnostic, never by a model.
+        if call.tool == crate::netprobe::CHECK {
+            let said = crate::netprobe::asked(&call.args).await;
+            return Ok(Output {
+                ok: said.is_some(),
+                content: said.unwrap_or_else(|| "invalid_args".into()),
+                truncated: false,
+            });
+        }
         if call.tool == ocr::CHECK {
             let said = tokio::task::spawn_blocking(ocr::languages_here).await;
             let said = said.map_err(|_| "internal_error".to_string())?;

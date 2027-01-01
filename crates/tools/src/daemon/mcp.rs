@@ -1007,6 +1007,21 @@ async fn handle(stream: UnixStream, daemon: Arc<McpDaemon>) {
         };
         match req {
             Request::Ping {} => send(&out, &Response::Pong).await,
+            Request::NetProbe {
+                seq,
+                host,
+                port,
+                wire,
+            } => {
+                let out = out.clone();
+                servers.spawn(async move {
+                    let env = |n: &str| std::env::var(n).ok();
+                    let probe =
+                        crate::netprobe::probe(&host, port, wire, crate::netprobe::PATIENCE, &env)
+                            .await;
+                    send(&out, &Response::NetProbed { seq, probe }).await;
+                });
+            }
             // Role: tools run in the tool daemon, never here.
             Request::Exec { call_id, .. }
             | Request::Cancel { call_id }

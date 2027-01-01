@@ -49,6 +49,10 @@ impl DeploymentMode {
 #[serde(default, deny_unknown_fields)]
 pub struct DeploymentSettings {
     pub mode: DeploymentMode,
+    /// Hosts that must answer on a private address (`neo doctor --network` fails on a public one):
+    /// `name` or `*.domain`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub private_hosts: Vec<String>,
 }
 
 // ------------------------------------------------------------------ metrics

@@ -611,7 +611,9 @@ async fn handle(stream: UnixStream, daemon: Arc<EngineDaemon>, permit: OwnedSema
             | Request::CallbackResult { call_id, .. } => {
                 send(&out, &error(&clamp(call_id, 256).0, "role_refused")).await;
             }
-            Request::WorkspaceDrop { .. } => send(&out, &error("", "role_refused")).await,
+            Request::WorkspaceDrop { .. } | Request::NetProbe { .. } => {
+                send(&out, &error("", "role_refused")).await;
+            }
             Request::McpStart { server, .. }
             | Request::McpSend { server, .. }
             | Request::McpStop { server } => {

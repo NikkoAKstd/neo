@@ -90,6 +90,7 @@ const GROUPS = [
     ["administration/verify-isolation", "Check the isolation", "Vérifier l'isolation"],
     ["enterprise", "Enterprise mode", "Mode entreprise"],
     ["high-availability", "High availability", "Haute disponibilité"],
+    ["network", "Network", "Réseau"],
     ["capacity", "Capacity", "Capacité"],
     ["migration", "Updates and backups", "Mises à jour et sauvegardes"],
     ["recovery", "Disaster recovery", "Reprise après incident"],

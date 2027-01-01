@@ -160,6 +160,7 @@ impl FakeDaemon {
                             | Request::McpStart { .. }
                             | Request::McpSend { .. }
                             | Request::McpStop { .. }
+                            | Request::NetProbe { .. }
                             | Request::EngineStart { .. }
                             | Request::EngineStop { .. } => {}
                         }

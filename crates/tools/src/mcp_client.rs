@@ -28,6 +28,7 @@ use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
+use crate::netprobe::{Probe, Wire};
 use crate::wire::{
     encode, read_frame, McpFiles, McpIsolation, McpLimits, Request, Response, MAX_FRAME,
     MCP_MAX_MESSAGE_BYTES,
@@ -152,6 +153,8 @@ struct Inner {
     stale: AtomicU64,
     /// Source of the `seq` of the starts.
     next_seq: AtomicU64,
+    /// The probes that wait for their answer.
+    probes: Mutex<HashMap<u64, oneshot::Sender<Probe>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -206,6 +209,11 @@ impl Inner {
         };
         match resp {
             Response::Pong => self.set_ready(),
+            Response::NetProbed { seq, probe } => {
+                if let Some(tx) = lock(&self.probes).remove(&seq) {
+                    let _ = tx.send(probe);
+                }
+            }
             Response::McpStarted {
                 server,
                 seq,
@@ -339,6 +347,7 @@ impl McpDaemonClient {
             frames,
             stale: AtomicU64::new(0),
             next_seq: AtomicU64::new(1),
+            probes: Mutex::new(HashMap::new()),
         });
         let task = tokio::spawn(run(
             inner.clone(),
@@ -359,6 +368,33 @@ impl McpDaemonClient {
         let mut rx = self.inner.ready_tx.subscribe();
         let _ = tokio::time::timeout(max, rx.wait_for(|r| *r)).await;
         self.is_available()
+    }
+
+    /// Asks the daemon whether it reaches `host:port`; `None` when it does not answer (an older
+    /// daemon, or none).
+    pub async fn probe(&self, host: &str, port: u16, wire: Wire) -> Option<Probe> {
+        if !self.is_available() {
+            return None;
+        }
+        let seq = self.inner.next_seq.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        lock(&self.inner.probes).insert(seq, tx);
+        let sent = self.inner.send(&Request::NetProbe {
+            seq,
+            host: host.to_owned(),
+            port,
+            wire,
+        });
+        let answered = match sent {
+            // Name, connection and handshake, each within its time.
+            Ok(()) => tokio::time::timeout(crate::netprobe::PATIENCE * 4, rx)
+                .await
+                .ok()
+                .and_then(Result::ok),
+            Err(_) => None,
+        };
+        lock(&self.inner.probes).remove(&seq);
+        answered
     }
 
     /// Frames from the daemon that matched no server, since the start.

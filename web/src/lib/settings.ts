@@ -431,6 +431,8 @@ export type DoctorCheck = { id: string; level: "ok" | "warn" | "fail"; text: str
 export const doctorChecks = () => apiJson<{ checks: DoctorCheck[]; failed: number; warned: number }>("/api/doctor");
 /** Ce que chaque provider dit des modèles déclarés chez lui (sa liste seulement : aucun modèle n'est appelé). */
 export const modelChecks = () => apiJson<{ checks: DoctorCheck[]; failed: number; warned: number }>("/api/doctor?models=1");
+/** Les hôtes dont neo a besoin, essayés d'où ils sont joints (nom, connexion, certificat : rien de plus). */
+export const networkChecks = () => apiJson<{ checks: DoctorCheck[]; failed: number; warned: number }>("/api/doctor?network=1");
 export const doctorFix = (fix: string) => apiJson<{ ok: boolean; detail: string }>("/api/doctor/fix", { method: "POST", ...body({ fix }) });
 
 // ---- Mises à jour

@@ -10,6 +10,7 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
+| `deployment.private_hosts` | `[String]` | `[]` | Hôtes (`nom` ou `*.domaine`) qui doivent se résoudre en adresse privée ([réseau](../network.md)) |
 | `deployment.mode` | `personal` \| `enterprise` | `personal` | Mode de déploiement |
 | `database.url_env` | `String?` | `null` | Nom de la variable (`.env`) qui tient l'URL `postgres://…` : la base passe sur PostgreSQL, en haute disponibilité ([high-availability.md](../high-availability.md)) ; `null` : SQLite |
 | `metrics.enabled` | `bool?` | `null` | `GET /metrics` (Prometheus) ; `null` : actif en `enterprise` seulement |
