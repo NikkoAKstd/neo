@@ -572,7 +572,10 @@ impl SessionLayer {
             plan_modes: Default::default(),
             budgets: Default::default(),
             extensions: None,
-            limiter: TurnLimiter::with_per_person(max_turns, config.tools.max_turns_per_person),
+            limiter: TurnLimiter::with_per_person(
+                max_turns,
+                config.tools.turns_per_person(max_turns),
+            ),
             // Detached placeholder: its loop is dropped, so spawning a turn
             // fails until `with_supervisor` plugs the server's supervisor.
             supervisor: TurnSupervisor::new(CancellationToken::new()).0,

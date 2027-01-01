@@ -13,6 +13,7 @@ What the agent may run, and when it has to ask. [All the sections](../config.md)
 | `approval_timeout_s` | `u32` | `300` | Time to answer a card (10..600) |
 | `max_rounds` | `usize` | `50` | Tool rounds at most per turn (1..200) |
 | `max_turn_s` | `u64` | `1800` | Maximum duration of a turn (s) before it is cancelled ("turn exceeded the maximum duration"), 60..14400: a protection, not a constraint. The time spent waiting for an approval or an answer does not count. Applied when the server restarts |
+| `max_turns_share` | `usize` | `0` | The largest part of the slots one person may hold, in percent (0..100); `0`: all of them. With `max_turns_per_person` or a group's limit, the lower one applies; one slot at least. |
 | `max_turns_per_person` | `usize` | `0` | Turns one person may have running at once (0..64); `0`: no limit. Their next ones wait while the others pass, and they are told it is their own limit. The server's own work is not limited. Applied when the server restarts. |
 | `max_waiting_per_person` | `usize` | `0` | Messages one person may have waiting for a slot (0..1000); `0`: no limit of their own. Beyond, their new message is refused at once and they are told it is their own limit. |
 | `max_concurrent_turns` | `usize` | `2` | Turns running at once on the whole server (1..64): the chat, the Kanban, scheduled jobs and rooms share these slots, a person's message first. A turn that waits for an approval or an answer gives its slot back. Applied when the server restarts. How to choose: [capacity](../capacity.md). |

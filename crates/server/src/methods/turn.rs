@@ -577,7 +577,12 @@ pub async fn run(spec: TurnSpec) {
     {
         seat.for_person(&owner);
         if let Some(g) = layer.governance.get() {
-            layer.limiter.set_limit(&owner, g.group_turns(&owner).await);
+            let tools = &layer.root_config.tools;
+            let limit = g
+                .group_turns(&owner)
+                .await
+                .map(|n| tools.turns_within_share(n, tools.max_concurrent_turns));
+            layer.limiter.set_limit(&owner, limit);
         }
     }
 
