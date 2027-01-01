@@ -26,6 +26,7 @@ async fn holdings_count_what_a_login_has_whatever_its_case() {
         (1, 0, 0)
     );
     assert_eq!((held.scheduled_tasks, held.kanban_tasks), (0, 0));
+    assert_eq!((held.api_keys, held.chat_accounts), (0, 0));
     assert_eq!(
         store.holdings("bob@example.com").await.unwrap(),
         Default::default()

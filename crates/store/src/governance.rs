@@ -123,6 +123,10 @@ pub struct Holdings {
     pub kanban_tasks: u64,
     /// Links that stop when their account is closed: theirs, and those to their conversations.
     pub shared_links: u64,
+    /// Keys of the OpenAI-compatible API, expired ones included until they are removed.
+    pub api_keys: u64,
+    /// Slack and Teams accounts linked to this login.
+    pub chat_accounts: u64,
 }
 
 impl Store {
@@ -591,6 +595,8 @@ impl Store {
                     "SELECT COUNT(*) FROM session_shares WHERE LOWER(login) = LOWER(?1) \
                      OR session_id IN (SELECT id FROM sessions WHERE LOWER(owner) = LOWER(?1))",
                 )?,
+                api_keys: count("SELECT COUNT(*) FROM api_keys WHERE LOWER(owner) = LOWER(?1)")?,
+                chat_accounts: count("SELECT COUNT(*) FROM chat_links WHERE LOWER(login) = LOWER(?1)")?,
             })
         })
         .await
