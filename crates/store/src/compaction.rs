@@ -1,5 +1,6 @@
 //! Context compaction and full-text search over messages.
 
+use crate::fold::{fold, fold_char, singular};
 use crate::sessions::{message_from_row, now_ms, MessageRecord, MSG_COLS};
 use crate::sql::{params, params_from_iter, TransactionBehavior};
 use crate::{Result, SessionId, Store, StoreError};
@@ -246,12 +247,11 @@ pub fn search_expr(q: &str) -> Vec<Clause> {
 pub(crate) fn snippet(content: &str, words: &[String]) -> String {
     let flat: String = content.split_whitespace().collect::<Vec<_>>().join(" ");
     let chars: Vec<char> = flat.chars().collect();
-    let lower: Vec<char> = flat.to_lowercase().chars().collect();
-    // Lowercasing can change the length (rare); fall back to the plain text then.
-    let aligned = lower.len() == chars.len();
+    // Folded, as the words are: one character for one, so a place found here is the same in `chars`.
+    let lower: Vec<char> = flat.chars().map(fold_char).collect();
     let find = |w: &str, from: usize| -> Option<usize> {
-        let w: Vec<char> = w.chars().collect();
-        if w.is_empty() || !aligned {
+        let w: Vec<char> = w.chars().map(fold_char).collect();
+        if w.is_empty() {
             return None;
         }
         (from..lower.len().saturating_sub(w.len() - 1)).find(|&i| lower[i..i + w.len()] == w[..])
@@ -657,6 +657,31 @@ impl Store {
                 has_more: false,
             });
         }
+        // Words are compared without accents; a plain word (not quoted, no `*`, not excluded) also without
+        // its plural ending.
+        let loose = |term: &str| {
+            q.query
+                .split_whitespace()
+                .any(|t| !t.starts_with('"') && !t.ends_with('*') && t.to_lowercase() == term)
+        };
+        let clauses: Vec<Clause> = clauses
+            .into_iter()
+            .map(|c| Clause {
+                alts: c
+                    .alts
+                    .iter()
+                    .map(|a| {
+                        let word = if !c.negated && loose(a) {
+                            singular(a)
+                        } else {
+                            a
+                        };
+                        fold(word)
+                    })
+                    .collect(),
+                negated: c.negated,
+            })
+            .collect();
         let words: Vec<String> = clauses
             .iter()
             .filter(|c| !c.negated)
@@ -690,7 +715,7 @@ impl Store {
             // characters or more must hit the index in the message, or the term must be in the
             // title. The `LIKE` below stays the exact test; this only narrows what it reads.
             let mut fts: Vec<(usize, String)> = Vec::new();
-            // PostgreSQL has no FTS5: its trigram index (pg_trgm, on `lower(content)`) serves the
+            // PostgreSQL has no FTS5: its trigram index (pg_trgm, on `neo_fold(content)`) serves the
             // `LIKE` itself, so the pre-filter is SQLite's only.
             let fts_index = !conn.is_postgres();
             for c in &clauses {
@@ -710,7 +735,7 @@ impl Store {
                         .map(|a| {
                             n += 1;
                             patterns.push(escape_like(a));
-                            format!("coalesce(lower(s.title), '') LIKE ?{n} ESCAPE '\\'")
+                            format!("coalesce(neo_fold(s.title), '') LIKE ?{n} ESCAPE '\\'")
                         })
                         .collect();
                     likes.push_str(&format!(
@@ -728,7 +753,7 @@ impl Store {
                         n += 1;
                         patterns.push(escape_like(a));
                         format!(
-                            "(lower(m.content) LIKE ?{n} ESCAPE '\\' OR coalesce(lower(s.title), '') LIKE ?{n} ESCAPE '\\')"
+                            "(neo_fold(m.content) LIKE ?{n} ESCAPE '\\' OR coalesce(neo_fold(s.title), '') LIKE ?{n} ESCAPE '\\')"
                         )
                     })
                     .collect();

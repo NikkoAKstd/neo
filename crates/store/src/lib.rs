@@ -5,6 +5,7 @@
 //! serialized by a single write lock so only one connection writes at a time.
 
 mod agent_runs;
+mod fold;
 pub use agent_runs::{NewRun, RunRecord, RunStatus, StepRecord, StepStatus};
 pub mod api_config;
 mod api_keys;
@@ -267,6 +268,7 @@ fn configure(conn: &rusqlite::Connection) -> Result<()> {
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "cache_size", CACHE_SIZE_KIB)?;
     conn.pragma_update(None, "foreign_keys", true)?;
+    fold::register(conn)?;
     Ok(())
 }
 
