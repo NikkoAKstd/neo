@@ -2194,6 +2194,7 @@ export const EN: Record<string, string> = {
   "Données internes": "Internal data",
   "Modèles absents de ce serveur : {0}": "Models missing on this server: {0}",
   "Dossiers absents de ce serveur : {0}": "Folders missing on this server: {0}",
+  "Aperçu en couleurs": "Coloured preview",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
