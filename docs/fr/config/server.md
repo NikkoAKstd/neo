@@ -9,6 +9,7 @@ Qui peut se connecter, ce que l'interface montre, les registres de l'entreprise 
 | `allowed_logins` | `Vec<String>` | `[]` | **Obligatoire**. Logins autorisés (ex : `["user@tailnet"]` ; avec un SSO, des adresses e-mail). Une entrée `*@example.com` admet tout login de ce domaine (chacun garde sa propre identité). Liste vide = tout refusé. |
 | `identity_header` | `String?` | `null` | D'où vient l'identité : voir [plus bas](#doù-vient-lidentité--identity_header) |
 | `readers` | `[String]` | `[]` | Logins (même syntaxe que `allowed_logins`, `*@domaine` compris) **en lecture seule** : ils voient sessions, tableaux, mémoire et réglages, ne lancent aucun tour et ne changent rien. Le rôle le plus strict gagne. Plancher de config |
+| `contact` | `String?` | `null` | À qui demander l'accès (une personne, une adresse, un lien), en texte simple : montré à qui se connecte sans être admis |
 | `operators` | `[String]` | `[]` | Logins qui conversent et lancent des tâches, sans toucher à la config, aux secrets (`/api/env`), aux providers, aux serveurs MCP, aux plugins, aux profils ni redémarrer le serveur. Tout autre login admis est **administrateur** |
 
 ### D'où vient l'identité : `identity_header`

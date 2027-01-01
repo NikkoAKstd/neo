@@ -9,6 +9,7 @@ Who may sign in, what the interface shows, the company registries and the profil
 | `allowed_logins` | `Vec<String>` | `[]` | **Required**. Authorized logins (e.g. `["user@tailnet"]`; with an SSO, e-mail addresses). An entry `*@example.com` admits any login of that domain (each keeps its own identity). Empty list = everything refused. |
 | `identity_header` | `String?` | `null` | Where the identity comes from: see [below](#where-the-identity-comes-from-identity_header) |
 | `readers` | `[String]` | `[]` | Logins (same syntax as `allowed_logins`, `*@domain` included) **in read-only mode**: they see sessions, boards, memory and settings, start no turn and change nothing. The strictest role wins. Configuration floor |
+| `contact` | `String?` | `null` | Who to ask for access (a person, an address, a link), in plain text: shown to someone who signs in but is not admitted |
 | `operators` | `[String]` | `[]` | Logins that talk and start tasks, without touching the configuration, the secrets (`/api/env`), the providers, the MCP servers, the plugins or the profiles, or restarting the server. Any other admitted login is an **administrator** |
 
 ### Where the identity comes from: `identity_header`

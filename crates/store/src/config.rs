@@ -1062,6 +1062,10 @@ pub struct AuthSettings {
     /// Logins that converse and run tasks but change no configuration, secret, provider, MCP server,
     /// plugin or profile, and cannot restart the server. Every other allowed login is an administrator.
     pub operators: Vec<String>,
+    /// Who to ask for access (a person, an address, a link), in plain text: shown to someone who signs in but is
+    /// not admitted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact: Option<String>,
 }
 
 /// What a login may do. `Reader` < `Operator` < `Admin`.

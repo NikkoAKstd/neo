@@ -22,11 +22,16 @@ struct Env {
 }
 
 fn env() -> Env {
+    env_with(|_| {})
+}
+
+fn env_with(tune: impl FnOnce(&mut Config)) -> Env {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(&dir.path().join("neo.db")).unwrap();
     let mut cfg = Config::default_for(dir.path());
     cfg.llm.base_url = "http://127.0.0.1:9/v1".into();
     cfg.auth.allowed_logins = vec![LOGIN.into()];
+    tune(&mut cfg);
     let state = AppState::build(store, Arc::new(cfg), dir.path());
     Env { state, dir }
 }
@@ -112,6 +117,22 @@ async fn web_session_says_why_a_visitor_is_refused() {
     assert_eq!(r.status(), StatusCode::FORBIDDEN);
     let v: Value = serde_json::from_str(&text(r).await).unwrap();
     assert_eq!(v, serde_json::json!({"detail": "missing identity"}));
+}
+
+#[tokio::test]
+async fn a_refused_visitor_is_told_whom_to_ask() {
+    let e = env_with(|c| c.auth.contact = Some(" it@example.org ".into()));
+    let app = app_from(&e, "127.0.0.1:40000");
+    let r = send(
+        &app,
+        session_req(&[
+            ("Tailscale-User-Login", "someone@example.org"),
+            ("X-Neo-Web", "1"),
+        ]),
+    )
+    .await;
+    let v: Value = serde_json::from_str(&text(r).await).unwrap();
+    assert_eq!(v["contact"], "it@example.org");
 }
 
 #[tokio::test]

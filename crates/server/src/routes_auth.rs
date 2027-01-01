@@ -497,7 +497,15 @@ async fn web_session(
             let login = headers
                 .get(name.unwrap_or(crate::auth::identity::LOGIN_HEADER))
                 .and_then(|v| v.to_str().ok());
-            let body = json!({"detail": "login not allowed", "login": login});
+            let mut body = json!({"detail": "login not allowed", "login": login});
+            // With a contact, or on a company server, the person is told whom to ask, not what to edit.
+            let contact = app.config.auth.contact.as_deref().map(str::trim);
+            if let Some(contact) = contact.filter(|c| !c.is_empty()) {
+                body["contact"] = contact.into();
+            }
+            if app.config.deployment.mode.is_enterprise() {
+                body["managed"] = true.into();
+            }
             return Ok((StatusCode::FORBIDDEN, Json(body)).into_response());
         }
         Err(AuthError::MissingIdentity) => {
