@@ -370,6 +370,17 @@ pub(super) async fn transfer(
     match app.store.work_transfer(&login, &p.to, p.only).await {
         Ok((n, artifacts)) => {
             app.governance.sessions_moved(&login);
+            // The person who takes over is told, on the devices where they allowed notifications.
+            if let (Some(note), Some(push)) =
+                (handover_note(&login, n, artifacts), app.sessions.push.get())
+            {
+                push.announce(
+                    "",
+                    neo_store::profile::DEFAULT_PROFILE,
+                    crate::push::web::Audience::Person(p.to.clone()),
+                    &note,
+                );
+            }
             app.governance.audit(
                 &me,
                 "user.transfer",
@@ -381,6 +392,15 @@ pub(super) async fn transfer(
         }
         Err(_) => RestError::internal().into_response(),
     }
+}
+
+/// What the person taking over reads: where the work comes from, and how much of it. `None`: nothing moved.
+fn handover_note(from: &str, conversations: u64, artifacts: u64) -> Option<String> {
+    (conversations + artifacts > 0).then(|| {
+        format!(
+            "The work of {from} was handed to you: {conversations} conversation(s), {artifacts} artifact(s)."
+        )
+    })
 }
 
 /// `GET /api/users/{login}/export` : ses sessions et leurs messages (droit d'accès, RGPD art. 15 et 20).
@@ -531,5 +551,17 @@ pub(super) async fn db_backup_now(State(app): State<AppState>, headers: HeaderMa
             crate::log::Logger::stderr().warn(&format!("db_backup: {e}"));
             RestError::internal().into_response()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::handover_note;
+
+    #[test]
+    fn a_handover_says_where_the_work_comes_from() {
+        assert_eq!(handover_note("ann", 0, 0), None);
+        let note = handover_note("ann", 2, 1).unwrap();
+        assert!(note.contains("ann") && note.contains("2 conversation(s)"));
     }
 }
