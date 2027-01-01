@@ -110,6 +110,11 @@ impl OracleTool {
         }
         let settings = oracle.settings().await;
         let profile = settings.work_profile.clone();
+        // What these show or create belongs to the work agent.
+        if [OVERVIEW, WORK, CLOSE, PROJECT_CREATE].contains(&self.name) {
+            let asker = layer.acting_login(&ctx.session_id).await;
+            super::Oracle::check_may_use(&layer, asker.as_deref(), &profile).await?;
+        }
         match self.name {
             OVERVIEW => {
                 let projects = layer

@@ -844,3 +844,37 @@ async fn without_a_vault_key_nothing_is_asked_of_the_source() {
         "{v}"
     );
 }
+
+#[tokio::test]
+async fn oracle_does_not_reach_an_agent_closed_to_the_person_asking() {
+    let srv = start_with(vec![("handed work", vec![text("done")])], |c| {
+        c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.admins = vec![support::LOGIN.into()];
+        c.enterprise
+            .agent_access
+            .insert("hr".into(), vec!["ann@example.com".into()]);
+    })
+    .await;
+    add_agent(&srv, "hr");
+    let mut patch = on();
+    patch["work_profile"] = json!("hr");
+    let (st, v) = put_settings(&srv, patch).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let ask = |who: &str| DelegateReq {
+        asker: Some(who.to_owned()),
+        ..hand_over(None)
+    };
+    let err = srv
+        .state
+        .oracle
+        .delegate(ask("bob@example.com"))
+        .await
+        .unwrap_err();
+    assert!(err.contains("does not exist"), "{err}");
+    srv.state
+        .oracle
+        .delegate(ask("ann@example.com"))
+        .await
+        .unwrap();
+}
