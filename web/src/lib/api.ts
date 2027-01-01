@@ -38,6 +38,11 @@ export function wsOrigin(): string {
 /** Pourquoi le serveur refuse la personne, et quoi faire : il renvoie la raison et le compte qu'il a reconnu. */
 export function refusalText(body: unknown): string {
   const b = (body ?? {}) as Record<string, unknown>;
+  if (b.detail === "login not allowed" && typeof b.login === "string" && b.login) {
+    if (typeof b.contact === "string" && b.contact)
+      return tr("Vous n'avez pas encore accès à neo avec le compte {0}. Pour l'obtenir, demandez à : {1}", b.login, b.contact);
+    if (b.managed === true) return tr("Vous n'avez pas encore accès à neo avec le compte {0}. Demandez-le à l'administrateur de ce serveur.", b.login);
+  }
   if (b.detail === "login not allowed" && typeof b.login === "string" && b.login)
     return tr("Accès refusé : le compte {0} n'est pas autorisé sur ce serveur. Pour l'autoriser, ajoutez-le à auth.allowed_logins dans config.yaml, puis redémarrez le serveur.", b.login);
   if (b.detail === "missing identity") return tr("Accès refusé : le serveur ne sait pas qui vous êtes. Ouvrez cette page par son adresse Tailscale (tailscale serve), pas par l'adresse directe du serveur.");
