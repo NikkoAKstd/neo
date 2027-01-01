@@ -28,6 +28,13 @@ export function MaintenanceBanner() {
           {tr("neo va redémarrer dès que les réponses en cours sont finies. Ce que vous écrivez maintenant sera traité après.")}
         </div>
       )}
+      {m?.budgets
+        ?.filter((b) => b.percent >= 80)
+        .map((b) => (
+          <div className="banner" role="status" key={b.period}>
+            {b.period === "daily" ? tr("Vous avez utilisé {0} % de votre budget du jour.", b.percent) : tr("Vous avez utilisé {0} % de votre budget du mois.", b.percent)}
+          </div>
+        ))}
       {m?.message && (
         <div className="banner" role="status" data-content>
           {m.message.text}

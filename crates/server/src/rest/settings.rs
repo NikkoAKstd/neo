@@ -387,6 +387,25 @@ pub(super) async fn maintenance(State(app): State<AppState>, headers: HeaderMap)
         .and_then(|m| m.notice())
         .map(|n| json!({"text": n.text, "until_ms": n.until_ms}));
     let mut out = json!({"draining": draining, "message": notice});
+    // The caller's own budgets, for the warning before a limit and "My usage".
+    let budgets: Vec<_> = crate::governance::person_budget(&app.store, &app.config, &login)
+        .await
+        .into_iter()
+        .map(|b| {
+            json!({
+                "period": b.period.name(),
+                "percent": b.percent(),
+                "used_tokens": b.used_tokens,
+                "used_usd": b.used_usd,
+                "max_tokens": b.max_tokens.max,
+                "max_usd": b.max_usd.max,
+                "group": b.max_usd.group.or(b.max_tokens.group),
+            })
+        })
+        .collect();
+    if !budgets.is_empty() {
+        out["budgets"] = json!(budgets);
+    }
     let admin = !app.governance.enterprise()
         || app.governance.role(&login).await == neo_store::config::Role::Admin;
     if admin {

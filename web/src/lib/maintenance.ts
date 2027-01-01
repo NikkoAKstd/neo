@@ -2,9 +2,13 @@
 
 import { apiJson } from "./api";
 
+export type Budget = { period: "daily" | "monthly"; percent: number; used_tokens: number; used_usd: number; max_tokens: number; max_usd: number; group: string | null };
+
 export type Maintenance = {
   draining: { since_ms: number; deadline_ms: number } | null;
   message: { text: string; until_ms: number } | null;
+  /** Les budgets de la personne connectée (mode `enterprise`), quand elle a une limite. */
+  budgets?: Budget[];
   /** Pour les administrateurs seulement. */
   answers?: number;
   /** Les réponses qui retiennent le redémarrage (celles qui n'attendent pas une personne). */

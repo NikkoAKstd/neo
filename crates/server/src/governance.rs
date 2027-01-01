@@ -991,32 +991,129 @@ pub(crate) async fn owner_closed(store: &Store, config: &Config, session: &Sessi
 }
 
 pub async fn user_daily_exhausted(store: &Store, config: &Config, login: &str) -> Option<String> {
-    if !config.deployment.mode.is_enterprise() {
-        return None;
-    }
-    let (tokens_max, usd_max) = config.enterprise.daily_limits(login);
-    if tokens_max == 0 && usd_max <= 0.0 {
-        return None;
-    }
-    let rows = store.user_ledger_today(login).await.ok()?;
-    let tokens: u64 = rows.iter().map(|(_, s)| s.tokens()).sum();
-    if tokens_max > 0 && tokens >= tokens_max {
-        return Some(format!(
-            "Your daily token budget is used up: {tokens} tokens today. Nothing was run; try again tomorrow (UTC), or ask an administrator to raise `enterprise.user_daily_tokens`."
-        ));
-    }
-    if usd_max > 0.0 {
-        let usd: f64 = rows
-            .iter()
-            .filter_map(|(m, s)| neo_store::ledger_usd(config.model_price(m), s))
-            .sum();
-        if usd >= usd_max {
+    for b in person_budget(store, config, login).await {
+        if b.used_tokens >= b.max_tokens.max as u64 && b.max_tokens.max > 0.0 {
+            let (adj, again, key) = (b.period.adjective(), b.period.again(), b.period.name());
             return Some(format!(
-                "Your daily spending budget is used up: ${usd:.2} today. Nothing was run; try again tomorrow (UTC), or ask an administrator to raise `enterprise.user_daily_usd`."
+                "Your {adj} token budget is used up: {} tokens {}. Nothing was run; try again {again} (UTC), or ask an administrator to raise {}.",
+                b.used_tokens,
+                b.period.so_far(),
+                setting(&b.max_tokens, &format!("user_{key}_tokens")),
+            ));
+        }
+        if b.max_usd.max > 0.0 && b.used_usd >= b.max_usd.max {
+            let (adj, again, key) = (b.period.adjective(), b.period.again(), b.period.name());
+            return Some(format!(
+                "Your {adj} spending budget is used up: ${:.2} {}. Nothing was run; try again {again} (UTC), or ask an administrator to raise {}.",
+                b.used_usd,
+                b.period.so_far(),
+                setting(&b.max_usd, &format!("user_{key}_usd")),
             ));
         }
     }
     None
+}
+
+/// The setting to raise for a limit, as the message names it.
+fn setting(limit: &neo_store::deployment_config::Limit, default: &str) -> String {
+    match &limit.group {
+        Some(g) => format!("`enterprise.group_limits.{g}`"),
+        None => format!("`enterprise.{default}`"),
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Period {
+    Day,
+    Month,
+}
+
+impl Period {
+    pub fn name(self) -> &'static str {
+        match self {
+            Period::Day => "daily",
+            Period::Month => "monthly",
+        }
+    }
+    fn adjective(self) -> &'static str {
+        self.name()
+    }
+    fn again(self) -> &'static str {
+        match self {
+            Period::Day => "tomorrow",
+            Period::Month => "next month",
+        }
+    }
+    fn so_far(self) -> &'static str {
+        match self {
+            Period::Day => "today",
+            Period::Month => "this month",
+        }
+    }
+}
+
+/// What a person spent of one period, against their limits.
+#[derive(Debug, Clone)]
+pub struct PersonBudget {
+    pub period: Period,
+    pub used_tokens: u64,
+    pub used_usd: f64,
+    pub max_tokens: neo_store::deployment_config::Limit,
+    pub max_usd: neo_store::deployment_config::Limit,
+}
+
+impl PersonBudget {
+    /// The share of the tighter limit already spent, in percent.
+    pub fn percent(&self) -> u32 {
+        let share = |used: f64, max: f64| if max > 0.0 { used / max } else { 0.0 };
+        (share(self.used_tokens as f64, self.max_tokens.max)
+            .max(share(self.used_usd, self.max_usd.max))
+            * 100.0) as u32
+    }
+}
+
+/// The budgets of `login` (`enterprise` mode): the day's and the month's, those that have a limit. Empty when a
+/// read fails or nothing limits them.
+pub async fn person_budget(store: &Store, config: &Config, login: &str) -> Vec<PersonBudget> {
+    if !config.deployment.mode.is_enterprise() {
+        return Vec::new();
+    }
+    let mut groups = match store.user_get(login).await {
+        Ok(Some(row)) => row.groups,
+        _ => Vec::new(),
+    };
+    if config.enterprise.scim.enabled {
+        if let Ok((_, more)) = store.scim_login_state(login).await {
+            groups.extend(more);
+        }
+    }
+    let limits = config.enterprise.person_limits(login, &groups);
+    let mut out = Vec::new();
+    for (period, max_tokens, max_usd) in [
+        (Period::Day, limits.daily_tokens, limits.daily_usd),
+        (Period::Month, limits.monthly_tokens, limits.monthly_usd),
+    ] {
+        if max_tokens.max <= 0.0 && max_usd.max <= 0.0 {
+            continue;
+        }
+        let Ok(rows) = store
+            .user_ledger_since(login, period == Period::Month)
+            .await
+        else {
+            continue;
+        };
+        out.push(PersonBudget {
+            period,
+            used_tokens: rows.iter().map(|(_, s)| s.tokens()).sum(),
+            used_usd: rows
+                .iter()
+                .filter_map(|(m, s)| neo_store::ledger_usd(config.model_price(m), s))
+                .sum(),
+            max_tokens,
+            max_usd,
+        });
+    }
+    out
 }
 
 #[cfg(test)]
