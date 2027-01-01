@@ -3,7 +3,7 @@
 
 export type Table = string[][];
 
-const cells = (line: string): string[] =>
+export const cells = (line: string): string[] =>
   line
     .trim()
     .replace(/^\||\|$/g, "")
@@ -89,7 +89,7 @@ export function asDate(s: string): number | null {
   return (ms - Date.UTC(1899, 11, 30)) / 86_400_000;
 }
 
-const xml = (s: string): string =>
+export const xml = (s: string): string =>
   s
     // Characters XML does not allow.
     .replace(/[^\t\n\r\x20-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "")
@@ -149,7 +149,7 @@ const CRC = Array.from({ length: 256 }, (_, n) => {
 const crc32 = (data: Uint8Array): number => (data.reduce((c, b) => CRC[(c ^ b) & 255]! ^ (c >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0;
 
 /** A zip archive whose files are stored as they are. */
-function zip(files: Array<[string, string]>): Uint8Array {
+export function zip(files: Array<[string, string]>): Uint8Array {
   const text = new TextEncoder();
   const u16 = (v: number) => [v & 255, (v >>> 8) & 255];
   const u32 = (v: number) => [...u16(v), ...u16(v >>> 16)];

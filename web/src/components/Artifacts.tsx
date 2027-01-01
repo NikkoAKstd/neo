@@ -36,6 +36,7 @@ import {
 } from "@/lib/artifacts";
 import { ago } from "@/lib/sessions";
 import { downloadFile, fetchObjectUrl } from "@/lib/files";
+import { wordDocument } from "@/lib/docx";
 import { csvTable, markdownTables, workbook, type Table } from "@/lib/xlsx";
 import { HttpError } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
@@ -183,6 +184,9 @@ const download = (a: Artifact, content: string) => save(fileName(a), content, `$
 
 const downloadExcel = (a: Artifact, tables: Table[]) =>
   save(fileName(a).replace(/\.[^.]+$/, ".xlsx"), workbook(tables) as BlobPart, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
+const downloadWord = (a: Artifact, content: string) =>
+  save(fileName(a).replace(/\.[^.]+$/, ".docx"), wordDocument(content) as BlobPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 
 /**
  * Un artefact ouvert : en-tête (titre, type, version), bascule Aperçu / Code, historique des versions, copie,
@@ -406,6 +410,7 @@ export function ArtifactDetail({
             ...(tablesOf(art, ver.content).length > 0
               ? [{ label: tr("Télécharger les tableaux au format Excel"), icon: "download" as const, onSelect: () => downloadExcel(art, tablesOf(art, ver.content)) }]
               : []),
+            ...(art.kind === "markdown" ? [{ label: tr("Télécharger au format Word"), icon: "download" as const, onSelect: () => downloadWord(art, ver.content) }] : []),
             { label: tr("Renommer"), icon: "pencil", onSelect: () => setRenaming(art.title) },
             { label: tr("Déplacer…"), icon: "folder", onSelect: () => setMoving(true) },
             ...(enterprise && rights.share && !media

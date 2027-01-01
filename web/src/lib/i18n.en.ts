@@ -2132,6 +2132,7 @@ export const EN: Record<string, string> = {
   "Le serveur est occupé : {0} messages avant le vôtre.": "The server is busy: {0} messages before yours.",
   "Vous n'avez pas encore accès à neo avec le compte {0}. Pour l'obtenir, demandez à : {1}": "You do not have access to neo yet with the account {0}. To get it, ask: {1}",
   "Vous n'avez pas encore accès à neo avec le compte {0}. Demandez-le à l'administrateur de ce serveur.": "You do not have access to neo yet with the account {0}. Ask the administrator of this server.",
+  "Télécharger au format Word": "Download as Word",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
