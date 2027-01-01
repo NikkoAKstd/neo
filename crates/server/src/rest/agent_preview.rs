@@ -168,9 +168,12 @@ pub fn examine_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
 /// Writes a NEW agent from the archive, on this server's data folder: persona, description, test cases and
 /// sub-agents. Rights (`config.yaml`), skills and assets are left out. An agent of that name is never touched.
 pub fn import_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
+    import_into(&crate::app::agents_registry(config), bytes)
+}
+
+fn import_into(profiles: &ProfileRegistry, bytes: &[u8]) -> Result<Value, String> {
     let files = read(bytes)?;
     let name = named(&files)?;
-    let profiles = crate::app::agents_registry(config);
     if profiles.exists(&name) {
         return Err(format!(
             "there is already an agent `{name}` here: nothing was written"
@@ -181,7 +184,7 @@ pub fn import_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
         ..NewProfile::default()
     };
     profiles.create(new, &[]).map_err(|e| e.to_string())?;
-    match write_into(&profiles, &name, &files) {
+    match write_into(profiles, &name, &files) {
         Ok((written, left)) => Ok(json!({"name": name, "written": written, "left": left})),
         Err(why) => {
             // All or nothing.
@@ -246,6 +249,32 @@ pub(super) async fn preview(
         examine(&body, &profiles, &|m: &str| models.contains_key(m))
     })
     .await;
+    match done {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(why)) => RestError::Detail(StatusCode::BAD_REQUEST, why).into_response(),
+        Err(_) => RestError::internal().into_response(),
+    }
+}
+
+/// `POST /api/agent-import`: writes the new agent of the archive. Administrators only.
+pub(super) async fn create(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    if app.governance.role(&login).await != Role::Admin {
+        return RestError::Detail(
+            StatusCode::FORBIDDEN,
+            "your role does not allow this".into(),
+        )
+        .into_response();
+    }
+    let profiles = app.sessions.profiles.clone();
+    let done = tokio::task::spawn_blocking(move || import_into(&profiles, &body)).await;
     match done {
         Ok(Ok(v)) => Json(v).into_response(),
         Ok(Err(why)) => RestError::Detail(StatusCode::BAD_REQUEST, why).into_response(),

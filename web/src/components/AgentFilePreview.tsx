@@ -17,14 +17,27 @@ type Preview = {
 const STATUS: Record<Preview["files"][number]["status"], string> = { new: "nouveau", same: "identique", changed: "différent", only_here: "seulement ici" };
 const NEEDS: [keyof Preview["needs"], string][] = [["models", "Modèles"], ["mcp_servers", "Serveurs MCP"], ["secrets", "Noms de secrets"], ["folders", "Dossiers de l'hôte"]];
 
-/** What an agent archive holds and would change here (#175). Nothing is written. */
-export function AgentFilePreview() {
+const send = <T,>(url: string, file: File) => apiJson<T>(url, { method: "POST", headers: { "content-type": "application/x-tar" }, body: file });
+
+/** What an agent archive holds and would change here (#175). Nothing is written until the new agent is asked for. */
+export function AgentFilePreview({ onCreated }: { onCreated: (name: string, left: string[]) => void }) {
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [source, setSource] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const examine = (file: File) => {
     setPreview(null);
     setErr("");
-    apiJson<Preview>("/api/agent-import/preview", { method: "POST", headers: { "content-type": "application/x-tar" }, body: file }).then(setPreview, (e) => setErr(errorText(e)));
+    setSource(file);
+    send<Preview>("/api/agent-import/preview", file).then(setPreview, (e) => setErr(errorText(e)));
+  };
+  const create = () => {
+    if (!source) return;
+    setBusy(true);
+    setErr("");
+    send<{ name: string; left: string[] }>("/api/agent-import", source)
+      .then((r) => { setPreview(null); onCreated(r.name, r.left); }, (e) => setErr(errorText(e)))
+      .finally(() => setBusy(false));
   };
   return (
     <>
@@ -54,7 +67,11 @@ export function AgentFilePreview() {
           ))}
           {preview.missing.models.length > 0 && <p className="small err">{tr("Modèles absents de ce serveur : {0}", preview.missing.models.join(", "))}</p>}
           {preview.missing.folders.length > 0 && <p className="small err">{tr("Dossiers absents de ce serveur : {0}", preview.missing.folders.join(", "))}</p>}
-          <div><button type="button" className="btn" onClick={() => setPreview(null)}>{tr("Fermer")}</button></div>
+          {!preview.exists && <p className="muted small">{tr("La création reprend la personnalité, la description, les tests et les sous-agents. Les droits, les skills et les images sont laissés.")}</p>}
+          <div className="row-actions">
+            {!preview.exists && <button type="button" className="btn primary" disabled={busy} onClick={create}>{tr("Créer cet agent")}</button>}
+            <button type="button" className="btn" onClick={() => setPreview(null)}>{tr("Fermer")}</button>
+          </div>
         </section>
       )}
     </>

@@ -90,7 +90,11 @@ export function AgentBuilder() {
         <button type="button" className="btn" disabled={!b} title={tr("Une archive de l'agent, sans sa mémoire, ses conversations ni ses secrets")} onClick={() => void exportAgent(name).then(() => setErr(""), fail)}>
           <Icon name="download" size={14} /> {tr("Exporter")}
         </button>
-        <AgentFilePreview />
+        <AgentFilePreview onCreated={(created, left) => leave(() => {
+          setNote(left.length ? tr("Agent « {0} » créé. Non repris : {1}", created, left.join(", ")) : tr("Agent « {0} » créé", created));
+          setErr("");
+          profiles().then((l) => { setList(l); setName(created); }).catch(fail);
+        })} />
       </header>
       <Err text={err} />
       {note && <p className="muted small" role="status">{note}</p>}

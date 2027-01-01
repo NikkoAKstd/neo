@@ -372,3 +372,31 @@ async fn oracle_page_does_not_show_the_work_of_a_closed_agent() {
         );
     }
 }
+
+#[tokio::test]
+async fn only_an_administrator_creates_an_agent_from_a_file() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.admins = vec![LOGIN.into()];
+    })
+    .await;
+    for (login, refused) in [(BOB, true), (LOGIN, false)] {
+        let token = srv
+            .state
+            .auth
+            .tokens
+            .issue(login, now())
+            .await
+            .unwrap()
+            .access;
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/agent-import")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from("not an archive"))
+            .unwrap();
+        let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(resp.status() == StatusCode::FORBIDDEN, refused, "{login}");
+    }
+}
