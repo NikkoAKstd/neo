@@ -91,6 +91,7 @@ import { Info } from "./Info";
 import { UserBubble } from "./UserBubble";
 import { ShareDialog } from "./ShareDialog";
 import { VoiceChat } from "./VoiceChat";
+import { setVoiceAgent } from "@/lib/voiceAgent";
 import { CompareBar, ComparePanel } from "./Compare";
 import { COMPARE_MIN, comparable, firstPicks, lastPicks, rememberPicks } from "@/lib/compare";
 
@@ -784,6 +785,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
   const live = !!st.liveId;
   const pre = st.draft;
   const barProfile = live ? st.profile : (pre.profile ?? profileList.find((p) => p.preferred)?.name ?? profileList.find((p) => p.is_default)?.name ?? profileList[0]?.name);
+  useEffect(() => setVoiceAgent(barProfile), [barProfile]);
   const barModel = live ? st.model : (pre.model ?? profileList.find((p) => p.name === barProfile)?.model ?? "");
   const barEffort = (live ? st.reasoningEffort : pre.effort) || "";
   const barApproval = (live ? st.approvalMode : pre.approval) || "manual";

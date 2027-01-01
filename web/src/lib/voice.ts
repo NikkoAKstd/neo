@@ -3,6 +3,7 @@ import { tr } from "@/lib/i18n";
 // déclaré par `routing.voice`) et le texte rejoint le message. Aucune clé ne passe par le navigateur.
 
 import { apiJson } from "./api";
+import { audioUrl } from "./voiceAgent";
 
 /** Le navigateur peut-il enregistrer ? (`getUserMedia` exige HTTPS ou localhost.) */
 export function canRecord(): boolean {
@@ -56,7 +57,7 @@ function toDataUrl(b: Blob): Promise<string> {
 /** Le texte dit dans l'enregistrement (vide : rien n'a été entendu). */
 export async function transcribe(b: Blob): Promise<string> {
   const data_url = await toDataUrl(b);
-  const r = await apiJson<{ transcript?: string }>("/api/audio/transcribe", {
+  const r = await apiJson<{ transcript?: string }>(audioUrl("transcribe"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ data_url, mime_type: b.type }),
