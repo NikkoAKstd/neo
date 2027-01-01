@@ -2031,6 +2031,9 @@ pub struct ToolsSettings {
     pub max_waiting_turns: usize,
     /// Turns one person may have running at once, 0..=64; 0 (default): as many as there are slots.
     pub max_turns_per_person: usize,
+    /// The largest part of the slots one person may hold, in percent (0..=100); 0 (default): all of them. With
+    /// `max_turns_per_person`, the lower of the two applies; one slot at least.
+    pub max_turns_share: usize,
     /// Messages one person may have waiting for a slot, 0..=1000; 0 (default): only `max_waiting_turns` bounds
     /// them. Beyond, their new message is refused at once and they are told it is their own limit.
     pub max_waiting_per_person: usize,
@@ -2111,6 +2114,7 @@ impl Default for ToolsSettings {
             max_concurrent_turns: DEFAULT_MAX_CONCURRENT_TURNS,
             max_waiting_turns: DEFAULT_MAX_WAITING_TURNS,
             max_turns_per_person: 0,
+            max_turns_share: 0,
             max_waiting_per_person: 0,
             max_turn_s: DEFAULT_MAX_TURN_S,
             shell: ShellToolSettings::default(),
@@ -2262,6 +2266,23 @@ pub(crate) fn validate_cli(name: &str, e: &CliEntry) -> Result<(), ConfigError> 
 }
 
 impl ToolsSettings {
+    /// What one person may have running of `slots` slots when no group says otherwise; 0: no limit.
+    pub fn turns_per_person(&self, slots: usize) -> usize {
+        self.turns_within_share(self.max_turns_per_person, slots)
+    }
+
+    /// What `limit` (0: none) and `max_turns_share` leave one person of `slots` slots; 0: no limit.
+    pub fn turns_within_share(&self, limit: usize, slots: usize) -> usize {
+        let share = match self.max_turns_share {
+            0 => 0,
+            percent => (slots * percent / 100).max(1),
+        };
+        match (limit, share) {
+            (0, n) | (n, 0) => n,
+            (a, b) => a.min(b),
+        }
+    }
+
     fn validate(&self) -> Result<(), ConfigError> {
         let bad = |m: String| Err(ConfigError::Invalid(m));
         if self.secrets_passthrough.len() > MAX_SECRETS_PASSTHROUGH {
@@ -2319,6 +2340,9 @@ impl ToolsSettings {
         }
         if self.max_turns_per_person > 64 {
             return bad("tools.max_turns_per_person must be in 0..=64".into());
+        }
+        if self.max_turns_share > 100 {
+            return bad("tools.max_turns_share must be in 0..=100".into());
         }
         if self.max_waiting_per_person > 1000 {
             return bad("tools.max_waiting_per_person must be in 0..=1000".into());
@@ -5298,6 +5322,17 @@ pub fn mask_secret(v: &str) -> String {
 
 #[cfg(test)]
 mod engine_limits_tests {
+    #[test]
+    fn a_share_of_the_slots_bounds_one_person() {
+        let mut t = super::ToolsSettings::default();
+        assert_eq!(t.turns_per_person(8), 0);
+        t.max_turns_share = 50;
+        assert_eq!((t.turns_per_person(8), t.turns_per_person(1)), (4, 1));
+        assert_eq!(t.turns_within_share(2, 8), 2);
+        t.max_turns_per_person = 6;
+        assert_eq!(t.turns_per_person(8), 4);
+    }
+
     use super::EngineLimits;
 
     #[test]
