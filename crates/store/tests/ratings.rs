@@ -66,6 +66,11 @@ async fn one_rating_per_person_and_answer_and_only_for_final_answers() {
     assert_eq!(mine[0].comment.as_deref(), Some("no"));
     let totals = store.rating_totals().await.unwrap();
     assert_eq!((totals[0].count, totals[0].good), (2, 1));
+    // Exported rows hold neither a name nor a comment, and the day only.
+    let rows = store.rating_rows().await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.iter().filter(|r| r.good).count(), 1);
+    assert!(rows.iter().all(|r| r.day > 0 && r.day % 86_400_000 == 0));
 
     // Changed, then taken back.
     store

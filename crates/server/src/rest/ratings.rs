@@ -2,7 +2,8 @@
 //!
 //! * `GET /api/sessions/{id}/ratings`: the caller's ratings in this conversation;
 //! * `PUT`/`DELETE /api/sessions/{id}/ratings/{message}`: rates an answer, or takes the rating back;
-//! * `GET /api/ratings`: counts per agent and model (administrator): no conversation, no person.
+//! * `GET /api/ratings`: counts per agent and model (administrator): no conversation, no person;
+//! * `GET /api/ratings/export`: each rating (administrator), with no person, conversation or comment.
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -91,11 +92,21 @@ pub(super) async fn remove(
     Ok(Json(json!({"ok": true})))
 }
 
-pub(super) async fn totals(
+pub(super) async fn export(
     State(app): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, Response> {
-    let login = login(&app, &headers).await?;
+    administrator(&app, &headers).await?;
+    let all = app.store.rating_rows().await.map_err(failed)?;
+    let rows: Vec<Value> = all
+        .iter()
+        .map(|r| json!({"agent": r.agent, "model": r.model, "good": r.good, "reason": r.reason, "day": r.day}))
+        .collect();
+    Ok(Json(json!({"ratings": rows})))
+}
+
+async fn administrator(app: &AppState, headers: &HeaderMap) -> Result<(), Response> {
+    let login = login(app, headers).await?;
     if app.governance.role(&login).await != Role::Admin {
         return Err(RestError::Detail(
             StatusCode::FORBIDDEN,
@@ -103,6 +114,14 @@ pub(super) async fn totals(
         )
         .into_response());
     }
+    Ok(())
+}
+
+pub(super) async fn totals(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, Response> {
+    administrator(&app, &headers).await?;
     let totals = app.store.rating_totals().await.map_err(failed)?;
     let rows: Vec<Value> = totals
         .iter()

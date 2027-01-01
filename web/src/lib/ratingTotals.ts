@@ -9,3 +9,14 @@ export const MIN_RATINGS = 5;
 
 /** The share of good answers, in percent; `null` when there are too few to say. */
 export const goodShare = (t: Pick<RatingTotal, "count" | "good">): number | null => (t.count < MIN_RATINGS ? null : Math.round((t.good / t.count) * 100));
+
+/** Downloads each rating, without person, conversation or comment. */
+export async function exportRatings(): Promise<void> {
+  const data = await apiJson<{ ratings: unknown[] }>("/api/ratings/export");
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data.ratings, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "neo-ratings.json";
+  a.click();
+  URL.revokeObjectURL(url);
+}

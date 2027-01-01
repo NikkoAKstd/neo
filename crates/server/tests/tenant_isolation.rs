@@ -176,7 +176,7 @@ const ROUTES: &[(&str, &str)] = &[
     ("/api/sessions", "conversations: owner, or administrator"),
     (
         "/api/ratings",
-        "ratings: counts per agent and model, administrator only",
+        "ratings: counts and anonymous rows, administrator only",
     ),
     ("/api/profiles/sessions", "conversations: filtered by owner"),
     ("/api/search", "conversations: filtered by owner"),

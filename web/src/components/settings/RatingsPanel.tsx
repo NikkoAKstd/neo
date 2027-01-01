@@ -1,7 +1,7 @@
 "use client";
 
 import { tr } from "@/lib/i18n";
-import { goodShare, MIN_RATINGS, ratingTotals } from "@/lib/ratingTotals";
+import { exportRatings, goodShare, MIN_RATINGS, ratingTotals } from "@/lib/ratingTotals";
 import { useLoad } from "./common";
 
 /** How answers were rated, per agent and model. Only administrators are answered; nothing shows otherwise. */
@@ -37,6 +37,11 @@ export function RatingsPanel() {
             })}
           </tbody>
         </table>
+      </div>
+      <div>
+        <button type="button" className="btn" onClick={() => void exportRatings().catch(() => undefined)}>
+          {tr("Exporter en JSON")}
+        </button>
       </div>
     </section>
   );
