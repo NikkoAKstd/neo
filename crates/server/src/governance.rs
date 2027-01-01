@@ -671,6 +671,40 @@ impl Governance {
         may_use_agent(&self.store, &self.config, login, agent).await
     }
 
+    /// What each person and each group of the identity provider spent in the month that starts on `first`, the
+    /// highest first. Someone in several groups counts in each.
+    pub async fn month_spend(
+        &self,
+        first: chrono::NaiveDate,
+    ) -> neo_store::Result<(Vec<Spender>, Vec<Spender>)> {
+        let next = first + chrono::Months::new(1);
+        let rows = self
+            .store
+            .user_ledger_between(&first.to_string(), &next.to_string())
+            .await?;
+        let mut people: std::collections::BTreeMap<String, f64> = Default::default();
+        for (login, model, spent) in &rows {
+            let usd = neo_store::ledger_usd(self.config.model_price(model), spent).unwrap_or(0.0);
+            *people.entry(login.to_lowercase()).or_default() += usd;
+        }
+        let mut groups: std::collections::BTreeMap<String, f64> = Default::default();
+        for (login, usd) in &people {
+            for group in groups_of(&self.store, &self.config, login).await {
+                *groups.entry(group).or_default() += usd;
+            }
+        }
+        let ranked = |all: std::collections::BTreeMap<String, f64>| {
+            let mut out: Vec<Spender> = all
+                .into_iter()
+                .filter(|(_, usd)| *usd > 0.0)
+                .map(|(name, usd)| Spender { name, usd })
+                .collect();
+            out.sort_by(|a, b| b.usd.total_cmp(&a.usd));
+            out
+        };
+        Ok((ranked(people), ranked(groups)))
+    }
+
     /// The agents `login` may not use (`enterprise.agent_access`).
     pub async fn closed_agents(&self, login: &str) -> Vec<String> {
         let mut closed = Vec::new();
@@ -1173,6 +1207,13 @@ impl PersonBudget {
             .max(share(self.used_usd, self.max_usd.max))
             * 100.0) as u32
     }
+}
+
+/// A person or a group, and what they spent.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Spender {
+    pub name: String,
+    pub usd: f64,
 }
 
 /// The groups of `login`, from its sign-ins and from SCIM.

@@ -10,6 +10,9 @@ export type MonthReport = {
   total_usd: number;
   previous_usd: number;
   by_model: Array<{ model: string; usd: number }>;
+  /** Administrators of a company only. */
+  by_person?: Array<{ name: string; usd: number }>;
+  by_group?: Array<{ name: string; usd: number }>;
   unpriced: string[];
   conversations: MonthNamed[];
   savings: MonthSaving[];

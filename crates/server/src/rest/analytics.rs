@@ -18,6 +18,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use neo_store::config::Role;
 use neo_store::{Spent, UsageGroup};
 use serde_json::{json, Value};
 
@@ -347,5 +348,16 @@ async fn month_inner(app: &AppState, login: &str, uri: &Uri) -> Result<Value, Re
     )
     .await
     .map_err(store_failure)?;
-    Ok(json!(r))
+    let mut out = json!(r);
+    // Who spent what is for the administrators of a company; the ledger of people is not split by agent.
+    if app.governance.enterprise() && role == Role::Admin && profile.is_none() {
+        let (people, groups) = app
+            .governance
+            .month_spend(first)
+            .await
+            .map_err(store_failure)?;
+        out["by_person"] = json!(people);
+        out["by_group"] = json!(groups);
+    }
+    Ok(out)
 }

@@ -2137,6 +2137,8 @@ export const EN: Record<string, string> = {
   "Vous n'avez pas encore accès à neo avec le compte {0}. Demandez-le à l'administrateur de ce serveur.": "You do not have access to neo yet with the account {0}. Ask the administrator of this server.",
   "Télécharger au format Word": "Download as Word",
   "Vous avez atteint votre limite de réponses en même temps : celle-ci commence quand l'une des vôtres se termine.": "You reached your own limit of answers at once: this one starts when one of yours ends.",
+  "Par groupe": "Per group",
+  "Par personne": "Per person",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

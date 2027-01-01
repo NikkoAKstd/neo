@@ -183,3 +183,37 @@ async fn an_administrator_sees_which_agents_a_person_may_use() {
         .iter()
         .any(|a| a == "default"));
 }
+
+#[tokio::test]
+async fn the_month_spend_adds_up_by_person_and_by_group() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.groups_header = Some("x-forwarded-groups".into());
+    })
+    .await;
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("x-forwarded-groups", "support,sales".parse().unwrap());
+    srv.state.governance.note_login(BOB, &headers, "web").await;
+    let store = &srv.state.store;
+    let session = store
+        .create_session(neo_store::NewSession {
+            model: "m".into(),
+            system_prompt: String::new(),
+            tools_json: "[]".into(),
+            mcp_tools_json: "[]".into(),
+            cwd: None,
+        })
+        .await
+        .unwrap();
+    store.session_claim(&session.id, BOB).await.unwrap();
+    store
+        .record_session_usage(&session.id, 10, 5, 2_000_000_000, 0)
+        .await
+        .unwrap();
+    let first = chrono::Datelike::with_day(&chrono::Utc::now().date_naive(), 1).unwrap();
+    let (people, groups) = srv.state.governance.month_spend(first).await.unwrap();
+    assert_eq!((people.len(), people[0].usd), (1, 2.0));
+    assert_eq!(groups.len(), 2);
+    assert!(groups.iter().all(|g| g.usd == 2.0));
+}
