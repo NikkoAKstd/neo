@@ -190,11 +190,13 @@ impl DbBackupSettings {
 // ------------------------------------------------------------------ retention
 
 /// `retention` : supprime les conversations inactives depuis `sessions_days` jours (0 : jamais). Les sessions
-/// épinglées ne sont jamais supprimées.
+/// épinglées ne sont supprimées que si `pinned_days` le dit.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RetentionSettings {
     pub sessions_days: u32,
+    /// Durée des conversations épinglées, en jours (0 : l'épingle garde pour toujours).
+    pub pinned_days: u32,
     /// Volume des images envoyées à partir duquel les administrateurs sont prévenus, en Mio (absent : 5120).
     /// Aucune image montrée n'est supprimée pour autant.
     pub images_warn_mb: Option<u32>,
@@ -205,6 +207,16 @@ impl RetentionSettings {
         if self.sessions_days != 0 && !(7..=36_500).contains(&self.sessions_days) {
             return Err(ConfigError::Invalid(
                 "retention: sessions_days must be 0 (keep) or 7..=36500".into(),
+            ));
+        }
+        // A pin never shortens: it keeps at least as long as the others.
+        if self.pinned_days != 0
+            && (self.sessions_days == 0
+                || !(self.sessions_days..=36_500).contains(&self.pinned_days))
+        {
+            return Err(ConfigError::Invalid(
+                "retention: pinned_days must be 0 (keep) or sessions_days..=36500, with sessions_days set"
+                    .into(),
             ));
         }
         Ok(())
@@ -689,5 +701,25 @@ mod tests {
     fn corp_alias() {
         let d: DeploymentSettings = serde_saphyr::from_str("mode: corp").unwrap();
         assert_eq!(d.mode, DeploymentMode::Enterprise);
+    }
+}
+
+#[cfg(test)]
+mod retention_tests {
+    use super::*;
+
+    #[test]
+    fn a_pin_never_keeps_less_than_no_pin() {
+        let ok = |sessions_days, pinned_days| {
+            RetentionSettings {
+                sessions_days,
+                pinned_days,
+                images_warn_mb: None,
+            }
+            .validate()
+            .is_ok()
+        };
+        assert!(ok(0, 0) && ok(30, 0) && ok(30, 30) && ok(30, 365));
+        assert!(!ok(0, 30) && !ok(30, 29) && !ok(30, 36_501));
     }
 }

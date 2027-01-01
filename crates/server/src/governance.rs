@@ -853,9 +853,14 @@ impl Governance {
             }
         }
         if c.retention.sessions_days > 0 {
-            let cutoff =
-                crate::app::now_secs() * 1000 - i64::from(c.retention.sessions_days) * 86_400_000;
-            match self.store.purge_sessions_before(cutoff, running()).await {
+            let before = |days: u32| crate::app::now_secs() * 1000 - i64::from(days) * 86_400_000;
+            let pinned = (c.retention.pinned_days > 0).then(|| before(c.retention.pinned_days));
+            let cutoff = before(c.retention.sessions_days);
+            match self
+                .store
+                .purge_sessions_before(cutoff, pinned, running())
+                .await
+            {
                 Ok(ids) if !ids.is_empty() => {
                     self.metrics
                         .sessions_purged
@@ -865,7 +870,7 @@ impl Governance {
                         "retention.purge",
                         "sessions",
                         "ok",
-                        json!({"count": ids.len(), "days": c.retention.sessions_days}),
+                        json!({"count": ids.len(), "days": c.retention.sessions_days, "pinned_days": c.retention.pinned_days}),
                     );
                 }
                 Ok(_) => {}
@@ -989,6 +994,7 @@ impl Governance {
             "metrics": self.metrics_enabled(),
             "db_backup": c.db_backup.enabled,
             "retention_days": c.retention.sessions_days,
+            "pinned_retention_days": c.retention.pinned_days,
             "rate_limit_per_min": if self.enterprise() { c.enterprise.rate_limit_per_min } else { 0 },
             "groups_header": self.enterprise() && c.enterprise.groups_header.is_some(),
         })

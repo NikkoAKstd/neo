@@ -207,7 +207,7 @@ For traces, see [`telemetry`](config/operations.md#telemetry--traces-and-opentel
   To restore: stop the server, replace `neo.db` with a copy, restart.
 
   On Kubernetes, put `dir` on a volume that is backed up (snapshot): the copy is local. On PostgreSQL ([high availability](high-availability.md)), these copies are disabled: back up the database with `pg_dump` or the managed offer's backups.
-- `retention.sessions_days`: conversations **without activity** for that number of days are deleted (every hour, in batches); **pinned** sessions and sessions in progress never are.
+- `retention.sessions_days`: conversations **without activity** for that number of days are deleted (every hour, in batches); sessions in progress never are, and **pinned** ones only after `retention.pinned_days`, which is at least as long (0, the default: a pin keeps for ever).
 
 Do not confuse this with `backup` (private Git repository), which backs up the configuration, profiles and skills, never the conversations.
 

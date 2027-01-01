@@ -433,21 +433,23 @@ impl Store {
 
     // ------------------------------------------------------------------ purge, export, snapshot
 
-    /// Supprime les sessions non épinglées dont la dernière activité précède `before_ms` (et dont aucune
-    /// n'est en cours : `skip`). Rend les identifiants supprimés.
+    /// Supprime les sessions dont la dernière activité précède `before_ms`, les épinglées seulement avant
+    /// `pinned_before_ms` (`None` : jamais) ; aucune de celles en cours (`skip`). Rend les identifiants supprimés.
     pub async fn purge_sessions_before(
         &self,
         before_ms: i64,
+        pinned_before_ms: Option<i64>,
         skip: Vec<String>,
     ) -> Result<Vec<String>> {
         self.write(move |conn| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let ids: Vec<String> = {
                 let mut stmt = tx.prepare(
-                    "SELECT id FROM sessions WHERE pinned = 0 AND updated_at < ?1 ORDER BY updated_at LIMIT 500",
+                    "SELECT id FROM sessions WHERE (pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2) \
+                     ORDER BY updated_at LIMIT 500",
                 )?;
                 let rows = stmt
-                    .query_map(params![before_ms], |r| r.get(0))?
+                    .query_map(params![before_ms, pinned_before_ms.unwrap_or(i64::MIN)], |r| r.get(0))?
                     .collect::<crate::sql::Result<Vec<String>>>()?;
                 rows.into_iter().filter(|id| !skip.contains(id)).collect()
             };
@@ -584,6 +586,7 @@ const ERASED_ROWS: &[&str] = &[
     "DELETE FROM auth_tokens WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM session_shares WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM interviews WHERE LOWER(login) = LOWER(?1)",
+    "DELETE FROM message_ratings WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM code_issue_watches WHERE LOWER(login) = LOWER(?1)",
 ];
 
@@ -600,6 +603,11 @@ const ANONYMIZED: &[&str] = &[
 
 /// The export beyond the sessions: the key, its columns, and the rest of the query. Never a secret.
 const EXPORTED: &[(&str, &str, &str)] = &[
+    (
+        "ratings",
+        "session_id,message_id,good,reason,comment,updated_at",
+        "message_ratings WHERE LOWER(login) = LOWER(?1) ORDER BY updated_at",
+    ),
     (
         "artifacts",
         "a.id,a.title,a.kind,a.created_at,a.updated_at,v.content",

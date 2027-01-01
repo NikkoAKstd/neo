@@ -3698,3 +3698,4 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
   .chat-channel { grid-template-columns: minmax(0, 1fr) auto; }
   .chat-channel > select { grid-row: 2; }
 }
+.rate-reasons { display: inline-flex; flex-wrap: wrap; gap: 2px; }

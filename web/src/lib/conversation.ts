@@ -32,7 +32,7 @@ export type ToolStatus = "running" | "ok" | "error";
 
 export type Item =
   | { kind: "user"; id: number; text: string }
-  | { kind: "assistant"; id: number; text: string; reasoning: string; streaming: boolean; interrupted?: boolean; /** Incomplète : le modèle a atteint sa limite de sortie. */ cut?: boolean; route?: Route }
+  | { kind: "assistant"; id: number; text: string; reasoning: string; streaming: boolean; /** Ligne du serveur, pour noter la réponse. */ rowId?: number; interrupted?: boolean; /** Incomplète : le modèle a atteint sa limite de sortie. */ cut?: boolean; route?: Route }
   | {
       kind: "tool";
       id: number;
@@ -375,6 +375,8 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
       const text = str(p.text);
       const interrupted = p.status === "interrupted";
       const cut = p.finish_reason === "length" || undefined;
+      const final = obj(p.persisted_turn).final_assistant_row_id;
+      const rowId = typeof final === "number" ? final : undefined;
       let next = s;
       const i = lastAssistantOpen(next);
       const it = next.items[i];
@@ -386,9 +388,10 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
           streaming: false,
           interrupted,
           cut,
+          rowId,
         });
       } else if (text.trim() !== "" && !endsWithAssistantText(next, text)) {
-        next = push(next, (id) => ({ kind: "assistant", id, text, reasoning: "", streaming: false, interrupted, cut, route: next.pendingRoute }));
+        next = push(next, (id) => ({ kind: "assistant", id, text, reasoning: "", streaming: false, interrupted, cut, rowId, route: next.pendingRoute }));
       }
       const u = obj(p.usage);
       return { ...next, running: false, status: "", pendingRoute: undefined, usage: usageOf(u, next.usage) };
@@ -552,7 +555,7 @@ export function itemsFromRows(rows: unknown[], firstId: number): { items: Item[]
     if (r.display_kind === "hidden") continue;
     if (r.role === "user") items.push({ kind: "user", id: id++, text: str(r.text) });
     else if (r.role === "assistant")
-      items.push({ kind: "assistant", id: id++, text: str(r.text), reasoning: "", streaming: false, ...(r.display_kind === "cut" ? { cut: true } : {}) });
+      items.push({ kind: "assistant", id: id++, text: str(r.text), reasoning: "", streaming: false, ...(typeof r.row_id === "number" ? { rowId: r.row_id } : {}), ...(r.display_kind === "cut" ? { cut: true } : {}) });
     else if (r.role === "tool")
       items.push({
         kind: "tool",
