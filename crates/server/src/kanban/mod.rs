@@ -315,7 +315,7 @@ impl KanbanDispatcher {
     /// One look at the boards.
     pub async fn tick(self: &Arc<Self>, workers: &mut JoinSet<()>) {
         self.ticks.fetch_add(1, Ordering::SeqCst);
-        if self.shutdown.is_cancelled() {
+        if self.shutdown.is_cancelled() || self.layer.draining() {
             return;
         }
         self.reap_lost_workers().await;

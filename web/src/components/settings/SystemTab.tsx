@@ -11,6 +11,7 @@ import { SemanticPanel } from "./SemanticPanel";
 import { ImportPanel } from "./ImportPanel";
 import { EngineAuthPanel } from "./EngineAuthPanel";
 import { AutomationsPanel } from "./AutomationsPanel";
+import { AnnouncePanel } from "./AnnouncePanel";
 import { RestartButton } from "./RestartButton";
 import { useEffect } from "react";
 import { Err, Stat, useLoad } from "./common";
@@ -57,8 +58,11 @@ export function SystemTab() {
             </li>
           ))}
         </ul>
-        <div>
-          <RestartButton />
+        <div className="form">
+          <div>
+            <RestartButton />
+          </div>
+          <AnnouncePanel />
         </div>
       </section>
       <EngineAuthPanel />

@@ -1,5 +1,6 @@
 "use client";
 
+import { MaintenanceBanner } from "./MaintenanceBanner";
 import { colon, tr, trn } from "@/lib/i18n";
 import { cronInbox, INBOX_SEEN_EVENT } from "@/lib/cron";
 import Link from "next/link";
@@ -519,6 +520,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <ModsHost />
         <div className="content">
           <Banner />
+          <MaintenanceBanner />
           <WaitingElsewhere />
           <main className="main" key={path}>
             {children}

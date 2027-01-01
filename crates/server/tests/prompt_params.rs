@@ -463,3 +463,23 @@ async fn hidden_rows_carry_display_kind_in_store_resume_and_rest() {
         );
     }
 }
+
+/// A planned restart: what is written meanwhile is kept, then handled once by the next start.
+#[tokio::test]
+async fn a_message_sent_while_a_restart_waits_is_kept_and_handled_once() {
+    let srv = start(vec![text(&["after the restart"])]).await;
+    let mut c = connect(&srv).await;
+    let (live, _) = create(&mut c, 1).await;
+    let m = srv.state.sessions.maintenance.get().unwrap().clone();
+    m.start(Duration::from_secs(60));
+
+    let params = json!({"session_id": live, "text": "hello"});
+    let r = call(&mut c, 2, "prompt.submit", params).await;
+    assert_eq!(r["result"]["status"], "held", "{r}");
+    assert!(srv.fake.requests().is_empty(), "no turn started");
+    // The restart is called off (a real one reads the same file at start).
+    srv.state.sessions.replay_held(m.cancel());
+    read_until(&mut c, is_session_info_idle).await;
+    assert_eq!(srv.fake.requests().len(), 1);
+    assert!(m.take_held().is_empty());
+}

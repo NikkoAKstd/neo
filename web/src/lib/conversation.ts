@@ -916,7 +916,13 @@ export class Conversation {
     const liveId = await this.ensure();
     if (this.state.liveId === liveId) this.set(push({ ...this.state, running: true, interrupted: null }, (id) => ({ kind: "user", id, text: trimmed })));
     try {
-      await this.gw.call("prompt.submit", { session_id: liveId, text: trimmed });
+      const sent = await this.gw.call<{ status?: string }>("prompt.submit", { session_id: liveId, text: trimmed });
+      if (sent?.status === "held" && this.state.liveId === liveId) {
+        this.set({
+          ...push(this.state, (id) => ({ kind: "note", id, level: "info", text: tr("neo redémarre bientôt : ce message sera traité ensuite.") })),
+          running: false,
+        });
+      }
       return true;
     } catch (e) {
       if (this.state.liveId !== liveId) return false;

@@ -208,6 +208,18 @@ async fn drain(layer: Arc<SessionLayer>, stored: String) {
         let Some((text, hidden)) = layer.prompt_queue.take(&stored) else {
             return;
         };
+        // A restart waits: the text is kept for after it, not started now.
+        if let Some(m) = layer.maintenance.get().filter(|m| m.draining()) {
+            let login = layer.queued_login(&stored);
+            if m.hold(crate::maintenance::Held {
+                session: stored.clone(),
+                text: text.clone(),
+                hidden,
+                login,
+            }) {
+                continue;
+            }
+        }
         layer.play_queued_actor(&stored);
         match start_turn_without_client(&layer, &stored, &text, hidden, None, Why::of("queued"))
             .await

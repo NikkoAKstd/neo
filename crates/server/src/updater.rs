@@ -15,6 +15,7 @@ use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
+use neo_store::config::parse_window;
 use neo_store::config::UpdateSettings;
 use neo_tools::daemon::web::fetch::{fetch_with, Policy, SystemResolver};
 use neo_tools::wire::Limits;
@@ -379,6 +380,21 @@ pub async fn install(repo: &str) -> Result<Installed, String> {
     }
 }
 
+/// Whether `now` is in the hour that follows the start of the window (UTC).
+fn in_window((day, start): (Option<u8>, u16), now: chrono::DateTime<chrono::Utc>) -> bool {
+    use chrono::{Datelike as _, Timelike as _};
+    let minute = (now.hour() * 60 + now.minute()) as u16;
+    // Past midnight the window still belongs to the day it started on.
+    let since = (minute + 1440 - start) % 1440;
+    let weekday = now.weekday().num_days_from_monday() as u8;
+    let started_on = if minute < start {
+        (weekday + 6) % 7
+    } else {
+        weekday
+    };
+    since < 60 && day.is_none_or(|d| d == started_on)
+}
+
 /// Aucun tour en cours, aucun client connecté.
 pub fn idle(app: &AppState) -> bool {
     app.sessions.registry.running_count() == 0 && app.connections.count() == 0
@@ -452,13 +468,18 @@ pub fn spawn(app: AppState) {
                 }
             }
             if cfg.auto_install && manual(&cfg.repo).is_none() && app.updater.status().available {
-                // Wait for a quiet moment: poll every minute until idle for `idle_min`.
+                // The maintenance window when one is set, else a quiet moment: poll every minute.
+                let window = cfg.window.as_deref().and_then(parse_window);
                 loop {
                     tokio::select! {
                         _ = stop.cancelled() => return,
                         _ = tokio::time::sleep(Duration::from_secs(60)) => {}
                     }
-                    if idle(&app) {
+                    if let Some(w) = window {
+                        if in_window(w, chrono::Utc::now()) {
+                            break;
+                        }
+                    } else if idle(&app) {
                         let since = *idle_since.get_or_insert_with(std::time::Instant::now);
                         if since.elapsed() >= Duration::from_secs(u64::from(cfg.idle_min) * 60) {
                             break;
@@ -467,6 +488,21 @@ pub fn spawn(app: AppState) {
                         idle_since = None;
                     }
                 }
+                // In a window people may be at work: the answers in progress finish first.
+                let maintenance = app.sessions.maintenance.get().cloned();
+                if let Some(m) = maintenance.as_ref().filter(|_| window.is_some()) {
+                    let wait = app.models.config().server.restart_wait_s;
+                    m.start(Duration::from_secs(u64::from(wait)));
+                    if !m.wait(&app.sessions.registry).await {
+                        continue;
+                    }
+                }
+                let resume = || {
+                    if let Some(m) = &maintenance {
+                        let held = m.cancel();
+                        app.sessions.replay_held(held);
+                    }
+                };
                 match install(&cfg.repo).await {
                     Ok(Installed::Restart) => {
                         report_installed(&app, true).await;
@@ -478,10 +514,12 @@ pub fn spawn(app: AppState) {
                         if let Err(m) = RootUpdate::here().wait().await {
                             report_failure(&app, &m).await;
                         }
+                        resume();
                         idle_since = None;
                     }
                     Err(m) => {
                         report_failure(&app, &m).await;
+                        resume();
                         idle_since = None;
                     }
                 }
@@ -494,6 +532,23 @@ pub fn spawn(app: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_lasts_an_hour_from_its_start() {
+        let at = |s: &str| s.parse::<chrono::DateTime<chrono::Utc>>().unwrap();
+        // 2027-01-03 is a Sunday.
+        let sunday = parse_window("sun 23:30").unwrap();
+        assert!(in_window(sunday, at("2027-01-03T23:30:00Z")));
+        assert!(in_window(sunday, at("2027-01-04T00:15:00Z")));
+        assert!(!in_window(sunday, at("2027-01-04T00:30:00Z")));
+        assert!(!in_window(sunday, at("2027-01-02T23:40:00Z")));
+        assert!(in_window(
+            parse_window("03:00").unwrap(),
+            at("2027-01-06T03:59:00Z")
+        ));
+        assert_eq!(parse_window("3:00"), None);
+        assert_eq!(parse_window("someday 03:00"), None);
+    }
 
     #[test]
     fn versions_compare_numerically() {

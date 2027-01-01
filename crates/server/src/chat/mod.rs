@@ -811,6 +811,16 @@ async fn turn(app: &AppState, p: &dyn Platform, m: &Message, thread: &ChatThread
         Some(o) if !o.eq_ignore_ascii_case(&login) => format!("[Message from {login}]\n{text}"),
         _ => text,
     };
+    if app.sessions.draining() {
+        return only(
+            t(
+                c,
+                "neo is about to restart: send your message again in a moment.",
+                "neo va redémarrer : renvoyez votre message dans un instant.",
+            )
+            .to_owned(),
+        );
+    }
     let ended = run_turn(app, m, thread, &id.0, &prompt).await;
     let text = match ended {
         Some(Terminal::Complete { text, .. }) if text.trim().is_empty() => {

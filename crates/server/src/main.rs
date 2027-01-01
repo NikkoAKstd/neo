@@ -106,6 +106,19 @@ fn stop_during_startup() -> std::io::Result<impl std::future::Future<Output = ()
     }
 }
 
+/// The wait of a stop asked by the system: at most `server.stop_wait_s`.
+async fn wait_for_answers(layer: std::sync::Arc<neo_server::methods::SessionLayer>, wait_s: u32) {
+    let Some(m) = layer.maintenance.get() else {
+        return;
+    };
+    if wait_s == 0 || neo_server::maintenance::busy(&layer.registry) == 0 {
+        return;
+    }
+    eprintln!("neo-server: waiting {wait_s} s at most for the answers in progress");
+    m.start(Duration::from_secs(u64::from(wait_s)));
+    m.wait(&layer.registry).await;
+}
+
 /// Future that cancels `shutdown` on the first SIGTERM or SIGINT and forces an
 /// immediate non-zero exit on a second one (graceful shutdown stuck).
 ///
@@ -124,6 +137,7 @@ fn stop_during_startup() -> std::io::Result<impl std::future::Future<Output = ()
 /// the real binary, a failing server and a real signal.
 fn signal_task(
     shutdown: CancellationToken,
+    before_stop: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<impl std::future::Future<Output = ()>> {
     #[cfg(unix)]
     {
@@ -137,6 +151,12 @@ fn signal_task(
                 _ = shutdown.cancelled() => false,
             };
             if first_is_a_signal {
+                // The answers in progress first, as for a planned restart; a second signal cuts.
+                tokio::select! {
+                    _ = before_stop => {}
+                    _ = term.recv() => {}
+                    _ = int.recv() => {}
+                }
                 shutdown.cancel();
                 eprintln!("neo-server: shutting down (signal again to force exit)");
             }
@@ -158,6 +178,10 @@ fn signal_task(
                 _ = shutdown.cancelled() => false,
             };
             if first_is_a_signal {
+                tokio::select! {
+                    _ = before_stop => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
                 shutdown.cancel();
                 eprintln!("neo-server: shutting down (Ctrl-C again to force exit)");
             }
@@ -344,7 +368,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // The signal task is detached: after the first signal it keeps waiting
     // for a second one, so it must not be joined with the other tasks.
-    tokio::spawn(signal_task(shutdown.clone())?);
+    let before_stop = wait_for_answers(state.sessions.clone(), config.server.stop_wait_s);
+    tokio::spawn(signal_task(shutdown.clone(), before_stop)?);
     early_stop.abort();
     // Every other background task lives in this set and ends with `shutdown`.
     let mut tasks: JoinSet<()> = JoinSet::new();
@@ -353,6 +378,15 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // persisted as interrupted) within the deadline below.
     if let Some(turns) = state.take_supervisor_loop() {
         tasks.spawn(turns.run());
+        // Messages accepted while the previous run waited to restart: handled now, once.
+        let layer = state.sessions.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if let Some(m) = layer.maintenance.get() {
+                let held = m.take_held();
+                layer.replay_held(held);
+            }
+        });
     }
     // Governance: database copies (`db_backup`), retention of conversations (`retention`), pruning of
     // the audit log (`audit.retention_days`).

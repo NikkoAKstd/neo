@@ -458,6 +458,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/update/check", post(update::check))
         .route("/api/update/install", post(update::install))
         .route("/api/doctor", get(doctor::list))
+        .route("/api/maintenance", get(settings::maintenance))
+        .route("/api/server/message", put(settings::put_message))
         .route("/api/doctor/fix", post(doctor::fix))
         .route(
             "/api/doctor/live",
@@ -515,7 +517,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/provider/save", post(providers::save))
         .route("/api/provider/delete", post(providers::delete))
         .route("/api/provider/test", post(providers::test))
-        .route("/api/server/restart", post(settings::restart))
+        .route(
+            "/api/server/restart",
+            post(settings::restart).delete(settings::cancel_restart),
+        )
         .route("/api/sessions", get(sessions::list))
         .route("/api/sessions/{id}/messages", get(sessions::messages))
         .route("/api/sessions/import", post(session_import::import))

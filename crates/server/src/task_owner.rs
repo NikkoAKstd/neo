@@ -377,6 +377,12 @@ impl SessionLayer {
         self.set_turn_actor(&queued_key(stored), Some(login));
     }
 
+    /// Who queued the message that waits (empty: nobody known).
+    pub(crate) fn queued_login(&self, stored: &str) -> String {
+        let actors = self.turn_actors.lock().unwrap_or_else(|p| p.into_inner());
+        actors.get(&queued_key(stored)).cloned().unwrap_or_default()
+    }
+
     /// The queued message is about to be played: its author becomes the one who asks.
     pub(crate) fn play_queued_actor(&self, stored: &str) {
         let mut actors = self.turn_actors.lock().unwrap_or_else(|p| p.into_inner());

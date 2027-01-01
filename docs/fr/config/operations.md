@@ -103,6 +103,7 @@ Sans `check`, aucune requête ne sort. Réglages › Système › Mises à jour 
 | `repo` | `String` | `NikkoAKstd/neo` | `proprietaire/depot` des releases |
 | `check_interval_h` | `u32` | `168` | Heures entre deux vérifications (1..=720) |
 | `idle_min` | `u32` | `10` | Minutes d'inactivité avant l'installation (5..=1440) |
+| `window` | `String?` | `null` | Fenêtre de maintenance (UTC) : `03:00` ou `sun 03:00`, [redémarrages](../administration/restarts.md) |
 
 ## `telemetry` — Traces et export OpenTelemetry
 

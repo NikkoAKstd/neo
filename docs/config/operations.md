@@ -87,6 +87,7 @@ Without `check`, no request goes out. Settings › System › Updates: check now
 | `repo` | `String` | `NikkoAKstd/neo` | `owner/repository` of the releases |
 | `check_interval_h` | `u32` | `168` | Hours between two checks (1..=720) |
 | `idle_min` | `u32` | `10` | Minutes of inactivity before installing (5..=1440) |
+| `window` | `String?` | `null` | Maintenance window (UTC): `03:00` or `sun 03:00`, [restarts](../administration/restarts.md) |
 
 ## `telemetry` — Traces and OpenTelemetry export
 

@@ -39,6 +39,7 @@ pub mod live;
 pub mod live_check;
 pub mod local_api;
 pub mod log;
+pub mod maintenance;
 pub mod memory_curator;
 pub mod memory_http;
 pub mod methods;
