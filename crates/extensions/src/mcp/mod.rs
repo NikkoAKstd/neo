@@ -25,7 +25,7 @@ mod tool;
 mod transport;
 
 pub use client::{ClientCaps, McpClient, McpToolInfo, ServerCall, ServerRequests};
-pub use content::{render_call_result, McpCallResult};
+pub use content::{render_call_result, McpCallResult, NOTE};
 pub use defs::{config_hash, McpServerDef, McpTransportKind, ToolGrant};
 pub use elicit::{parse_elicitation, ElicitField, ElicitForm, ElicitKind, ElicitRefusal};
 pub use health::{Health, HealthInfo, HealthSettings, McpObserver, DEGRADED_AFTER, LAST_ERROR_MAX};

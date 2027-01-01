@@ -113,6 +113,10 @@ mcp_servers:
 
 The token is kept in neo's vault, never shown again and hidden from the logs. Without it, a call is refused; there is no fallback to a shared token. neo does not test it when it is saved.
 
+## Files a connector sends back
+
+An image, a sound, a file or a resource that a tool returns is written to the conversation's workspace, under `connectors/<server>/`, and the agent gets its path (a short text file is also given as it is). A result longer than 50 KiB is cut for the agent, and the whole of it is kept in a file. The type comes from the content, the name is cleaned, nothing is opened or run, known secrets are masked in texts, and a file is at most 10 MiB (20 MiB per result). Without a workspace that can be written, the agent is told why. Links are not followed, and nothing is shown in the conversation yet.
+
 ## 7. Checking
 
 ```bash

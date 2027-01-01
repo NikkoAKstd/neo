@@ -1118,6 +1118,7 @@ impl AppState {
         // Skills and memory do not depend on the daemon nor on `tools.enabled`.
         let mut ext = Extensions::new(store.clone(), &config, home);
         let mcp = McpService::new(store.clone(), &config, home, mcp);
+        mcp.set_files(tools.clone());
         mcp.set_host(crate::extensions::mcp_host::ServerMcpHost::new(
             interaction.clone(),
             link.clone(),

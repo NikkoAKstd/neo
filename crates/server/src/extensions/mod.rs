@@ -8,6 +8,7 @@
 
 pub mod hub;
 pub mod mcp;
+mod mcp_files;
 pub mod mcp_host;
 pub mod mcp_oauth;
 mod skills;

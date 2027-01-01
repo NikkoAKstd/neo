@@ -5,6 +5,10 @@ use serde_json::Value;
 
 use super::{McpError, MCP_OUTPUT_MAX_BYTES};
 
+/// The `type` of an item neo adds to a result (see [`super::McpGate::keep`]). A server that sends one only gets its
+/// text shown, as a `text` item does.
+pub const NOTE: &str = "neo_note";
+
 /// Le résultat d'un `tools/call` tel que reçu (champs lus avec tolérance).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct McpCallResult {
@@ -57,6 +61,11 @@ pub(crate) fn render_redacted(
     let mut has_text = false;
     for item in &r.content {
         let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+        // A note of neo's own (where a file was kept): shown, but not the connector's text.
+        if kind == NOTE {
+            parts.push(str_field(item, "text").unwrap_or("").to_string());
+            continue;
+        }
         if kind == "text" {
             has_text = true;
             parts.push(
