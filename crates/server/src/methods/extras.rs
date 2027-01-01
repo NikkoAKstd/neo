@@ -210,18 +210,27 @@ async fn oneshot(layer: Arc<SessionLayer>, ctx: Ctx, params: Value) -> Result<Va
     }
 
     // Le modèle : celui de la session qui prête le sien, sinon le défaut du profil.
-    let model = if p.get("session_id").is_some_and(|v| !v.is_null()) {
+    let (model, of) = if p.get("session_id").is_some_and(|v| !v.is_null()) {
         let s = layer.resolve(&p).await?;
-        layer
+        let rec = layer
             .store
             .get_session(&SessionId(s.stored_id))
             .await
-            .map_err(store_error)?
-            .model
+            .map_err(store_error)?;
+        (rec.model, rec.profile)
     } else {
         let profile = profile_of(&layer, &p, None)?;
-        layer.choose_profile(profile.as_deref())?.model
+        let choice = layer.choose_profile(profile.as_deref())?;
+        (choice.model, choice.name)
     };
+
+    let allowed = layer.allowed_for_profile(&of);
+    if !crate::aux_model::model_allowed(&layer.mcfg(), allowed.as_deref(), &model) {
+        return Err(RpcError::new(
+            ONESHOT_FAILED,
+            "no model is allowed for this request",
+        ));
+    }
 
     let slot = side_slot(&layer, &ctx.identity.login)?;
     let mut messages = Vec::with_capacity(2);

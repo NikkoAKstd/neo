@@ -139,6 +139,11 @@ retention:
   sessions_days: 0                       # 0 : tout garder ; sinon 7..=36500 jours sans activité
 
 # --- Réglages qui ne valent qu'en deployment.mode: enterprise. ---
+data_levels:                             # which data may go to which model (public, internal, confidential)
+  providers: {}                          # {"azure": "confidential"}; not listed: public
+  agents: {}                             # {"finance": "confidential"}: what its folders and files hold
+  connectors: {}                         # {"crm": "confidential"}: by MCP server name
+
 enterprise:
   groups_header: null                    # en-tête des groupes posé par le proxy SSO (oauth2-proxy : x-forwarded-groups)
   group_roles:                           # noms de groupes de l'IdP ; le rôle le plus strict gagne

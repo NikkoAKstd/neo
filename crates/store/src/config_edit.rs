@@ -62,7 +62,7 @@ const MAX_VALUE_DEPTH: usize = 6;
 ///   comme `approval`) et quand on bascule de l'un à l'autre : un choix de l'administrateur, pas de
 ///   l'agent. La liste `models.allowed` d'un profil est dans `profiles/<id>/config.yaml`, que l'outil
 ///   n'atteint pas.
-pub const FLOOR_DOC: [&str; 36] = [
+pub const FLOOR_DOC: [&str; 37] = [
     "auth",
     "deployment",
     "database",
@@ -71,6 +71,7 @@ pub const FLOOR_DOC: [&str; 36] = [
     "db_backup",
     "retention",
     "enterprise",
+    "data_levels",
     "update",
     "telemetry",
     "backup",
@@ -193,6 +194,7 @@ pub fn floor_reason(segs: &[String]) -> Option<&'static str> {
         ["deployment", ..] => Some("the deployment mode (personal or enterprise)"),
         ["database", ..] => Some("the database (where every conversation is stored, and with which credentials)"),
         ["enterprise", ..] => Some("enterprise settings (roles by group, per-login isolation, limits and budgets)"),
+        ["data_levels", ..] => Some("data levels (which data may go to which model)"),
         ["metrics", ..] => Some("the Prometheus metrics endpoint"),
         ["audit", ..] => Some("the audit log (an agent never edits the record of what it did)"),
         ["db_backup", ..] => Some("database backups (where copies of every conversation are written)"),

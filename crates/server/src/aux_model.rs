@@ -510,12 +510,28 @@ pub async fn session_allowed(
 ) -> Option<Vec<String>> {
     use neo_core::profile_policy::EffectivePolicy;
     if let Ok(Some(json)) = store.session_policy(id).await {
-        return match serde_json::from_str::<EffectivePolicy>(&json) {
+        let frozen = match serde_json::from_str::<EffectivePolicy>(&json) {
             Ok(p) => p.allowed_models,
             Err(_) => Some(Vec::new()),
         };
+        return neo_store::data_levels::restrict(config, profiles, profile, frozen);
     }
     profile_allowed(config, profiles, profile)
+}
+
+/// `model` for a call that sends what `profile` works on, as the data levels allow: `model` itself, else the
+/// first model that may receive it; `None`: none may, and nothing is sent.
+pub fn for_data(
+    config: &Config,
+    profiles: &neo_store::profiles::ProfileRegistry,
+    profile: &str,
+    model: String,
+) -> Option<String> {
+    match neo_store::data_levels::restrict(config, profiles, profile, None) {
+        None => Some(model),
+        Some(list) if model_allowed(config, Some(&list), &model) => Some(model),
+        Some(list) => list.first().cloned(),
+    }
 }
 
 /// Les modèles que le profil permet à un nouveau travail. `None` : tous ; erreur de lecture : aucun.
@@ -524,13 +540,16 @@ pub fn profile_allowed(
     profiles: &neo_store::profiles::ProfileRegistry,
     profile: &str,
 ) -> Option<Vec<String>> {
-    if profile == neo_store::profile::DEFAULT_PROFILE {
-        return None;
-    }
-    match profiles.effective_policy(profile, config) {
-        Ok(p) => p.allowed_models,
-        Err(_) => Some(Vec::new()),
-    }
+    let own = if profile == neo_store::profile::DEFAULT_PROFILE {
+        None
+    } else {
+        match profiles.effective_policy(profile, config) {
+            Ok(p) => p.allowed_models,
+            Err(_) => Some(Vec::new()),
+        }
+    };
+    // The levels of the data come on top of `models.allowed`: the stricter wins.
+    neo_store::data_levels::restrict(config, profiles, profile, own)
 }
 
 /// Un créneau auxiliaire ne peut viser qu'un modèle permis au profil.

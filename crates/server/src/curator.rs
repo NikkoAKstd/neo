@@ -356,6 +356,18 @@ impl Curator {
         let model = resolve_model_for(&self.store, &self.config, &profiles, &query)
             .await
             .map_or(main, |c| c.model);
+        let Some(model) = crate::aux_model::for_data(
+            &self.config,
+            &profiles,
+            neo_store::profile::DEFAULT_PROFILE,
+            model,
+        ) else {
+            return CycleReport {
+                reviewed,
+                error: Some("no model may receive these data".into()),
+                ..Default::default()
+            };
+        };
         let msgs = vec![
             ChatMessage {
                 role: "system".into(),

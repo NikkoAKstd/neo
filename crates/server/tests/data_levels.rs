@@ -1,0 +1,96 @@
+//! A conversation is only offered the models whose provider may receive the data its agent reaches.
+
+mod support;
+
+use neo_store::config::{Config, ModelEntry, ProviderEntry};
+use neo_store::data_levels::{level_of, Level};
+use neo_store::profiles::ProfileRegistry;
+use support::{connect, create, start_with, submit};
+
+fn model(c: &mut Config, provider: &str) {
+    c.providers.insert(
+        provider.into(),
+        ProviderEntry {
+            kind: "openai-compatible".into(),
+            base_url: "http://127.0.0.1:1/v1".into(),
+            ..Default::default()
+        },
+    );
+    let entry = ModelEntry {
+        provider: provider.into(),
+        model: "m".into(),
+        ..ModelEntry::default()
+    };
+    c.models.insert(provider.into(), entry);
+}
+
+#[tokio::test]
+async fn only_the_providers_that_reach_the_level_of_the_agent_stay() {
+    let srv = start_with(vec![], |c| {
+        model(c, "inside");
+        model(c, "outside");
+        c.data_levels
+            .providers
+            .insert("inside".into(), Level::Confidential);
+        c.data_levels
+            .agents
+            .insert("default".into(), Level::Confidential);
+    })
+    .await;
+    let allowed = srv.state.sessions.allowed_for_profile("default");
+    assert_eq!(allowed, Some(vec!["inside".to_owned()]));
+    let chosen = srv.state.sessions.choose_profile(None).unwrap();
+    assert_eq!(chosen.model, "inside");
+}
+
+#[tokio::test]
+async fn a_connector_raises_the_level_and_no_provider_means_no_model() {
+    let srv = start_with(vec![], |c| {
+        model(c, "outside");
+        c.mcp.enabled = true;
+        c.mcp_servers.insert("crm".into(), Default::default());
+        c.data_levels
+            .connectors
+            .insert("crm".into(), Level::Internal);
+    })
+    .await;
+    let cfg = neo_store::config::Config::clone(&srv.state.sessions.mcfg());
+    let profiles = ProfileRegistry::new(cfg.data_dir.clone());
+    assert_eq!(level_of(&cfg, &profiles, "default"), Level::Internal);
+    assert_eq!(
+        srv.state.sessions.allowed_for_profile("default"),
+        Some(Vec::new())
+    );
+}
+
+#[tokio::test]
+async fn without_any_level_nothing_changes() {
+    let srv = start_with(vec![], |c| {
+        model(c, "outside");
+    })
+    .await;
+    assert_eq!(srv.state.sessions.allowed_for_profile("default"), None);
+}
+
+#[tokio::test]
+async fn a_turn_is_refused_rather_than_sent_to_a_lower_provider() {
+    let srv = start_with(vec![], |c| {
+        c.data_levels
+            .agents
+            .insert("default".into(), Level::Confidential);
+    })
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, _) = create(&mut c).await;
+    let frames = submit(&mut c, &rt).await;
+    let shown = serde_json::to_string(&frames).unwrap();
+    assert!(
+        shown.contains("not_allowed") || shown.contains("allowed"),
+        "{shown}"
+    );
+    assert_eq!(
+        srv.fake.requests().len(),
+        0,
+        "nothing left for the provider"
+    );
+}

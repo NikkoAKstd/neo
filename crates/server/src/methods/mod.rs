@@ -617,7 +617,7 @@ impl SessionLayer {
         let requested = requested.map(str::trim).filter(|s| !s.is_empty());
         let Some(requested) = requested else {
             return Ok(ProfileChoice::default_with(
-                self.model.clone(),
+                self.permitted_or_first(neo_store::profile::DEFAULT_PROFILE, self.model.clone()),
                 self.profiles.soul(neo_store::profile::DEFAULT_PROFILE),
             ));
         };
@@ -627,7 +627,7 @@ impl SessionLayer {
             .map_err(|_| invalid_params("Profile does not exist."))?;
         if info.is_default {
             return Ok(ProfileChoice::default_with(
-                self.model.clone(),
+                self.permitted_or_first(neo_store::profile::DEFAULT_PROFILE, self.model.clone()),
                 self.profiles.soul(neo_store::profile::DEFAULT_PROFILE),
             ));
         }
@@ -636,20 +636,24 @@ impl SessionLayer {
             .as_deref()
             .and_then(|m| self.mcfg().resolve_model(Some(m)).ok())
             .map_or_else(|| self.model.clone(), |m| m.name);
-        // `models.allowed`: a default that the profile may not use gives way to the first model of
-        // its list (never a refusal to create the session, never a model outside the list).
-        let allowed = self.allowed_for_profile(&info.name);
-        let model = match &allowed {
-            Some(list) if !crate::aux_model::model_allowed(&self.mcfg(), Some(list), &model) => {
-                list.first().cloned().unwrap_or(model)
-            }
-            _ => model,
-        };
+        let model = self.permitted_or_first(&info.name, model);
         Ok(ProfileChoice {
             soul: self.profiles.soul(&info.name),
             name: info.name,
             model,
         })
+    }
+
+    /// `model` when `profile` may use it, else the first model it may: a default that is not permitted gives
+    /// way (never a refusal to create the session, never a model outside the list; with an empty list the turn
+    /// is refused).
+    fn permitted_or_first(&self, profile: &str, model: String) -> String {
+        match self.allowed_for_profile(profile) {
+            Some(list) if !crate::aux_model::model_allowed(&self.mcfg(), Some(&list), &model) => {
+                list.first().cloned().unwrap_or(model)
+            }
+            _ => model,
+        }
     }
 
     /// The models `profile` may use for new work (`None`: all of them); an unreadable override: none.
@@ -1353,6 +1357,24 @@ impl SessionLayer {
                 Some(p)
             }
             None => policy,
+        };
+        // The levels of the data narrow the models at each turn, from the configuration of now.
+        let base = policy.as_ref().map_or_else(
+            || policies.global().allowed_models.clone(),
+            |p| p.allowed_models.clone(),
+        );
+        let narrowed = neo_store::data_levels::restrict(
+            &self.mcfg(),
+            &self.profiles,
+            &rec.profile,
+            base.clone(),
+        );
+        let policy = if narrowed == base {
+            policy
+        } else {
+            let mut p = policy.unwrap_or_else(|| (*policies.global()).clone());
+            p.allowed_models = narrowed;
+            Some(p)
         };
         match policy {
             Some(p) => {

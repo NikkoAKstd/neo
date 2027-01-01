@@ -70,7 +70,7 @@ const OF_PREFIX: Record<string, string> = {
   plugins: "plugins",
   cron: "automation", kanban: "automation", automations: "automation", automations_per_hour: "automation", webhooks: "automation", api: "automation", chat: "automation", rooms: "automation",
   hooks: "hooks",
-  deployment: "org", enterprise: "org", audit: "org", retention: "org",
+  deployment: "org", enterprise: "org", data_levels: "org", audit: "org", retention: "org",
   interface: "system", update: "system", backup: "system", db_backup: "system", database: "system", telemetry: "system", metrics: "system", registries: "system", vault: "system", server: "system", profiles: "system",
 };
 /**
@@ -483,6 +483,9 @@ export const META: Record<string, Meta> = {
   "enterprise.user_monthly_usd": e(["Dollars par mois et par utilisateur", "Dollars per month per user"], undefined, { kind: "float", zero: ["Sans limite", "No limit"] }),
   "enterprise.group_limits": e(["Limites par groupe", "Limits per group"], ["Par groupe du fournisseur d'identité : daily_tokens, daily_usd, monthly_tokens, monthly_usd. Dans plusieurs groupes, la plus haute s'applique.", "Per group of the identity provider: daily_tokens, daily_usd, monthly_tokens, monthly_usd. In several groups, the highest applies."], { kind: "json" }),
   "enterprise.agent_access": e(["Qui peut utiliser un agent", "Who may use an agent"], ["Par nom d'agent : des logins, *@domaine ou group:<nom>. Un agent absent est ouvert à tous ; une liste vide, aux administrateurs seuls.", "By agent name: logins, *@domain or group:<name>. An agent not listed is open to everyone; an empty list, to administrators only."], { kind: "json" }),
+  "data_levels.providers": e(["Données permises par fournisseur", "Data each provider may receive"], ["Par nom de fournisseur : public, internal ou confidential. Un fournisseur absent ne reçoit que le public, dès qu'un agent ou un connecteur a un niveau.", "By provider name: public, internal or confidential. A provider not listed only receives public data, as soon as an agent or a connector has a level."], { kind: "json" }),
+  "data_levels.agents": e(["Niveau des données d'un agent", "Level of an agent's data"], ["Par nom d'agent : ce que ses dossiers et ses fichiers contiennent. Absent : public.", "By agent name: what its folders and files hold. Not listed: public."], { kind: "json" }),
+  "data_levels.connectors": e(["Niveau des données d'un connecteur", "Level of a connector's data"], ["Par nom de serveur MCP : tout agent qui peut l'utiliser prend ce niveau.", "By MCP server name: every agent that can use it takes this level."], { kind: "json" }),
   "enterprise.user_limits": e(["Plafonds propres à un utilisateur", "Per-user ceilings"], ["Plafonds qui remplacent les valeurs ci-dessus pour un login. Objet JSON : {\"chef@exemple.com\": {\"daily_usd\": 50}}.", "Ceilings overriding the values above for a login. JSON object: {\"boss@example.com\": {\"daily_usd\": 50}}."], { kind: "json" }),
   "enterprise.scim.enabled": e(["Provisionnement SCIM", "SCIM provisioning"], ["Laisse l'annuaire créer et désactiver les comptes (SCIM 2.0).", "Lets the directory create and disable accounts (SCIM 2.0)."]),
   "enterprise.scim.token_env": e(["Variable du jeton SCIM", "SCIM token variable"], ["Nom de la variable de .env du jeton de l'annuaire (16 caractères au moins).", "Name of the .env variable holding the directory's token (at least 16 characters)."]),
