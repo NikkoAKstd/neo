@@ -51,6 +51,7 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [missing, setMissing] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   // La liste montre les conversations archivées à la place des autres : on les y relit, et on les en sort.
@@ -100,7 +101,11 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
     let live = true;
     const t = setTimeout(() => {
       searchSessions(q)
-        .then((h) => live && setHits(h))
+        .then((r) => {
+          if (!live) return;
+          setHits(r.closest?.results ?? r.results);
+          setMissing(r.closest?.missing ?? "");
+        })
         .catch((e) => live && setError(errorText(e)));
     }, 250);
     return () => {
@@ -190,6 +195,7 @@ export function Sidebar({ onPick }: { onPick?: () => void }) {
         )}
         {hits && (
           <ul className="sessions">
+            {missing && hits.length > 0 && <li className="list-empty">{tr("Aucune conversation n'a tous les mots. Sans « {0} » :", missing)}</li>}
             {hits.map((h) => (
               <li key={h.session_id} className={h.session_id === current ? "current" : ""}>
                 <button

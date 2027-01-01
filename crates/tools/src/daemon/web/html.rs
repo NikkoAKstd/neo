@@ -170,9 +170,9 @@ mod tests {
     use super::*;
     use std::time::Instant;
 
-    /// Best of two runs, in seconds.
+    /// Best of five runs, in seconds: on a host busy with other tests, two can both be disturbed.
     fn time(body: &str) -> f64 {
-        (0..2)
+        (0..5)
             .map(|_| {
                 let t = Instant::now();
                 let _ = html_to_text(body);

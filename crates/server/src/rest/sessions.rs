@@ -601,7 +601,7 @@ const MAX_QUERY_CHARS: usize = 200;
 
 /// `GET /api/sessions/search?q=<words>&limit=<n>[&profile=][&exclude_sources=]` :
 /// `{"results": [row]}`, one row per conversation whose messages hold every word, most recently
-/// active first. A row: `session_id`, `lineage_root` (null: no compression chains), `snippet` (the
+/// active first. When none holds them all, the words are tried with one left out: `closest` is `{"missing": word, "results": [row]}`, else null. A row: `session_id`, `lineage_root` (null: no compression chains), `snippet` (the
 /// match marked `>>>like this<<<`), `role`, `source`, `model`, `session_started`, `title`,
 /// `last_active`, `archived`, `profile`. A blank query answers an empty list.
 pub(super) async fn search(
@@ -631,45 +631,101 @@ async fn search_inner(
         return Err(RestError::bad_request("q is too long"));
     }
     let profile = session_profile(app, p.get("profile"))?;
-    let hits = app
-        .store
-        .search_sessions(
-            q,
-            profile.as_deref(),
-            &csv(&p, "exclude_sources"),
-            limit as u32,
-        )
-        .await
-        .map_err(store_failure)?;
-    // `enterprise` mode: the sessions of other logins are left out.
+    let exclude = csv(&p, "exclude_sources");
     let role = app.governance.role(login).await;
-    let mut kept = Vec::with_capacity(hits.len());
-    for h in hits {
-        if app
-            .governance
-            .can_access_session(login, role, &h.session_id)
-            .await
-        {
-            kept.push(h);
+    let find = |words: String| {
+        let (profile, exclude) = (profile.clone(), exclude.clone());
+        async move {
+            let hits = app
+                .store
+                .search_sessions(&words, profile.as_deref(), &exclude, limit as u32)
+                .await
+                .map_err(store_failure)?;
+            // `enterprise` mode: the sessions of other logins are left out.
+            let mut kept = Vec::with_capacity(hits.len());
+            for h in hits {
+                if app
+                    .governance
+                    .can_access_session(login, role, &h.session_id)
+                    .await
+                {
+                    kept.push(h);
+                }
+            }
+            Ok::<_, RestError>(kept)
+        }
+    };
+    let kept = find(q.to_owned()).await?;
+    let mut closest: Option<(String, Vec<_>)> = None;
+    if kept.is_empty() {
+        for (left, rest) in one_word_less(q) {
+            let found = find(rest).await?;
+            // As many either way: the later word goes, most often added to narrow the search.
+            if !found.is_empty() && found.len() >= closest.as_ref().map_or(0, |c| c.1.len()) {
+                closest = Some((left, found));
+            }
         }
     }
-    let results: Vec<Value> = kept
-        .into_iter()
-        .map(|h| {
-            json!({
-                "session_id": h.session_id,
-                "lineage_root": null,
-                "snippet": h.snippet,
-                "role": h.role,
-                "source": h.source,
-                "model": h.model,
-                "title": h.title.unwrap_or_default(),
-                "session_started": secs(h.started_at),
-                "last_active": secs(h.last_active),
-                "archived": h.archived,
-                "profile": h.profile,
+    let rows = |hits: Vec<neo_store::SearchHit>| -> Vec<Value> {
+        hits.into_iter()
+            .map(|h| {
+                json!({
+                    "session_id": h.session_id,
+                    "lineage_root": null,
+                    "snippet": h.snippet,
+                    "role": h.role,
+                    "source": h.source,
+                    "model": h.model,
+                    "title": h.title.unwrap_or_default(),
+                    "session_started": secs(h.started_at),
+                    "last_active": secs(h.last_active),
+                    "archived": h.archived,
+                    "profile": h.profile,
+                })
             })
+            .collect()
+    };
+    let closest = closest.map(|(missing, hits)| json!({"missing": missing, "results": rows(hits)}));
+    Ok(Json(json!({ "results": rows(kept), "closest": closest })))
+}
+
+/// The plain words of `q` with one left out, each with the word left out. Nothing for a single word, a long
+/// question, or a query that uses `"…"`, `OR`, `NOT`, `-word` or `prefix*`: those keep their exact meaning.
+fn one_word_less(q: &str) -> Vec<(String, String)> {
+    let words: Vec<&str> = q.split_whitespace().collect();
+    let operator = |w: &&str| {
+        w.contains(['"', '*']) || w.starts_with('-') || *w == "OR" || *w == "NOT" || *w == "AND"
+    };
+    if !(2..=6).contains(&words.len()) || words.iter().any(operator) {
+        return Vec::new();
+    }
+    (0..words.len())
+        .map(|i| {
+            let mut rest = words.clone();
+            let left = rest.remove(i);
+            (left.to_owned(), rest.join(" "))
         })
-        .collect();
-    Ok(Json(json!({ "results": results })))
+        .collect()
+}
+
+#[cfg(test)]
+mod closest_tests {
+    use super::one_word_less;
+
+    #[test]
+    fn only_plain_words_are_left_out_one_at_a_time() {
+        let all = one_word_less("budget annual report");
+        assert_eq!(all[0], ("budget".into(), "annual report".into()));
+        assert_eq!(all.len(), 3);
+        for exact in [
+            "report",
+            "\"annual report\" budget",
+            "a OR b",
+            "a NOT b",
+            "a -b",
+            "pre* fix",
+        ] {
+            assert!(one_word_less(exact).is_empty(), "{exact}");
+        }
+    }
 }

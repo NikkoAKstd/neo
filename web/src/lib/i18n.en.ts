@@ -2152,6 +2152,7 @@ export const EN: Record<string, string> = {
   "Toutes les notes gardées, par agent et par modèle. La part de bonnes réponses s'affiche à partir de {0} notes.": "All the ratings kept, per agent and model. The share of good answers shows from {0} ratings.",
   "Notes": "Ratings",
   "Bonnes réponses": "Good answers",
+  "Aucune conversation n'a tous les mots. Sans « {0} » :": "No conversation has every word. Without “{0}”:",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

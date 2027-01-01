@@ -57,6 +57,8 @@ Une commande ne part jamais au modèle ; un `/mot` inconnu n'est pas envoyé non
 
 ![Chat : « / » ouvre la liste des commandes et des skills](../../assets/screenshots/web/chat-slash.png)
 
+**Chercher dans ses conversations.** Quand aucune conversation ne contient tous les mots, celles qui les contiennent tous sauf un sont montrées, et le mot manquant est nommé (jusqu'à six mots simples ; une recherche avec guillemets, `OR`, `NOT` ou `*` reste exacte).
+
 **Noter une réponse.** Sous la réponse finale d'un tour, deux boutons disent si elle était bonne ou mauvaise ; pour une mauvaise, on peut dire pourquoi (faux, incomplet, trop long, pas ce qui était demandé). Il y a une note par personne et par réponse : un second appui la retire. Vos notes font partie de l'export et de l'effacement de vos données, et partent avec la conversation. L'agent ne les voit pas. Les administrateurs lisent des comptes par agent et par modèle, sans conversation ni nom, dans *Réglages › Consommation* (la part de bonnes réponses à partir de 5 notes) ou par `GET /api/ratings`.
 
 **Fichiers lus.** Le résultat de `read_file`, une fois l'appel d'outil ouvert, est montré avec les couleurs du langage du fichier et ses numéros de ligne en marge : une copie ne les emporte pas.
