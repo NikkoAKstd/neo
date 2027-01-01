@@ -10,6 +10,8 @@ Menu « … » d'une conversation › **Partager un lien** : choisissez une dur�
 
 **Ce que voit la personne** : une page à lire, sans compte ni menu.
 
+**Continuer à partir de là.** En bas de la page, **Continuer dans ma conversation** donne à un collègue qui a un compte sur ce neo sa propre copie des messages et des réponses, et l'ouvre. Elle tourne avec ses droits, ses comptes, sa mémoire et son budget, sans les outils, les fichiers ni aucun accord donné dans l'originale. Une personne sans compte, ou avec un rôle de lecture seule, ne peut pas en créer.
+
 ![La page d'un lien partagé, sur téléphone](../../assets/screenshots/web/shared-mobile.png)
 
 - Une **copie** de vos messages et des réponses, faite au moment du partage. La suite de la conversation n'y apparaît pas ; pour la montrer, créez un autre lien.

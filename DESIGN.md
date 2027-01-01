@@ -9,6 +9,7 @@ Système de la WebUI (`web/`). Mode **Operate** : un outil de travail, dense et 
 - La **pluie de signes** a trois places : la mascotte (à l'arrivée et pendant un tour), le mode Matrix, les chargements. Jamais derrière du texte à lire.
 - « Réussi » (`--ok`) est un vert plus pâle que l'accent, toujours accompagné d'une icône ou d'un mot : la couleur seule ne distingue pas un état d'une sélection.
 - L'état est lisible sans bruit : profil, projet, workspace, modèle, mode d'approbation.
+- Les mots de l'interface courante (Chat, tâches, messages d'erreur) sont ceux de qui se sert de Neo, pas de qui l'installe (`PRODUCT.md`, Users).
 - Aucun emoji ni glyphe comme icône : un seul jeu SVG (`web/src/components/Icon.tsx`, trait 1.75, 24×24).
 
 ## Identité visuelle
