@@ -183,3 +183,25 @@ async fn an_administrator_sees_which_agents_a_person_may_use() {
         .iter()
         .any(|a| a == "default"));
 }
+
+#[tokio::test]
+async fn a_new_conversation_starts_with_the_agent_of_the_group() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.groups_header = Some("x-forwarded-groups".into());
+        c.enterprise
+            .group_agents
+            .insert("support".into(), "helpdesk".into());
+        std::fs::create_dir_all(c.data_dir.join("profiles/helpdesk")).unwrap();
+    })
+    .await;
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert("x-forwarded-groups", "support".parse().unwrap());
+    srv.state.governance.note_login(BOB, &headers, "web").await;
+    assert_eq!(
+        srv.state.governance.group_agent(BOB).await.as_deref(),
+        Some("helpdesk")
+    );
+    assert_eq!(srv.state.governance.group_agent(LOGIN).await, None);
+}

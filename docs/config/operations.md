@@ -48,6 +48,7 @@ Speech, images and videos made by the agent's tools, cloned voices and the revie
 | `enterprise.user_monthly_tokens` | `u64` | `0` | Tokens per calendar month (UTC) and per login (0: no limit) |
 | `enterprise.user_monthly_usd` | `f64` | `0` | Dollars per calendar month and per login (0: no limit) |
 | `enterprise.group_limits` | `Map` | `{}` | Limits per group of the identity provider: `{"Developers": {monthly_usd: 100}}` |
+| `enterprise.group_agents` | `Map` | `{}` | The agent a new conversation starts with, per group, when the person picks none: `{"Support": "helpdesk"}`. In several groups, the first by group name whose agent they may use. |
 | `enterprise.agent_access` | `Map` | `{}` | Who may use an agent, by name: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-an-agent)) |
 | `enterprise.user_limits` | `Map` | `{}` | Limits specific to a login: `{"lead@example.com": {daily_usd: 50}}` |
 | `enterprise.scim.enabled` | `bool` | `false` | SCIM 2.0 provisioning on `/scim/v2` ([enterprise.md](../enterprise.md)) |

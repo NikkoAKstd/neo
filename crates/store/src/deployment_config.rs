@@ -268,6 +268,9 @@ pub struct EnterpriseSettings {
     /// Who may use an agent, by its name: logins, `*@domain` and `group:<name>`. An agent with no entry is
     /// open to everyone; an empty list, to administrators only.
     pub agent_access: BTreeMap<String, Vec<String>>,
+    /// The agent a new conversation starts with, by group of the identity provider, when the person picks none.
+    /// Someone in several of these groups gets the first by group name whose agent they may use.
+    pub group_agents: BTreeMap<String, String>,
     /// Provisionnement SCIM 2.0 par l'IdP (`/scim/v2`).
     pub scim: ScimSettings,
 }
@@ -312,6 +315,7 @@ impl Default for EnterpriseSettings {
             user_limits: BTreeMap::new(),
             group_limits: BTreeMap::new(),
             agent_access: BTreeMap::new(),
+            group_agents: BTreeMap::new(),
             scim: ScimSettings::default(),
         }
     }

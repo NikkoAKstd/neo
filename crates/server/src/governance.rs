@@ -671,6 +671,22 @@ impl Governance {
         may_use_agent(&self.store, &self.config, login, agent).await
     }
 
+    /// The agent of `login`'s group (`enterprise.group_agents`), when they may use it.
+    pub async fn group_agent(&self, login: &str) -> Option<String> {
+        if !self.enterprise() || self.config.enterprise.group_agents.is_empty() {
+            return None;
+        }
+        let groups = groups_of(&self.store, &self.config, login).await;
+        for (group, agent) in &self.config.enterprise.group_agents {
+            if groups.iter().any(|g| g.eq_ignore_ascii_case(group))
+                && self.may_use_agent(login, agent).await
+            {
+                return Some(agent.clone());
+            }
+        }
+        None
+    }
+
     /// The agents `login` may not use (`enterprise.agent_access`).
     pub async fn closed_agents(&self, login: &str) -> Vec<String> {
         let mut closed = Vec::new();

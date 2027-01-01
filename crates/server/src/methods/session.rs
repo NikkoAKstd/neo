@@ -318,7 +318,16 @@ pub(super) async fn create(
         .filter(|t| !t.trim().is_empty())
         .map(|t| validate_title(&t))
         .transpose()?;
-    let profile = opt_string(&p, "profile")?;
+    let mut profile = opt_string(&p, "profile")?;
+    // Nothing picked: the agent of the person's group, when one is set and still exists.
+    if profile.as_deref().is_none_or(|n| n.trim().is_empty()) {
+        if let Some(g) = layer.governance.get() {
+            profile = g
+                .group_agent(&ctx.identity.login)
+                .await
+                .filter(|agent| layer.profiles.exists(agent));
+        }
+    }
     let login = Some(ctx.identity.login.as_str());
     let rec = match p.get("code") {
         None | Some(Value::Null) => {
