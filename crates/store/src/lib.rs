@@ -120,7 +120,9 @@ pub use extensions::{
 };
 pub use fan_out_runs::{FanOutAgentRow, FanOutRow};
 pub use feed::{FeedEntry, FEED_KEEP};
-pub use governance::{AuditCheck, AuditEntry, AuditQuery, NewAudit, UserRow, AUDIT_GENESIS};
+pub use governance::{
+    AuditCheck, AuditEntry, AuditQuery, Holdings, NewAudit, UserRow, AUDIT_GENESIS,
+};
 pub use interviews::Interview;
 pub use kanban::{
     clean_labels, valid_slug as kanban_valid_slug, FailureVerdict, KanbanAttachment, KanbanBoard,

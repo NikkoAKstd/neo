@@ -164,6 +164,8 @@ uid dédié `neo-engine`) permet, avec `engines.allow_operators: true`, de les o
 - Les plafonds globaux de `budget` s'appliquent toujours en plus.
 
 Un login peut être **désactivé** (Réglages › Organisation, ou `POST /api/users/{login}/disable`) : il est refusé
+
+Dans *Réglages › Organisation › Utilisateurs*, **Préparer son départ**, au menu d'une personne, montre ce qu'elle a : conversations, artefacts, tâches planifiées, tâches du Kanban non terminées, liens de partage et connexions à des services (des nombres et des noms seulement, aucun contenu ; `GET /api/users/{login}/departure`).
 (403) même si l'IdP l'admet encore. **L'effet est immédiat** : ses onglets et terminaux ouverts sont déconnectés, et
 les agents au travail dans ses conversations s'arrêtent avant leur prochain appel d'outil. Un changement de rôle ou un
 transfert de conversations déconnecte le login de la même façon : il revient avec ce qu'il a désormais. Un administrateur ne

@@ -113,6 +113,18 @@ fn audit_from_row(r: &crate::sql::Row<'_>) -> crate::sql::Result<AuditEntry> {
     })
 }
 
+/// See [`Store::holdings`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Holdings {
+    pub sessions: u64,
+    pub artifacts: u64,
+    pub scheduled_tasks: u64,
+    /// Not done and not archived.
+    pub kanban_tasks: u64,
+    /// Links that stop when their account is closed: theirs, and those to their conversations.
+    pub shared_links: u64,
+}
+
 impl Store {
     // ------------------------------------------------------------------ audit
 
@@ -534,6 +546,30 @@ impl Store {
             tx.execute("DELETE FROM users WHERE login = ?1", params![login])?;
             tx.commit()?;
             Ok(n as u64)
+        })
+        .await
+    }
+
+    /// What a login has on this server, in numbers only: what an administrator weighs before they leave.
+    pub async fn holdings(&self, login: &str) -> Result<Holdings> {
+        let login = login.to_owned();
+        self.read(move |conn| {
+            let count = |sql: &str| -> Result<u64> {
+                let n: i64 = conn.query_row(sql, params![login], |r| r.get(0))?;
+                Ok(u64::try_from(n).unwrap_or(0))
+            };
+            Ok(Holdings {
+                sessions: count("SELECT COUNT(*) FROM sessions WHERE LOWER(owner) = LOWER(?1)")?,
+                artifacts: count("SELECT COUNT(*) FROM artifacts WHERE LOWER(owner) = LOWER(?1)")?,
+                scheduled_tasks: count("SELECT COUNT(*) FROM cron_jobs WHERE LOWER(owner) = LOWER(?1)")?,
+                kanban_tasks: count(
+                    "SELECT COUNT(*) FROM kanban_tasks WHERE LOWER(owner) = LOWER(?1) AND status NOT IN ('done', 'archived')",
+                )?,
+                shared_links: count(
+                    "SELECT COUNT(*) FROM session_shares WHERE LOWER(login) = LOWER(?1) \
+                     OR session_id IN (SELECT id FROM sessions WHERE LOWER(owner) = LOWER(?1))",
+                )?,
+            })
         })
         .await
     }

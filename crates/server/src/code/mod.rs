@@ -500,6 +500,13 @@ impl CodeMode {
     }
 
     /// Removes a sign-in from the vault without asking the forge, whether or not the code mode is on.
+    pub fn has_sign_in(secrets: &Secrets, login: &str, forge: Forge) -> bool {
+        secrets
+            .vault
+            .names()
+            .contains(&Self::sign_in_name(forge, login))
+    }
+
     pub fn forget_sign_in(secrets: &Secrets, login: &str, forge: Forge) -> Result<bool, String> {
         let entry = Self::sign_in_name(forge, login);
         let vault = &secrets.vault;
