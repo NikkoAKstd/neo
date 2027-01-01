@@ -166,7 +166,7 @@ uid dédié `neo-engine`) permet, avec `engines.allow_operators: true`, de les o
 
 Un login peut être **désactivé** (Réglages › Organisation, ou `POST /api/users/{login}/disable`) : il est refusé
 
-Dans *Réglages › Organisation › Utilisateurs*, **Préparer son départ**, au menu d'une personne, montre ce qu'elle a : conversations, artefacts, tâches planifiées, tâches du Kanban non terminées, liens de partage, clés d'API, comptes Slack et Teams liés et connexions à des services (des nombres et des noms seulement, aucun contenu ; `GET /api/users/{login}/departure`).
+Dans *Réglages › Organisation › Utilisateurs*, **Préparer son départ**, au menu d'une personne, montre ce qu'elle a : conversations, artefacts, tâches planifiées, tâches du Kanban non terminées, liens de partage, clés d'API, comptes Slack et Teams liés et connexions à des services (des nombres et des noms seulement, aucun contenu ; `GET /api/users/{login}/departure`). **Effacer ses données** dit d'abord ce qui sera supprimé et propose de le confier ; après une désactivation ou un effacement, neo nomme les connexions GitHub ou GitLab qu'il a retirées, à révoquer là-bas aussi.
 (403) même si l'IdP l'admet encore. **L'effet est immédiat** : ses onglets et terminaux ouverts sont déconnectés, et
 les agents au travail dans ses conversations s'arrêtent avant leur prochain appel d'outil. Un changement de rôle ou un
 transfert de conversations déconnecte le login de la même façon : il revient avec ce qu'il a désormais. Un administrateur ne

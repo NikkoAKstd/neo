@@ -49,13 +49,13 @@ export const getDeployment = () => apiJson<Deployment>("/api/deployment");
 export const listUsers = () => apiJson<{ users: OrgUser[]; mode: string }>("/api/users");
 export const userAccess = (login: string) => apiJson<{ agents: string[]; closed: string[] }>(`/api/users/${seg(login)}/access`);
 export const setUserDisabled = (login: string, disabled: boolean) =>
-  apiJson<{ login: string; disabled: boolean }>(`/api/users/${seg(login)}/${disabled ? "disable" : "enable"}`, { method: "POST" });
+  apiJson<{ login: string; disabled: boolean; signed_out?: string[] }>(`/api/users/${seg(login)}/${disabled ? "disable" : "enable"}`, { method: "POST" });
 export type Departure = { sessions: number; artifacts: number; scheduled_tasks: number; kanban_tasks: number; shared_links: number; api_keys: number; chat_accounts: number; sign_ins: string[] };
 export const userDeparture = (login: string) => apiJson<Departure>(`/api/users/${seg(login)}/departure`);
 export type Work = "conversations" | "artifacts";
 export const transferSessions = (login: string, to: string, only?: Work) =>
   apiJson<{ transferred: number; artifacts: number }>(`/api/users/${seg(login)}/transfer?to=${seg(to)}${only ? `&only=${only}` : ""}`, { method: "POST" });
-export const purgeUser = (login: string) => apiJson<{ deleted_sessions: number }>(`/api/users/${seg(login)}`, { method: "DELETE" });
+export const purgeUser = (login: string) => apiJson<{ deleted_sessions: number; signed_out?: string[] }>(`/api/users/${seg(login)}`, { method: "DELETE" });
 export const listAudit = (q: { actor?: string; action?: string; before_id?: number; limit?: number } = {}) => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== "") p.set(k, String(v));
