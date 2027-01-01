@@ -2166,6 +2166,7 @@ export const EN: Record<string, string> = {
   "Commencer": "Start",
   "Revoir l'accueil": "Show the welcome again",
   "Un commentaire (facultatif)": "A comment (optional)",
+  "Télécharger au format PowerPoint": "Download as PowerPoint",
   "Comptes Slack et Teams liés": "Linked Slack and Teams accounts",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",

@@ -11,7 +11,7 @@ export const cells = (line: string): string[] =>
     .map((c) => plain(c.trim()));
 
 /** What Markdown adds around the text of a cell. */
-const plain = (s: string): string =>
+export const plain = (s: string): string =>
   s
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")

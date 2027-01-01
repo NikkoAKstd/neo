@@ -1,6 +1,6 @@
 //! Context compaction and full-text search over messages.
 
-use crate::fold::{fold, fold_char, singular};
+use crate::fold::{fold, fold_char, root};
 use crate::sessions::{message_from_row, now_ms, MessageRecord, MSG_COLS};
 use crate::sql::{params, params_from_iter, TransactionBehavior};
 use crate::{Result, SessionId, Store, StoreError};
@@ -658,7 +658,7 @@ impl Store {
             });
         }
         // Words are compared without accents; a plain word (not quoted, no `*`, not excluded) also without
-        // its plural ending.
+        // its plural or common ending.
         let loose = |term: &str| {
             q.query
                 .split_whitespace()
@@ -677,12 +677,12 @@ impl Store {
                     .alts
                     .iter()
                     .map(|a| {
-                        let word = if !c.negated && loose(a) {
-                            singular(a)
+                        let folded = fold(a);
+                        if !c.negated && loose(a) {
+                            root(&folded).to_owned()
                         } else {
-                            a
-                        };
-                        fold(word)
+                            folded
+                        }
                     })
                     .collect(),
                 negated: c.negated,

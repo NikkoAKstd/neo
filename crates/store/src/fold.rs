@@ -39,6 +39,28 @@ pub(crate) fn singular(word: &str) -> &str {
     }
 }
 
+/// The common endings of French and English (those the document search ignores too), longest first.
+const ENDINGS: [&str; 14] = [
+    "ements", "ations", "ement", "ation", "ments", "ings", "ment", "ing", "ees", "ers", "ed", "ee",
+    "er", "e",
+];
+
+/// A folded word without its plural or common ending: `facturation`, `facturer` and `factures` are all looked
+/// for as `factur`. Five letters at least stay, so that `server` does not become `serv` and find `service`.
+pub(crate) fn root(word: &str) -> &str {
+    let word = singular(word);
+    if word.bytes().any(|b| b.is_ascii_digit()) {
+        return word;
+    }
+    ENDINGS
+        .iter()
+        .find_map(|e| {
+            word.strip_suffix(e)
+                .filter(|rest| rest.chars().count() >= 5)
+        })
+        .unwrap_or(word)
+}
+
 /// Registers `neo_fold` on a SQLite connection.
 pub(crate) fn register(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
     use rusqlite::functions::FunctionFlags;
@@ -64,6 +86,13 @@ mod tests {
         assert_eq!(singular("cours"), "cour");
         assert_eq!(singular("bus"), "bus");
         assert_eq!(singular("e1234s"), "e1234s");
+        for word in ["facturation", "facturer", "factures", "facture"] {
+            assert_eq!(root(word), "factur", "{word}");
+        }
+        assert_eq!(root("deployments"), "deploy");
+        assert_eq!(root("server"), "server");
+        assert_eq!(root("process"), "process");
+        assert_eq!(root("v1234ing"), "v1234ing");
         let sql = include_str!("../migrations/postgres/0113_search_fold.sql");
         assert!(sql.contains(ACCENTED) && sql.contains(PLAIN));
     }

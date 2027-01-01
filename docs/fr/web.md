@@ -88,7 +88,7 @@ Les modes sont dans un bandeau à gauche : **Dashboard** en haut, puis trois gro
 
 ## Chercher partout (Ctrl K)
 
-Dès deux lettres, la même barre cherche dans vos conversations, vos artefacts, vos tâches et la mémoire de vos agents, puis dans les documents de vos projets (plus lent : il faut les lire). Chaque résultat montre le passage trouvé et ouvre le bon endroit : la conversation à ce passage, le PDF à sa page.
+Dès deux lettres, la même barre cherche dans vos conversations, vos artefacts, vos tâches et la mémoire de vos agents, puis dans les documents de vos projets (plus lent : il faut les lire). Chaque résultat montre le passage trouvé et ouvre le bon endroit : la conversation à ce passage, le PDF à sa page. Dans les conversations, les accents et les terminaisons courantes du français et de l'anglais sont ignorés : *facturation* trouve aussi *facture*.
 
 Tous les mots doivent y être ; `"une expression"` et `NOT mot` marchent aussi. Elle trouve aussi les pages, les réglages, les projets, les salons et les serveurs MCP. Sur téléphone : **Plus** › **Rechercher**.
 
