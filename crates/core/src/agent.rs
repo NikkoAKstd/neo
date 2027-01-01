@@ -3362,6 +3362,9 @@ impl Agent {
         if let Some(via) = via {
             spec.description = format!("via {}: {}", prefix(via, 256), spec.description);
         }
+        if let Some(note) = tool.card_note(sc.session).await {
+            spec.description = format!("{} \u{b7} {}", spec.description, prefix(&note, 256));
+        }
         // Provenance: the card says what the context has read; strict also voids what the user
         // approved before (a hostile page must not ride on an old « always »).
         if self.taint_policy != crate::taint::TaintPolicy::Off {

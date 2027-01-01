@@ -82,6 +82,11 @@ pub trait Tool: Send + Sync {
     fn schema(&self) -> Value;
     /// `Some` when this call must be approved before it runs.
     fn approval(&self, args: &Value) -> Option<ApprovalSpec>;
+    /// What the approval card adds about this call that only the session knows, such as the account that will
+    /// act. The default adds nothing.
+    async fn card_note(&self, _session: &str) -> Option<String> {
+        None
+    }
     /// Completes the arguments of a call with what only the session knows (a session whose
     /// folder is a host root gets that folder as the base of relative paths and as the `cwd` of
     /// commands). Called before the approval and the call, for a model call and for a nested one,

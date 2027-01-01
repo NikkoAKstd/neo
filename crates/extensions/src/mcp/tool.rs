@@ -33,6 +33,11 @@ pub trait McpGate: Send + Sync {
         Ok(server.to_owned())
     }
 
+    /// Whose account a call of this conversation uses, as the approval card says it; `None`: nothing to say.
+    async fn account(&self, _server: &str, _session_id: &str) -> Option<String> {
+        None
+    }
+
     /// What the result holds beyond short text (files, images, a long text), kept for the conversation: the
     /// result as the model will read it. By default, unchanged.
     async fn keep(
@@ -145,6 +150,10 @@ impl Tool for McpTool {
             allow_permanent: !each_time,
             tainted_by: Vec::new(),
         })
+    }
+
+    async fn card_note(&self, session: &str) -> Option<String> {
+        self.gate.as_ref()?.account(&self.server, session).await
     }
 
     fn max_output_bytes(&self) -> usize {

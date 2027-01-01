@@ -919,6 +919,17 @@ impl McpGate for McpService {
         super::mcp_files::keep(files, server, session_id, secrets, result).await
     }
 
+    async fn account(&self, server: &str, session_id: &str) -> Option<String> {
+        // Only where several people share the server does it matter whose name the connector sees.
+        let g = self.governance.get().filter(|g| g.enterprise())?;
+        let personal = self.pool.as_ref()?.def(server)?.personal;
+        if !personal {
+            return Some("with the server's shared access".to_owned());
+        }
+        let login = g.account_holder(session_id).await?;
+        Some(format!("with the account of {login}"))
+    }
+
     async fn route(&self, server: &str, tool: &str, session_id: &str) -> Result<String, String> {
         let Some(pool) = self.pool.as_ref() else {
             return Ok(server.to_owned());

@@ -96,7 +96,7 @@ mcp_servers:
 - Chacun se connecte et se déconnecte dans *Réglages › Intégrations › Mes connexions*. Le coffre de neo est requis : les jetons y sont gardés, chiffrés.
 - Un appel utilise le compte de la personne propriétaire de la conversation, et là seulement. Il est refusé dans les salons, dans les fils où d'autres écrivent, dans une conversation où quelqu'un d'autre (un administrateur compris) a écrit tant que son propriétaire n'y a pas réécrit, et dans les travaux sans propriétaire. Une tâche planifiée utilise le compte de qui l'a créée. Il n'y a jamais de repli sur un compte partagé.
 - La liste des outils du serveur est apprise à la connexion de la première personne. Vos droits par outil et par agent s'appliquent à tous.
-- Les comptes d'un login désactivé ne sont plus utilisés ; effacer une personne révoque et supprime ses jetons. Le journal d'audit note quel compte a servi, pour quel serveur et quel outil.
+- Les comptes d'un login désactivé ne sont plus utilisés ; effacer une personne révoque et supprime ses jetons. Le journal d'audit note quel compte a servi, pour quel serveur et quel outil. En mode `enterprise`, la carte d'approbation d'un connecteur dit de quel accès il se servira : le compte de la personne, ou l'accès partagé du serveur.
 - Un hôte refusé à la connexion est autorisé par un administrateur (`mcp.oauth.allowed_hosts`).
 - `client_credentials` et les programmes (stdio) restent partagés.
 
