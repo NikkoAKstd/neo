@@ -8,6 +8,8 @@
 
 pub mod access_log;
 mod agent_export;
+pub use agent_export::export_here as export_agent;
+pub use agent_preview::examine_here as examine_agent_file;
 mod agent_import;
 mod agent_preview;
 mod ai_edit;

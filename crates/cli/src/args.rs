@@ -301,6 +301,23 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<AgentsAction>,
     },
+    /// Write one agent to an archive, without its memory, conversations or secrets (as the editor's Export).
+    ExportAgent {
+        /// The agent's name.
+        name: String,
+        /// The archive to write (default: <name>.neo-agent.tar here). Never overwritten.
+        #[arg(long)]
+        output: Option<std::path::PathBuf>,
+    },
+    /// Say what an agent archive holds and would change here, and what is missing. Writes nothing; exits 2 when
+    /// something is missing.
+    PreviewAgent {
+        /// A file written by `neo export-agent`.
+        file: std::path::PathBuf,
+        /// Print the preview as one JSON object.
+        #[arg(long)]
+        json: bool,
+    },
     /// Write the message of a Git commit from the staged changes, show it, and commit once you accept it.
     Commit(CommitArgs),
     /// Forget the sign-in kept for a neo that runs elsewhere (`neo --server`, behind a single sign-on).
