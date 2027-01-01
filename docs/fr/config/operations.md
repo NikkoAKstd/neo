@@ -9,6 +9,7 @@ Mode de déploiement, base de données, sauvegardes, mises à jour et traces : l
 | `data_levels.providers` | table | `{}` | Les données les plus sensibles que chaque fournisseur peut recevoir : `public`, `internal` ou `confidential`. Noms de la section `providers:` (le modèle de `llm:` est `default`). Absent : `public` |
 | `data_levels.agents` | table | `{}` | Ce sur quoi un agent travaille (ses dossiers, ses fichiers), par nom d'agent. Absent : `public` |
 | `data_levels.connectors` | table | `{}` | Ce à quoi un serveur MCP donne accès. Absent : `public` |
+| `data_levels.folders` | table | `{}` | Ce que contient un dossier de l'hôte, par son nom dans `tools.roots`. Un agent prend le niveau de chaque dossier qu'il peut atteindre : tous, sauf si son `config.yaml` liste les siens. Absent : `public` |
 
 Une conversation prend le niveau le plus haut de ce que son agent **peut** atteindre (ce qui est déclaré pour lui, et tout connecteur qu'il peut utiliser). On ne lui propose que les modèles dont le fournisseur atteint ce niveau, secours et routage automatique compris ; `models.allowed` s'applique toujours, la règle la plus stricte l'emporte. Quand aucun ne convient, le tour est refusé : rien ne part chez un autre fournisseur. Sans rien de déclaré, rien ne change. L'agent ne peut pas modifier ces clés. Le chat web affiche **Données internes** ou **Données confidentielles** sous la saisie d'une conversation dont le niveau dépasse le public.
 

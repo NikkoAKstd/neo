@@ -30,6 +30,8 @@ pub struct DataLevels {
     pub agents: BTreeMap<String, Level>,
     /// The level of what a connector (MCP server) gives access to. Not listed: public.
     pub connectors: BTreeMap<String, Level>,
+    /// The level of a host folder (a name of `tools.roots`). Not listed: public.
+    pub folders: BTreeMap<String, Level>,
 }
 
 impl DataLevels {
@@ -51,7 +53,28 @@ pub fn level_of(config: &Config, profiles: &ProfileRegistry, agent: &str) -> Lev
         // What cannot be read is taken for the most sensitive.
         Err(_) => Some(Level::Confidential),
     };
-    declared.max(reached.unwrap_or_default())
+    declared
+        .max(reached.unwrap_or_default())
+        .max(folders_of(config, profiles, agent))
+}
+
+/// The highest level of the host folders `agent` may reach: its own list, or every one of `tools.roots`.
+fn folders_of(config: &Config, profiles: &ProfileRegistry, agent: &str) -> Level {
+    let folders = &config.data_levels.folders;
+    if folders.is_empty() {
+        return Level::Public;
+    }
+    let level = |name: &String| folders.get(name).copied().unwrap_or_default();
+    let own = match profiles.policy_doc(agent) {
+        Ok(doc) => doc.and_then(|d| d.tools).and_then(|t| t.roots),
+        // What cannot be read is taken for the most sensitive.
+        Err(_) => return Level::Confidential,
+    };
+    match own {
+        Some(roots) => roots.iter().map(|r| level(&r.name)).max(),
+        None => config.tools.roots.iter().map(|r| level(&r.name)).max(),
+    }
+    .unwrap_or_default()
 }
 
 /// Whether `provider` may receive the data of `agent`, for a call that goes to no declared model.

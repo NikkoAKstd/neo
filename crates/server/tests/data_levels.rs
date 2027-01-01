@@ -117,3 +117,27 @@ async fn a_turn_is_refused_rather_than_sent_to_a_lower_provider() {
     }
     panic!("the refusal is not in the journal");
 }
+
+#[tokio::test]
+async fn a_host_folder_raises_the_level_of_the_agents_that_reach_it() {
+    let srv = start_with(vec![], |c| {
+        model(c, "outside");
+        c.tools.roots.push(neo_core::roots::RootSpec {
+            name: "hr".into(),
+            path: "/srv/hr".into(),
+            mode: Default::default(),
+        });
+        c.data_levels
+            .folders
+            .insert("hr".into(), Level::Confidential);
+    })
+    .await;
+    let cfg = neo_store::config::Config::clone(&srv.state.sessions.mcfg());
+    let dir = cfg.data_dir.join("profiles/closed");
+    std::fs::create_dir_all(&dir).unwrap();
+    // An agent that lists no folder of its own reaches none of this one.
+    std::fs::write(dir.join("config.yaml"), "tools:\n  roots: []\n").unwrap();
+    let profiles = ProfileRegistry::new(cfg.data_dir.clone());
+    assert_eq!(level_of(&cfg, &profiles, "default"), Level::Confidential);
+    assert_eq!(level_of(&cfg, &profiles, "closed"), Level::Public);
+}
