@@ -365,14 +365,11 @@ mod own_limit_tests {
     async fn one_person_at_their_limit_waits_while_the_others_pass() {
         let (limiter, go) = (TurnLimiter::with_per_person(2, 1), CancellationToken::new());
         let first = limiter.acquire_for(Priority::Interactive, "ann", &go).await;
-        let (lim, cancel) = (limiter.clone(), go.clone());
-        let second =
-            tokio::spawn(
-                async move { lim.acquire_for(Priority::Interactive, "ann", &cancel).await },
-            );
-        while limiter.waiting() == 0 {
-            tokio::task::yield_now().await;
-        }
+        let second = limiter.acquire_for(Priority::Interactive, "ann", &go);
+        tokio::pin!(second);
+        // Polled once: it takes its place in the queue.
+        let polled = tokio::time::timeout(std::time::Duration::ZERO, &mut second).await;
+        assert!(polled.is_err() && limiter.waiting() == 1);
         assert!(limiter.at_own_limit("ann"));
         // A slot stays free: someone else takes it without waiting.
         let bob = limiter.acquire_for(Priority::Interactive, "bob", &go).await;
@@ -381,7 +378,7 @@ mod own_limit_tests {
         drop(bob);
         assert_eq!((limiter.waiting(), limiter.available()), (1, 1));
         drop(first);
-        assert!(second.await.unwrap().is_some());
+        assert!(second.await.is_some());
         // The server's own work is not limited.
         let a = limiter.acquire_for(Priority::Background, "", &go).await;
         assert!(a.is_some() && !limiter.at_own_limit(""));
