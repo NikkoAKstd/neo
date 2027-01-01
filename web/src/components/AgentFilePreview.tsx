@@ -11,6 +11,7 @@ type Preview = {
   exists: boolean;
   files: { path: string; status: "new" | "same" | "changed" | "only_here" }[];
   needs: Record<"models" | "mcp_servers" | "secrets" | "folders", string[]>;
+  missing: Record<"models" | "folders", string[]>;
 };
 
 const STATUS: Record<Preview["files"][number]["status"], string> = { new: "nouveau", same: "identique", changed: "différent", only_here: "seulement ici" };
@@ -51,6 +52,8 @@ export function AgentFilePreview() {
           {NEEDS.filter(([k]) => preview.needs[k].length).map(([k, label]) => (
             <p key={k} className="small">{tr(label)} : <span data-content>{preview.needs[k].join(", ")}</span></p>
           ))}
+          {preview.missing.models.length > 0 && <p className="small err">{tr("Modèles absents de ce serveur : {0}", preview.missing.models.join(", "))}</p>}
+          {preview.missing.folders.length > 0 && <p className="small err">{tr("Dossiers absents de ce serveur : {0}", preview.missing.folders.join(", "))}</p>}
           <div><button type="button" className="btn" onClick={() => setPreview(null)}>{tr("Fermer")}</button></div>
         </section>
       )}
