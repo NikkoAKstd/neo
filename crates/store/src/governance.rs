@@ -353,7 +353,7 @@ impl Store {
         let (from, to) = (from.to_owned(), to.to_owned());
         self.write(move |conn| {
             let moved = |table: &str| {
-                let sql = format!("UPDATE {table} SET owner = ?2 WHERE owner = ?1 COLLATE NOCASE");
+                let sql = format!("UPDATE {table} SET owner = ?2 WHERE LOWER(owner) = LOWER(?1)");
                 conn.execute(&sql, params![from, to]).map(|n| n as u64)
             };
             let sessions = moved("sessions")?;
