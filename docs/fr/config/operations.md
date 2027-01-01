@@ -34,7 +34,8 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 | `db_backup.interval_h` | `u32` | `24` | 1..=720 |
 | `db_backup.keep` | `u32` | `7` | Copies gardées (1..=365) |
 | `db_backup.dir` | `Path?` | `null` | Chemin absolu ; défaut `<données>/backups/db` |
-| `retention.sessions_days` | `u32` | `0` | Supprime les conversations inactives depuis N jours (0 : jamais ; sinon 7..=36500) ; jamais les épinglées |
+| `retention.sessions_days` | `u32` | `0` | Supprime les conversations inactives depuis N jours (0 : jamais ; sinon 7..=36500) ; les épinglées suivent `retention.pinned_days` |
+| `retention.pinned_days` | `u32` | `0` | Supprime les conversations épinglées inactives depuis N jours (0 : l'épingle garde pour toujours ; sinon de `sessions_days`, qui doit être réglé, à 36500) |
 | `retention.images_warn_mb` | `u32?` | `null` (5120) | Volume des images envoyées au serveur, en Mio, à partir duquel les administrateurs sont prévenus. Aucun nombre maximal : une image qu'une conversation gardée montre n'est jamais retirée ; celle que rien ne montre depuis 30 jours l'est |
 | `enterprise.groups_header` | `String?` | `null` | En-tête des groupes posé par le proxy SSO (`x-forwarded-groups`) |
 | `enterprise.group_roles` | `{admins, operators, readers}` | `[]` | Groupes de l'IdP par rôle ; le plus strict gagne |

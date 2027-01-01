@@ -156,7 +156,10 @@ async fn old_unpinned_sessions_are_purged_and_the_database_is_snapshotted() {
         )
         .await
         .unwrap();
-    let gone = store.purge_sessions_before(i64::MAX, vec![]).await.unwrap();
+    let gone = store
+        .purge_sessions_before(i64::MAX, None, vec![])
+        .await
+        .unwrap();
     assert_eq!(gone, vec![a.id.0.clone()]);
     assert!(store.get_session(&b.id).await.is_ok());
 
@@ -169,4 +172,16 @@ async fn old_unpinned_sessions_are_purged_and_the_database_is_snapshotted() {
     store.snapshot_to(&dest).await.unwrap();
     let copy = Store::open(&dest).unwrap();
     assert!(copy.get_session(&b.id).await.is_ok());
+
+    // A duration of its own ends what a pin keeps.
+    assert!(store
+        .purge_sessions_before(i64::MAX, Some(0), vec![])
+        .await
+        .unwrap()
+        .is_empty());
+    let gone = store
+        .purge_sessions_before(0, Some(i64::MAX), vec![])
+        .await
+        .unwrap();
+    assert_eq!(gone, vec![b.id.0.clone()]);
 }

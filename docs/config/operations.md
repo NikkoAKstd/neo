@@ -32,7 +32,8 @@ A conversation takes the highest level of what its agent **can** reach (what is 
 | `db_backup.interval_h` | `u32` | `24` | 1..=720 |
 | `db_backup.keep` | `u32` | `7` | Copies kept (1..=365) |
 | `db_backup.dir` | `Path?` | `null` | Absolute path; default `<data>/backups/db` |
-| `retention.sessions_days` | `u32` | `0` | Deletes conversations inactive for N days (0: never; otherwise 7..=36500); never the pinned ones |
+| `retention.sessions_days` | `u32` | `0` | Deletes conversations inactive for N days (0: never; otherwise 7..=36500); pinned ones follow `retention.pinned_days` |
+| `retention.pinned_days` | `u32` | `0` | Deletes pinned conversations inactive for N days (0: a pin keeps for ever; otherwise from `sessions_days`, which must be set, to 36500) |
 | `retention.images_warn_mb` | `u32?` | `null` (5120) | Size of the images sent to the server, in MB, above which the administrators are told. No count limit: an image a kept conversation shows is never removed; one that nothing has shown for 30 days is |
 | `enterprise.groups_header` | `String?` | `null` | Groups header set by the SSO proxy (`x-forwarded-groups`) |
 | `enterprise.group_roles` | `{admins, operators, readers}` | `[]` | The identity provider's groups by role; the strictest wins |
