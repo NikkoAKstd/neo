@@ -2,6 +2,7 @@ import { intlLocale, tr } from "@/lib/i18n";
 // Conversation vocale : le micro (ouvert tant qu'elle dure) et la voix (le modèle de `routing.speech`, sinon celle du
 // navigateur). Le son du micro ne part qu'au serveur, et seulement les phrases dites.
 
+import { audioUrl } from "./voiceAgent";
 import { apiJson } from "./api";
 import { canRecord } from "./voice";
 import { Ear, level, TICK } from "./voiceChat";
@@ -97,7 +98,7 @@ export async function openMic(sound: AudioContext): Promise<Mic> {
 type Clip = { play: () => Promise<void>; stop: () => void };
 
 async function clipOf(text: string, sound: AudioContext): Promise<Clip> {
-  const r = await apiJson<{ data_url: string }>("/api/audio/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+  const r = await apiJson<{ data_url: string }>(audioUrl("speak"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
   const bytes = Uint8Array.from(atob(r.data_url.slice(r.data_url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
   const buffer = await sound.decodeAudioData(bytes.buffer);
   const node = sound.createBufferSource();

@@ -23,14 +23,14 @@ use std::time::Duration;
 
 use axum::body::{to_bytes, Body};
 use axum::extract::State;
-use axum::http::{HeaderMap, Request, StatusCode};
+use axum::http::{HeaderMap, Request, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use neo_tools::stt_api::{transcribe, TranscribeRequest};
 use neo_tools::tts_api::{synthesize, SpeechRequest};
 use serde_json::{json, Value};
 
-use super::RestError;
+use super::{Params, RestError};
 use crate::agent_tools::image_generate::target_of;
 use crate::app::AppState;
 use crate::routes_auth::authenticate;
@@ -64,18 +64,23 @@ fn extension(mime: &str) -> &'static str {
 pub(super) async fn transcribe_audio(
     State(app): State<AppState>,
     headers: HeaderMap,
+    uri: Uri,
     req: Request<Body>,
 ) -> Response {
     if let Err(e) = authenticate(&app, &headers).await {
         return e.into_response();
     }
-    match inner(&app, req).await {
+    match inner(&app, uri.query(), req).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => e.into_response(),
     }
 }
 
-async fn inner(app: &AppState, req: Request<Body>) -> Result<Value, RestError> {
+async fn inner(
+    app: &AppState,
+    query: Option<&str>,
+    req: Request<Body>,
+) -> Result<Value, RestError> {
     let bytes = to_bytes(req.into_body(), MAX_BODY).await.map_err(|_| {
         detail(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -111,10 +116,33 @@ async fn inner(app: &AppState, req: Request<Body>) -> Result<Value, RestError> {
             "Audio recording is too large",
         ));
     }
+    may_receive(app, query, app.models.config().routing.voice.as_deref())?;
     let (text, by) = hear(app, &audio, &mime)
         .await
         .map_err(|e| RestError::bad_request(&e))?;
     Ok(json!({"ok": true, "transcript": text, "provider": by}))
+}
+
+/// With `data_levels`, the voice of a conversation only goes to a provider that may receive the data of its agent
+/// (`?profile=`, the default agent without it). An unknown agent counts as the default one.
+fn may_receive(app: &AppState, query: Option<&str>, alias: Option<&str>) -> Result<(), RestError> {
+    let cfg = app.models.config();
+    let Some(model) = alias.and_then(|a| cfg.effective_models().remove(a)) else {
+        return Ok(()); // no model: the call says so itself
+    };
+    let params = Params::parse(query)?;
+    let agent = params
+        .get("profile")
+        .and_then(|p| neo_store::profile::canonical_profile_name(p).ok())
+        .filter(|p| app.sessions.profiles.exists(p))
+        .unwrap_or_else(|| neo_store::profile::DEFAULT_PROFILE.to_owned());
+    if neo_store::data_levels::provider_may(&cfg, &app.sessions.profiles, &agent, &model.provider) {
+        return Ok(());
+    }
+    Err(detail(
+        StatusCode::FORBIDDEN,
+        "the voice provider may not receive the data of this agent (data_levels)",
+    ))
 }
 
 /// The text of a recording and the model that heard it. The error is already cleaned: it never holds the key.
@@ -179,18 +207,23 @@ pub(super) async fn voice_config(State(app): State<AppState>, headers: HeaderMap
 pub(super) async fn speak(
     State(app): State<AppState>,
     headers: HeaderMap,
+    uri: Uri,
     req: Request<Body>,
 ) -> Response {
     if let Err(e) = authenticate(&app, &headers).await {
         return e.into_response();
     }
-    match speak_inner(&app, req).await {
+    match speak_inner(&app, uri.query(), req).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => e.into_response(),
     }
 }
 
-async fn speak_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestError> {
+async fn speak_inner(
+    app: &AppState,
+    query: Option<&str>,
+    req: Request<Body>,
+) -> Result<Value, RestError> {
     use base64::Engine as _;
     let bytes = to_bytes(req.into_body(), 64 * 1024)
         .await
@@ -207,6 +240,7 @@ async fn speak_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestEr
     if text.chars().count() > MAX_SPEAK_CHARS {
         return Err(detail(StatusCode::PAYLOAD_TOO_LARGE, "Text is too large"));
     }
+    may_receive(app, query, app.models.config().routing.speech.as_deref())?;
     let (audio, by) = say(app, text)
         .await
         .map_err(|e| RestError::bad_request(&e))?;
