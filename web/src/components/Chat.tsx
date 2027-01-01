@@ -3,6 +3,7 @@
 import { agentName } from "@/lib/agentName";
 import { useRatings } from "@/lib/ratings";
 import { RateAnswer } from "./RateAnswer";
+import { evalCase } from "@/lib/evalCase";
 import { hasUnsaved } from "@/lib/unsaved";
 import { copyText } from "@/lib/clipboard";
 import { tr } from "@/lib/i18n";
@@ -638,7 +639,17 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
   const lastAssistantId = [...st.items].reverse().find((it) => it.kind === "assistant")?.id;
   // Un message resté sans réponse (erreur, arrêt du serveur…), y compris en rouvrant la conversation plus tard.
   const unanswered = !st.running && !!st.liveId && st.cards.length === 0 && !!lastUserText && !isCronReport(lastUserText) && st.items.slice(st.items.lastIndexOf(lastUser!) + 1).every((it) => it.kind === "note");
-  const { confirm, dialogs } = useDialogs();
+  const { ask, confirm, dialogs } = useDialogs();
+  /** From a bad answer: what was expected, then the `neo eval` file, to read and keep (#160). */
+  const testCase = async (answer: number) => {
+    const expected = await ask({ title: tr("Préparer un cas de test"), help: tr("Le fichier reprend vos messages tels quels : relisez-le avant de le partager."), label: tr("La bonne réponse doit contenir"), ok: tr("Télécharger le fichier") });
+    if (!expected) return;
+    const messages = st.items.flatMap((i) => (i.kind === "user" && i.id < answer ? [i.text] : []));
+    const url = URL.createObjectURL(new Blob([evalCase({ agent: barProfile, model: barModel, messages, expected })], { type: "application/yaml" }));
+    const link = Object.assign(document.createElement("a"), { href: url, download: "cas-de-test.yaml" });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const [sharing, setSharing] = useState(false);
   // Conversation vocale : proposée à la place d'« Envoyer » tant que rien n'est écrit.
   const [talkable, setTalkable] = useState(false);
@@ -1369,7 +1380,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                   : undefined
               }
               onEdit={b.item.kind === "user" && b.item.id === lastUser?.id && !st.running && live && !isCronReport(b.item.text) && !codeNotice(b.item.text) && !interviewAnswers(b.item.text) ? () => void editLast() : undefined}
-              rate={b.item.kind === "assistant" && b.item.rowId !== undefined ? <RateAnswer value={ratings.get(b.item.rowId)} onRate={(r) => void rate((b.item as { rowId: number }).rowId, r).catch(fail)} /> : undefined}
+              rate={b.item.kind === "assistant" && b.item.rowId !== undefined ? <RateAnswer value={ratings.get(b.item.rowId)} onRate={(r) => void rate((b.item as { rowId: number }).rowId, r).catch(fail)} onTestCase={() => void testCase((b.item as { id: number }).id)} /> : undefined}
               onRegenerate={b.item.kind === "assistant" && b.item.id === lastAssistantId && !st.running && live && lastUserText ? regenerate : undefined}
               onBranch={
                 b.item.kind === "assistant" && answerRank.has(b.item.id) && !st.running
