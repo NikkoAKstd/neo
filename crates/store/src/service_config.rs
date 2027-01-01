@@ -142,13 +142,15 @@ impl MemoryHttp {
 }
 
 /// Événements notifiables.
-pub const WEBHOOK_EVENTS: [&str; 6] = [
+pub const WEBHOOK_EVENTS: [&str; 7] = [
     "cron.run_finished",
     "kanban.task_done",
     "kanban.task_blocked",
     "approval.pending",
     "turn.failed",
     "subagent.finished",
+    // A task stopped because its owner may not work any more: this is how administrators are told.
+    "task.paused",
 ];
 
 pub const MAX_WEBHOOKS: usize = 8;
@@ -239,5 +241,25 @@ impl WebhookSettings {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod webhook_event_tests {
+    use super::*;
+
+    #[test]
+    fn a_paused_task_can_be_sent_to_a_webhook() {
+        let target = WebhookTarget {
+            id: "admins".into(),
+            url: "https://example.org/hook".into(),
+            events: vec!["task.paused".into()],
+            ..Default::default()
+        };
+        let settings = WebhookSettings {
+            targets: vec![target],
+            ..Default::default()
+        };
+        settings.validate().unwrap();
     }
 }

@@ -114,7 +114,7 @@ Une tâche planifiée et une tâche du Kanban ont un **propriétaire** : la pers
 - **Quelqu'un d'autre qui change ce que fait une tâche** (consigne, modèle, fournisseur ou destination) la reprend à son nom : elle ne tourne jamais avec les comptes d'une personne dont les mots ont été réécrits. Seuls son propriétaire ou un administrateur la lancent ou la reprennent.
 - **Les tâches de l'équipe** n'ont pas de propriétaire et travaillent avec l'identité du serveur. Seul un administrateur en crée une (`"owner": "team"`) ou donne une tâche à l'équipe. Les tâches antérieures à cette règle sont à l'équipe et tournent comme avant ; la page Récurrences propose de leur donner un propriétaire.
 - **Confier** : le propriétaire ou un administrateur propose une tâche à quelqu'un, qui doit accepter (boutons sur la tâche, ou `POST …/owner` et `…/owner/accept` sous `/api/cron/jobs/{id}` et `/api/plugins/kanban/tasks/{id}`).
-- **Quand le compte du propriétaire est fermé**, ou passe en lecture seule, ses tâches sont aussitôt mises en pause et les administrateurs prévenus (audit `task.paused` et notification). Une tâche qui n'a pas tourné, budget compris, dit pourquoi.
+- **Quand le compte du propriétaire est fermé**, ou passe en lecture seule, ses tâches sont aussitôt mises en pause et les administrateurs prévenus : audit `task.paused`, et les webhooks qui demandent l'événement `task.paused` (`webhooks.targets`). Une tâche qui n'a pas tourné, budget compris, dit pourquoi.
 
 En mode `personal`, rien ne change.
 
