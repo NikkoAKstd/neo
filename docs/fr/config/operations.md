@@ -12,7 +12,9 @@ Mode de déploiement, base de données, sauvegardes, mises à jour et traces : l
 
 Une conversation prend le niveau le plus haut de ce que son agent **peut** atteindre (ce qui est déclaré pour lui, et tout connecteur qu'il peut utiliser). On ne lui propose que les modèles dont le fournisseur atteint ce niveau, secours et routage automatique compris ; `models.allowed` s'applique toujours, la règle la plus stricte l'emporte. Quand aucun ne convient, le tour est refusé : rien ne part chez un autre fournisseur. Sans rien de déclaré, rien ne change. L'agent ne peut pas modifier ces clés.
 
-**Pas encore couvert** : la dictée et la voix, les images, la recherche par le sens, la relecture des skills ; les niveaux propres aux projets et dossiers partagés ; le niveau conservé par un travail confié à un autre agent ; ce qu'une conversation confidentielle laisse en mémoire ou dans la recherche des conversations passées ; l'inscription d'un refus au journal d'audit.
+La voix, les images et les vidéos produites par les outils de l'agent, les voix clonées et la relecture des skills suivent la même règle.
+
+**Pas encore couvert** : la dictée et la lecture à voix haute depuis l'interface et les messageries, la recherche par le sens ; les niveaux propres aux projets et dossiers partagés ; le niveau conservé par un travail confié à un autre agent ; ce qu'une conversation confidentielle laisse en mémoire ou dans la recherche des conversations passées ; l'inscription d'un refus au journal d'audit.
 
 ## `deployment`, `database`, `audit`, `metrics`, `db_backup`, `retention`, `enterprise` — Modes de déploiement
 
