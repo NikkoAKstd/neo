@@ -24,7 +24,39 @@ pub struct RatingTotal {
     pub good: i64,
 }
 
+/// One rating as it is exported: nobody, no conversation, no comment, and the day only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RatingRow {
+    pub agent: String,
+    pub model: String,
+    pub good: bool,
+    pub reason: Option<String>,
+    /// Midnight UTC of the day it was given, in milliseconds.
+    pub day: i64,
+}
+
 impl Store {
+    /// Every rating, without who gave it, about what, or their words.
+    pub async fn rating_rows(&self) -> Result<Vec<RatingRow>> {
+        self.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT agent, model, good, reason, updated_at - updated_at % 86400000 FROM message_ratings \
+                 ORDER BY 5, agent, model, good, reason",
+            )?;
+            let rows = stmt.query_map(params![], |r| {
+                Ok(RatingRow {
+                    agent: r.get(0)?,
+                    model: r.get(1)?,
+                    good: r.get::<_, i64>(2)? != 0,
+                    reason: r.get(3)?,
+                    day: r.get(4)?,
+                })
+            })?;
+            Ok(rows.collect::<crate::sql::Result<Vec<_>>>()?)
+        })
+        .await
+    }
+
     /// Rates the answer `r.message_id` of the conversation `session` for `login`, in place of an earlier rating.
     /// Only a final answer is rated: a message of the agent that says something and calls no tool.
     pub async fn rating_set(&self, session: &str, login: &str, r: Rating) -> Result<()> {

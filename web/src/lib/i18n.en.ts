@@ -2172,6 +2172,7 @@ export const EN: Record<string, string> = {
   "Lier votre compte Slack ou Teams": "Link your Slack or Teams account",
   "À configurer": "To set up",
   "Ouvrir les intégrations": "Open integrations",
+  "Exporter en JSON": "Export as JSON",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

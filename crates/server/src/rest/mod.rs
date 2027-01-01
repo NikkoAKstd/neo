@@ -536,6 +536,7 @@ pub fn routes() -> Router<AppState> {
             put(ratings::set).delete(ratings::remove),
         )
         .route("/api/ratings", get(ratings::totals))
+        .route("/api/ratings/export", get(ratings::export))
         .route("/api/sessions/{id}/interviews", get(crate::interview::list))
         .route(
             "/api/sessions/{id}/interviews/{interview}",
