@@ -40,7 +40,7 @@ Un formulaire décrit l'appel (`http_tools` de la `config.yaml` de l'agent) : l'
 
 ## Des cas de test gardés avec l'agent
 
-Dans la vue **Source**, `tests.yaml` contient les cas de test de l'agent, au format de [`neo eval`](../cli/eval.md). Il est enregistré avec l'agent et part avec son export. On le lance avec `neo eval <dossier de l'agent>/tests.yaml` ; le fichier nomme l'agent avec `profile:`.
+Dans la vue **Source**, `tests.yaml` contient les cas de test de l'agent, au format de [`neo eval`](../cli/eval.md). Tant qu'il est vide, **Commencer avec trois exemples** le remplit de cas à adapter. Il est enregistré avec l'agent et part avec son export. On le lance avec `neo eval <dossier de l'agent>/tests.yaml` ; le fichier nomme l'agent avec `profile:`.
 
 ## Exporter un agent
 
