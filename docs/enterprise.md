@@ -180,6 +180,8 @@ enterprise:
 - `require_provisioned: true`: a login the identity provider has not provisioned is refused (403), except those in `enterprise.admins` (so that you never lock yourself out).
 - Each operation is **audited** under the actor `scim` (`scim.user.create`, `scim.group.patch`…); a wrong token, as a refused `scim.auth`.
 
+When the directory disables or deletes someone who still has work running, scheduled tasks or unfinished Kanban tasks, the administrators are told: audit entry `account.work_left`, activity feed, webhooks, and a notification on the devices of those named in `enterprise.admins`. Nothing is handed over by itself: see *Prepare their departure* above.
+
 ## Audit log
 
 The server records who did what: sign-ins (`auth.login`), each REST write (`rest.POST /api/…` with its status), each WebSocket method that changes something (`ws.turn.start`, `ws.approval.respond` with the choice…), each refusal (`denied`), and administration actions (`user.disable`, `user.purge`, `audit.export`, `db_backup.manual`…). **No content** of any conversation goes into it.

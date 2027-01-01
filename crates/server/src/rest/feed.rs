@@ -25,7 +25,7 @@ async fn readable(app: &AppState, login: &str, role: Role, entry: &serde_json::V
     // How full the server is concerns who runs it.
     let upkeep = entry["event"]
         .as_str()
-        .is_some_and(|e| e == "limit.near" || e.starts_with("backup."));
+        .is_some_and(|e| e == "limit.near" || e == "account.work_left" || e.starts_with("backup."));
     if upkeep && app.governance.enterprise() && role != Role::Admin {
         return false;
     }
