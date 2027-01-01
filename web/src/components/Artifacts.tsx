@@ -36,6 +36,7 @@ import {
 } from "@/lib/artifacts";
 import { ago } from "@/lib/sessions";
 import { downloadFile, fetchObjectUrl } from "@/lib/files";
+import { csvTable, markdownTables, workbook, type Table } from "@/lib/xlsx";
 import { HttpError } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { settleStudio } from "@/lib/studioSettle";
@@ -163,16 +164,25 @@ export function ArtifactRender({ artifact, content, source, onSize, current, onO
   );
 }
 
-function download(a: Artifact, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: `${mimeOf(a.kind)};charset=utf-8` }));
+/** The tables an artifact holds: those of a document, or the whole of a CSV file. */
+const tablesOf = (a: Artifact, content: string): Table[] =>
+  a.kind === "markdown" ? markdownTables(content) : a.kind === "code" && a.language.toLowerCase() === "csv" ? [csvTable(content)] : [];
+
+function save(name: string, data: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([data], { type }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = fileName(a);
+  link.download = name;
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+const download = (a: Artifact, content: string) => save(fileName(a), content, `${mimeOf(a.kind)};charset=utf-8`);
+
+const downloadExcel = (a: Artifact, tables: Table[]) =>
+  save(fileName(a).replace(/\.[^.]+$/, ".xlsx"), workbook(tables) as BlobPart, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
 /**
  * Un artefact ouvert : en-tête (titre, type, version), bascule Aperçu / Code, historique des versions, copie,
@@ -393,6 +403,9 @@ export function ArtifactDetail({
           label={tr("Actions de l'artefact")}
           items={[
             { label: info ? tr("Masquer les infos") : tr("Infos"), icon: "info", onSelect: () => setInfo(!info) },
+            ...(tablesOf(art, ver.content).length > 0
+              ? [{ label: tr("Télécharger les tableaux au format Excel"), icon: "download" as const, onSelect: () => downloadExcel(art, tablesOf(art, ver.content)) }]
+              : []),
             { label: tr("Renommer"), icon: "pencil", onSelect: () => setRenaming(art.title) },
             { label: tr("Déplacer…"), icon: "folder", onSelect: () => setMoving(true) },
             ...(enterprise && rights.share && !media
