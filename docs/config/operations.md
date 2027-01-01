@@ -49,6 +49,7 @@ Speech, images and videos made by the agent's tools, cloned voices and the revie
 | `enterprise.user_monthly_usd` | `f64` | `0` | Dollars per calendar month and per login (0: no limit) |
 | `enterprise.group_limits` | `Map` | `{}` | Limits per group of the identity provider: `{"Developers": {monthly_usd: 100}}` |
 | `enterprise.company_message` | `String?` | `null` | A word from the company, in plain text with web addresses, shown to everyone in *Help*, with `auth.contact` |
+| `enterprise.group_turns` | `Map` | `{}` | Answers a person may have running at once, per group of the identity provider (0: no limit). In several groups, the highest; in none, `tools.max_turns_per_person` |
 | `enterprise.group_agents` | `Map` | `{}` | The agent a new conversation starts with, per group, when the person picks none: `{"Support": "helpdesk"}`. In several groups, the first by group name whose agent they may use. |
 | `enterprise.agent_access` | `Map` | `{}` | Who may use an agent, by name: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-an-agent)) |
 | `enterprise.user_limits` | `Map` | `{}` | Limits specific to a login: `{"lead@example.com": {daily_usd: 50}}` |

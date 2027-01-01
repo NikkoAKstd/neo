@@ -51,6 +51,7 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 | `enterprise.user_monthly_usd` | `f64` | `0` | Dollars par mois civil et par login (0 : sans limite) |
 | `enterprise.group_limits` | `Map` | `{}` | Plafonds par groupe de l'IdP : `{"Developpeurs": {monthly_usd: 100}}` |
 | `enterprise.company_message` | `String?` | `null` | Un mot de l'entreprise, en texte simple avec des adresses web, montré à tous dans l'*Aide*, avec `auth.contact` |
+| `enterprise.group_turns` | `Map` | `{}` | Réponses qu'une personne peut avoir en cours, par groupe du fournisseur d'identité (0 : sans limite). Dans plusieurs groupes, le plus haut ; dans aucun, `tools.max_turns_per_person` |
 | `enterprise.group_agents` | `Map` | `{}` | L'agent avec lequel une nouvelle conversation commence, par groupe, quand la personne n'en choisit pas : `{"Support": "helpdesk"}`. Dans plusieurs groupes, le premier par nom de groupe dont elle peut utiliser l'agent. |
 | `enterprise.agent_access` | `Map` | `{}` | Qui peut utiliser un agent, par nom : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-utiliser-un-agent)) |
 | `enterprise.user_limits` | `Map` | `{}` | Plafonds propres à un login : `{"chef@example.com": {daily_usd: 50}}` |

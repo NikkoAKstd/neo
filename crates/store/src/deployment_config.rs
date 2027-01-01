@@ -271,6 +271,9 @@ pub struct EnterpriseSettings {
     /// The agent a new conversation starts with, by group of the identity provider, when the person picks none.
     /// Someone in several of these groups gets the first by group name whose agent they may use.
     pub group_agents: BTreeMap<String, String>,
+    /// Answers one person may have running at once, by group of the identity provider (0: no limit). In several
+    /// of these groups, the highest applies; in none, `tools.max_turns_per_person`.
+    pub group_turns: BTreeMap<String, usize>,
     /// A word from the company, in plain text with links, shown to everyone in *Help* with `auth.contact`.
     pub company_message: Option<String>,
     /// Provisionnement SCIM 2.0 par l'IdP (`/scim/v2`).
@@ -318,6 +321,7 @@ impl Default for EnterpriseSettings {
             group_limits: BTreeMap::new(),
             agent_access: BTreeMap::new(),
             group_agents: BTreeMap::new(),
+            group_turns: BTreeMap::new(),
             company_message: None,
             scim: ScimSettings::default(),
         }

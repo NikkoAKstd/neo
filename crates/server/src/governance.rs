@@ -694,6 +694,15 @@ impl Governance {
         may_use_agent(&self.store, &self.config, login, agent).await
     }
 
+    /// The limit of answers at once that `login`'s groups give (`enterprise.group_turns`); `None`: none of them.
+    pub async fn group_turns(&self, login: &str) -> Option<usize> {
+        if !self.enterprise() || self.config.enterprise.group_turns.is_empty() {
+            return None;
+        }
+        let groups = groups_of(&self.store, &self.config, login).await;
+        highest_turns(&self.config.enterprise.group_turns, &groups)
+    }
+
     /// The agent of `login`'s group (`enterprise.group_agents`), when they may use it.
     pub async fn group_agent(&self, login: &str) -> Option<String> {
         if !self.enterprise() || self.config.enterprise.group_agents.is_empty() {
@@ -1266,6 +1275,18 @@ pub struct Spender {
 }
 
 /// The groups of `login`, from its sign-ins and from SCIM.
+/// The highest of the limits of `groups`; 0 is no limit, so it is the highest of all.
+fn highest_turns(
+    limits: &std::collections::BTreeMap<String, usize>,
+    groups: &[String],
+) -> Option<usize> {
+    limits
+        .iter()
+        .filter(|(group, _)| groups.iter().any(|g| g.eq_ignore_ascii_case(group)))
+        .map(|(_, n)| *n)
+        .max_by_key(|n| if *n == 0 { usize::MAX } else { *n })
+}
+
 async fn groups_of(store: &Store, config: &Config, login: &str) -> Vec<String> {
     let mut groups = match store.user_get(login).await {
         Ok(Some(row)) => row.groups,
@@ -1417,6 +1438,24 @@ mod tests {
         }
         let n = std::fs::read_dir(g.backup_dir()).unwrap().count();
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn the_most_generous_group_wins_and_zero_is_no_limit() {
+        let limits = std::collections::BTreeMap::from([
+            ("Support".to_owned(), 1),
+            ("Dev".to_owned(), 4),
+            ("Ops".to_owned(), 0),
+        ]);
+        let of = |g: &[&str]| {
+            highest_turns(
+                &limits,
+                &g.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(of(&["support", "dev"]), Some(4));
+        assert_eq!(of(&["dev", "ops"]), Some(0));
+        assert_eq!(of(&["sales"]), None);
     }
 
     #[test]
