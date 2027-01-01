@@ -14,7 +14,7 @@
 
 # neo
 
-**neo** est un agent IA que vous hébergez vous-même. Vous lui parlez depuis un navigateur, un terminal ou votre éditeur. Il répond, mais il agit aussi : il lit et écrit des fichiers, lance des commandes, cherche sur le web, travaille sur vos dépôts. **Chaque action risquée attend votre accord.**
+**neo** est un agent IA que vous hébergez vous-même : une personne technique l'installe, puis chacun s'en sert, seul ou en équipe. Vous lui parlez depuis un navigateur, un terminal ou votre éditeur. Il répond, mais il agit aussi : il lit et écrit des fichiers, lance des commandes, cherche sur le web, travaille sur vos dépôts. **Chaque action risquée attend votre accord.**
 
 Vos conversations restent chez vous. Seuls les messages envoyés au modèle partent chez le fournisseur que vous avez choisi, ou nulle part avec un modèle local.
 

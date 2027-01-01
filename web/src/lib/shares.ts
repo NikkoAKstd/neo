@@ -43,6 +43,18 @@ export async function openShared(hash: string): Promise<Shared | null> {
   return (await res.json()) as Shared;
 }
 
+/** La conversation que recevra la personne qui continue : les messages et les réponses du lien, rien d'autre. */
+export function copyBody(shared: Shared, id: string) {
+  return { sessions: [{ id, title: shared.title, messages: shared.messages.map((m) => ({ role: m.role, content: m.text, timestamp: m.at })) }] };
+}
+
+/** Crée, au nom de la personne connectée et avec ses droits, sa propre conversation à partir du lien ; rend son identifiant. */
+export async function continueShared(shared: Shared): Promise<string> {
+  const id = `copy-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  await apiJson("/api/sessions/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(copyBody(shared, id)) });
+  return id;
+}
+
 export const day = (s: number): string => new Date(s * 1000).toLocaleDateString(intlLocale(), { day: "numeric", month: "long" });
 
 /** Le refus du serveur, dans la langue de la page. */

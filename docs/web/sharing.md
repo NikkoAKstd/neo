@@ -10,6 +10,8 @@ Menu "…" of a conversation › **Share a link**: choose a duration (1, 7 or 30
 
 **What the person sees**: a page to read, without an account or a menu.
 
+**Going on from it.** At the bottom of the page, **Continue in my own conversation** gives a colleague who has an account on this neo their own copy of the messages and answers, and opens it. It runs with their rights, accounts, memory and budget, without the tools, the files or any approval of the original. Someone without an account, or with a read-only role, cannot make one.
+
 ![The page of a shared link, on a phone](../assets/screenshots/web/shared-mobile-en.png)
 
 - A **copy** of your messages and the answers, made at the time of sharing. The rest of the conversation does not appear in it; to show it, create another link.
