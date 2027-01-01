@@ -10,7 +10,7 @@ Deployment mode, database, backups, updates and traces: the `config.yaml` sectio
 | `data_levels.agents` | map | `{}` | What an agent works on (its folders, its files), by agent name. Not listed: `public` |
 | `data_levels.connectors` | map | `{}` | What an MCP server gives access to. Not listed: `public` |
 
-A conversation takes the highest level of what its agent **can** reach (what is declared for it, and every connector it can use). It is only offered the models whose provider reaches that level, fallbacks and automatic routing included; `models.allowed` still applies, the stricter wins. When none may be used, the turn is refused: nothing goes to another provider. With nothing declared, nothing changes. The agent cannot change these keys.
+A conversation takes the highest level of what its agent **can** reach (what is declared for it, and every connector it can use). It is only offered the models whose provider reaches that level, fallbacks and automatic routing included; `models.allowed` still applies, the stricter wins. When none may be used, the turn is refused: nothing goes to another provider. With nothing declared, nothing changes. The agent cannot change these keys. The web chat shows **Internal data** or **Confidential data** under the composer of a conversation whose level is above public.
 
 Speech, images and videos made by the agent's tools, cloned voices and the review of skills follow the same rule. So do dictation and reading aloud in the web interface, for the agent of the open conversation (a client that names no agent is held to the `default` one). An answer left without any model, and a refused recording or reading, are in the audit log (`data_levels.refused`).
 
