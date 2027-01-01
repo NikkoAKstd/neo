@@ -142,6 +142,24 @@ pub async fn run(app: &AppState) -> Vec<Check> {
         Err(e) => out.push(check("database", "fail", format!("database: {e}"))),
     }
     out.extend(identity_checks(app, &cfg, &home).await);
+    if let Some(f) = neo_store::secrets_folder::folder_for(&home) {
+        let names = f.names();
+        match f.down_since() {
+            None => out.push(check(
+                "secrets",
+                "ok",
+                format!("secrets folder: {} secret(s) read", names.len()),
+            )),
+            Some(_) => out.push(check(
+                "secrets",
+                "fail",
+                format!(
+                    "secrets folder {}: cannot be read, the values last read are used",
+                    f.path().display()
+                ),
+            )),
+        }
+    }
     // Every provider a model uses: a key present, a harness command installed.
     let models = cfg.effective_models();
     let providers = cfg.effective_providers();

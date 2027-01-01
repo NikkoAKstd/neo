@@ -948,6 +948,8 @@ mcp_servers:
 #     (`*.api_key_env`, `secret_env`, `${SECRET}`) sont acceptées. Le fichier chiffré est
 #     <data_dir>/vault.enc ; sa CLÉ ne vit jamais dans le dossier de données. ---
 vault:
+  secrets_folder: ""                    # dossier de secrets de l'entreprise, un fichier par nom ; ses valeurs
+                                        # passent avant .env, l'environnement et le coffre, relues à chaque usage
   key_file: ""                          # chemin ABSOLU d'un fichier de clé (32 octets en base64, p. ex.
                                         # `openssl rand -base64 32`), mode 0600/0400, propriété de
                                         # l'utilisateur du serveur, hors du dossier de données. Vide : la

@@ -74,7 +74,7 @@ export function ConfigTab() {
             <li key={key}>
               <div className="row-main static">
                 <span>
-                  <code>{key}</code> <span className={`pill ${v.is_set ? "scheduled" : "paused"}`}>{v.is_set ? tr("définie ({0})", v.source) : tr("non définie")}</span>
+                  <code>{key}</code> <span className={`pill ${v.is_set ? "scheduled" : "paused"}`}>{v.is_set ? tr("définie ({0})", v.source === "company" ? tr("coffre de l'entreprise") : v.source) : tr("non définie")}</span>
                 </span>
                 <span className="muted small">{envHint(v.description)}</span>
               </div>

@@ -3448,6 +3448,7 @@ export const EN: Record<string, string> = {
   "Lecture…": "Reading…",
   "Demande à chaque provider sa liste de modèles, sans en appeler un": "Asks each provider for its model list, without calling any model",
   "Vérification…": "Checking…",
+  "coffre de l'entreprise": "company vault",
   "Vérifier les modèles": "Check the models",
   "neo va redémarrer dès que les réponses en cours sont finies. Ce que vous écrivez maintenant sera traité après.": "neo restarts as soon as the answers in progress are done. What you write now is handled after it.",
   "neo redémarre bientôt : ce message sera traité ensuite.": "neo is about to restart: this message is handled after it.",

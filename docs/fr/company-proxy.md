@@ -33,3 +33,5 @@ Pour un proxy qui demande un mot de passe, ajoutez `--tools-proxy-auth-env PROXY
 - Non couvert : le clone `git` du mode Code et les serveurs MCP locaux suivent leurs propres variables d'environnement ; la connexion permanente de Slack (socket mode) est directe.
 - Un proxy qui déchiffre le trafic : ajoutez son autorité de certification au magasin de confiance du système.
 - Un refus est dit comme tel (`the company proxy asks for credentials…`), et les identifiants n'apparaissent jamais dans les messages.
+
+Avec un coffre d'entreprise : [les secrets du coffre de l'entreprise](company-vault.md).

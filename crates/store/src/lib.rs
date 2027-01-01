@@ -63,6 +63,7 @@ pub mod rooms_config;
 mod scim;
 mod search;
 pub mod secrets;
+pub mod secrets_folder;
 pub mod service_config;
 mod sessions;
 mod settings;

@@ -44,7 +44,7 @@ pub const VAULT_KEY_ENV: &str = "NEO_VAULT_KEY";
 /// Taille maximale d'une valeur de secret.
 pub const MAX_SECRET_BYTES: usize = 8 * 1024;
 /// Nombre maximal de secrets.
-pub const MAX_SECRETS: usize = 256;
+pub const MAX_SECRETS: usize = 4096;
 /// Taille maximale du fichier chiffré lu.
 const MAX_FILE_BYTES: u64 = (MAX_SECRETS * (MAX_SECRET_BYTES + 256) + 4096) as u64;
 
@@ -55,6 +55,8 @@ const HEADER_LEN: usize = 4 + 1;
 /// D'où vient la valeur d'un secret résolu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecretSource {
+    /// The company's folder of secrets (`vault.secrets_folder`): read-only in neo, wins over the rest.
+    Company,
     /// `<home>/.env` ou environnement du processus.
     Env,
     Vault,
@@ -63,6 +65,7 @@ pub enum SecretSource {
 impl SecretSource {
     pub fn as_str(self) -> &'static str {
         match self {
+            SecretSource::Company => "company",
             SecretSource::Env => "env",
             SecretSource::Vault => "vault",
         }
@@ -338,7 +341,10 @@ impl Vault {
 
     /// Ouvre d'après la config et l'environnement du processus.
     pub fn from_config(config: &Config, home: &Path) -> Vault {
-        let env_key = std::env::var(VAULT_KEY_ENV).ok();
+        // The key of the vault may come from the same folder as the other secrets.
+        let env_key = crate::secrets_folder::folder_for(home)
+            .and_then(|f| f.get(VAULT_KEY_ENV))
+            .or_else(|| std::env::var(VAULT_KEY_ENV).ok());
         Vault::open(
             &config.data_dir,
             &[home],
@@ -512,6 +518,22 @@ impl Vault {
         self.store(&all)
     }
 
+    /// Writes the vault again under another key (`openssl rand -base64 32`). The file is replaced in one step: an
+    /// interruption leaves the former one whole, and once replaced the former key opens nothing.
+    pub fn rekey(&self, new_key: &str) -> Result<usize, VaultError> {
+        let key = decode_key(new_key).map_err(VaultError::InvalidValue)?;
+        let _w = self.write.lock().unwrap_or_else(|p| p.into_inner());
+        let all = self.load()?;
+        let next = Vault {
+            path: self.path.clone(),
+            key: Ok(key),
+            write: Mutex::new(()),
+            last: Mutex::new(None),
+        };
+        next.store(&all)?;
+        Ok(all.len())
+    }
+
     /// Retire un secret ; `Ok(false)` s'il n'y était pas.
     pub fn remove(&self, name: &str) -> Result<bool, VaultError> {
         if !valid_secret_name(name) {
@@ -625,6 +647,9 @@ pub fn resolve_secret_source(home: &Path, name: &str) -> Option<(String, SecretS
         return Some((v.clone(), SecretSource::Env));
     }
     drop(lent);
+    if let Some(v) = crate::secrets_folder::folder_for(home).and_then(|f| f.get(name)) {
+        return Some((v, SecretSource::Company));
+    }
     let env = crate::config::read_env_secret(home, name);
     if let Some(v) = env.as_ref().filter(|v| !v.trim().is_empty()) {
         return Some((v.clone(), SecretSource::Env));
@@ -911,6 +936,10 @@ pub fn known_secret_values(config: &Config, home: &Path) -> Vec<String> {
     }
     if let Some(v) = vault_for(home) {
         out.extend(v.values());
+    }
+    // Whatever the folder of the company gives is hidden too, declared or not.
+    if let Some(f) = crate::secrets_folder::folder_for(home) {
+        out.extend(f.names().iter().filter_map(|n| f.get(n)));
     }
     if let Ok(k) = std::env::var(VAULT_KEY_ENV) {
         out.push(k.trim().to_owned());
