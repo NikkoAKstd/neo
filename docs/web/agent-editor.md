@@ -13,7 +13,7 @@ The **Editor** button of an agent (Settings › Agents) opens a **canvas of node
 - **Custom tools**: a call to a web API, described by a form: name, description, parameters, https address (`{{parameter}}` only after the host), method, headers (secrets are written `${NAME}`), JSON body. The model only gives the values of the parameters. **Each call asks for approval**, private addresses are refused, and the answer is marked as untrusted.
 - **Sub-agents**: one form per specialist, which writes the [format of custom agents](../cli/customize.md#custom-agents).
 - **Test**: a real conversation with the agent **as saved**. It acts for real and stays in the history.
-- **Source**: the same files as they are; *Validate and compare* checks the text on the server and shows the differences before saving.
+- **Source**: the same files as they are; *Validate and compare* checks the text on the server and shows the differences before saving. *Coloured preview*, under the text, shows the file with the colours of its format.
 
 ![Agent editor: rights and widening](../assets/screenshots/web/agent-builder-rights-en.png)
 
