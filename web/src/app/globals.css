@@ -1226,6 +1226,7 @@ html[data-density="comfort"] { --gap-flow: 28px; --prose: 16px; --prose-lh: 1.75
   .card.approval .card-actions .btn.primary { grid-column: 1 / -1; }
   .card.approval .card-actions .btn.danger { grid-column: 1 / -1; }
   .card.approval .cmd { max-height: 28vh; overflow: auto; }
+  .card.approval .diff.approval-diff { max-height: 34vh; }
   /* Le dernier message reste lisible au-dessus de la feuille. */
   .transcript:has(.card.approval) { padding-bottom: 430px; }
 }
@@ -2596,9 +2597,7 @@ input[type="file"] { min-height: 28px; }
 .clarify-q .input { width: 100%; min-width: 0; }
 
 /* Carte d'approbation d'un programme (execute_code) : le code garde sa mise en page, défile dans la carte. */
-.card .cmd.change span { display: block; }
-.card .cmd.change .add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
-.card .cmd.change .del { background: color-mix(in srgb, var(--danger) 16%, transparent); }
+.card .diff.approval-diff { white-space: pre; tab-size: 4; max-height: 40vh; }
 .card-desc.pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .approval-scope { margin: 0; }
 .approval-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 10px; border-top: 1px solid var(--line); }
