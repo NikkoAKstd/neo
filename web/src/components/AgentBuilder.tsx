@@ -21,20 +21,20 @@ import { Err } from "./settings/common";
 import { ApprovalView } from "./Cards";
 import { Markdown } from "./Markdown";
 import { ToolView } from "./ToolView";
+import { DiffBlock } from "./TurnSummary";
 import { Info } from "./Info";
 
 /** Les nœuds du canevas : l'agent au centre, ses réglages à gauche, ses sous-agents à droite. */
 type Sel = "agent" | "model" | "rights" | "tools" | "skills" | "mcp" | "http" | "memory" | `sub:${string}`;
 const NEW = "sub:+";
 
+/** The changed lines and one line around each, drawn like every other diff. */
 function DiffView({ lines }: { lines: DiffLine[] }) {
-  return (
-    <pre className="ab-diff" aria-label={tr("Changements")}>
-      {lines.filter((l, i) => l.t !== " " || lines.slice(Math.max(0, i - 1), i + 2).some((n) => n.t !== " ")).map((l, i) => (
-        <div key={i} className={l.t === "+" ? "add" : l.t === "-" ? "del" : ""}>{l.t} {l.s}</div>
-      ))}
-    </pre>
-  );
+  const text = lines
+    .filter((l, i) => l.t !== " " || lines.slice(Math.max(0, i - 1), i + 2).some((n) => n.t !== " "))
+    .map((l) => `${l.t} ${l.s}`)
+    .join("\n");
+  return <DiffBlock text={text} label={tr("Changements")} />;
 }
 
 export function AgentBuilder() {
