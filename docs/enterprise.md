@@ -155,6 +155,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 `enterprise.code_access: ["group:Devs", "ann@example.com"]` keeps Code mode for a list (not set: everyone; `[]`: administrators only). For the others the Code menu is not there, no code session can be started, and a turn in a code session opened before is refused.
 
+### Who can make sharing links
+
+`enterprise.share_access: ["group:Support"]` keeps [sharing links](web/chat.md) for a list (not set: everyone; `[]`: administrators only). For the others no link is made, and the links they made before stop opening; they open again if the person comes back on the list.
+
 To see what a given person may use: Settings › Organization, the person's menu, **See their agents** (`GET /api/users/{login}/access`, administrators only).
 
 ## SCIM 2.0 provisioning
