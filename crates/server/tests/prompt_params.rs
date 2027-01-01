@@ -469,7 +469,7 @@ async fn hidden_rows_carry_display_kind_in_store_resume_and_rest() {
 async fn a_message_sent_while_a_restart_waits_is_kept_and_handled_once() {
     let srv = start(vec![text(&["after the restart"])]).await;
     let mut c = connect(&srv).await;
-    let (live, stored) = create(&mut c, 1).await;
+    let (live, _) = create(&mut c, 1).await;
     let m = srv.state.sessions.maintenance.get().unwrap().clone();
     m.start(Duration::from_secs(60));
 

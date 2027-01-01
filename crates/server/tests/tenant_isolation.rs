@@ -212,6 +212,10 @@ const ROUTES: &[(&str, &str)] = &[
     ("/api/env", "administrator"),
     ("/api/server-config", "administrator"),
     ("/api/server", "administrator"),
+    (
+        "/api/maintenance",
+        "signed in: restart wait and message; counts for administrators",
+    ),
     ("/api/provider", "administrator"),
     ("/api/doctor", "administrator"),
     ("/api/semantic", "administrator"),
