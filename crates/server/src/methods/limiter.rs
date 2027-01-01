@@ -26,7 +26,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{oneshot, watch, OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 /// Turns that may wait for a person without a slot, for each slot of the server. They still use memory.
@@ -85,19 +85,48 @@ impl State {
         ]
         .into_iter()
         .find(|q| !q.is_empty())?;
-        // The first of those with the fewest: the one who has waited longest.
-        let (at, _) = queue
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, w)| running.get(&w.who).copied().unwrap_or(0))?;
+        let at = turn_of(queue.iter().map(|w| w.who.as_str()), running)?;
         let waiter = queue.remove(at)?;
         self.begin(&waiter.who);
         Some(waiter)
     }
+
+    /// How many turns are served before the waiter `id`, as things are now: an estimate, since who comes and which
+    /// answer ends first change the order. `None`: it does not wait any more.
+    fn ahead(&self, id: u64) -> Option<usize> {
+        let mut running = self.running.clone();
+        let mut before = 0;
+        for queue in [&self.resumed, &self.interactive, &self.background] {
+            let mut left: Vec<&Waiter> = queue.iter().collect();
+            while let Some(at) = turn_of(left.iter().map(|w| w.who.as_str()), &running) {
+                let w = left.remove(at);
+                if w.id == id {
+                    return Some(before);
+                }
+                *running.entry(w.who.clone()).or_default() += 1;
+                before += 1;
+            }
+        }
+        None
+    }
+}
+
+/// Of the waiters of one class, in their order of arrival, the one whose turn it is: the first of those whose person
+/// has the fewest turns running.
+fn turn_of<'a>(
+    waiting: impl Iterator<Item = &'a str>,
+    running: &HashMap<String, usize>,
+) -> Option<usize> {
+    waiting
+        .enumerate()
+        .min_by_key(|(_, who)| running.get(*who).copied().unwrap_or(0))
+        .map(|(at, _)| at)
 }
 
 struct Inner {
     state: Mutex<State>,
+    /// Said each time the queue moves, so that a waiting turn can tell its new place.
+    moved: watch::Sender<()>,
 }
 
 impl Inner {
@@ -112,6 +141,7 @@ impl Inner {
             let waiter = {
                 let mut s = self.lock();
                 s.end(&who);
+                self.moved.send_replace(());
                 match s.next() {
                     Some(w) => w,
                     None => {
@@ -138,6 +168,8 @@ impl Inner {
         s.resumed.retain(|w| w.id != id);
         s.interactive.retain(|w| w.id != id);
         s.background.retain(|w| w.id != id);
+        drop(s);
+        self.moved.send_replace(());
     }
 }
 
@@ -184,6 +216,7 @@ impl TurnLimiter {
                     free: max.max(1),
                     ..State::default()
                 }),
+                moved: watch::Sender::new(()),
             }),
         }
     }
@@ -220,6 +253,18 @@ impl TurnLimiter {
         who: &str,
         cancel: &CancellationToken,
     ) -> Option<TurnPermit> {
+        self.acquire_told(priority, who, cancel, |_| {}).await
+    }
+
+    /// [`Self::acquire_for`], saying with `tell` how many turns are served first: once when the turn has to wait,
+    /// then each time that number changes.
+    pub async fn acquire_told(
+        &self,
+        priority: Priority,
+        who: &str,
+        cancel: &CancellationToken,
+        mut tell: impl FnMut(usize) + Send,
+    ) -> Option<TurnPermit> {
         if cancel.is_cancelled() {
             return None;
         }
@@ -252,11 +297,24 @@ impl TurnLimiter {
             inner: &self.inner,
             id,
         };
-        tokio::select! {
-            biased;
-            // A permit already sent is dropped with `rx`: passed on.
-            _ = cancel.cancelled() => None,
-            p = rx => p.ok(),
+        let mut moved = self.inner.moved.subscribe();
+        // Those behind move back when this one takes a place before theirs.
+        self.inner.moved.send_replace(());
+        tokio::pin!(rx);
+        let mut told = None;
+        loop {
+            let ahead = self.inner.lock().ahead(id);
+            if let Some(n) = ahead.filter(|_| ahead != told) {
+                told = ahead;
+                tell(n);
+            }
+            tokio::select! {
+                biased;
+                // A permit already sent is dropped with `rx`: passed on.
+                _ = cancel.cancelled() => return None,
+                p = &mut rx => return p.ok(),
+                _ = moved.changed() => {}
+            }
         }
     }
 }

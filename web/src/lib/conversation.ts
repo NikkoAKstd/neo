@@ -318,6 +318,12 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
       if (str(p.kind) === "waiting_slot") {
         return { ...s, running: true, status: tr("Réponse reçue. Le serveur est occupé : la conversation reprend dès qu'une place se libère…") };
       }
+      // Le message attend son tour : le nombre de messages servis avant lui, jamais de qui ils sont.
+      if (str(p.kind) === "queued") {
+        const n = typeof p.ahead === "number" ? p.ahead : 0;
+        const status = n === 0 ? tr("Le serveur est occupé : votre message est le prochain.") : n === 1 ? tr("Le serveur est occupé : 1 message avant le vôtre.") : tr("Le serveur est occupé : {0} messages avant le vôtre.", String(n));
+        return { ...s, running: true, status };
+      }
       if (str(p.kind) === "slot_taken") return { ...s, status: "" };
       // Appel limité par le fournisseur (429), ou échec passager : le serveur attend puis réessaie tout seul.
       if (str(p.kind) !== "rate_limited") return s;
