@@ -81,6 +81,25 @@ If you also use `--mcp-allow-launchers`, put both options in **a single** system
 
 - A right taken away (server or tool off, agent limited): at the next call, **open conversations included**. See [rights of MCP servers and tools](mcp-permissions.md).
 
+## Each person their own account
+
+An OAuth server has by default **one** account for everyone: whoever authorizes it lends their mailbox, files or tickets to every person whose agent may use the server. In `enterprise` mode, have each person use their own:
+
+```yaml
+mcp_servers:
+  tickets:
+    url: https://tickets.example.com/mcp
+    auth: oauth
+    accounts: personal      # shared (default) | personal
+```
+
+- Each person connects and disconnects in *Settings › Integrations › My connections*. neo's vault is required; tokens are kept there, encrypted.
+- A call uses the account of the conversation's owner, and only there. It is refused in rooms, in threads other people write in, in a conversation someone else (an administrator included) has written in until its owner writes again, and in work without an owner. A scheduled task uses its creator's account. There is never a fallback to a shared account.
+- The list of the server's tools is learned when the first person connects. Your rights per tool and per agent apply to everyone.
+- A disabled login's accounts are no longer used; erasing a person revokes and deletes their tokens. The audit log notes whose account was used, for which server and tool.
+- A host refused at sign-in is allowed by an administrator (`mcp.oauth.allowed_hosts`).
+- Server log and Settings show one server; `client_credentials` and programs (stdio) stay shared.
+
 ## 7. Checking
 
 ```bash

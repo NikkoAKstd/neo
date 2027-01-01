@@ -136,3 +136,11 @@ pub(crate) fn clip(s: &str, max: usize) -> String {
     }
     format!("{}…", &s[..end])
 }
+
+/// Between the name of a server and the person whose connection it is (`github@<key>`): a server name has no `@`.
+pub const INSTANCE_MARK: char = '@';
+
+/// The server a connection name belongs to.
+pub fn base_name(name: &str) -> &str {
+    name.split(INSTANCE_MARK).next().unwrap_or(name)
+}

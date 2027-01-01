@@ -163,6 +163,7 @@ pub fn server_def(
         error: error.map(|m| redact(&m, &secrets)),
         secrets,
         oauth: e.auth.as_deref() == Some("oauth") && e.url.is_some(),
+        personal: e.accounts.as_deref() == Some("personal") && e.url.is_some(),
         elicitation: e.elicitation,
         sampling: e.sampling,
     }
@@ -636,12 +637,14 @@ pub struct StoreToolCache {
 #[async_trait]
 impl McpToolCache for StoreToolCache {
     async fn get(&self, server: &str) -> Option<(String, Vec<McpToolInfo>)> {
+        let server = neo_extensions::mcp::base_name(server);
         let (hash, json) = self.store.mcp_cache_get(server).await.ok()??;
         let tools = serde_json::from_str(&json).ok()?;
         Some((hash, tools))
     }
 
     async fn put(&self, server: &str, hash: &str, tools: &[McpToolInfo]) {
+        let server = neo_extensions::mcp::base_name(server);
         if let Ok(json) = serde_json::to_string(tools) {
             let _ = self.store.mcp_cache_put(server, hash, &json).await;
         }
@@ -650,6 +653,7 @@ impl McpToolCache for StoreToolCache {
     /// Les outils approuvés : une ligne de la même table sous la clé `pins:<serveur>`
     /// (un nom de serveur ne contient pas `:`, aucune collision).
     async fn get_pins(&self, server: &str) -> Option<ToolPins> {
+        let server = neo_extensions::mcp::base_name(server);
         let (_, json) = self
             .store
             .mcp_cache_get(&format!("pins:{server}"))
@@ -659,6 +663,7 @@ impl McpToolCache for StoreToolCache {
     }
 
     async fn put_pins(&self, server: &str, pins: &ToolPins) {
+        let server = neo_extensions::mcp::base_name(server);
         if let Ok(json) = serde_json::to_string(pins) {
             let _ = self
                 .store
@@ -735,6 +740,7 @@ impl StoreEnablement {
 
 impl McpEnablement for StoreEnablement {
     fn is_enabled(&self, server: &str) -> bool {
+        let server = neo_extensions::mcp::base_name(server);
         if !self.is_loaded() {
             return false;
         }
@@ -786,6 +792,8 @@ pub struct ServerRow {
     /// `auth: oauth` sans jeton valide.
     pub needs_auth: bool,
     pub oauth: bool,
+    /// OAuth in `enterprise` mode: `personal` (each person their own) or `shared` (one for everyone).
+    pub accounts: Option<&'static str>,
     /// `connected`, `idle`, `degraded`, `failed`, `needs_auth`, `error` ou `disabled`.
     pub status: &'static str,
     /// Outils changés depuis leur approbation, en attente d'une nouvelle approbation.
@@ -892,6 +900,41 @@ impl Withheld {
 
 #[async_trait]
 impl McpGate for McpService {
+    async fn route(&self, server: &str, tool: &str, session_id: &str) -> Result<String, String> {
+        let Some(pool) = self.pool.as_ref() else {
+            return Ok(server.to_owned());
+        };
+        let personal = pool.def(server).is_some_and(|d| d.personal);
+        // Personal mode: one person, so the server's own connection is theirs.
+        let Some(g) = self.governance.get().filter(|g| personal && g.enterprise()) else {
+            return Ok(server.to_owned());
+        };
+        let Some(login) = g.account_holder(session_id).await else {
+            return Err(format!(
+                "MCP server '{server}' works with each person's own account, and this conversation has no single \
+                 person behind this request (room, shared thread, someone else's conversation, or work without an \
+                 owner): do not call it here"
+            ));
+        };
+        let connection = self
+            .connection(server, &login)
+            .ok_or_else(|| McpError::Unknown(server.to_owned()).to_string())?;
+        if !self.oauth_signed_in(&connection) {
+            return Err(format!(
+                "the user has not connected their own account for '{server}' (or the authorization expired): ask \
+                 them to connect it in Settings > My connections, then try again"
+            ));
+        }
+        g.audit(
+            &login,
+            "mcp.account.use",
+            &format!("{server}/{tool}"),
+            "ok",
+            json!({"session": session_id}),
+        );
+        Ok(connection)
+    }
+
     async fn refusal(&self, server: &str, tool: &str, session_id: &str) -> Option<String> {
         let id = neo_store::SessionId(session_id.to_owned());
         // A conversation that cannot be read has no agent, so no grant.
@@ -1281,7 +1324,9 @@ impl McpService {
                 None => (HealthInfo::default(), Vec::new()),
             };
             let oauth = d.oauth;
-            let needs_auth = oauth && !self.oauth_signed_in(&d.name);
+            // Personal accounts: each person signs in on their own page, the server itself has nothing to authorize.
+            let personal = d.personal && self.governance.get().is_some_and(|g| g.enterprise());
+            let needs_auth = oauth && !personal && !self.oauth_signed_in(&d.name);
             let connected = live.contains(&d.name);
             let status = if !enabled {
                 "disabled"
@@ -1327,6 +1372,11 @@ impl McpService {
                 connected,
                 needs_auth,
                 oauth,
+                accounts: self
+                    .governance
+                    .get()
+                    .filter(|g| oauth && g.enterprise())
+                    .map(|_| if personal { "personal" } else { "shared" }),
                 status,
                 pending_changes: pending,
                 offered,
@@ -1474,6 +1524,90 @@ impl McpService {
         o.set_clients(map);
     }
 
+    /// The name of `login`'s own connection to a server with personal accounts.
+    fn connection(&self, server: &str, login: &str) -> Option<String> {
+        self.pool
+            .as_ref()?
+            .instance(server, &super::person_key(login))
+    }
+
+    /// The servers with personal accounts, and whether `login` is connected to each.
+    pub fn connections(&self, login: &str) -> Vec<(String, bool)> {
+        let loaded = self.loaded.read().unwrap_or_else(|p| p.into_inner());
+        let personal: Vec<String> = loaded
+            .defs
+            .iter()
+            .filter(|d| d.personal && d.error.is_none())
+            .map(|d| d.name.clone())
+            .collect();
+        drop(loaded);
+        personal
+            .into_iter()
+            .map(|n| {
+                let key = format!(
+                    "{n}{}{}",
+                    neo_extensions::mcp::INSTANCE_MARK,
+                    super::person_key(login)
+                );
+                let on = self.oauth_signed_in(&key);
+                (n, on)
+            })
+            .collect()
+    }
+
+    /// `login` signs in to their own account on `name`.
+    pub async fn connect(
+        &self,
+        name: &str,
+        login: &str,
+        owner: &str,
+    ) -> Result<AuthOutcome, AuthError> {
+        let url = {
+            let loaded = self.loaded.read().unwrap_or_else(|p| p.into_inner());
+            if !loaded.defs.iter().any(|d| d.name == name && d.personal) {
+                return Err(AuthError::Unknown);
+            }
+            loaded.entries.get(name).and_then(|e| e.url.clone())
+        };
+        let (Some(url), Some(o)) = (url, &self.oauth) else {
+            return Err(AuthError::Failed(MCP_DISABLED.into()));
+        };
+        if !neo_store::secrets::vault_for(&self.home).is_some_and(|v| v.is_available()) {
+            return Err(AuthError::Failed(
+                "personal accounts need neo's vault (vault.key_file or NEO_VAULT_KEY)".into(),
+            ));
+        }
+        let connection = self.connection(name, login).ok_or(AuthError::Unknown)?;
+        self.sync_clients();
+        o.begin(&connection, &url, owner)
+            .await
+            .map(AuthOutcome::Redirect)
+            .map_err(AuthError::Failed)
+    }
+
+    /// Revokes and deletes `login`'s own tokens for one server.
+    pub async fn disconnect(&self, name: &str, login: &str) {
+        let key = format!(
+            "{name}{}{}",
+            neo_extensions::mcp::INSTANCE_MARK,
+            super::person_key(login)
+        );
+        if let Some(o) = &self.oauth {
+            o.revoke(&key).await;
+        }
+        if let Some(p) = &self.pool {
+            p.disable(&key);
+        }
+    }
+
+    /// A login is erased: every account it connected is revoked.
+    pub async fn forget_accounts(&self, login: &str) {
+        let names: Vec<String> = self.connections(login).into_iter().map(|c| c.0).collect();
+        for n in names {
+            self.disconnect(&n, login).await;
+        }
+    }
+
     pub fn oauth(&self) -> Option<&Arc<OAuthManager>> {
         self.oauth.as_ref()
     }
@@ -1534,9 +1668,24 @@ impl McpService {
         };
         let r = o.callback(state, code, error, iss).await;
         match &r {
-            Ok(server) => self
-                .log()
-                .info(&format!("mcp: server '{server}' signed in with OAuth")),
+            Ok(server) => {
+                self.log().info(&format!(
+                    "mcp: server '{}' signed in with OAuth",
+                    neo_extensions::mcp::base_name(server)
+                ));
+                // The first person to connect teaches the server's list of tools.
+                if let Some(p) = self
+                    .pool
+                    .as_ref()
+                    .filter(|_| server.contains(neo_extensions::mcp::INSTANCE_MARK))
+                {
+                    if let Some((base, key)) = server.split_once(neo_extensions::mcp::INSTANCE_MARK)
+                    {
+                        p.instance(base, key);
+                    }
+                    let _ = p.test(server).await;
+                }
+            }
             Err(_) => self.log().warn("mcp: an OAuth authorization failed"),
         }
         r

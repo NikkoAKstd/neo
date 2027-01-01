@@ -547,6 +547,23 @@ impl McpPool {
         self.lock().defs.get(server).cloned()
     }
 
+    /// The connection of one person to `base` (`base@key`): its definition, made from the server's and made again
+    /// when that one changed. `None`: no such server.
+    pub fn instance(&self, base: &str, key: &str) -> Option<String> {
+        let name = format!("{base}{}{key}", super::INSTANCE_MARK);
+        let mut st = self.lock();
+        let mut def = st.defs.get(base)?.clone();
+        def.name.clone_from(&name);
+        if st
+            .defs
+            .get(&name)
+            .is_none_or(|d| d.config_hash != def.config_hash || d.secrets != def.secrets)
+        {
+            st.defs.insert(name.clone(), def);
+        }
+        Some(name)
+    }
+
     /// Fermetures abandonnées après [`MCP_CLOSE_GRACE`] depuis la création du pool.
     pub fn forced_closes(&self) -> usize {
         self.forced.load(Ordering::SeqCst)

@@ -306,6 +306,7 @@ fn def(name: &str, transport: McpTransportKind) -> McpServerDef {
         secrets: vec![],
         error: None,
         oauth: false,
+        personal: false,
         elicitation: false,
         sampling: false,
     }

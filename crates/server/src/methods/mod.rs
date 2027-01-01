@@ -1933,6 +1933,10 @@ impl crate::ws::dispatch::Guard for SessionGuard {
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 return false;
             }
+            if !read {
+                g.note_write(&ctx.identity.login, &id, method == "prompt.submit")
+                    .await;
+            }
         }
         true
     }

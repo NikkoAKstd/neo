@@ -94,6 +94,20 @@ pub trait TokenStore: Send + Sync {
     fn delete(&self, server: &str) -> std::io::Result<()>;
 }
 
+/// A record's name: a server's (`[a-z0-9_-]`, 32 at most), or one person's connection to it (`server@key`).
+fn valid_record(name: &str) -> bool {
+    let word = |w: &str| {
+        !w.is_empty()
+            && w.len() <= 32
+            && w.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+    };
+    match name.split_once(neo_extensions::mcp::INSTANCE_MARK) {
+        Some((server, person)) => word(server) && word(person),
+        None => word(name),
+    }
+}
+
 /// Fichiers 0600 atomiques dans un dossier (0700).
 pub struct FileTokenStore {
     dir: PathBuf,
@@ -108,12 +122,7 @@ impl FileTokenStore {
 
     fn path(&self, server: &str) -> Option<PathBuf> {
         // Un nom de serveur valide ne contient que [a-z0-9_-] ; rien d'autre n'est un chemin.
-        let ok = !server.is_empty()
-            && server.len() <= 32
-            && server
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
-        ok.then(|| self.dir.join(format!("{server}.json")))
+        valid_record(server).then(|| self.dir.join(format!("{server}.json")))
     }
 }
 
@@ -175,15 +184,13 @@ impl VaultTokenStore {
     }
 
     fn name(server: &str) -> Option<String> {
-        let ok = !server.is_empty()
-            && server.len() <= 32
-            && server
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
-        ok.then(|| {
+        valid_record(server).then(|| {
             format!(
                 "MCP_OAUTH_{}",
-                server.to_ascii_uppercase().replace('-', "_")
+                server
+                    .to_ascii_uppercase()
+                    .replace('-', "_")
+                    .replace(neo_extensions::mcp::INSTANCE_MARK, "__")
             )
         })
     }
@@ -538,7 +545,7 @@ impl OAuthManager {
         self.clients
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .get(server)
+            .get(neo_extensions::mcp::base_name(server))
             .cloned()
     }
 

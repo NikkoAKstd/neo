@@ -88,6 +88,9 @@ pub(crate) fn rest_row(r: &ServerRow) -> Value {
         // Les droits effectifs, chacun avec ce qui en décide (docs/administration/mcp-permissions.md).
         "grants": r.grants,
     });
+    if let Some(a) = r.accounts {
+        row["accounts"] = json!(a);
+    }
     if let Some(e) = &r.error {
         row["error"] = json!(e);
     }
@@ -152,6 +155,72 @@ pub(super) async fn test(
                     Ok(json!({ "ok": false, "error": error, "tools": [] }))
                 }
             }
+        }
+        .await,
+    )
+}
+
+/// `GET /api/connections`: the servers where each person uses their own account, and whether the caller is connected.
+pub(super) async fn connections(State(app): State<AppState>, headers: HeaderMap) -> Response {
+    let login = match owner_of(&app, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    reply(
+        async {
+            let rows: Vec<Value> = match app.governance.enterprise() {
+                true => service(&app)?
+                    .connections(&login)
+                    .into_iter()
+                    .map(|(name, connected)| json!({"name": name, "connected": connected}))
+                    .collect(),
+                false => Vec::new(),
+            };
+            Ok(json!({ "connections": rows }))
+        }
+        .await,
+    )
+}
+
+/// `POST /api/connections/{name}`: the address to open to connect one's own account.
+pub(super) async fn connect(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Response {
+    let login = match owner_of(&app, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    reply(
+        async {
+            match service(&app)?.connect(&name, &login, &login).await {
+                Ok(AuthOutcome::Redirect(a)) => Ok(json!({"url": a.auth_url})),
+                Ok(AuthOutcome::Done) => Ok(json!({})),
+                Err(AuthError::Unknown) => Err(not_found(&name)),
+                Err(AuthError::NotOauth(m)) => Err(RestError::bad_request(m)),
+                // A host the administrator has not allowed: said as it is, never added by a person for themselves.
+                Err(AuthError::Failed(m)) => Err(RestError::bad_request(&m)),
+            }
+        }
+        .await,
+    )
+}
+
+/// `DELETE /api/connections/{name}`: one's own tokens are revoked and deleted.
+pub(super) async fn disconnect(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+) -> Response {
+    let login = match owner_of(&app, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    reply(
+        async {
+            service(&app)?.disconnect(&name, &login).await;
+            Ok(json!({"ok": true}))
         }
         .await,
     )

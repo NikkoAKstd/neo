@@ -3823,6 +3823,10 @@ pub struct McpServerEntry {
     /// Client OAuth propre à ce serveur (`auth: oauth`) : client pré-enregistré (Gmail, Google
     /// Workspace…) ou flux `client_credentials`. Absent : enregistrement dynamique du client.
     pub oauth: Option<McpClientOAuth>,
+    /// `personal`: each person signs in with their own account (`auth: oauth`). Absent or `shared`: one account,
+    /// authorized by an administrator, for everyone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accounts: Option<String>,
     /// Le serveur peut demander des informations à l'utilisateur pendant un appel :
     /// une carte « question » s'ouvre dans la session. Désactivé par défaut.
     pub elicitation: bool,
@@ -3851,6 +3855,7 @@ impl Default for McpServerEntry {
             tools: McpToolFilter::default(),
             auth: None,
             oauth: None,
+            accounts: None,
             elicitation: false,
             sampling: false,
             network: true,
@@ -4015,6 +4020,21 @@ pub fn validate_mcp_server(
         return Err("files is only for stdio servers (command)".into());
     }
     e.files.validate()?;
+    match e.accounts.as_deref() {
+        None | Some("shared") => {}
+        Some("personal") => {
+            if e.auth.as_deref() != Some("oauth") || e.url.is_none() {
+                return Err("accounts: personal needs auth: oauth and a url".into());
+            }
+            if e.oauth
+                .as_ref()
+                .is_some_and(|o| o.grant == "client_credentials")
+            {
+                return Err("accounts: personal needs a sign-in, not client_credentials".into());
+            }
+        }
+        Some(_) => return Err("accounts is shared or personal".into()),
+    }
     if let Some(url) = &e.url {
         if !url.starts_with("https://") {
             return Err("MCP url must use https".into());

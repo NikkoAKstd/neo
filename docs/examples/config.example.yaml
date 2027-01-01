@@ -939,6 +939,8 @@ mcp_servers:
       write: []                         # dossiers où il écrit aussi ; `read: [...]` = les seuls qu'il lit hors du système
     network: true                       # serveur `command` : false = lancé sans aucun réseau, ou pas du tout
     auth: null                          # null | oauth (url https seulement ; pas avec un en-tête Authorization)
+    accounts: null                      # null ou shared : un compte pour tous ; personal : chacun le sien
+                                        # (auth: oauth, mode enterprise, coffre requis)
     oauth: null                         # client OAuth pré-enregistré (client_id, client_secret_env, scope…)
     elicitation: false                  # le serveur peut poser des questions (carte `question`, jamais de réponse auto)
     sampling: false                     # le serveur peut demander une complétion au modèle (carte d'approbation à chaque demande)

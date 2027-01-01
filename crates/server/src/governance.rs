@@ -311,6 +311,7 @@ pub struct Governance {
     config: Arc<Config>,
     pub metrics: Metrics,
     users: Mutex<HashMap<String, Cached>>,
+    others: Mutex<std::collections::HashSet<String>>,
     rate: Mutex<HashMap<String, (u64, u32)>>,
     /// See [`Access::epoch`].
     epochs: Mutex<HashMap<String, u64>>,
@@ -372,6 +373,7 @@ impl Governance {
             config,
             metrics: Metrics::default(),
             users: Mutex::new(HashMap::new()),
+            others: Default::default(),
             rate: Mutex::new(HashMap::new()),
             epochs: Mutex::new(HashMap::new()),
             changes: tokio::sync::watch::Sender::new(0),
@@ -555,6 +557,40 @@ impl Governance {
             "ok",
             json!({"role": role.as_str()}),
         );
+    }
+
+    /// Someone other than the owner wrote in the conversation `id` (or several people do): the owner's personal
+    /// accounts are no longer used there, until the owner asks again.
+    pub fn mark_shared_turn(&self, id: &str, shared: bool) {
+        let mut set = lock(&self.others);
+        match shared {
+            true => set.insert(id.to_owned()),
+            false => set.remove(id),
+        };
+    }
+
+    /// [`Governance::mark_shared_turn`] for a write by `login`.
+    pub async fn note_write(&self, login: &str, id: &str, asks: bool) {
+        match self.store.session_owner(&SessionId(id.to_owned())).await {
+            Ok(Some(owner)) if !owner.eq_ignore_ascii_case(login) => {
+                self.mark_shared_turn(id, true);
+            }
+            Ok(Some(_)) if asks => self.mark_shared_turn(id, false),
+            _ => {}
+        }
+    }
+
+    /// The person whose accounts a call in the conversation `id` may use: its owner, while only they asked.
+    pub async fn account_holder(&self, id: &str) -> Option<String> {
+        if lock(&self.others).contains(id) {
+            return None;
+        }
+        let owner = self
+            .store
+            .session_owner(&SessionId(id.to_owned()))
+            .await
+            .ok()??;
+        self.may_enter(&owner).await.then_some(owner)
     }
 
     /// Désactive ou réactive un login, et l'applique tout de suite.

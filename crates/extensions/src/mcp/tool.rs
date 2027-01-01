@@ -26,6 +26,12 @@ pub trait McpHost: Send + Sync {
 pub trait McpGate: Send + Sync {
     /// Pourquoi cette conversation ne peut plus appeler cet outil ; `None` : elle le peut.
     async fn refusal(&self, server: &str, tool: &str, session_id: &str) -> Option<String>;
+
+    /// The connection this call goes through: the server's own, or the one of the person who asks. `Err`: why no
+    /// connection may be used.
+    async fn route(&self, server: &str, _tool: &str, _session_id: &str) -> Result<String, String> {
+        Ok(server.to_owned())
+    }
 }
 
 /// Trouve l'outil vivant d'un outil figé (`provider_key` = `mcp:<serveur>:<outil>`).
@@ -147,12 +153,19 @@ impl Tool for McpTool {
             Some(d) if d.grant(&self.tool).0 != ToolGrant::Off => {}
             _ => return Err(not_granted(&self.server, &self.tool)),
         }
+        let connection = match &self.gate {
+            Some(gate) => {
+                gate.route(&self.server, &self.tool, &ctx.session_id)
+                    .await?
+            }
+            None => self.server.clone(),
+        };
         let server_call = self.host.as_ref().map(|h| ServerCall {
             handler: h.requests(&self.server, &ctx.session_id, &ctx.call_id),
         });
         match self
             .pool
-            .call_with(&self.server, &self.tool, args, &ctx.cancel, server_call)
+            .call_with(&connection, &self.tool, args, &ctx.cancel, server_call)
             .await
         {
             Ok(r) => match render_redacted(&r, &self.secrets) {

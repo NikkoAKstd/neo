@@ -1047,3 +1047,23 @@ async fn prefixe_mcp_usurpe_neutralise() {
         .unwrap();
     assert_eq!(d.matches("[MCP ").count(), 1, "{d}");
 }
+
+#[tokio::test(start_paused = true)]
+async fn deux_personnes_en_meme_temps_chacune_sa_connexion() {
+    let f = fixture(vec![http("a")]);
+    *f.world.open_delay.lock().unwrap() = secs(2);
+    let (ann, bob) = (
+        f.pool.instance("a", "ann").unwrap(),
+        f.pool.instance("a", "bob").unwrap(),
+    );
+    assert_ne!(ann, bob);
+    let (r1, r2) = tokio::join!(
+        call(&f.pool, &ann, "echo", json!({"text":"ann"})),
+        call(&f.pool, &bob, "echo", json!({"text":"bob"}))
+    );
+    assert_eq!(r1.unwrap(), "ann");
+    assert_eq!(r2.unwrap(), "bob");
+    assert_eq!((f.world.opens(&ann), f.world.opens(&bob)), (1, 1));
+    assert_eq!(f.world.opens("a"), 0, "never the shared connection");
+    assert!(f.pool.instance("unknown", "ann").is_none());
+}

@@ -1401,6 +1401,10 @@ async fn play(
         &unseen(&events, members, me),
     );
 
+    // A room is read by several people: nobody's personal accounts are used in it.
+    if let Some(g) = layer.governance.get() {
+        g.mark_shared_turn(&sid, true);
+    }
     let (done, ended) = oneshot::channel();
     let interaction: Arc<dyn TurnInteraction> =
         Arc::new(RoomInteraction(layer.interaction.clone()));

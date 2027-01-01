@@ -161,7 +161,7 @@ export const curatorRun = () => apiJson("/api/skills/curator/run", { method: "PO
 export type McpNew = { name: string; url?: string; headers?: Record<string, string>; command?: string; args?: string[]; env?: Record<string, string>; timeout_s?: number; confirm_command?: boolean };
 export const mcpAdd = (m: McpNew) => apiJson<{ ok: boolean; reload_error: string | null }>("/api/mcp/servers", { method: "POST", ...body(m) });
 export const mcpRemove = (name: string) => apiJson(`/api/mcp/servers/${encodeURIComponent(name)}`, { method: "DELETE" });
-export type McpServer = { name: string; transport: string; url?: string | null; command?: string | null; enabled: boolean; connected: boolean; health: string; status?: string; needs_auth?: boolean; last_error?: string | null; auth?: string | null; offered_tools?: number; left_out?: string | null; on_demand?: boolean; grants?: McpGrants };
+export type McpServer = { name: string; transport: string; url?: string | null; command?: string | null; enabled: boolean; connected: boolean; health: string; status?: string; needs_auth?: boolean; last_error?: string | null; auth?: string | null; accounts?: "personal" | "shared" | null; offered_tools?: number; left_out?: string | null; on_demand?: boolean; grants?: McpGrants };
 /** Ce qui est accordé à un serveur et à ses outils, et ce qui en décide (crates/server/src/extensions/mcp.rs, `grants`). Des noms de secrets, jamais leur valeur. */
 export type McpGrants = {
   source: string;
@@ -522,6 +522,10 @@ export const chatCode = () => apiJson<{ code: string; expires_in: number }>("/ap
 export const confirmChatAccount = (id: string) => apiJson(`/api/chat/accounts/${encodeURIComponent(id)}`, { method: "POST" });
 export const removeChatAccount = (id: string) => apiJson(`/api/chat/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
 
+export type Connection = { name: string; connected: boolean };
+export const connections = async () => (await apiJson<{ connections: Connection[] }>("/api/connections")).connections;
+export const connectAccount = (name: string) => apiJson<{ url?: string }>(`/api/connections/${encodeURIComponent(name)}`, { method: "POST" });
+export const disconnectAccount = (name: string) => apiJson(`/api/connections/${encodeURIComponent(name)}`, { method: "DELETE" });
 export const getRole = () => apiJson<{ role: "admin" | "operator" | "reader" }>("/api/role");
 
 export type EngineLimits = { memory_mb: number; nice: number; timeout_secs: number };
