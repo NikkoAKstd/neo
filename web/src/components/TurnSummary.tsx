@@ -8,9 +8,9 @@ import { changesLine, countDiff } from "@/lib/turnchanges";
 import type { TurnChanges } from "@/lib/useTurnChanges";
 import { Icon } from "./Icon";
 
-export function DiffBlock({ text }: { text: string }) {
+export function DiffBlock({ text, label }: { text: string; label?: string }) {
   return (
-    <pre className="diff">
+    <pre className="diff" aria-label={label}>
       {text.split("\n").map((l, i) => (
         <div key={i} className={l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : ""}>
           {l || " "}

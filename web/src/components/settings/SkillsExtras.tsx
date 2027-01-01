@@ -1,5 +1,6 @@
 "use client";
 
+import { DiffBlock } from "../TurnSummary";
 import { askConfirm } from "../Dialogs";
 import { useState } from "react";
 import { tr } from "@/lib/i18n";
@@ -55,7 +56,7 @@ export function ProposalsPanel({ onChanged }: { onChanged: () => void }) {
               {p.diff && (
                 <details>
                   <summary>{tr("Voir le diff")}</summary>
-                  <pre className="cmd diff">{p.diff}</pre>
+                  <DiffBlock text={p.diff} />
                 </details>
               )}
             </div>

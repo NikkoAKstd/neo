@@ -1,5 +1,6 @@
 "use client";
 
+import { DiffBlock } from "./TurnSummary";
 import { colon, tr } from "@/lib/i18n";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -175,13 +176,7 @@ function Git({ path }: { path: string }) {
         {s.files.length === 0 && <li className="muted pad">{tr("Arbre propre.")}</li>}
       </ul>
       {diff && (
-        <pre className="diff" aria-label={tr("Diff de {0}", diff.file)}>
-          {diff.text.split("\n").map((l, i) => (
-            <div key={i} className={l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : ""}>
-              {l || " "}
-            </div>
-          ))}
-        </pre>
+        <DiffBlock text={diff.text} label={tr("Diff de {0}", diff.file)} />
       )}
       <form
         className="composer inline"
