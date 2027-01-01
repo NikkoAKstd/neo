@@ -80,6 +80,19 @@ function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: Org
     });
   };
   const prepareDeparture = () => act(async () => onDeparture(await userDeparture(u.login)));
+  // Disabling and erasing remove the sign-ins here: GitHub and GitLab are not asked.
+  const revoke = (signedOut?: string[]) => {
+    if (signedOut?.length) setDone(tr("Connexions retirées : {0}. Révoquez aussi l'accès là-bas : neo ne le leur demande pas.", signedOut.join(", ")));
+  };
+  const erase = () =>
+    act(async () => {
+      const d = await userDeparture(u.login);
+      const help = [
+        tr("Seront supprimés définitivement : {0} conversation(s), {1} artefact(s), {2} lien(s) de partage, {3} tâche(s) planifiée(s).", d.sessions, d.artifacts, d.shared_links, d.scheduled_tasks),
+        tr("Ce que d'autres lisaient par un lien ou un artefact de cette personne ne leur sera plus accessible. Pour le confier d'abord à un collègue, annulez et choisissez « Confier son travail à… »."),
+      ].join(" ");
+      if (await askConfirm({ title: tr("Effacer les données de {0} ?", u.login), help, ok: tr("Effacer"), danger: true })) revoke((await purgeUser(u.login)).signed_out);
+    });
   const showAccess = () =>
     act(async () => {
       const r = await userAccess(u.login);
@@ -116,7 +129,7 @@ function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: Org
                 icon: "shield",
                 onSelect: () =>
                   void (u.disabled ? Promise.resolve(true) : askConfirm({ title: tr("Désactiver {0} ?", u.login), help: tr("Cette personne ne pourra plus se connecter. Ses conversations restent, et vous pourrez la réactiver."), ok: tr("Désactiver"), danger: true })).then(
-                    (ok) => void (ok && act(() => setUserDisabled(u.login, !u.disabled))),
+                    (ok) => void (ok && act(async () => revoke((await setUserDisabled(u.login, !u.disabled)).signed_out))),
                   ),
               },
               { label: tr("Préparer son départ"), icon: "download", onSelect: () => void prepareDeparture() },
@@ -129,10 +142,7 @@ function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: Org
                 label: tr("Effacer ses données"),
                 icon: "trash",
                 danger: true,
-                onSelect: () =>
-                  void askConfirm({ title: tr("Effacer les données de {0} ?", u.login), help: tr("Ses {0} session(s) et ses données sont supprimées définitivement.", u.sessions), ok: tr("Effacer"), danger: true }).then(
-                    (ok) => void (ok && act(() => purgeUser(u.login))),
-                  ),
+                onSelect: () => void erase(),
               },
             ]}
           />
