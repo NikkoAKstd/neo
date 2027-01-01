@@ -765,8 +765,8 @@ select.input { appearance: none; padding-right: 30px; background-image: var(--ch
 .drawer { width: 360px; flex: none; border-left: 1px solid var(--line); background: var(--panel); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .composer.inline { padding: 0; max-width: none; align-items: center; }
 .diff { background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px; overflow: auto; max-height: 320px; font: var(--t12)/1.55 var(--mono); margin: 0; }
-.diff .add { color: var(--ok); }
-.diff .del { color: var(--danger); }
+.diff .add { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.diff .del { color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, transparent); }
 @media (max-width: 760px) { .drawer { position: fixed; inset: 0 0 0 auto; width: min(360px, 100%); z-index: 6; } }
 
 /* ---- Réglages ---- */
@@ -2293,9 +2293,6 @@ button.art-card:active { transform: translateY(1px); box-shadow: 0 1px 0 var(--e
 .ab-files { display: flex; flex-wrap: wrap; gap: 6px; }
 .ab-files button { padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: none; color: var(--muted); font: 500 var(--t12) var(--mono); cursor: pointer; }
 .ab-files button.on { color: var(--text); border-color: var(--accent); }
-.ab-diff { margin: 0; padding: 8px; max-height: 260px; overflow: auto; border-radius: var(--r-md); background: var(--field); font: var(--t12)/1.5 var(--mono); }
-.ab-diff .add { color: var(--ok, #3fb950); }
-.ab-diff .del { color: var(--danger); }
 @media (max-width: 1000px) {
   .ab-grid { grid-template-columns: 1fr; }
   .ab-canvas { grid-template-columns: 1fr; gap: 10px; min-height: 0; padding: 12px; }
