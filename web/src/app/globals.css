@@ -1164,6 +1164,11 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .toolgroup-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 0 8px 8px; }
 .toolgroup-list > .tool, .transcript > .tool, .transcript > .toolgroup { min-width: 0; }
 .tool pre { overflow-wrap: anywhere; }
+/* A file read: one line per number, so nothing wraps; the numbers are generated content, never copied. */
+.tool pre.tool-file { display: flex; gap: 12px; white-space: pre; overflow-wrap: normal; }
+.tool-file-nums { user-select: none; color: var(--muted); text-align: right; }
+.tool-file-nums::before { content: attr(data-lines); white-space: pre; }
+.tool-file code { background: none; padding: 0; white-space: pre; }
 .toolgroup-list .tool { background: var(--raised); }
 .toolgroup[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .toolgroup.tg-ok > summary .tool-icon { color: var(--ok); }

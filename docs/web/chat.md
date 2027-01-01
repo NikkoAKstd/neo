@@ -52,6 +52,8 @@ Typing `/` at the beginning of a message opens the list of the interface's comma
 
 For a file, the card shows what will be written (the content, or the lines removed and added); for a command, the command. It recalls what "For the session" and "Always" cover, and the time left before the automatic refusal. In the half second when a card appears, clicks and keys are ignored: a double click on the previous one does not approve the next.
 
+**Files read.** The result of `read_file`, once the tool call is opened, is shown with the colours of the file's language and its line numbers in the margin: copying leaves them out.
+
 **Stop asking for what you always accept.** After you accept the same command three times, the next card suggests a rule: *Accept and stop asking for* `cargo test …`. Nothing changes until you press it. The rule is narrow:
 
 - it only covers your own conversations, with that agent, in that folder;

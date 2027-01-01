@@ -5,6 +5,8 @@ import { tr } from "@/lib/i18n";
 import type { Item } from "@/lib/conversation";
 import { Icon } from "./Icon";
 import { summarize, summaryLine, type ToolItem } from "@/lib/toolgroups";
+import { highlight, viewKind } from "@/lib/highlight";
+import { numberedLines, type Numbered } from "@/lib/numbered";
 
 type Tool = Extract<Item, { kind: "tool" }>;
 
@@ -22,8 +24,26 @@ export function resultText(result: unknown): string {
   return JSON.stringify(result, null, 2);
 }
 
+/** The file `read_file` read, its numbers in a margin that is neither selected nor copied. */
+function FileLines({ lines, path }: { lines: Numbered; path: string }) {
+  const kind = viewKind(path);
+  const html = highlight(lines.code, kind.kind === "markdown" ? "markdown" : kind.lang);
+  return (
+    <>
+      {lines.before && <pre className="tool-out">{lines.before}</pre>}
+      <pre className="tool-out tool-file" tabIndex={0}>
+        <span className="tool-file-nums" aria-hidden="true" data-lines={lines.numbers} />
+        {html !== null ? <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} /> : <code>{lines.code}</code>}
+      </pre>
+      {lines.after && <pre className="tool-out">{lines.after}</pre>}
+    </>
+  );
+}
+
 export function ToolView({ tool }: { tool: Tool }) {
   const out = resultText(tool.result);
+  const path = (tool.args as { path?: unknown } | undefined)?.path;
+  const file = tool.name === "read_file" && typeof path === "string" && out.length <= 100_000 ? numberedLines(out) : null;
   return (
     <details className={`tool ${tool.status}`}>
       <summary>
@@ -36,7 +56,8 @@ export function ToolView({ tool }: { tool: Tool }) {
         <Icon name="chevronRight" size={14} className="tool-chev" />
       </summary>
       {tool.args != null && <pre className="tool-args">{JSON.stringify(tool.args, null, 2)}</pre>}
-      {out && <pre className="tool-out">{out.length > 20000 ? tr("{0}\n… (tronqué à l'affichage)", out.slice(0, 20000)) : out}</pre>}
+      {file && <FileLines lines={file} path={path as string} />}
+      {!file && out && <pre className="tool-out">{out.length > 20000 ? tr("{0}\n… (tronqué à l'affichage)", out.slice(0, 20000)) : out}</pre>}
     </details>
   );
 }
