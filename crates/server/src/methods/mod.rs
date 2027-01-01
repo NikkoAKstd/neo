@@ -1369,6 +1369,19 @@ impl SessionLayer {
             &rec.profile,
             base.clone(),
         );
+        // No model is left: the turn will be refused, and the journal says why.
+        if narrowed != base && narrowed.as_ref().is_some_and(Vec::is_empty) {
+            if let Some(g) = self.governance.get() {
+                let owner = self.store.session_owner(&rec.id).await.ok().flatten();
+                g.audit(
+                    owner.as_deref().unwrap_or("system"),
+                    "data_levels.refused",
+                    &rec.profile,
+                    "denied",
+                    serde_json::json!({"session": rec.id.0, "what": "answer"}),
+                );
+            }
+        }
         let policy = if narrowed == base {
             policy
         } else {

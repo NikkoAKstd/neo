@@ -67,10 +67,11 @@ pub(super) async fn transcribe_audio(
     uri: Uri,
     req: Request<Body>,
 ) -> Response {
-    if let Err(e) = authenticate(&app, &headers).await {
-        return e.into_response();
-    }
-    match inner(&app, uri.query(), req).await {
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    match inner(&app, &login, uri.query(), req).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => e.into_response(),
     }
@@ -78,6 +79,7 @@ pub(super) async fn transcribe_audio(
 
 async fn inner(
     app: &AppState,
+    login: &str,
     query: Option<&str>,
     req: Request<Body>,
 ) -> Result<Value, RestError> {
@@ -116,7 +118,12 @@ async fn inner(
             "Audio recording is too large",
         ));
     }
-    may_receive(app, query, app.models.config().routing.voice.as_deref())?;
+    may_receive(
+        app,
+        login,
+        query,
+        app.models.config().routing.voice.as_deref(),
+    )?;
     let (text, by) = hear(app, &audio, &mime)
         .await
         .map_err(|e| RestError::bad_request(&e))?;
@@ -125,7 +132,12 @@ async fn inner(
 
 /// With `data_levels`, the voice of a conversation only goes to a provider that may receive the data of its agent
 /// (`?profile=`, the default agent without it). An unknown agent counts as the default one.
-fn may_receive(app: &AppState, query: Option<&str>, alias: Option<&str>) -> Result<(), RestError> {
+fn may_receive(
+    app: &AppState,
+    login: &str,
+    query: Option<&str>,
+    alias: Option<&str>,
+) -> Result<(), RestError> {
     let cfg = app.models.config();
     let Some(model) = alias.and_then(|a| cfg.effective_models().remove(a)) else {
         return Ok(()); // no model: the call says so itself
@@ -139,6 +151,13 @@ fn may_receive(app: &AppState, query: Option<&str>, alias: Option<&str>) -> Resu
     if neo_store::data_levels::provider_may(&cfg, &app.sessions.profiles, &agent, &model.provider) {
         return Ok(());
     }
+    app.governance.audit(
+        login,
+        "data_levels.refused",
+        &agent,
+        "denied",
+        json!({"what": "voice", "provider": model.provider}),
+    );
     Err(detail(
         StatusCode::FORBIDDEN,
         "the voice provider may not receive the data of this agent (data_levels)",
@@ -210,10 +229,11 @@ pub(super) async fn speak(
     uri: Uri,
     req: Request<Body>,
 ) -> Response {
-    if let Err(e) = authenticate(&app, &headers).await {
-        return e.into_response();
-    }
-    match speak_inner(&app, uri.query(), req).await {
+    let login = match authenticate(&app, &headers).await {
+        Ok(id) => id.login,
+        Err(e) => return e.into_response(),
+    };
+    match speak_inner(&app, &login, uri.query(), req).await {
         Ok(v) => Json(v).into_response(),
         Err(e) => e.into_response(),
     }
@@ -221,6 +241,7 @@ pub(super) async fn speak(
 
 async fn speak_inner(
     app: &AppState,
+    login: &str,
     query: Option<&str>,
     req: Request<Body>,
 ) -> Result<Value, RestError> {
@@ -240,7 +261,12 @@ async fn speak_inner(
     if text.chars().count() > MAX_SPEAK_CHARS {
         return Err(detail(StatusCode::PAYLOAD_TOO_LARGE, "Text is too large"));
     }
-    may_receive(app, query, app.models.config().routing.speech.as_deref())?;
+    may_receive(
+        app,
+        login,
+        query,
+        app.models.config().routing.speech.as_deref(),
+    )?;
     let (audio, by) = say(app, text)
         .await
         .map_err(|e| RestError::bad_request(&e))?;
