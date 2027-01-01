@@ -671,6 +671,14 @@ async fn leave_triage_to_the_test(srv: &Srv) {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "{r}");
+    // A look at the board that read the former setting may still be going: wait for the next one to begin, or it
+    // could break down the task created just after.
+    let seen = srv.state.kanban.ticks();
+    srv.state.kanban.nudge();
+    eventually("the next look has begun", || {
+        srv.state.kanban.ticks() > seen
+    })
+    .await;
 }
 
 fn task(title: &str, model: Option<&str>) -> NewKanbanTask {
