@@ -311,6 +311,8 @@ pub struct Governance {
     config: Arc<Config>,
     pub metrics: Metrics,
     users: Mutex<HashMap<String, Cached>>,
+    /// Bumped, under the lock of `users`, each time a right changes: what was read before is not kept.
+    revision: AtomicU64,
     others: Mutex<std::collections::HashSet<String>>,
     rate: Mutex<HashMap<String, (u64, u32)>>,
     /// See [`Access::epoch`].
@@ -373,6 +375,7 @@ impl Governance {
             config,
             metrics: Metrics::default(),
             users: Mutex::new(HashMap::new()),
+            revision: AtomicU64::new(0),
             others: Default::default(),
             rate: Mutex::new(HashMap::new()),
             epochs: Mutex::new(HashMap::new()),
@@ -401,31 +404,38 @@ impl Governance {
 
     async fn cached(&self, login: &str) -> Cached {
         let key = login.to_ascii_lowercase();
-        if let Some(c) = lock(&self.users).get(&key).filter(|c| c.loaded) {
+        loop {
+            if let Some(c) = lock(&self.users).get(&key).filter(|c| c.loaded) {
+                return c.clone();
+            }
+            let before = self.revision.load(Ordering::Acquire);
+            let (row, scim) = match (
+                self.store.user_get(login).await,
+                self.scim_state(login).await,
+            ) {
+                (Ok(row), Ok(scim)) => (row, scim),
+                // Not kept: asked again at the next request.
+                _ => {
+                    return Cached {
+                        unknown: true,
+                        ..Cached::default()
+                    }
+                }
+            };
+            let mut users = lock(&self.users);
+            // Rights changed while reading: kept, this would stand until the next change.
+            if self.revision.load(Ordering::Acquire) != before {
+                continue;
+            }
+            let c = users.entry(key).or_default();
+            if let Some(r) = row {
+                c.groups = r.groups;
+                c.disabled = r.disabled;
+            }
+            merge_scim(c, scim);
+            c.loaded = true;
             return c.clone();
         }
-        let (row, scim) = match (
-            self.store.user_get(login).await,
-            self.scim_state(login).await,
-        ) {
-            (Ok(row), Ok(scim)) => (row, scim),
-            // Not kept: asked again at the next request.
-            _ => {
-                return Cached {
-                    unknown: true,
-                    ..Cached::default()
-                }
-            }
-        };
-        let mut users = lock(&self.users);
-        let c = users.entry(key).or_default();
-        if let Some(r) = row {
-            c.groups = r.groups;
-            c.disabled = r.disabled;
-        }
-        merge_scim(c, scim);
-        c.loaded = true;
-        c.clone()
     }
 
     /// Le rôle effectif d'un login admis. `personal` : `auth.readers` / `auth.operators`, sinon
@@ -534,17 +544,22 @@ impl Governance {
                 raw
             });
         let before = self.role(login).await;
+        let revision = self.revision.load(Ordering::Acquire);
         if let (Ok(row), Ok(scim)) = (
             self.store.user_seen(login, groups).await,
             self.scim_state(login).await,
         ) {
             let mut users = lock(&self.users);
-            let c = users.entry(login.to_ascii_lowercase()).or_default();
-            c.groups = row.groups;
-            c.disabled = row.disabled;
-            merge_scim(c, scim);
-            c.loaded = true;
-            c.seen = Some(Instant::now());
+            if self.revision.load(Ordering::Acquire) == revision {
+                let c = users.entry(login.to_ascii_lowercase()).or_default();
+                c.groups = row.groups;
+                c.disabled = row.disabled;
+                merge_scim(c, scim);
+                c.loaded = true;
+                c.seen = Some(Instant::now());
+            } else {
+                users.remove(&login.to_ascii_lowercase());
+            }
         }
         let role = self.role(login).await;
         if role != before {
@@ -612,10 +627,14 @@ impl Governance {
     /// Désactive ou réactive un login, et l'applique tout de suite.
     pub async fn set_disabled(&self, login: &str, disabled: bool) -> neo_store::Result<()> {
         self.store.user_set_disabled(login, disabled).await?;
-        lock(&self.users)
-            .entry(login.to_ascii_lowercase())
-            .or_default()
-            .disabled = disabled;
+        {
+            let mut users = lock(&self.users);
+            self.revision.fetch_add(1, Ordering::Release);
+            users
+                .entry(login.to_ascii_lowercase())
+                .or_default()
+                .disabled = disabled;
+        }
         self.changed();
         Ok(())
     }
@@ -684,7 +703,11 @@ impl Governance {
 
     /// Oublie ce qu'on sait d'un login (après une purge, ou un changement SCIM) : relu à la prochaine requête.
     pub fn forget(&self, login: &str) {
-        lock(&self.users).remove(&login.to_ascii_lowercase());
+        {
+            let mut users = lock(&self.users);
+            self.revision.fetch_add(1, Ordering::Release);
+            users.remove(&login.to_ascii_lowercase());
+        }
         self.changed();
     }
 
@@ -1170,6 +1193,28 @@ mod tests {
     #[test]
     fn groups_are_split_on_commas_and_spaces() {
         assert_eq!(parse_groups(" a, b c,,"), vec!["a", "b", "c"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn rights_read_while_they_change_are_not_kept() {
+        let (g, _d) = gov("deployment: {mode: enterprise}\n");
+        for i in 0..300 {
+            let login = format!("p{i}@example.com");
+            let readers: Vec<_> = (0..4)
+                .map(|_| {
+                    let (g, login) = (g.clone(), login.clone());
+                    tokio::spawn(async move { g.may_enter(&login).await })
+                })
+                .collect();
+            tokio::task::yield_now().await;
+            // As SCIM does: written to the database, then forgotten.
+            g.store.user_set_disabled(&login, true).await.unwrap();
+            g.forget(&login);
+            for r in readers {
+                r.await.unwrap();
+            }
+            assert!(!g.may_enter(&login).await, "{login}");
+        }
     }
 
     #[tokio::test]
