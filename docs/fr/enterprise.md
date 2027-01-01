@@ -157,6 +157,8 @@ uid dédié `neo-engine`) permet, avec `engines.allow_operators: true`, de les o
 - `user_daily_tokens` / `user_daily_usd` : consommation par jour UTC et par login (le propriétaire de la session),
   sous-agents compris. Le plafond atteint, un nouveau tour est refusé avec un message. `user_limits` donne un plafond
   propre à un login ou à un domaine (`*@example.com`) ; l'entrée exacte l'emporte.
+- `user_monthly_tokens` / `user_monthly_usd` : de même par mois civil (UTC).
+- `group_limits` : plafonds d'un groupe de l'IdP (`{"Developpeurs": {monthly_usd: 100}}`). Dans plusieurs groupes, le plus haut s'applique ; il remplace le défaut, et un plafond posé sur le login vaut aussi, le plus strict gagnant. Le message et *Réglages › Usage › Mon usage* nomment le groupe. Un bandeau prévient à partir de 80 %.
 - Les plafonds globaux de `budget` s'appliquent toujours en plus.
 
 Un login peut être **désactivé** (Réglages › Organisation, ou `POST /api/users/{login}/disable`) : il est refusé

@@ -1,5 +1,6 @@
 "use client";
 
+import { MyUsage } from "./MyUsage";
 import { tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Err, Stat, useLoad } from "./common";
@@ -17,6 +18,7 @@ export function AnalyticsTab() {
   const cached = d ? cachedShare(d.totals.total_input, d.totals.total_cache_read) : null;
   return (
     <div className="stack-lg">
+      <MyUsage />
       <MonthPanel />
       <ProviderBudgets />
       <Err text={u.err} />

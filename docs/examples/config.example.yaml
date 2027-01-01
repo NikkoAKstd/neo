@@ -151,6 +151,10 @@ enterprise:
   rate_limit_per_min: 0                  # requêtes par minute et par login (0 : sans limite)
   user_daily_tokens: 0                   # jetons par jour UTC et par login (0 : sans limite)
   user_daily_usd: 0.0                    # dollars par jour UTC et par login (0 : sans limite)
+  user_monthly_tokens: 0                 # jetons par mois civil (UTC) et par login (0 : sans limite)
+  user_monthly_usd: 0.0                  # dollars par mois civil et par login (0 : sans limite)
+  group_limits: {}                       # par groupe de l'IdP : {daily_tokens, daily_usd, monthly_tokens,
+                                         # monthly_usd} ; dans plusieurs groupes, la plus haute
   user_limits: {}                        # plafonds propres à un login : { "chef@example.com": {daily_usd: 20.0} }
   scim:                                  # provisionnement SCIM 2.0 par l'IdP sur /scim/v2 (voir docs/enterprise.md)
     enabled: false

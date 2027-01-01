@@ -30,6 +30,9 @@ Deployment mode, database, backups, updates and traces: the `config.yaml` sectio
 | `enterprise.rate_limit_per_min` | `u32` | `0` | Requests per minute and per login (0: no limit) |
 | `enterprise.user_daily_tokens` | `u64` | `0` | Tokens per UTC day and per login (0: no limit) |
 | `enterprise.user_daily_usd` | `f64` | `0` | Dollars per UTC day and per login (0: no limit) |
+| `enterprise.user_monthly_tokens` | `u64` | `0` | Tokens per calendar month (UTC) and per login (0: no limit) |
+| `enterprise.user_monthly_usd` | `f64` | `0` | Dollars per calendar month and per login (0: no limit) |
+| `enterprise.group_limits` | `Map` | `{}` | Limits per group of the identity provider: `{"Developers": {monthly_usd: 100}}` |
 | `enterprise.user_limits` | `Map` | `{}` | Limits specific to a login: `{"lead@example.com": {daily_usd: 50}}` |
 | `enterprise.scim.enabled` | `bool` | `false` | SCIM 2.0 provisioning on `/scim/v2` ([enterprise.md](../enterprise.md)) |
 | `enterprise.scim.token_env` | `String?` | `null` | Name of the variable (`.env`) of the identity provider's Bearer token (≥ 16 characters) |

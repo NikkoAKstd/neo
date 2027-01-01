@@ -245,8 +245,14 @@ pub struct EnterpriseSettings {
     pub user_daily_tokens: u64,
     /// Dollars par jour UTC et par login (0 : sans limite).
     pub user_daily_usd: f64,
+    /// Tokens per calendar month (UTC) and login (0: no limit).
+    pub user_monthly_tokens: u64,
+    /// Dollars per calendar month (UTC) and login (0: no limit).
+    pub user_monthly_usd: f64,
     /// Plafonds propres à certains logins (même syntaxe que `allowed_logins`).
     pub user_limits: BTreeMap<String, UserLimit>,
+    /// Limits of the people of a group of the identity provider. Someone in several gets the highest of each.
+    pub group_limits: BTreeMap<String, UserLimit>,
     /// Provisionnement SCIM 2.0 par l'IdP (`/scim/v2`).
     pub scim: ScimSettings,
 }
@@ -269,6 +275,8 @@ pub struct ScimSettings {
 pub struct UserLimit {
     pub daily_tokens: Option<u64>,
     pub daily_usd: Option<f64>,
+    pub monthly_tokens: Option<u64>,
+    pub monthly_usd: Option<f64>,
 }
 
 impl Eq for UserLimit {}
@@ -284,7 +292,10 @@ impl Default for EnterpriseSettings {
             rate_limit_per_min: 0,
             user_daily_tokens: 0,
             user_daily_usd: 0.0,
+            user_monthly_tokens: 0,
+            user_monthly_usd: 0.0,
             user_limits: BTreeMap::new(),
+            group_limits: BTreeMap::new(),
             scim: ScimSettings::default(),
         }
     }
@@ -341,12 +352,18 @@ impl EnterpriseSettings {
         } else if self.scim.require_provisioned {
             return bad("scim.require_provisioned needs scim.enabled");
         }
-        for (k, l) in &self.user_limits {
+        if !self.user_monthly_usd.is_finite() || self.user_monthly_usd < 0.0 {
+            return bad("user_monthly_usd must be a positive number");
+        }
+        for (k, l) in self.user_limits.iter().chain(&self.group_limits) {
             if k.is_empty() || k.len() > 256 {
-                return bad("user_limits keys must be logins or *@domain");
+                return bad("user_limits and group_limits need a login, *@domain or group as key");
             }
-            if l.daily_usd.is_some_and(|v| !v.is_finite() || v < 0.0) {
-                return bad("user_limits.*.daily_usd must be a positive number");
+            if [l.daily_usd, l.monthly_usd]
+                .iter()
+                .any(|v| v.is_some_and(|v| !v.is_finite() || v < 0.0))
+            {
+                return bad("user_limits and group_limits: dollars must be a positive number");
             }
         }
         Ok(())
@@ -372,27 +389,87 @@ impl EnterpriseSettings {
         }
     }
 
-    /// Plafonds du jour pour un login : `(jetons, dollars)`, 0 = sans limite.
-    pub fn daily_limits(&self, login: &str) -> (u64, f64) {
-        let mut t = self.user_daily_tokens;
-        let mut d = self.user_daily_usd;
+    /// The limits of `login`, a member of `groups`. The person's own entry and the highest of their groups both
+    /// apply (the strictest wins); the defaults apply where neither says anything. 0: no limit.
+    pub fn person_limits(&self, login: &str, groups: &[String]) -> PersonLimits {
         // L'entrée exacte l'emporte sur `*@domaine`.
-        let mut entries: Vec<_> = self
+        let mut mine: Vec<_> = self
             .user_limits
             .iter()
             .filter(|(k, _)| login_matches(k, login))
             .collect();
-        entries.sort_by_key(|(k, _)| !k.starts_with("*@"));
-        for (_, l) in entries {
-            if let Some(v) = l.daily_tokens {
-                t = v;
+        mine.sort_by_key(|(k, _)| !k.starts_with("*@"));
+        let own = |f: fn(&UserLimit) -> Option<f64>| mine.iter().filter_map(|(_, l)| f(l)).next_back();
+        let theirs = |f: fn(&UserLimit) -> Option<f64>| {
+            self.group_limits
+                .iter()
+                .filter(|(g, _)| groups.iter().any(|m| m.eq_ignore_ascii_case(g)))
+                .filter_map(|(g, l)| f(l).map(|v| (g, v)))
+                // 0 is "no limit": the highest of all.
+                .max_by(|a, b| {
+                    let rank = |v: f64| if v == 0.0 { f64::INFINITY } else { v };
+                    rank(a.1).total_cmp(&rank(b.1))
+                })
+        };
+        let pick = |f: fn(&UserLimit) -> Option<f64>, default: f64| {
+            let (mine, group) = (own(f), theirs(f));
+            if mine.is_none() && group.is_none() {
+                return Limit {
+                    max: default,
+                    group: None,
+                };
             }
-            if let Some(v) = l.daily_usd {
-                d = v;
+            let real = |v: Option<f64>| v.filter(|v| *v > 0.0);
+            match (
+                real(mine),
+                group.and_then(|(g, v)| real(Some(v)).map(|v| (g, v))),
+            ) {
+                (Some(m), Some((g, v))) if v < m => Limit {
+                    max: v,
+                    group: Some(g.clone()),
+                },
+                (Some(m), _) => Limit {
+                    max: m,
+                    group: None,
+                },
+                (None, Some((g, v))) => Limit {
+                    max: v,
+                    group: Some(g.clone()),
+                },
+                (None, None) => Limit {
+                    max: 0.0,
+                    group: None,
+                },
             }
+        };
+        PersonLimits {
+            daily_tokens: pick(
+                |l| l.daily_tokens.map(|v| v as f64),
+                self.user_daily_tokens as f64,
+            ),
+            daily_usd: pick(|l| l.daily_usd, self.user_daily_usd),
+            monthly_tokens: pick(
+                |l| l.monthly_tokens.map(|v| v as f64),
+                self.user_monthly_tokens as f64,
+            ),
+            monthly_usd: pick(|l| l.monthly_usd, self.user_monthly_usd),
         }
-        (t, d)
     }
+}
+
+/// One limit of a person: `max` (0: none), and the group it comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Limit {
+    pub max: f64,
+    pub group: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PersonLimits {
+    pub daily_tokens: Limit,
+    pub daily_usd: Limit,
+    pub monthly_tokens: Limit,
+    pub monthly_usd: Limit,
 }
 
 // ------------------------------------------------------------------ database
@@ -463,6 +540,37 @@ pub fn validate_all(
 mod tests {
     use super::*;
 
+    fn daily(e: &EnterpriseSettings, login: &str) -> (u64, f64) {
+        let l = e.person_limits(login, &[]);
+        (l.daily_tokens.max as u64, l.daily_usd.max)
+    }
+
+    #[test]
+    fn the_strictest_of_the_person_and_their_highest_group_applies() {
+        let limit = |monthly_usd: f64| UserLimit {
+            monthly_usd: Some(monthly_usd),
+            ..UserLimit::default()
+        };
+        let mut e = EnterpriseSettings {
+            user_monthly_usd: 10.0,
+            ..EnterpriseSettings::default()
+        };
+        e.group_limits.insert("Dev".into(), limit(50.0));
+        e.group_limits.insert("ops".into(), limit(80.0));
+        e.user_limits.insert("ann@ex.com".into(), limit(30.0));
+        let groups = vec!["dev".to_owned(), "ops".to_owned()];
+        let of = |login: &str, groups: &[String]| {
+            let l = e.person_limits(login, groups).monthly_usd;
+            (l.max, l.group)
+        };
+        // A group replaces the default, the highest of them.
+        assert_eq!(of("bob@ex.com", &groups), (80.0, Some("ops".into())));
+        assert_eq!(of("bob@ex.com", &[]), (10.0, None));
+        assert_eq!(of("ann@ex.com", &groups), (30.0, None));
+        e.group_limits.insert("ops".into(), limit(0.0));
+        assert_eq!(e.person_limits("bob@ex.com", &groups).monthly_usd.max, 0.0);
+    }
+
     #[test]
     fn group_roles_strictest_wins() {
         let e = EnterpriseSettings {
@@ -496,6 +604,8 @@ mod tests {
             UserLimit {
                 daily_tokens: Some(10),
                 daily_usd: None,
+                monthly_tokens: None,
+                monthly_usd: None,
             },
         );
         e.user_limits.insert(
@@ -503,11 +613,13 @@ mod tests {
             UserLimit {
                 daily_tokens: Some(50),
                 daily_usd: Some(2.0),
+                monthly_tokens: None,
+                monthly_usd: None,
             },
         );
-        assert_eq!(e.daily_limits("bob@ex.com"), (50, 2.0));
-        assert_eq!(e.daily_limits("eve@ex.com"), (10, 0.0));
-        assert_eq!(e.daily_limits("x@other"), (100, 0.0));
+        assert_eq!(daily(&e, "bob@ex.com"), (50, 2.0));
+        assert_eq!(daily(&e, "eve@ex.com"), (10, 0.0));
+        assert_eq!(daily(&e, "x@other"), (100, 0.0));
     }
 
     #[test]

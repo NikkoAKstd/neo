@@ -52,6 +52,9 @@ const OF_KEY: Record<string, string> = {
   "server.listen": "system",
   "profiles.agent_create": "tools",
   "enterprise.user_daily_tokens": "org",
+  "enterprise.user_monthly_tokens": "org",
+  "enterprise.user_monthly_usd": "org",
+  "enterprise.group_limits": "org",
   "tools.mcp_code_mode": "mcp",
 };
 const OF_PREFIX: Record<string, string> = {
@@ -475,6 +478,9 @@ export const META: Record<string, Meta> = {
   "enterprise.rate_limit_per_min": e(["Requêtes par minute et par utilisateur", "Requests per minute per user"], ["Requêtes REST et WebSocket confondues.", "REST and WebSocket requests combined."], { kind: "int", zero: ["Sans limite", "No limit"] }),
   "enterprise.user_daily_tokens": e(["Jetons par jour et par utilisateur", "Tokens per day per user"], undefined, { kind: "int", zero: ["Sans limite", "No limit"] }),
   "enterprise.user_daily_usd": e(["Dollars par jour et par utilisateur", "Dollars per day per user"], ["D'après le coût facturé par le fournisseur quand il le rapporte.", "Based on the cost the provider reports as billed."], { kind: "float", zero: ["Sans limite", "No limit"] }),
+  "enterprise.user_monthly_tokens": e(["Jetons par mois et par utilisateur", "Tokens per month per user"], undefined, { kind: "int", zero: ["Sans limite", "No limit"] }),
+  "enterprise.user_monthly_usd": e(["Dollars par mois et par utilisateur", "Dollars per month per user"], undefined, { kind: "float", zero: ["Sans limite", "No limit"] }),
+  "enterprise.group_limits": e(["Limites par groupe", "Limits per group"], ["Par groupe du fournisseur d'identité : daily_tokens, daily_usd, monthly_tokens, monthly_usd. Dans plusieurs groupes, la plus haute s'applique.", "Per group of the identity provider: daily_tokens, daily_usd, monthly_tokens, monthly_usd. In several groups, the highest applies."], { kind: "json" }),
   "enterprise.user_limits": e(["Plafonds propres à un utilisateur", "Per-user ceilings"], ["Plafonds qui remplacent les valeurs ci-dessus pour un login. Objet JSON : {\"chef@exemple.com\": {\"daily_usd\": 50}}.", "Ceilings overriding the values above for a login. JSON object: {\"boss@example.com\": {\"daily_usd\": 50}}."], { kind: "json" }),
   "enterprise.scim.enabled": e(["Provisionnement SCIM", "SCIM provisioning"], ["Laisse l'annuaire créer et désactiver les comptes (SCIM 2.0).", "Lets the directory create and disable accounts (SCIM 2.0)."]),
   "enterprise.scim.token_env": e(["Variable du jeton SCIM", "SCIM token variable"], ["Nom de la variable de .env du jeton de l'annuaire (16 caractères au moins).", "Name of the .env variable holding the directory's token (at least 16 characters)."]),
@@ -684,7 +690,7 @@ export function unitLabel(u: Unit | undefined): string {
 /** Écrans dédiés : un thème de la configuration présenté à part, dans l'onglet où on le cherche. L'éditeur général garde tout. */
 export type Panel = { id: string; title: T; help: T; match: (key: string) => boolean };
 const under = (...p: string[]) => (k: string) => p.some((x) => k === x || k.startsWith(`${x}.`));
-const USER_CAPS = ["enterprise.user_daily_tokens", "enterprise.user_daily_usd", "enterprise.user_limits"];
+const USER_CAPS = ["enterprise.user_daily_tokens", "enterprise.user_daily_usd", "enterprise.user_monthly_tokens", "enterprise.user_monthly_usd", "enterprise.user_limits", "enterprise.group_limits"];
 export const PANELS: Record<"identity" | "budgets" | "audit" | "mcp" | "models" | "skills" | "plugins" | "system", Panel> = {
   identity: {
     id: "identity",

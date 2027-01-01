@@ -383,14 +383,28 @@ impl Store {
 
     /// Les jetons d'aujourd'hui (jour UTC) de `login`, par modèle.
     pub async fn user_ledger_today(&self, login: &str) -> Result<Vec<(String, Spent)>> {
+        self.user_ledger_since(login, false).await
+    }
+
+    /// What `login` spent today, or since the first of the month (`month`), in UTC, per model.
+    pub async fn user_ledger_since(
+        &self,
+        login: &str,
+        month: bool,
+    ) -> Result<Vec<(String, Spent)>> {
         let login = login.to_owned();
         self.read(move |conn| {
+            let mut day: String = conn.query_row("SELECT date('now')", [], |r| r.get(0))?;
+            if month {
+                // `YYYY-MM-DD` becomes the first of its month.
+                day.replace_range(8.., "01");
+            }
             let mut stmt = conn.prepare(
-                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached) FROM user_ledger WHERE day = date('now') \
+                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached) FROM user_ledger WHERE day >= ?2 \
                  AND login = ?1 COLLATE NOCASE GROUP BY model",
             )?;
             let rows = stmt
-                .query_map(params![login], |r| {
+                .query_map(params![login, day], |r| {
                     Ok((r.get(0)?, Spent::from_row(r, 1)?))
                 })?
                 .collect::<crate::sql::Result<Vec<_>>>()?;
