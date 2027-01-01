@@ -61,7 +61,7 @@ The modes are in a bar on the left, with **Dashboard** at the top, then three na
 
 ## Search everywhere (Ctrl K)
 
-From two letters on, the same bar searches your conversations, your artifacts, your tasks and your agents' memory, then your projects' documents (slower: they have to be read). Each result shows the passage found and opens the right place: the conversation at that passage, the PDF at its page. Every word must be there; `"a phrase"` and `NOT word` work too. In the conversations, accents and common endings in French and English are ignored: *facturation* also finds *facture*. It also finds pages, settings, projects, rooms and MCP servers. On a phone: **More** › **Search**.
+From two letters on, the same bar searches your conversations, your artifacts, your tasks and your agents' memory, then your projects' documents (slower: they have to be read). Each result shows the passage found and opens the right place: the conversation at that passage, the PDF at its page. Every word must be there; `"a phrase"` and `NOT word` work too. In the conversations, accents and common endings in French and English are ignored: *facturation* also finds *facture*. The conversations that answer best come first (title, words said in a row, several messages), the recent ones favoured; the list of conversations can sort them by date instead. It also finds pages, settings, projects, rooms and MCP servers. On a phone: **More** › **Search**.
 
 ![Search everywhere: a word found in the conversations and the tasks](assets/screenshots/web/search-everywhere-en.png)
 

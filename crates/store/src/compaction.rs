@@ -59,6 +59,8 @@ pub struct SearchQuery<'a> {
     pub started_before: Option<i64>,
     /// Oldest conversations first (default: most recently active first).
     pub oldest_first: bool,
+    /// Conversations that match best first, the recent ones favoured; ignored with `oldest_first`.
+    pub by_relevance: bool,
     /// Conversations skipped (at most [`MAX_SEARCH_OFFSET`]).
     pub offset: u32,
     pub limit: u32,
@@ -692,7 +694,7 @@ impl Store {
             .iter()
             .filter(|c| !c.negated)
             .flat_map(|c| c.alts.clone())
-            .chain(typed)
+            .chain(typed.clone())
             .collect();
         let limit = q.limit.clamp(1, MAX_SEARCH_LIMIT) as usize;
         let offset = q.offset.min(MAX_SEARCH_OFFSET) as usize;
@@ -709,6 +711,14 @@ impl Store {
             json(q.exclude_sessions),
         );
         let (after, before, oldest) = (q.started_after, q.started_before, q.oldest_first);
+        let relevance = q.by_relevance && !oldest;
+        // The words as typed, in a row: a message that says them so says more.
+        let phrase = (typed.len() > 1).then(|| typed.join(" "));
+        let title_words: Vec<Vec<String>> = clauses
+            .iter()
+            .filter(|c| !c.negated)
+            .map(|c| c.alts.clone())
+            .collect();
         let redact = q.redact;
         let owner = q.owner.map(str::to_owned);
         let roles = json(&roles);
@@ -805,6 +815,8 @@ impl Store {
             args.extend(patterns.into_iter().map(Into::into));
             let mut stmt = conn.prepare(&sql)?;
             let mut rows = stmt.query(params_from_iter(args))?;
+            // By relevance, every conversation found is weighed before the page is cut.
+            let mut found: Vec<(u32, bool)> = Vec::new();
             let mut seen: Vec<String> = Vec::new();
             let mut hits: Vec<SearchHit> = Vec::new();
             let mut scanned = 0u32;
@@ -813,6 +825,14 @@ impl Store {
                 scanned += 1;
                 let sid: String = r.get(0)?;
                 if seen.contains(&sid) {
+                    if relevance {
+                        if let Some(at) = seen.iter().position(|s| *s == sid) {
+                            found[at].0 += 1;
+                            if let Some(p) = phrase.as_deref().filter(|_| !found[at].1) {
+                                found[at].1 = fold(&r.get::<_, String>(9)?).contains(p);
+                            }
+                        }
+                    }
                     // Only the title matched so far: a message that holds a word says more than the last one.
                     let last = hits.last_mut().filter(|h: &&mut SearchHit| {
                         h.session_id == sid && !h.snippet.contains(">>>")
@@ -829,15 +849,19 @@ impl Store {
                     }
                     continue;
                 }
-                if seen.len() == offset + limit {
+                if !relevance && seen.len() == offset + limit {
                     has_more = true;
                     break;
                 }
                 seen.push(sid.clone());
-                if seen.len() <= offset {
+                if !relevance && seen.len() <= offset {
                     continue;
                 }
                 let content: String = r.get(9)?;
+                if relevance {
+                    let said = phrase.as_deref().is_some_and(|p| fold(&content).contains(p));
+                    found.push((1, said));
+                }
                 let content = redact.map_or(content.clone(), |f| f(&content));
                 hits.push(SearchHit {
                     session_id: sid,
@@ -857,15 +881,57 @@ impl Store {
             if scanned >= SEARCH_SCAN {
                 has_more = true;
             }
+            if relevance {
+                let mut weighed: Vec<(f64, SearchHit)> = hits
+                    .into_iter()
+                    .zip(found)
+                    .enumerate()
+                    .map(|(age, (h, (count, said)))| {
+                        let title = fold(h.title.as_deref().unwrap_or_default());
+                        (weight(age, &title, &title_words, count, said), h)
+                    })
+                    .collect();
+                // Stable: equal weights stay most recent first.
+                weighed.sort_by(|a, b| b.0.total_cmp(&a.0));
+                has_more |= weighed.len() > offset + limit;
+                hits = weighed
+                    .into_iter()
+                    .skip(offset)
+                    .take(limit)
+                    .map(|(_, h)| h)
+                    .collect();
+            }
             Ok(SearchPage { hits, has_more })
         })
         .await
     }
 }
 
+/// How well a conversation answers a search: the words in its title, said in a row, in several messages, and
+/// how recent it is (`age`: its place among those found, the most recent first).
+fn weight(age: usize, title: &str, words: &[Vec<String>], messages: u32, said: bool) -> f64 {
+    let in_title = words
+        .iter()
+        .filter(|alts| alts.iter().any(|a| title.contains(a.as_str())))
+        .count();
+    3.0 * in_title as f64 / words.len().max(1) as f64
+        + if said { 2.0 } else { 0.0 }
+        + 0.4 * f64::from(messages.min(5))
+        + 1.5 / (1.0 + age as f64 / 5.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_title_and_a_phrase_outweigh_recency() {
+        let words = vec![vec!["annual".to_owned()], vec!["budget".to_owned()]];
+        let recent = weight(0, "lunch", &words, 1, false);
+        assert!(weight(30, "annual budget", &words, 1, false) > recent);
+        assert!(weight(30, "lunch", &words, 1, true) > recent);
+        assert!(weight(0, "lunch", &words, 1, false) > weight(30, "lunch", &words, 1, false));
+    }
 
     #[test]
     fn snippet_marks_every_word_in_the_window() {
