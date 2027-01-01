@@ -1143,6 +1143,12 @@ impl Governance {
     }
 
     /// How many conversations the retention rule deletes within `days` from now; `None` without a rule.
+    /// The agents with a duration of their own, and how many logins are under a hold.
+    pub fn retention_rules(&self) -> (std::collections::BTreeMap<String, u32>, usize) {
+        let keep = &self.config.retention;
+        (keep.agents.clone(), keep.hold.len())
+    }
+
     pub async fn retention_due(&self, days: u32, owner: Option<&str>) -> Option<i64> {
         let keep = &self.config.retention;
         if !keep.deletes() {

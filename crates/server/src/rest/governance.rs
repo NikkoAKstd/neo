@@ -102,6 +102,10 @@ pub(super) async fn deployment(State(app): State<AppState>, headers: HeaderMap) 
                 if let Some(due) = app.governance.retention_due(7, None).await {
                     d["retention_due_week"] = json!(due);
                 }
+                // The names of the agents may be closed to others: for an administrator only.
+                let (agents, held) = app.governance.retention_rules();
+                d["retention_agents"] = json!(agents);
+                d["retention_holds"] = json!(held);
             }
             d["login"] = json!(id.login);
             Json(d).into_response()

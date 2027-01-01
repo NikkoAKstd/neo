@@ -2202,6 +2202,8 @@ export const EN: Record<string, string> = {
   "La création reprend la personnalité, la description, les tests et les sous-agents. Les droits, les skills et les images sont laissés.": "Creating it takes the personality, the description, the tests and the sub-agents. Rights, skills and images are left out.",
   "Agent « {0} » créé. Non repris : {1}": "Agent “{0}” created. Not taken over: {1}",
   "Agent « {0} » créé": "Agent “{0}” created",
+  "Conversations de l'agent « {0} » : {1} jours, à la place de la durée générale": "Conversations of the agent “{0}”: {1} days, in place of the general duration",
+  "Personnes sous séquestre, dont rien n'est supprimé : {0}": "People under a hold, of whom nothing is deleted: {0}",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

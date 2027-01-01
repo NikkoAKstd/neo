@@ -291,6 +291,7 @@ Pour les traces, voir `telemetry` (OpenTelemetry) dans [`telemetry`](config/oper
 - `retention.pinned_days` : les conversations épinglées ont leur propre durée, au moins égale à la précédente ; sans elle (0), l'épingle garde pour toujours.
 - `retention.agents: { rh: 180 }` donne aux conversations d'un agent leur propre durée, plus courte ou plus longue, même quand `sessions_days` vaut 0. Une épinglée attend toujours au moins `pinned_days`.
 - `retention.hold: ["ann@example.com"]` place des personnes sous séquestre, par exemple le temps d'un litige : leurs conversations ne sont pas supprimées par les durées, ni elles ni personne ne peut en supprimer une (ni un agent qui en détient), et `DELETE /api/users/{login}` est refusé. Notez le motif et une date de revue en commentaire dans `config.yaml`. Le séquestre ne fige pas le contenu : rembobiner ou relancer un message modifie toujours une conversation.
+- *Réglages › Organisation* montre aux administrateurs les durées générales, celles de chaque agent et le nombre de personnes sous séquestre.
 
 Ne confondez pas avec `backup` (dépôt Git privé) : celui-ci sauvegarde la configuration, les profils et les skills,
 jamais les conversations.
