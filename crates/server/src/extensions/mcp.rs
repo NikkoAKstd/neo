@@ -27,7 +27,9 @@ use neo_extensions::mcp::{
     McpServerDef, McpToolCache, McpToolInfo, McpTransport, McpTransportKind, OnError, OsvChecker,
     OsvOutcome, PoolSettings, ToolGrant, ToolPins,
 };
-use neo_store::config::{read_secret, resolve_refs, validate_mcp_server, Config, McpServerEntry};
+use neo_store::config::{
+    read_secret, resolve_refs, validate_mcp_server, Config, McpServerEntry, PERSONAL_TOKEN_REF,
+};
 use neo_store::profiles::ProfileRegistry;
 use neo_store::{effective_enabled, ExtKind, Store, StoreError};
 use neo_tools::mcp_client::{ExitInfo, McpDaemonClient, McpPolicy, McpStdioHandle};
@@ -81,6 +83,10 @@ fn canonical_entry(e: &McpServerEntry) -> Value {
 /// Résout les `${NOM}` d'une valeur ; les valeurs trouvées vont dans `secrets`.
 fn resolve(home: &Path, v: &str, secrets: &RefCell<Vec<String>>) -> Result<String, String> {
     resolve_refs(v, |name| {
+        // Filled in per person, never from the server's secrets (see `McpService::connection`).
+        if format!("${{{name}}}") == PERSONAL_TOKEN_REF {
+            return Some(PERSONAL_TOKEN_REF.to_owned());
+        }
         let found = read_secret(home, name);
         if let Some(s) = &found {
             secrets.borrow_mut().push(s.clone());
@@ -919,7 +925,11 @@ impl McpGate for McpService {
         let connection = self
             .connection(server, &login)
             .ok_or_else(|| McpError::Unknown(server.to_owned()).to_string())?;
-        if !self.oauth_signed_in(&connection) {
+        let signed_in = match self.takes_token(server) {
+            true => self.saved_token(server, &login).is_some(),
+            false => self.oauth_signed_in(&connection),
+        };
+        if !signed_in {
             return Err(format!(
                 "the user has not connected their own account for '{server}' (or the authorization expired): ask \
                  them to connect it in Settings > My connections, then try again"
@@ -1526,9 +1536,57 @@ impl McpService {
 
     /// The name of `login`'s own connection to a server with personal accounts.
     fn connection(&self, server: &str, login: &str) -> Option<String> {
-        self.pool
-            .as_ref()?
-            .instance(server, &super::person_key(login))
+        let pool = self.pool.as_ref()?;
+        let token = self.saved_token(server, login);
+        pool.instance(
+            server,
+            &super::person_key(login),
+            token.as_deref().map(|t| (PERSONAL_TOKEN_REF, t)),
+        )
+    }
+
+    /// Whether `server` works with a token each person saves (`${PERSONAL_TOKEN}`), not with a sign-in.
+    pub fn takes_token(&self, server: &str) -> bool {
+        let loaded = self.loaded.read().unwrap_or_else(|p| p.into_inner());
+        loaded
+            .defs
+            .iter()
+            .any(|d| d.name == server && d.personal && !d.oauth)
+    }
+
+    /// The vault entry of `login`'s token for `server`.
+    fn token_name(server: &str, login: &str) -> String {
+        format!(
+            "NEO_CONNECTOR_{}_{}",
+            super::person_key(server),
+            super::person_key(login)
+        )
+    }
+
+    fn saved_token(&self, server: &str, login: &str) -> Option<String> {
+        neo_store::secrets::vault_for(&self.home)?.get(&Self::token_name(server, login))
+    }
+
+    /// Keeps `login`'s own token for `server` in the vault.
+    pub fn save_token(&self, server: &str, login: &str, token: &str) -> Result<(), AuthError> {
+        if !self.takes_token(server) {
+            return Err(AuthError::Unknown);
+        }
+        let token = token.trim();
+        if token.is_empty() || token.len() > 4096 || token.chars().any(char::is_control) {
+            return Err(AuthError::Failed(
+                "a token is one line of at most 4096 characters".into(),
+            ));
+        }
+        neo_store::secrets::vault_for(&self.home)
+            .filter(|v| v.is_available())
+            .ok_or_else(|| {
+                AuthError::Failed(
+                    "personal tokens need neo's vault (vault.key_file or NEO_VAULT_KEY)".into(),
+                )
+            })?
+            .set(&Self::token_name(server, login), token)
+            .map_err(|e| AuthError::Failed(e.to_string()))
     }
 
     /// The servers with personal accounts, and whether `login` is connected to each.
@@ -1549,7 +1607,10 @@ impl McpService {
                     neo_extensions::mcp::INSTANCE_MARK,
                     super::person_key(login)
                 );
-                let on = self.oauth_signed_in(&key);
+                let on = match self.takes_token(&n) {
+                    true => self.saved_token(&n, login).is_some(),
+                    false => self.oauth_signed_in(&key),
+                };
                 (n, on)
             })
             .collect()
@@ -1594,6 +1655,9 @@ impl McpService {
         );
         if let Some(o) = &self.oauth {
             o.revoke(&key).await;
+        }
+        if let Some(v) = neo_store::secrets::vault_for(&self.home) {
+            let _ = v.remove(&Self::token_name(name, login));
         }
         if let Some(p) = &self.pool {
             p.disable(&key);
@@ -1681,7 +1745,7 @@ impl McpService {
                 {
                     if let Some((base, key)) = server.split_once(neo_extensions::mcp::INSTANCE_MARK)
                     {
-                        p.instance(base, key);
+                        p.instance(base, key, None);
                     }
                     let _ = p.test(server).await;
                 }

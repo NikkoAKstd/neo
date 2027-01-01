@@ -522,9 +522,10 @@ export const chatCode = () => apiJson<{ code: string; expires_in: number }>("/ap
 export const confirmChatAccount = (id: string) => apiJson(`/api/chat/accounts/${encodeURIComponent(id)}`, { method: "POST" });
 export const removeChatAccount = (id: string) => apiJson(`/api/chat/accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
 
-export type Connection = { name: string; connected: boolean };
+export type Connection = { name: string; connected: boolean; token?: boolean };
 export const connections = async () => (await apiJson<{ connections: Connection[] }>("/api/connections")).connections;
 export const connectAccount = (name: string) => apiJson<{ url?: string }>(`/api/connections/${encodeURIComponent(name)}`, { method: "POST" });
+export const saveToken = (name: string, token: string) => apiJson(`/api/connections/${encodeURIComponent(name)}`, { method: "PUT", body: JSON.stringify({ token }) });
 export const disconnectAccount = (name: string) => apiJson(`/api/connections/${encodeURIComponent(name)}`, { method: "DELETE" });
 export const getRole = () => apiJson<{ role: "admin" | "operator" | "reader" }>("/api/role");
 

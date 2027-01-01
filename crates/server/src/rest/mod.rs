@@ -694,7 +694,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/connections", get(mcp::connections))
         .route(
             "/api/connections/{name}",
-            post(mcp::connect).delete(mcp::disconnect),
+            post(mcp::connect)
+                .put(mcp::save_token)
+                .delete(mcp::disconnect),
         )
         .route("/api/mcp/catalog", get(mcp::catalog))
         .route("/api/mcp/servers/{name}/npm-latest", get(mcp::npm_latest))

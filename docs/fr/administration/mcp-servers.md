@@ -100,6 +100,19 @@ mcp_servers:
 - Un hôte refusé à la connexion est autorisé par un administrateur (`mcp.oauth.allowed_hosts`).
 - `client_credentials` et les programmes (stdio) restent partagés.
 
+Un connecteur qui prend un **jeton** plutôt qu'une connexion (une forge, un service de déploiement) : mettez `${PERSONAL_TOKEN}` dans son en-tête, et chacun enregistre son propre jeton dans *Mes connexions*.
+
+```yaml
+mcp_servers:
+  forge:
+    url: https://forge.example.com/mcp
+    headers:
+      Authorization: "Bearer ${PERSONAL_TOKEN}"
+    accounts: personal
+```
+
+Le jeton est gardé dans le coffre de neo, jamais réaffiché et masqué dans les journaux. Sans lui, l'appel est refusé ; il n'y a pas de repli sur un jeton partagé. neo ne le teste pas à l'enregistrement.
+
 ## 7. Vérifier
 
 ```bash

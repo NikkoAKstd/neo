@@ -883,6 +883,7 @@ export const EN: Record<string, string> = {
   "En-têtes fixes (passerelle), un par ligne « nom: valeur » ; $": "Fixed headers (gateway), one per line “name: value”; $",
   "Enchaînement": "Sequence",
   "Enregistrer": "Save",
+  "Votre jeton": "Your token",
   "Enregistrer les notes": "Save the notes",
   "Enregistrez ou annulez vos modifications d'abord": "Save or discard your changes first",
   "Enregistré : redémarrez le serveur pour l'appliquer.": "Saved: restart the server to apply it.",

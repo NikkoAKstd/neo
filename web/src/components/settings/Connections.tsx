@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { tr } from "@/lib/i18n";
 import { errorText } from "@/lib/rpc";
-import { connectAccount, connections, disconnectAccount } from "@/lib/settings";
+import { connectAccount, connections, disconnectAccount, saveToken } from "@/lib/settings";
 import { Err, useLoad } from "./common";
 
 /** Mes connexions : les serveurs MCP où chacun se connecte avec son propre compte. Rien quand il n'y en a aucun. */
 export function Connections() {
   const list = useLoad(connections);
   const [err, setErr] = useState("");
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const reload = list.reload;
   // La connexion se fait dans un autre onglet : on relit au retour.
   useEffect(() => {
@@ -30,6 +31,16 @@ export function Connections() {
       setErr(errorText(e));
     }
   };
+  const save = async (name: string) => {
+    setErr("");
+    try {
+      await saveToken(name, typed[name] ?? "");
+      setTyped((t) => ({ ...t, [name]: "" }));
+      reload();
+    } catch (e) {
+      setErr(errorText(e));
+    }
+  };
   return (
     <section className="panel form">
       <div className="card-title">{tr("Mes connexions")}</div>
@@ -47,6 +58,13 @@ export function Connections() {
               <button type="button" className="btn ghost" onClick={() => void disconnectAccount(c.name).then(reload).catch((e) => setErr(errorText(e)))}>
                 {tr("Déconnecter")}
               </button>
+            ) : c.token ? (
+              <span className="row-actions">
+                <input type="password" autoComplete="off" aria-label={tr("Votre jeton")} placeholder={tr("Votre jeton")} value={typed[c.name] ?? ""} onChange={(e) => setTyped((t) => ({ ...t, [c.name]: e.target.value }))} />
+                <button type="button" className="btn" disabled={!(typed[c.name] ?? "").trim()} onClick={() => void save(c.name)}>
+                  {tr("Enregistrer")}
+                </button>
+              </span>
             ) : (
               <button type="button" className="btn" onClick={() => void connect(c.name)}>
                 {tr("Connecter")}
