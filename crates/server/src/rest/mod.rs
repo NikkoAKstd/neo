@@ -465,6 +465,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/backup", get(backup::status))
         .route("/api/backup/run", post(backup::run))
+        .route("/api/backup/full/run", post(backup::run_full))
         .route("/api/backup/restore", post(backup::restore))
         .route("/api/artifacts", get(artifacts::list))
         .route(

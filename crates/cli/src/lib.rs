@@ -10,7 +10,6 @@
 
 pub mod acp;
 mod agent_folders;
-mod archive;
 pub mod args;
 pub mod attach;
 pub mod backup;
@@ -67,6 +66,12 @@ impl std::error::Error for CliError {}
 pub type Result<T> = std::result::Result<T, CliError>;
 
 /// Convertit n'importe quelle erreur affichable en [`CliError`].
+impl From<neo_server::fullbackup::Error> for CliError {
+    fn from(e: neo_server::fullbackup::Error) -> Self {
+        CliError(e.0)
+    }
+}
+
 pub fn cli_err<E: fmt::Display>(e: E) -> CliError {
     CliError(e.to_string())
 }

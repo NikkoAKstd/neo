@@ -4,7 +4,7 @@ import { colon, tr } from "@/lib/i18n";
 import { useState } from "react";
 import { Err, useLoad } from "./common";
 import { Icon } from "../Icon";
-import { backupInfo, backupRestore, backupRun } from "@/lib/settings";
+import { backupInfo, backupRestore, backupRun, fullBackupRun, type FullBackup } from "@/lib/settings";
 import { errorText } from "@/lib/rpc";
 import { ago } from "@/lib/sessions";
 import { Info } from "../Info";
@@ -36,9 +36,10 @@ export function BackupPanel() {
     <section className="panel form">
       <div className="card-title">{tr("Sauvegarde")}</div>
       <Err text={err || info.err} />
+      {d && <Full full={d.full} busy={busy} send={() => run(async () => { try { await fullBackupRun(); setMsg(tr("Copie complète envoyée.")); } finally { info.reload(); } })} />}
       {d && !d.configured && (
         <p className="muted small">
-          {tr("Pas de dépôt configuré.")}{" "}
+          {tr("Configuration vers Git : pas de dépôt configuré.")}{" "}
           <Info about={tr("Sauvegarde")}>{tr("Déclarez")}{" "}<code>backup.repo</code>{" "}{tr("(dépôt Git")}{" "}<b>{tr("privé")}</b>{" "}{tr("en https) et")}{" "}<code>backup.token_env</code>{" "}{tr("dans")}{" "}<code>config.yaml</code>{tr(", puis")}{" "}<code>backup.enabled: true</code>{" "}{tr("pour une sauvegarde périodique.")}</Info>
         </p>
       )}
@@ -79,5 +80,48 @@ export function BackupPanel() {
       )}
       {msg && <div className="banner ok">{msg}</div>}
     </section>
+  );
+}
+
+function size(bytes: number) {
+  return bytes < 1 << 20 ? tr("{0} Kio", Math.ceil(bytes / 1024)) : tr("{0} Mio", Math.floor(bytes / (1 << 20)));
+}
+
+/** La copie complète envoyée hors du serveur : la dernière bonne, son âge, sa taille et ce qu'elle ne contient pas. */
+function Full({ full, busy, send }: { full: FullBackup; busy: boolean; send: () => void }) {
+  if (!full.storage)
+    return (
+      <p className="muted small">
+        {tr("Aucune copie complète hors du serveur.")}{" "}
+        <Info about={tr("Copie complète")}>{tr("Déclarez")}{" "}<code>backup.full</code>{" "}{tr("dans")}{" "}<code>config.yaml</code>{tr(" : un stockage S3, Azure, Google Cloud ou un dossier monté.")}</Info>
+      </p>
+    );
+  const good = full.last_good;
+  return (
+    <>
+      <div className="muted small">
+        {tr("Copie complète")}{" · "}{full.storage === "folder" ? tr("dossier monté") : full.storage.toUpperCase()}{" · "}{full.enabled ? tr("toutes les {0} h", full.interval_h) : tr("à la demande")}
+      </div>
+      {good ? (
+        <div className="small">
+          {tr("Dernière copie bonne")}{" "}{ago(good.at_ms / 1000)}{colon()}<span data-content>{good.name}</span>{" · "}{size(good.size)}
+        </div>
+      ) : (
+        <div className="muted small">{tr("Aucune copie réussie pour l'instant.")}</div>
+      )}
+      {good && (!good.with_secrets || good.postgres || good.skipped.length > 0) && (
+        <div className="muted small">
+          {tr("Elle ne contient pas :")}{" "}
+          {[!good.with_secrets && tr("les secrets (aucune clé de chiffrement)"), good.postgres && tr("les conversations, dans PostgreSQL"), ...good.skipped].filter(Boolean).join(", ")}
+        </div>
+      )}
+      {full.error && <div className="banner">{tr("La dernière tentative a échoué : {0}", full.error)}</div>}
+      {full.too_old && <div className="banner">{tr("La dernière bonne copie est trop ancienne.")}</div>}
+      <div className="row-actions">
+        <button type="button" className="btn" disabled={busy} onClick={send}>
+          <Icon name="check" size={15} />{" "}{tr("Envoyer une copie maintenant")}
+        </button>
+      </div>
+    </>
   );
 }

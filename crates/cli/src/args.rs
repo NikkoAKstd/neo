@@ -180,6 +180,23 @@ impl ChatArgs {
     }
 }
 
+/// The storage of the full backups, when config.yaml is lost or to name another one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]
+pub struct StorageArgs {
+    /// s3://bucket[/prefix], azure://account/container[/prefix], gs://bucket[/prefix] or a folder.
+    #[arg(long, value_name = "URL")]
+    pub from: Option<String>,
+    /// Variable that holds the encryption key (default: backup.full.key_env, or NEO_BACKUP_KEY).
+    #[arg(long, value_name = "NAME")]
+    pub key_env: Option<String>,
+    /// Address of an S3-compatible storage.
+    #[arg(long, value_name = "URL")]
+    pub endpoint: Option<String>,
+    /// Region of an S3 storage.
+    #[arg(long)]
+    pub region: Option<String>,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Chat (the default): interactive, or one message with `-q`.
@@ -227,11 +244,24 @@ pub enum Command {
         /// Include .env, vault.enc, mcp-tokens and hooks.key (the archive is then as sensitive as the vault).
         #[arg(long)]
         with_secrets: bool,
+        /// Make the scheduled full backup now: encrypted and sent to `backup.full.to`.
+        #[arg(long, conflicts_with_all = ["output", "with_secrets", "list"])]
+        send: bool,
+        /// List the copies on the storage.
+        #[arg(long, conflicts_with_all = ["output", "with_secrets"])]
+        list: bool,
+        #[command(flatten)]
+        from: StorageArgs,
     },
     /// Restore a backup into the data folder (empty, or put aside with --force).
     Restore {
-        /// The .tar.gz written by `neo backup`.
+        /// The file written by `neo backup`; with --remote or --from, the name of a copy of the storage, or `latest`.
         archive: String,
+        /// Take the copy from the storage (`backup.full.to`, or --from).
+        #[arg(long)]
+        remote: bool,
+        #[command(flatten)]
+        from: StorageArgs,
         /// Put what is in the data folder aside first.
         #[arg(long)]
         force: bool,

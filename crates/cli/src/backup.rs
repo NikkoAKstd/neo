@@ -19,88 +19,20 @@
 //! fournisseur par défaut, dossiers de skills) ; code de sortie 1 s'il y a un échec.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use flate2::read::GzDecoder;
-use flate2::write::GzEncoder;
-use flate2::Compression;
-use neo_store::config::{Config, CONFIG_FILE};
+use neo_store::config::{Config, FullBackupSettings, CONFIG_FILE};
 use neo_store::Store;
 
-use crate::archive::{self, Contents, DatabaseCard, Entry, Manifest, Writer, ROOT};
+use crate::args::StorageArgs;
 use crate::engine::home_dir;
 use crate::render::{put, Sink};
 use crate::{cli_err, CliError, Result};
-
-pub(crate) const DB_FILE: &str = "neo.db";
-/// La même dans une sauvegarde d'avant le renommage : la base est renommée au premier lancement qui suit
-/// (`neo_store::legacy`).
-const OLD_DB_FILE: &str = "hermes.db";
-
-/// Secrets : seulement avec `--with-secrets`.
-const SECRETS: [&str; 4] = [".env", "vault.enc", "mcp-tokens", "hooks.key"];
-/// Jamais sauvegardés : recréables ou propres à la machine.
-/// `backups` : les copies de la base, déjà dans l'archive telle qu'elle est maintenant.
-const SKIPPED: [&str; 5] = [
-    "cache",
-    ".neo-envs",
-    "neo.db-wal",
-    "backups",
-    crate::remote::SIGN_INS,
-];
-/// Nos dossiers de travail (suivis du numéro du processus) : ce qu'un arrêt brutal en laisse n'est pas à sauver.
-const BACKUP_TMP: &str = ".backup-tmp-";
-const RESTORE_TMP: &str = ".restore-tmp-";
-/// Ce qu'une restauration a mis de côté : `<dossier>.avant-restauration-<date>`, ou `avant-restauration-<date>`
-/// dans le dossier. Pas dans la sauvegarde suivante.
-const ASIDE: &str = ".avant-restauration-";
-
-/// `own` : l'archive en cours d'écriture, si elle est dans le dossier de données.
-fn walk<W: Write>(
-    w: &mut Writer<W>,
-    base: &Path,
-    rel: &Path,
-    with_secrets: bool,
-    own: &Path,
-) -> Result<()> {
-    let top = rel.as_os_str().is_empty();
-    let dir = base.join(rel);
-    let mut names: Vec<_> = fs::read_dir(&dir)
-        .and_then(Iterator::collect::<std::io::Result<Vec<_>>>)
-        .map_err(|e| cli_err(format!("{}: {e}", dir.display())))?;
-    names.sort_by_key(|e| e.file_name());
-    for e in names {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if top
-            && (name == DB_FILE
-                || name == archive::MANIFEST
-                || name.starts_with("neo.db-")
-                || name.starts_with(BACKUP_TMP)
-                || name.starts_with(RESTORE_TMP)
-                || name.starts_with(&ASIDE[1..])
-                || SKIPPED.contains(&name.as_str())
-                || (!with_secrets && SECRETS.contains(&name.as_str())))
-        {
-            continue;
-        }
-        let rel_child = rel.join(&name);
-        let archive_path = format!("{ROOT}/{}", rel_child.to_string_lossy());
-        let ty = e.file_type().map_err(cli_err)?;
-        if ty.is_dir() {
-            w.dir(&archive_path)?;
-            walk(w, base, &rel_child, with_secrets, own)?;
-        } else if ty.is_file() {
-            if e.path().canonicalize().is_ok_and(|p| p == own) {
-                continue;
-            }
-            w.file(&archive_path, &e.path())?;
-        } else {
-            w.skip(&archive_path, "a link or a special file");
-        }
-    }
-    Ok(())
-}
+pub(crate) use neo_server::fullbackup::Level;
+pub(crate) use neo_server::fullbackup::DB_FILE;
+use neo_server::fullbackup::{
+    self, judge, missing_secrets, now_ms, private, unpack, Scratch, ASIDE, RESTORE_TMP,
+};
 
 /// `neo backup [--output FILE] [--with-secrets]`
 pub async fn backup(output: Option<String>, with_secrets: bool, out: Sink) -> Result<u8> {
@@ -133,45 +65,13 @@ pub async fn backup_in(
             target.display()
         )));
     }
-    let mut manifest = Manifest {
-        neo: neo_server::VERSION.to_owned(),
-        created_at_ms: now_ms(),
-        with_secrets,
-        // A configuration that no longer loads is saved all the same.
-        postgres: Config::load(home).is_ok_and(|c| c.database.url_env.is_some()),
-        ..Manifest::default()
-    };
-    let tmp = Scratch::new(home, BACKUP_TMP)?;
-    let snapshot = tmp.0.join(DB_FILE);
-    let mut unsound = Vec::new();
-    if home.join(DB_FILE).exists() {
-        let store = Store::open_sqlite(&home.join(DB_FILE)).map_err(cli_err)?;
-        store.snapshot_to(&snapshot).await.map_err(cli_err)?;
-        let report = neo_store::inspect_database(&snapshot).map_err(cli_err)?;
-        manifest.database = Some(DatabaseCard {
-            schema: report.schema,
-            sessions: report.sessions,
-            messages: report.messages,
-        });
-        unsound = report.problems;
-        // A damaged copy is kept as it is.
-        if let (true, Ok(n @ 1..)) = (unsound.is_empty(), neo_store::leave_out_index(&snapshot)) {
-            manifest.skipped.push(format!(
-                "{ROOT}/{DB_FILE}: the index of the search by meaning, {n} documents (neo makes it again)"
-            ));
-        }
-    }
-    let written = write_archive(home, &target, &snapshot, manifest, with_secrets);
-    let (entries, total, manifest) = match written {
-        Ok(v) => v,
-        Err(e) => {
-            // Nothing of ours is left when the file could not even be created.
-            if !matches!(&e, Failed::Create(_)) {
-                let _ = fs::remove_file(&target);
-            }
-            return Err(e.into());
-        }
-    };
+    let made = fullbackup::create(home, &target, with_secrets).await?;
+    let fullbackup::Made {
+        entries,
+        total,
+        manifest,
+        unsound,
+    } = made;
     put(
         &out,
         &format!(
@@ -206,329 +106,122 @@ pub async fn backup_in(
     Ok(u8::from(!unsound.is_empty()))
 }
 
-enum Failed {
-    Create(CliError),
-    Write(CliError),
-}
-
-impl From<Failed> for CliError {
-    fn from(f: Failed) -> Self {
-        match f {
-            Failed::Create(e) | Failed::Write(e) => e,
-        }
-    }
-}
-
-/// Writes the archive, then reads it back: an archive that is announced is one that can be read.
-fn write_archive(
-    home: &Path,
-    target: &Path,
-    snapshot: &Path,
-    manifest: Manifest,
-    with_secrets: bool,
-) -> std::result::Result<(usize, u64, Manifest), Failed> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = options
-        .open(target)
-        .map_err(|e| Failed::Create(cli_err(format!("{}: {e}", target.display()))))?;
-    let own = target
-        .canonicalize()
-        .map_err(|e| Failed::Write(cli_err(e)))?;
-    let write = || -> Result<(usize, u64, Manifest)> {
-        let mut w = Writer::new(GzEncoder::new(file, Compression::default()), manifest);
-        w.dir(ROOT)?;
-        if snapshot.exists() {
-            w.file(&format!("{ROOT}/{DB_FILE}"), snapshot)?;
-        }
-        walk(&mut w, home, Path::new(""), with_secrets, &own)?;
-        let (entries, total) = (w.entries, w.total);
-        let (gz, manifest) = w.finish()?;
-        let file = gz.finish().map_err(cli_err)?;
-        file.sync_all().map_err(cli_err)?;
-        archive::read(open_archive(target)?, |_| Ok(()))?;
-        Ok((entries, total, manifest))
-    };
-    write().map_err(Failed::Write)
-}
-
-fn open_archive(path: &Path) -> Result<GzDecoder<std::io::BufReader<fs::File>>> {
-    let f = fs::File::open(path).map_err(|e| cli_err(format!("{}: {e}", path.display())))?;
-    Ok(GzDecoder::new(std::io::BufReader::new(f)))
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
-
-/// A folder of ours inside the data folder (same disk, so that a rename is enough), removed when it is
-/// no longer needed, whatever happens.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(home: &Path, prefix: &str) -> Result<Self> {
-        let p = home.join(format!("{prefix}{}", std::process::id()));
-        let _ = fs::remove_dir_all(&p);
-        fs::create_dir_all(&p).map_err(|e| cli_err(format!("{}: {e}", p.display())))?;
-        private(&p);
-        Ok(Self(p))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-fn private(_dir: &Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(_dir, fs::Permissions::from_mode(0o700));
-    }
-}
-
 // -------------------------------------------------------------------------------------- restore
 
-/// `neo restore FILE [--force] [--check]`
-pub async fn restore(archive: String, force: bool, check: bool, out: Sink) -> Result<u8> {
-    if check {
-        return check_archive(Path::new(&archive), out).await;
-    }
-    restore_in(&home_dir()?, archive, force, out).await
-}
-
-/// Writes what an archive holds in `dest`, an empty folder. An error leaves a folder to throw away.
-fn unpack(archive: &Path, dest: &Path) -> Result<Contents> {
-    let contents = archive::read(open_archive(archive)?, |e| match e {
-        Entry::Dir(rel) => fs::create_dir_all(dest.join(rel)).map_err(cli_err),
-        Entry::File(rel, executable, from) => {
-            let to = dest.join(rel);
-            if let Some(parent) = to.parent() {
-                fs::create_dir_all(parent).map_err(cli_err)?;
-            }
-            let mut options = fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(if executable { 0o700 } else { 0o600 });
-            }
-            #[cfg(not(unix))]
-            let _ = executable;
-            let mut f = options
-                .open(&to)
-                .map_err(|e| cli_err(format!("{}: {e}", rel.display())))?;
-            let written = |e| cli_err(format!("{}: {e}", rel.display()));
-            let mut buf = vec![0u8; 64 * 1024];
-            loop {
-                // Not `io::copy`: an archive that cannot be read is not a disk that is full.
-                match from.read(&mut buf).map_err(archive::truncated)? {
-                    0 => break,
-                    n => f.write_all(&buf[..n]).map_err(written)?,
-                }
-            }
-            f.sync_all().map_err(written)
-        }
-    })?;
-    if ![DB_FILE, OLD_DB_FILE, CONFIG_FILE]
-        .iter()
-        .any(|n| dest.join(n).is_file())
-    {
-        return Err(CliError(
-            "this archive holds neither neo.db nor config.yaml: it is not a neo backup".into(),
-        ));
-    }
-    Ok(contents)
-}
-
-/// Reads a data folder just unpacked as neo will: the configuration loads, the database is sound, of a
-/// version this neo can open, and has the conversations it had when it was saved. Each line is said.
-fn judge(dir: &Path, contents: &Contents, out: &Sink) -> Result<()> {
-    match &contents.manifest {
-        Some(m) => line(
-            out,
-            &Level::Ok,
-            &format!(
-                "archive: {} files, none missing or changed; written by neo {} on {} (UTC)",
-                contents.files.len(),
-                m.neo,
-                crate::util::fmt_ms_utc(m.created_at_ms)
-            ),
-        ),
-        None => line(
-            out,
-            &Level::Warn,
-            &format!(
-                "archive: {} files; written before backups had a manifest: what may be missing cannot be told",
-                contents.files.len()
-            ),
-        ),
-    }
-    let manifest = contents.manifest.clone().unwrap_or_default();
-    if dir.join(CONFIG_FILE).is_file() {
-        // The secrets may not be in the archive, and the configuration loads without them.
-        Config::load(dir).map_err(|e| CliError(format!("{CONFIG_FILE} of the archive: {e}")))?;
-        line(
-            out,
-            &Level::Ok,
-            &format!("{CONFIG_FILE} loads and validates"),
-        );
-    } else {
-        line(
-            out,
-            &Level::Warn,
-            &format!("no {CONFIG_FILE}: the defaults apply"),
-        );
-    }
-    let db = [DB_FILE, OLD_DB_FILE]
-        .iter()
-        .map(|n| dir.join(n))
-        .find(|p| p.is_file());
-    let Some(db) = db else {
-        if manifest.database.is_some() {
-            return Err(CliError("the database of the archive is missing".into()));
-        }
-        line(
-            out,
-            &Level::Warn,
-            if manifest.postgres {
-                "no conversation: they are in PostgreSQL, restore them with pg_restore"
-            } else {
-                "no database: the archive holds no conversation"
-            },
-        );
-        return Ok(());
-    };
-    let r = neo_store::inspect_database(&db)
-        .map_err(|e| CliError(format!("the database of the archive cannot be read: {e}")))?;
-    if let Some(p) = r.problems.first() {
-        return Err(CliError(format!(
-            "the database of the archive is damaged ({p}): take another archive"
-        )));
-    }
-    if r.schema > neo_store::latest_version() {
-        return Err(CliError(format!(
-            "the database of the archive (version {}) is more recent than this neo (version {}): update neo first",
-            r.schema,
-            neo_store::latest_version()
-        )));
-    }
-    if r.schema == 0 {
-        return Err(CliError(
-            "the database of the archive is not a database of neo".into(),
-        ));
-    }
-    if let Some(d) = &manifest.database {
-        if (d.schema, d.sessions, d.messages) != (r.schema, r.sessions, r.messages) {
-            return Err(CliError(format!(
-                "the database of the archive holds {} conversations and {} messages, not the {} and {} that were saved",
-                r.sessions, r.messages, d.sessions, d.messages
-            )));
-        }
-    }
-    line(
-        out,
-        &Level::Ok,
-        &format!(
-            "database: sound, version {}, {} conversations, {} messages",
-            r.schema, r.sessions, r.messages
-        ),
-    );
-    for o in &r.orphans {
-        line(out, &Level::Warn, &format!("database: {o}"));
-    }
-    if manifest.postgres {
-        line(
-            out,
-            &Level::Warn,
-            "the conversations were in PostgreSQL: this database is an older one, restore the other with pg_restore",
-        );
-    }
-    for s in &manifest.skipped {
-        line(out, &Level::Warn, &format!("not in the archive: {s}"));
-    }
-    Ok(())
-}
-
-/// The secrets an archive does not hold.
-fn missing_secrets(dir: &Path) -> Vec<&'static str> {
-    SECRETS
-        .into_iter()
-        .filter(|s| !dir.join(s).exists())
-        .collect()
-}
-
-/// `neo restore FILE --check`: restores into a temporary folder, upgrades the copy of the database, and
-/// throws everything away. The data folder is neither read nor written.
+/// `neo restore FILE --check`.
 pub async fn check_archive(archive: &Path, out: Sink) -> Result<u8> {
-    let tmp = tempfile::tempdir().map_err(cli_err)?;
-    private(tmp.path());
-    let dir = tmp.path().join("data");
-    fs::create_dir_all(&dir).map_err(cli_err)?;
-    let contents = unpack(archive, &dir)?;
-    judge(&dir, &contents, &out)?;
-    let (old, new) = (dir.join(OLD_DB_FILE), dir.join(DB_FILE));
-    if !new.exists() && old.exists() {
-        fs::rename(&old, &new).map_err(cli_err)?;
-    }
-    if new.exists() {
-        let before = neo_store::inspect_database(&new).map_err(cli_err)?;
-        let store = Store::open_sqlite(&new)
-            .map_err(|e| CliError(format!("the database does not open in this neo: {e}")))?;
-        let problems = store.integrity_report().await.map_err(cli_err)?;
-        if let Some(p) = problems.first() {
-            return Err(CliError(format!("the database, once opened: {p}")));
-        }
-        let after = dir.join("after.db");
-        store.snapshot_to(&after).await.map_err(cli_err)?;
-        let after = neo_store::inspect_database(&after).map_err(cli_err)?;
-        if after.sessions < before.sessions || after.messages < before.messages {
-            return Err(CliError(format!(
-                "the upgrade of the database from version {} to {} loses conversations",
-                before.schema, after.schema
-            )));
-        }
-        line(
-            &out,
-            &Level::Ok,
-            &if before.schema == after.schema {
-                "database: opens in this neo".to_owned()
-            } else {
-                format!(
-                    "database: opens in this neo, upgraded from version {} to {}",
-                    before.schema, after.schema
-                )
-            },
-        );
-    }
-    let without = missing_secrets(&dir);
-    if without.is_empty() {
-        line(
-            &out,
-            &Level::Ok,
-            "secrets: all there (but the key of the vault, which is never)",
-        );
-    } else {
-        line(
-            &out,
-            &Level::Warn,
-            &format!("not in the archive: {}", without.join(", ")),
-        );
-    }
+    fullbackup::check(archive, &mut |level, text| line(&out, &level, text)).await?;
     put(
         &out,
         "restore: this archive can be restored; nothing was written in the data folder\n",
     );
     Ok(0)
+}
+
+/// The storage of the full backups: the settings, replaced by what the command line gives.
+fn storage_settings(home: &Path, args: &StorageArgs) -> FullBackupSettings {
+    // On a new server there is no config.yaml yet.
+    let mut cfg = Config::load(home)
+        .map(|c| c.backup.full)
+        .unwrap_or_default();
+    if args.from.is_some() {
+        cfg.to = args.from.clone();
+        cfg.endpoint = args.endpoint.clone();
+    } else if args.endpoint.is_some() {
+        cfg.endpoint = args.endpoint.clone();
+    }
+    if let Some(r) = &args.region {
+        cfg.region = r.clone();
+    }
+    if args.key_env.is_some() {
+        cfg.key_env = args.key_env.clone();
+    }
+    cfg
+}
+
+fn size_text(bytes: u64) -> String {
+    if bytes < 1 << 20 {
+        format!("{} KiB", bytes.div_ceil(1024))
+    } else {
+        format!("{} MiB", bytes >> 20)
+    }
+}
+
+/// `neo backup --send`.
+pub async fn send(home: &Path, args: &StorageArgs, out: Sink) -> Result<u8> {
+    let cfg = storage_settings(home, args);
+    let copy = fullbackup::run(home, &cfg).await?;
+    put(
+        &out,
+        &format!(
+            "backup: {} sent ({}{}{})\n",
+            copy.name,
+            size_text(copy.size),
+            if copy.encrypted {
+                ", encrypted, with secrets"
+            } else {
+                ", NOT encrypted, without secrets"
+            },
+            if copy.postgres {
+                "; the conversations are in PostgreSQL and NOT in it"
+            } else {
+                ""
+            }
+        ),
+    );
+    Ok(0)
+}
+
+/// `neo backup --list`.
+pub async fn list(home: &Path, args: &StorageArgs, out: Sink) -> Result<u8> {
+    let cfg = storage_settings(home, args);
+    let found = fullbackup::storage(home, &cfg)?.list().await?;
+    if found.is_empty() {
+        put(&out, "backup: no copy on the storage\n");
+    }
+    for o in found {
+        put(&out, &format!("{}  {}\n", o.name, size_text(o.size)));
+    }
+    Ok(0)
+}
+
+/// `neo restore FILE|NAME`: takes the copy from the storage when asked, decrypts it when it is
+/// encrypted, then restores or checks it like any archive.
+pub async fn restore_from(
+    home: &Path,
+    archive: String,
+    remote: bool,
+    args: &StorageArgs,
+    force: bool,
+    check: bool,
+    out: Sink,
+) -> Result<u8> {
+    let cfg = storage_settings(home, args);
+    let key_env = cfg.key_env.as_deref().unwrap_or("NEO_BACKUP_KEY");
+    let key = neo_store::config::read_secret(home, key_env);
+    let tmp = tempfile::tempdir().map_err(cli_err)?;
+    private(tmp.path());
+    let file = if remote {
+        let storage = fullbackup::storage(home, &cfg)?;
+        let name = if archive == "latest" {
+            storage
+                .list()
+                .await?
+                .pop()
+                .ok_or_else(|| CliError("no copy on the storage".into()))?
+                .name
+        } else {
+            archive
+        };
+        put(&out, &format!("restore: taking {name} from the storage\n"));
+        fullbackup::fetch(&storage, &name, key.as_deref(), tmp.path()).await?
+    } else {
+        fullbackup::open_copy(Path::new(&archive), key.as_deref(), tmp.path()).await?
+    };
+    if check {
+        return check_archive(&file, out).await;
+    }
+    restore_in(home, file.display().to_string(), force, out).await
 }
 
 /// Moves made one after the other, undone in the reverse order unless they are kept.
@@ -625,7 +318,10 @@ pub async fn restore_in(home: &Path, archive: String, force: bool, out: Sink) ->
         ))
     };
     let judged = unpack(Path::new(&archive), &staging.0)
-        .and_then(|c| judge(&staging.0, &c, &out).map(|()| c));
+        .and_then(|c| {
+            judge(&staging.0, &c, &mut |level, text| line(&out, &level, text)).map(|()| c)
+        })
+        .map_err(CliError::from);
     let contents = match judged {
         Ok(c) => c,
         Err(e) => {
@@ -914,12 +610,6 @@ pub async fn import_home_in(home: &Path, source: &str, dry_run: bool, out: Sink)
 }
 
 // --------------------------------------------------------------------------------------- doctor
-
-pub(crate) enum Level {
-    Ok,
-    Warn,
-    Fail,
-}
 
 pub(crate) fn line(out: &Sink, level: &Level, text: &str) {
     let tag = match level {

@@ -37,6 +37,23 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 | `enterprise.scim.token_env` | `String?` | `null` | Nom de la variable (`.env`) du jeton Bearer de l'IdP (≥ 16 caractères) |
 | `enterprise.scim.require_provisioned` | `bool` | `false` | Seuls les logins provisionnés et actifs entrent (`enterprise.admins` toujours) |
 
+## `backup.full` — Copies complètes hors du serveur
+
+L'archive de `neo backup`, faite à intervalle régulier, chiffrée et envoyée vers S3, Azure Blob Storage, Google Cloud Storage ou un dossier monté. Fonctionnement et restauration : [Reprise après sinistre](../recovery.md#les-copies-faites-par-neo-hors-du-serveur).
+
+| Clé | Type | Défaut | Description |
+|-----|------|--------|-------------|
+| `enabled` | `bool` | `false` | Copies programmées (`neo backup --send` n'exige que `to`) |
+| `to` | `String?` | `null` | `s3://`, `azure://compte/conteneur`, `gs://`, ou le chemin absolu d'un dossier |
+| `endpoint` | `String?` | `null` | Adresse d'un stockage compatible S3 (`https://`) |
+| `region` | `String` | `us-east-1` | Région S3 |
+| `key_env` | `String?` | `null` | Variable qui contient la clé de chiffrement (32 caractères au moins) |
+| `key_kept_apart` | `bool` | `false` | Exigé avec `key_env` : vous gardez les clés loin des copies |
+| `interval_h` | `u32` | `24` | 1..=720 |
+| `keep_days`, `keep_weeks`, `keep_months` | `u32` | `7`, `4`, `6` | Copies gardées |
+| `delete` | `bool` | `true` | `false` : neo ne supprime jamais |
+| `verify_every` | `u32` | `7` | Une copie sur ce nombre est reprise et vérifiée (0 : jamais) |
+
 ## `backup` — Sauvegarde vers un dépôt Git privé
 
 Une copie de **la configuration, des profils et des skills** dans un dépôt Git privé (GitHub, GitLab, Gitea…), à la demande

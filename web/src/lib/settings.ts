@@ -421,7 +421,18 @@ export function feedActions(e: FeedEntry): FeedAction[] {
 
 // ---- Sauvegarde vers un dépôt Git privé
 export type BackupLast = { at?: number | null; outcome: string; message: string; files: number; withheld: string[]; commit?: string | null };
-export type BackupInfo = { configured: boolean; enabled: boolean; host?: string | null; branch: string; interval_h: number; has_token: boolean; last: BackupLast; whitelist: string[] };
+export type BackupInfo = { configured: boolean; enabled: boolean; host?: string | null; branch: string; interval_h: number; has_token: boolean; last: BackupLast; whitelist: string[]; full: FullBackup };
+export type FullBackup = {
+  enabled: boolean;
+  storage: string | null;
+  interval_h: number;
+  encrypted: boolean;
+  last_good: { name: string; at_ms: number; size: number; encrypted: boolean; with_secrets: boolean; postgres: boolean; skipped: string[] } | null;
+  verified_ms: number | null;
+  error: string | null;
+  too_old: boolean;
+};
+export const fullBackupRun = () => apiJson<{ ok: boolean; full: FullBackup }>("/api/backup/full/run", { method: "POST" });
 export const backupInfo = () => apiJson<BackupInfo>("/api/backup");
 export const backupRun = () => apiJson<{ ok: boolean; last: BackupLast }>("/api/backup/run", { method: "POST" });
 export const backupRestore = () => apiJson<{ ok: boolean; files: number; previous_kept_in?: string; restart_required: boolean }>("/api/backup/restore", { method: "POST" });

@@ -27,6 +27,7 @@ pub mod engines;
 pub mod envs;
 pub mod extensions;
 pub mod fan_out;
+pub mod fullbackup;
 pub mod governance;
 pub mod ha;
 pub mod hook_auth;

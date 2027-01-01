@@ -224,6 +224,27 @@ pub fn needs(config: &Config, home: &Path) -> Vec<Need> {
         }
     }
 
+    let full = &config.backup.full;
+    if full.enabled {
+        if let Some((scheme, rest)) = full.to.as_deref().and_then(|t| t.split_once("://")) {
+            let first = rest.split('/').next().unwrap_or_default();
+            let what = "full backup";
+            match (&full.endpoint, scheme) {
+                (Some(url), _) => n.url(Server, url, what),
+                (None, "s3") => n.host(Server, &format!("s3.{}.amazonaws.com", full.region), what),
+                (None, "gs") => n.host(Server, "storage.googleapis.com", what),
+                (None, "azure") => n.host(Server, &format!("{first}.blob.core.windows.net"), what),
+                _ => {}
+            }
+            if scheme == "gs" {
+                n.add(Server, "metadata.google.internal", 80, Wire::Plain, what);
+            }
+            if scheme == "azure" && !set(home, "AZURE_STORAGE_SAS_TOKEN") {
+                n.host(Server, "login.microsoftonline.com", what);
+            }
+        }
+    }
+
     if config.tools.enabled {
         let r = &config.registries;
         for (url, what) in [
@@ -564,6 +585,7 @@ mod tests {
     const NOT_CONNECTED: &[&str] = &[
         // Identifiers and scopes inside a token, never connected to.
         "api.botframework.com",
+        "storage.azure.com",
         "ossrdbms-aad.database.windows.net",
         "www.googleapis.com",
         // The suggestions of the terminal's first run; once chosen, the provider is listed.

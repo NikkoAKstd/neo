@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{cli_err, CliError, Result};
+use super::{err, Error, Result};
 
 /// Plafond de l'archive (octets, avant compression) et d'un fichier.
 const MAX_TOTAL: u64 = 8 * 1024 * 1024 * 1024;
@@ -21,18 +21,18 @@ const MAX_TAIL: u64 = 1024 * 1024;
 /// The manifest itself.
 const MAX_MANIFEST: u64 = 64 * 1024 * 1024;
 /// Dossier racine de l'archive.
-pub(crate) const ROOT: &str = "neo-backup";
+pub const ROOT: &str = "neo-backup";
 /// Le même dans une sauvegarde d'avant le renommage.
 const OLD_ROOT: &str = "hermes-backup";
 /// Last entry of the archive: an archive without it is older than the manifest, or was cut.
-pub(crate) const MANIFEST: &str = "MANIFEST.json";
+pub const MANIFEST: &str = "MANIFEST.json";
 /// Raised when a neo that does not know the new form would restore it wrongly.
 const FORMAT: u32 = 1;
 
 /// What the archive must contain, and where it comes from.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub(crate) struct Manifest {
+pub struct Manifest {
     pub format: u32,
     /// Version of the neo that wrote it.
     pub neo: String,
@@ -49,7 +49,7 @@ pub(crate) struct Manifest {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub(crate) struct DatabaseCard {
+pub struct DatabaseCard {
     pub schema: u32,
     pub sessions: u64,
     pub messages: u64,
@@ -57,7 +57,7 @@ pub(crate) struct DatabaseCard {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub(crate) struct FileCard {
+pub struct FileCard {
     pub path: String,
     pub size: u64,
     pub sha256: String,
@@ -141,7 +141,7 @@ fn header(path: &str, size: u64, mode: u32, mtime: u64, dir: bool) -> Option<[u8
     Some(h)
 }
 
-pub(crate) struct Writer<W: Write> {
+pub struct Writer<W: Write> {
     out: W,
     pub total: u64,
     pub entries: usize,
@@ -172,7 +172,7 @@ impl<W: Write> Writer<W> {
             self.skip(path, "name too long");
             return Ok(());
         };
-        self.out.write_all(&h).map_err(cli_err)?;
+        self.out.write_all(&h).map_err(err)?;
         self.entries += 1;
         Ok(())
     }
@@ -182,7 +182,7 @@ impl<W: Write> Writer<W> {
             Ok(m) => m,
             // Removed since the folder was listed: neo goes on working during a backup.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(cli_err(format!("{}: {e}", src.display()))),
+            Err(e) => return Err(err(format!("{}: {e}", src.display()))),
         };
         if !meta.file_type().is_file() {
             return Ok(());
@@ -208,13 +208,13 @@ impl<W: Write> Writer<W> {
             self.skip(path, "name too long");
             return Ok(());
         };
-        let f = fs::File::open(src).map_err(cli_err)?;
-        self.out.write_all(&h).map_err(cli_err)?;
+        let f = fs::File::open(src).map_err(err)?;
+        self.out.write_all(&h).map_err(err)?;
         let mut from = Hashing::new(f.take(size));
-        std::io::copy(&mut from, &mut self.out).map_err(cli_err)?;
+        std::io::copy(&mut from, &mut self.out).map_err(err)?;
         let (copied, sha256) = from.end();
         if copied != size {
-            return Err(CliError(format!("{path} changed while it was read")));
+            return Err(Error(format!("{path} changed while it was read")));
         }
         self.pad(size)?;
         self.total += size;
@@ -232,12 +232,12 @@ impl<W: Write> Writer<W> {
 
     fn pad(&mut self, size: u64) -> Result<()> {
         let pad = (512 - (size % 512) as usize) % 512;
-        self.out.write_all(&[0u8; 512][..pad]).map_err(cli_err)
+        self.out.write_all(&[0u8; 512][..pad]).map_err(err)
     }
 
     /// Writes the manifest and the end of the archive.
     pub fn finish(mut self) -> Result<(W, Manifest)> {
-        let text = serde_json::to_vec_pretty(&self.manifest).map_err(cli_err)?;
+        let text = serde_json::to_vec_pretty(&self.manifest).map_err(err)?;
         let h = header(
             &format!("{ROOT}/{MANIFEST}"),
             text.len() as u64,
@@ -245,12 +245,12 @@ impl<W: Write> Writer<W> {
             0,
             false,
         )
-        .ok_or_else(|| CliError("the manifest has no valid name".into()))?;
-        self.out.write_all(&h).map_err(cli_err)?;
-        self.out.write_all(&text).map_err(cli_err)?;
+        .ok_or_else(|| Error("the manifest has no valid name".into()))?;
+        self.out.write_all(&h).map_err(err)?;
+        self.out.write_all(&text).map_err(err)?;
         self.pad(text.len() as u64)?;
-        self.out.write_all(&[0u8; 1024]).map_err(cli_err)?;
-        self.out.flush().map_err(cli_err)?;
+        self.out.write_all(&[0u8; 1024]).map_err(err)?;
+        self.out.flush().map_err(err)?;
         Ok((self.out, self.manifest))
     }
 }
@@ -288,29 +288,29 @@ fn safe_rel(name: &str) -> Option<PathBuf> {
     Some(out)
 }
 
-pub(crate) fn truncated(e: std::io::Error) -> CliError {
+pub fn truncated(e: std::io::Error) -> Error {
     if e.kind() == std::io::ErrorKind::UnexpectedEof {
-        CliError("the archive is cut short: copy it again, or take another one".into())
+        Error("the archive is cut short: copy it again, or take another one".into())
     } else {
-        CliError(format!("the archive cannot be read: {e}"))
+        Error(format!("the archive cannot be read: {e}"))
     }
 }
 
-fn damaged(what: impl std::fmt::Display) -> CliError {
-    CliError(format!(
+fn damaged(what: impl std::fmt::Display) -> Error {
+    Error(format!(
         "the archive is damaged ({what}): copy it again, or take another one"
     ))
 }
 
 /// One entry judged safe, given to the caller of [`read`].
-pub(crate) enum Entry<'a> {
+pub enum Entry<'a> {
     Dir(&'a Path),
     /// The reader gives the bytes of the file. What is not read is still checked.
     File(&'a Path, bool, &'a mut dyn Read),
 }
 
 /// What an archive that was read to its end contains.
-pub(crate) struct Contents {
+pub struct Contents {
     /// Folders and files, the manifest left out.
     pub entries: usize,
     pub files: Vec<FileCard>,
@@ -321,10 +321,7 @@ pub(crate) struct Contents {
 /// Reads a whole archive: judges each entry, gives it to `sink`, then compares what was read with the
 /// manifest. `Ok` means that nothing is missing, added or changed; the caller must not use what `sink`
 /// received before.
-pub(crate) fn read<R: Read>(
-    mut r: R,
-    mut sink: impl FnMut(Entry) -> Result<()>,
-) -> Result<Contents> {
+pub fn read<R: Read>(mut r: R, mut sink: impl FnMut(Entry) -> Result<()>) -> Result<Contents> {
     let mut entries = 0usize;
     let mut files: Vec<FileCard> = Vec::new();
     let mut manifest: Option<Manifest> = None;
@@ -357,16 +354,16 @@ pub(crate) fn read<R: Read>(
         let name = name.trim_end_matches('/');
         let short = || name.chars().take(80).collect::<String>();
         if entries >= MAX_ENTRIES || size > MAX_FILE || total + size > MAX_TOTAL {
-            return Err(CliError("the archive is larger than the limits".into()));
+            return Err(Error("the archive is larger than the limits".into()));
         }
         if !matches!(kind, b'0' | 0 | b'5') {
-            return Err(CliError(format!(
+            return Err(Error(format!(
                 "entry `{}` is not a regular file or folder (links and special files are refused)",
                 short()
             )));
         }
         let Some(rel) = safe_rel(name) else {
-            return Err(CliError(format!(
+            return Err(Error(format!(
                 "entry `{}` leaves the backup folder: refused",
                 short()
             )));
@@ -392,7 +389,7 @@ pub(crate) fn read<R: Read>(
             let m: Manifest =
                 serde_json::from_slice(&text).map_err(|e| damaged(format!("its manifest: {e}")))?;
             if m.format > FORMAT {
-                return Err(CliError(format!(
+                return Err(Error(format!(
                     "this archive was written by neo {}, more recent than this one: update neo first",
                     m.neo.chars().take(40).collect::<String>()
                 )));

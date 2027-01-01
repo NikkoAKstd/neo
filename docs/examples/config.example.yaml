@@ -68,6 +68,19 @@ backup:
   branch: main
   token_env: null                        # NOM de la variable (.env) du jeton d'accès au dépôt, droit d'écriture
   interval_h: 24                         # 1..=720
+  full:                                  # l'archive de `neo backup`, programmée, chiffrée, envoyée hors du serveur
+    enabled: false                       # true : une copie toutes les interval_h heures (docs : reprise après sinistre)
+    to: null                             # s3://bucket/prefixe, azure://compte/conteneur, gs://bucket, ou un dossier absolu
+    endpoint: null                       # adresse d'un stockage compatible S3 (https)
+    region: us-east-1                    # région S3
+    key_env: null                        # NOM de la variable qui contient la clé de chiffrement (openssl rand -base64 32)
+    key_kept_apart: false                # exigé avec key_env : vous gardez les clés loin des copies
+    interval_h: 24                       # 1..=720
+    keep_days: 7                         # copies gardées : une par jour…
+    keep_weeks: 4                        # … par semaine…
+    keep_months: 6                       # … et par mois
+    delete: true                         # false : neo ne supprime jamais (conservation du stockage)
+    verify_every: 7                      # une copie sur 7 est reprise du stockage et vérifiée (0 : jamais)
 
 # --- Mises à jour : vérifie la dernière release GitHub (api.github.com), la note dans le journal, et, si demandé,
 #     l'installe quand le serveur est inactif (le script de `neo update`, puis redémarrage). Au plancher de config. ---
