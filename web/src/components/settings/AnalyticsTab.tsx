@@ -10,6 +10,7 @@ import { buckets } from "@/lib/daily";
 import { DayBars } from "../DayBars";
 import { MonthPanel } from "./MonthPanel";
 import { ProviderBudgets } from "./ProviderBudgets";
+import { RatingsPanel } from "./RatingsPanel";
 
 export function AnalyticsTab() {
   const [days, setDays] = useState(30);
@@ -21,6 +22,7 @@ export function AnalyticsTab() {
       <MyUsage />
       <MonthPanel />
       <ProviderBudgets />
+      <RatingsPanel />
       <Err text={u.err} />
       <div className="page-head">
         <div className="card-title">{tr("Usage")}</div>
