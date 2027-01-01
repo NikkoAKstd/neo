@@ -135,6 +135,10 @@ pub fn routes() -> Router<AppState> {
             axum::routing::put(agent_builder::put_policy),
         )
         .route(
+            "/api/profiles/{name}/tests",
+            axum::routing::put(agent_builder::put_tests),
+        )
+        .route(
             "/api/profiles/{name}/subagents/{agent}",
             axum::routing::put(agent_builder::put_subagent).delete(agent_builder::delete_subagent),
         )

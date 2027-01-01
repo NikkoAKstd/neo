@@ -26,7 +26,7 @@ pub(super) const MAX_FILE: u64 = 2 * 1024 * 1024;
 pub(super) const MAX_FILES: usize = 4000;
 pub(super) const MAX_TOTAL: usize = 32 * 1024 * 1024;
 /// What may leave with an agent, beside `agents/` and `skills/`. Never the memory, the database or a `.env`.
-pub(super) const FILES: [&str; 2] = ["SOUL.md", "profile.yaml"];
+pub(super) const FILES: [&str; 3] = ["SOUL.md", "profile.yaml", "tests.yaml"];
 pub(super) const FOLDERS: [&str; 3] = ["agents", "skills", "assets"];
 
 /// The files of the agent under `dir`, by their path in the archive. The `config.yaml` of the `default` agent is the
