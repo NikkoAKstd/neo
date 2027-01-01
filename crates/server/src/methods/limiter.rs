@@ -57,6 +57,8 @@ struct State {
     free: usize,
     /// Turns one person may have running at once; 0: no limit.
     per_person: usize,
+    /// The limit of the people who have one of their own, instead of `per_person`.
+    own: HashMap<String, usize>,
     /// Slots held, for each person.
     running: HashMap<String, usize>,
     next_id: u64,
@@ -81,9 +83,8 @@ impl State {
 
     /// Whether `who` already has as many turns running as one person may.
     fn capped(&self, who: &str) -> bool {
-        self.per_person > 0
-            && !who.is_empty()
-            && self.running.get(who).copied().unwrap_or(0) >= self.per_person
+        let limit = self.own.get(who).copied().unwrap_or(self.per_person);
+        limit > 0 && !who.is_empty() && self.running.get(who).copied().unwrap_or(0) >= limit
     }
 
     /// The waiter the next slot goes to, counted as running from now.
@@ -248,6 +249,19 @@ impl TurnLimiter {
         }
     }
 
+    /// The limit of `who` from now on (their group's), or the common one again with `None`.
+    pub fn set_limit(&self, who: &str, limit: Option<usize>) {
+        let mut s = self.inner.lock();
+        match limit {
+            Some(n) => {
+                s.own.insert(who.to_owned(), n);
+            }
+            None => {
+                s.own.remove(who);
+            }
+        }
+    }
+
     /// Whether the turns of `who` wait because of their own limit.
     pub fn at_own_limit(&self, who: &str) -> bool {
         self.inner.lock().capped(who)
@@ -382,5 +396,18 @@ mod own_limit_tests {
         // The server's own work is not limited.
         let a = limiter.acquire_for(Priority::Background, "", &go).await;
         assert!(a.is_some() && !limiter.at_own_limit(""));
+    }
+
+    #[tokio::test]
+    async fn a_person_can_have_a_limit_of_their_own() {
+        let (limiter, go) = (TurnLimiter::with_per_person(4, 1), CancellationToken::new());
+        limiter.set_limit("ann", Some(2));
+        let first = limiter.acquire_for(Priority::Interactive, "ann", &go).await;
+        let second = limiter.acquire_for(Priority::Interactive, "ann", &go).await;
+        assert!(first.is_some() && second.is_some() && limiter.at_own_limit("ann"));
+        limiter.set_limit("ann", None);
+        assert!(limiter.at_own_limit("ann"));
+        limiter.set_limit("ann", Some(0));
+        assert!(!limiter.at_own_limit("ann"));
     }
 }

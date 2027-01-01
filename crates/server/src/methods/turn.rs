@@ -576,6 +576,9 @@ pub async fn run(spec: TurnSpec) {
         .await
     {
         seat.for_person(&owner);
+        if let Some(g) = layer.governance.get() {
+            layer.limiter.set_limit(&owner, g.group_turns(&owner).await);
+        }
     }
 
     // At most N turns run process-wide: wait for a slot here (the response
