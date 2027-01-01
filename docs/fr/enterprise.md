@@ -100,8 +100,10 @@ avec `session_isolation: true` (défaut) :
 - une session sans propriétaire (créée avant la mise à jour, ou par une tâche de l'équipe) reste visible de tous ; pour
   les autres, voir [Les tâches](#les-tâches--au-nom-de-qui-elles-travaillent).
 
-Pour rattacher les sessions d'un collaborateur qui part : Réglages › Organisation, ou
-`POST /api/users/{login}/transfer?to={autre login}`.
+Pour confier le travail d'un collaborateur qui part : Réglages › Organisation, menu de la personne, **Confier son
+travail à…**, ou `POST /api/users/{login}/transfer?to={autre login}`. Ses conversations, ses artefacts et leurs dossiers
+changent de main ; l'historique d'un artefact garde qui a écrit chaque version. Ce que les agents ont retenu de la
+personne ne la suit pas.
 
 ### Les tâches : au nom de qui elles travaillent
 
