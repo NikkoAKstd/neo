@@ -74,7 +74,6 @@ pub struct NetSettings {
     pub mode: NetMode,
     pub allow: Vec<String>,
     /// Services du réseau privé (`allowlist` seulement) : `"nom:port CIDR"` ([`InternalService`]).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub internal: Vec<String>,
 }
 
