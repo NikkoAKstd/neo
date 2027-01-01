@@ -235,3 +235,26 @@ async fn speech_without_text_or_without_a_setting_is_refused_and_voice_config_sa
         "{v}"
     );
 }
+
+#[tokio::test]
+async fn confidential_speech_does_not_leave_for_a_provider_that_may_not_receive_it() {
+    let stt = fake_http(|_| Reply::json(json!({"text": "x"}))).await;
+    let base = stt.base.clone();
+    let srv = start_with(vec![], move |c| {
+        declare(c, &base);
+        let level = neo_store::data_levels::Level::Confidential;
+        c.data_levels.providers.insert("default".into(), level);
+        c.data_levels.agents.insert("default".into(), level);
+    })
+    .await;
+
+    for uri in [
+        "/api/audio/transcribe",
+        "/api/audio/transcribe?profile=default",
+        "/api/audio/transcribe?profile=nobody",
+    ] {
+        let (st, v) = post_to(&srv, uri, audio("audio/webm", b"SECRET")).await;
+        assert_eq!(st, StatusCode::FORBIDDEN, "{uri}: {v}");
+    }
+    assert!(stt.requests().is_empty());
+}

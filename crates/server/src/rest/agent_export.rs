@@ -5,7 +5,7 @@
 //! did not change are identical: the files are sorted, and the archive holds no date and no owner. A text that looks
 //! like a secret stops the export and says where it is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use axum::extract::rejection::PathRejection;
@@ -14,7 +14,7 @@ use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use neo_store::config::Role;
 use neo_store::profile::DEFAULT_PROFILE;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::RestError;
 use crate::app::AppState;
@@ -87,10 +87,93 @@ fn archive(files: &BTreeMap<String, Vec<u8>>) -> std::io::Result<Vec<u8>> {
     tar.into_inner()
 }
 
+/// What a server must have for this agent to work, read from its YAML files: names only, never a value.
+#[derive(Default, serde::Serialize)]
+struct Needs {
+    models: BTreeSet<String>,
+    mcp_servers: BTreeSet<String>,
+    /// Names of the variables or secrets it reads: `…_env: NAME` and `${NAME}`.
+    secrets: BTreeSet<String>,
+    /// Host folders its rights open.
+    folders: BTreeSet<String>,
+}
+
+impl Needs {
+    fn of(files: &BTreeMap<String, Vec<u8>>) -> Needs {
+        let mut needs = Needs::default();
+        for (path, bytes) in files {
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                continue;
+            };
+            // The YAML files, and the header of a sub-agent.
+            let yaml = match path.rsplit_once('.') {
+                Some((_, "yaml" | "yml")) => text,
+                Some((_, "md")) if path.starts_with("agents/") => {
+                    let header = text.strip_prefix("---").and_then(|t| t.split_once("\n---"));
+                    header.map_or("", |h| h.0)
+                }
+                _ => continue,
+            };
+            if let Ok(value) = serde_saphyr::from_str::<Value>(yaml) {
+                needs.read("", &value);
+            }
+        }
+        needs
+    }
+
+    fn read(&mut self, key: &str, value: &Value) {
+        match value {
+            Value::Object(map) => {
+                if key == "mcp_servers" {
+                    self.mcp_servers.extend(map.keys().cloned());
+                }
+                for (k, v) in map {
+                    self.read(k, v);
+                }
+            }
+            Value::Array(list) => {
+                for v in list {
+                    match v.as_str() {
+                        Some(path) if key == "roots" => {
+                            self.folders.insert(path.to_owned());
+                        }
+                        _ => self.read(key, v),
+                    }
+                }
+            }
+            Value::String(s) if !s.is_empty() => {
+                if matches!(key, "model" | "default_model") && s != "inherit" {
+                    self.models.insert(s.clone());
+                }
+                if key == "path" && s.starts_with('/') {
+                    self.folders.insert(s.clone());
+                }
+                if key.ends_with("_env") && is_name(s) {
+                    self.secrets.insert(s.clone());
+                }
+                let named = s.split("${").skip(1).filter_map(|t| t.split_once('}'));
+                self.secrets
+                    .extend(named.map(|n| n.0).filter(|n| is_name(n)).map(str::to_owned));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The name of a variable, not a value that happens to sit under such a key.
+fn is_name(s: &str) -> bool {
+    s.len() <= 64
+        && s.starts_with(|c: char| c.is_ascii_uppercase())
+        && s.chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
 /// The archive of the agent `name` whose folder is `dir`.
 pub fn export(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
     let mut files = collect(dir, name == DEFAULT_PROFILE)?;
-    let manifest = json!({"format": FORMAT, "name": name, "neo": env!("CARGO_PKG_VERSION")});
+    let needs = Needs::of(&files);
+    let manifest =
+        json!({"format": FORMAT, "name": name, "neo": env!("CARGO_PKG_VERSION"), "needs": needs});
     files.insert(
         "neo-agent.json".into(),
         format!("{manifest:#}\n").into_bytes(),
@@ -147,6 +230,26 @@ pub(super) async fn get(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_needs_name_what_another_server_must_have() {
+        let yaml = "default_model: big\nmcp_servers:\n  crm:\n    url: https://crm.example.com/${CRM_HOST}\n    bearer_env: CRM_TOKEN\ntools:\n  roots: [/srv/leases]\n";
+        let sub = "---\nname: clerk\nmodel: small\n---\nmodel: not-read\n";
+        let files = BTreeMap::from([
+            ("config.yaml".to_owned(), yaml.as_bytes().to_vec()),
+            ("agents/clerk.md".to_owned(), sub.as_bytes().to_vec()),
+        ]);
+        let needs = serde_json::to_value(Needs::of(&files)).unwrap();
+        assert_eq!(
+            needs,
+            serde_json::json!({
+                "models": ["big", "small"],
+                "mcp_servers": ["crm"],
+                "secrets": ["CRM_HOST", "CRM_TOKEN"],
+                "folders": ["/srv/leases"],
+            })
+        );
+    }
 
     #[test]
     fn the_archive_holds_the_agent_and_never_its_memory_or_a_secret() {
