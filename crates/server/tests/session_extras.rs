@@ -339,6 +339,9 @@ async fn search_finds_chats_by_what_was_said_in_them() {
     // every word must be there
     let (_, body) = rest_get(&srv, "/api/sessions/search?q=recycling+gardening").await;
     assert!(body["results"].as_array().unwrap().is_empty());
+    // the closest ones are apart, with the word they lack
+    assert_eq!(body["closest"]["missing"], "gardening");
+    assert_eq!(body["closest"]["results"][0]["session_id"], a.as_str());
     // wildcards are plain characters
     let (_, body) = rest_get(&srv, "/api/sessions/search?q=%25").await;
     assert!(body["results"].as_array().unwrap().is_empty());
