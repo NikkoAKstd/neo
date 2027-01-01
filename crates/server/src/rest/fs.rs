@@ -161,6 +161,8 @@ async fn resolve(
             return Err(detail(StatusCode::NOT_FOUND, "Session not found"));
         }
     }
+    // A folder of a project whose agent is not open to this login.
+    closed_folder(app, login, raw).await?;
     // A host root: only when declared in config.yaml AND served by the daemon.
     if let Some((name, segs, alias)) = split_root(raw)? {
         if let Some(c) = &app.sessions.tools {
@@ -263,6 +265,46 @@ fn derived_media(path: &str) -> Option<(&str, &str)> {
 /// `/project/<id>[/rel]`: the files of a project that lives in a shared workspace. Whoever may open a
 /// conversation in this project already reads and writes them there; the role of the login is judged by the
 /// middleware, as for every route.
+/// Refuses a path inside the folders, or the files, of a project of an agent closed to `login`
+/// (`enterprise.agent_access`).
+async fn closed_folder(app: &AppState, login: &str, raw: &str) -> Result<(), RestError> {
+    let closed = app.governance.closed_agents(login).await;
+    if closed.is_empty() {
+        return Ok(());
+    }
+    let refused = || detail(StatusCode::NOT_FOUND, "Path not found");
+    if let Some(id) = raw
+        .trim()
+        .strip_prefix("/project/")
+        .and_then(|rest| rest.split('/').find(|s| !s.is_empty()))
+    {
+        let owner = app.store.project_owner(id).await;
+        return match owner.map_err(|_| RestError::internal())? {
+            Some(agent) if closed.contains(&agent) => Err(refused()),
+            _ => Ok(()),
+        };
+    }
+    let Some((name, segs, _)) = split_root(raw)? else {
+        return Ok(());
+    };
+    for agent in &closed {
+        let projects = app.store.list_projects(agent).await;
+        for project in projects.map_err(|_| RestError::internal())? {
+            for folder in &project.folders {
+                let Some(virt) = app.sessions.roots.designate(folder) else {
+                    continue;
+                };
+                if let Some((n, under, _)) = split_root(&virt)? {
+                    if n == name && segs.starts_with(&under) {
+                        return Err(refused());
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn project_files(app: &AppState, rest: &str) -> Result<Option<Target>, RestError> {
     let mut segs = rest.split('/').filter(|s| !s.is_empty() && *s != ".");
     let Some(id) = segs.next() else {

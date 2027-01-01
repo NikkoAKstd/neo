@@ -1872,7 +1872,17 @@ async fn roles_layer(
     // An agent that is not open to the caller does not exist for them: named in the query or in the path.
     // Their own conversations (`/api/sessions`) stay readable.
     if !path.starts_with("/api/sessions") {
-        for agent in agents_named(&path, req.uri().query().unwrap_or_default()) {
+        let mut named = agents_named(&path, req.uri().query().unwrap_or_default());
+        // A project is its agent's.
+        let project = path
+            .strip_prefix("/api/projects/")
+            .and_then(|rest| rest.split('/').next())
+            .filter(|_| !app.config.enterprise.agent_access.is_empty());
+        if let Some(id) = project {
+            let id = percent_encoding::percent_decode_str(id).decode_utf8_lossy();
+            named.extend(app.store.project_owner(&id).await.ok().flatten());
+        }
+        for agent in named {
             if !g.may_use_agent(&id.login, &agent).await {
                 g.metrics
                     .access_denied
@@ -1884,6 +1894,32 @@ async fn roles_layer(
                     .into_response();
             }
         }
+    }
+    // Named in a JSON body (`profile`): the same answer. A larger body than this is refused.
+    let mut req = req;
+    let json_body = req
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("application/json"));
+    if write && json_body && !app.config.enterprise.agent_access.is_empty() {
+        let (parts, body) = req.into_parts();
+        let Ok(bytes) = axum::body::to_bytes(body, MAX_NAMING_BODY).await else {
+            return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
+        };
+        let named = serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("profile")?.as_str().map(str::to_owned));
+        if let Some(agent) = named {
+            if !g.may_use_agent(&id.login, agent.trim()).await {
+                return (
+                    axum::http::StatusCode::NOT_FOUND,
+                    axum::Json(serde_json::json!({"detail": "Profile not found"})),
+                )
+                    .into_response();
+            }
+        }
+        req = axum::extract::Request::from_parts(parts, axum::body::Body::from(bytes));
     }
     let res = next.run(req).await;
     if write {
@@ -1899,6 +1935,9 @@ async fn roles_layer(
     }
     res
 }
+
+/// The largest JSON body read to find the agent it names.
+const MAX_NAMING_BODY: usize = 64 * 1024 * 1024;
 
 /// The agents a REST request names: `?profile=` and `/api/profiles/{name}/…`, decoded.
 fn agents_named(path: &str, query: &str) -> Vec<String> {
