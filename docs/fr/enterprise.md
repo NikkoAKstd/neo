@@ -277,6 +277,7 @@ Pour les traces, voir `telemetry` (OpenTelemetry) dans [`telemetry`](config/oper
   ces copies sont désactivées : sauvegardez la base avec `pg_dump` ou les sauvegardes de l'offre gérée.
 - `retention.sessions_days` : les conversations **sans activité** depuis ce nombre de jours sont supprimées (chaque
   heure, par lots) ; les sessions en cours ne le sont jamais, et les **épinglées** seulement selon `retention.pinned_days`.
+- Avant de changer une durée, un administrateur peut voir dans Réglages › Organisation combien de conversations la règle en vigueur supprime dans les 7 jours.
 - `retention.pinned_days` : les conversations épinglées ont leur propre durée, au moins égale à la précédente ; sans elle (0), l'épingle garde pour toujours.
 
 Ne confondez pas avec `backup` (dépôt Git privé) : celui-ci sauvegarde la configuration, les profils et les skills,

@@ -56,6 +56,7 @@ function DeploymentPanel() {
           <li>{tr("Métriques Prometheus (/metrics) :")} {on(v.metrics)}</li>
           <li>{tr("Copies périodiques de la base :")} {on(v.db_backup)}</li>
           <li>{v.retention_days ? tr("Conservation des conversations : {0} jours", v.retention_days) : tr("Conservation des conversations : illimitée")}</li>
+          {v.retention_due_week !== undefined && <li>{tr("Conversations supprimées par cette règle dans les 7 jours : {0}", v.retention_due_week)}</li>}
           {v.pinned_retention_days ? <li>{tr("Conversations épinglées : {0} jours", v.pinned_retention_days)}</li> : null}
           {v.mode === "enterprise" && <li>{v.rate_limit_per_min ? tr("Limite : {0} requêtes par minute et par login", v.rate_limit_per_min) : tr("Pas de limite de requêtes")}</li>}
         </ul>
