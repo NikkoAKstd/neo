@@ -37,6 +37,7 @@ import {
 import { ago } from "@/lib/sessions";
 import { downloadFile, fetchObjectUrl } from "@/lib/files";
 import { wordDocument } from "@/lib/docx";
+import { printDocument } from "@/lib/printDocument";
 import { csvTable, markdownTables, workbook, type Table } from "@/lib/xlsx";
 import { HttpError } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
@@ -411,6 +412,7 @@ export function ArtifactDetail({
               ? [{ label: tr("Télécharger les tableaux au format Excel"), icon: "download" as const, onSelect: () => downloadExcel(art, tablesOf(art, ver.content)) }]
               : []),
             ...(art.kind === "markdown" ? [{ label: tr("Télécharger au format Word"), icon: "download" as const, onSelect: () => downloadWord(art, ver.content) }] : []),
+            ...(art.kind === "markdown" ? [{ label: tr("Imprimer ou enregistrer en PDF"), icon: "download" as const, onSelect: () => printDocument(fileName(art).replace(/\.[^.]+$/, ""), ver.content) }] : []),
             { label: tr("Renommer"), icon: "pencil", onSelect: () => setRenaming(art.title) },
             { label: tr("Déplacer…"), icon: "folder", onSelect: () => setMoving(true) },
             ...(enterprise && rights.share && !media
