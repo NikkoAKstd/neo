@@ -119,13 +119,13 @@ pub async fn create(home: &Path, target: &Path, with_secrets: bool) -> Result<Ma
             ));
         }
     }
-    let written = write_archive(home, &target, &snapshot, manifest, with_secrets);
+    let written = write_archive(home, target, &snapshot, manifest, with_secrets);
     let (entries, total, manifest) = match written {
         Ok(v) => v,
         Err(e) => {
             // Nothing of ours is left when the file could not even be created.
             if !matches!(&e, Failed::Create(_)) {
-                let _ = fs::remove_file(&target);
+                let _ = fs::remove_file(target);
             }
             return Err(e.into());
         }

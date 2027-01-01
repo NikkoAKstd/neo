@@ -157,13 +157,16 @@ fn time_of(name: &str) -> Option<DateTime<Utc>> {
         .map(|t| t.and_utc())
 }
 
+/// The period a copy belongs to: its day, its week or its month.
+type Period = fn(DateTime<Utc>) -> (i32, u32);
+
 /// The copies past their retention. The newest and `keep` are never among them.
 pub fn expired(copies: &[Object], cfg: &FullBackupSettings, keep: Option<&str>) -> Vec<String> {
     let mut newest_first: Vec<&str> = copies.iter().map(|o| o.name.as_str()).collect();
     newest_first.sort_unstable_by(|a, b| b.cmp(a));
     let mut kept: BTreeSet<&str> = newest_first.first().into_iter().copied().collect();
     kept.extend(newest_first.iter().copied().filter(|n| Some(*n) == keep));
-    let periods: [(u32, fn(DateTime<Utc>) -> (i32, u32)); 3] = [
+    let periods: [(u32, Period); 3] = [
         (cfg.keep_days, |t| (t.year(), t.ordinal())),
         (cfg.keep_weeks, |t| {
             (t.iso_week().year(), t.iso_week().week())
@@ -301,7 +304,7 @@ async fn attempt(home: &Path, cfg: &FullBackupSettings, state: &mut State) -> Re
         )));
     }
     let every = u64::from(cfg.verify_every);
-    if every > 0 && (state.verified_ms.is_none() || state.copies % every == 0) {
+    if every > 0 && (state.verified_ms.is_none() || state.copies.is_multiple_of(every)) {
         std::fs::remove_file(&file).map_err(err)?;
         let clear = fetch(&storage, &copy.name, key.as_deref(), &scratch.0).await?;
         let mut worst = None;

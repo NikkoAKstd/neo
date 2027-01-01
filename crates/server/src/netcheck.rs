@@ -585,6 +585,7 @@ mod tests {
     const NOT_CONNECTED: &[&str] = &[
         // Identifiers and scopes inside a token, never connected to.
         "api.botframework.com",
+        "storage.azure.com",
         "ossrdbms-aad.database.windows.net",
         "www.googleapis.com",
         // The suggestions of the terminal's first run; once chosen, the provider is listed.
