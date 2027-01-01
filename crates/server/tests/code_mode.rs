@@ -969,3 +969,30 @@ async fn github_wakes_it_through_an_address_of_its_own() {
     ok(call(&mut c, 67, "code.issues.hook", open).await);
     assert_eq!(send(&new).await.unwrap().status(), 401);
 }
+
+#[tokio::test]
+async fn the_server_token_is_only_for_those_on_its_list() {
+    std::env::set_var(TOKEN_ENV, TOKEN);
+    std::env::set_var("NEO_VAULT_KEY", VAULT_KEY);
+    let hub = Hub::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let shell = Shell::new(&dir.path().join("ws"));
+    let h = hub.clone();
+    for (list, access) in [(None, Some("secret")), (Some(vec![]), None)] {
+        let h = h.clone();
+        let srv = start_with_runner(
+            vec![],
+            move |c| {
+                h.is_for(c);
+                c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+                c.auth.allowed_logins = vec!["*@example.com".into()];
+                c.enterprise.shared_token_access = list;
+            },
+            Arc::new(Runner(shell.clone())),
+        )
+        .await;
+        let mut c = connect(&srv).await;
+        let s = ok(call(&mut c, 1, "code.status", json!({})).await);
+        assert_eq!(s["forges"][0]["access"].as_str(), access, "{s}");
+    }
+}

@@ -58,6 +58,8 @@ function DeploymentPanel() {
           <li>{v.retention_days ? tr("Conservation des conversations : {0} jours", v.retention_days) : tr("Conservation des conversations : illimitée")}</li>
           {v.retention_due_week !== undefined && <li>{tr("Conversations supprimées par cette règle dans les 7 jours : {0}", v.retention_due_week)}</li>}
           {v.pinned_retention_days ? <li>{tr("Conversations épinglées : {0} jours", v.pinned_retention_days)}</li> : null}
+          {Object.entries(v.retention_agents ?? {}).map(([agent, days]) => <li key={agent}>{tr("Conversations de l'agent « {0} » : {1} jours, à la place de la durée générale", agent, days)}</li>)}
+          {v.retention_holds ? <li>{tr("Personnes sous séquestre, dont rien n'est supprimé : {0}", v.retention_holds)}</li> : null}
           {v.mode === "enterprise" && <li>{v.rate_limit_per_min ? tr("Limite : {0} requêtes par minute et par login", v.rate_limit_per_min) : tr("Pas de limite de requêtes")}</li>}
         </ul>
       )}
@@ -80,6 +82,19 @@ function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: Org
     });
   };
   const prepareDeparture = () => act(async () => onDeparture(await userDeparture(u.login)));
+  // Disabling and erasing remove the sign-ins here: GitHub and GitLab are not asked.
+  const revoke = (signedOut?: string[]) => {
+    if (signedOut?.length) setDone(tr("Connexions retirées : {0}. Révoquez aussi l'accès là-bas : neo ne le leur demande pas.", signedOut.join(", ")));
+  };
+  const erase = () =>
+    act(async () => {
+      const d = await userDeparture(u.login);
+      const help = [
+        tr("Seront supprimés définitivement : {0} conversation(s), {1} artefact(s), {2} lien(s) de partage, {3} tâche(s) planifiée(s).", d.sessions, d.artifacts, d.shared_links, d.scheduled_tasks),
+        tr("Ce que d'autres lisaient par un lien ou un artefact de cette personne ne leur sera plus accessible. Pour le confier d'abord à un collègue, annulez et choisissez « Confier son travail à… »."),
+      ].join(" ");
+      if (await askConfirm({ title: tr("Effacer les données de {0} ?", u.login), help, ok: tr("Effacer"), danger: true })) revoke((await purgeUser(u.login)).signed_out);
+    });
   const showAccess = () =>
     act(async () => {
       const r = await userAccess(u.login);
@@ -116,7 +131,7 @@ function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: Org
                 icon: "shield",
                 onSelect: () =>
                   void (u.disabled ? Promise.resolve(true) : askConfirm({ title: tr("Désactiver {0} ?", u.login), help: tr("Cette personne ne pourra plus se connecter. Ses conversations restent, et vous pourrez la réactiver."), ok: tr("Désactiver"), danger: true })).then(
-                    (ok) => void (ok && act(() => setUserDisabled(u.login, !u.disabled))),
+                    (ok) => void (ok && act(async () => revoke((await setUserDisabled(u.login, !u.disabled)).signed_out))),
                   ),
               },
               { label: tr("Préparer son départ"), icon: "download", onSelect: () => void prepareDeparture() },
@@ -129,10 +144,7 @@ function UserRow({ u, others, onChange, setErr, setDone, onDeparture }: { u: Org
                 label: tr("Effacer ses données"),
                 icon: "trash",
                 danger: true,
-                onSelect: () =>
-                  void askConfirm({ title: tr("Effacer les données de {0} ?", u.login), help: tr("Ses {0} session(s) et ses données sont supprimées définitivement.", u.sessions), ok: tr("Effacer"), danger: true }).then(
-                    (ok) => void (ok && act(() => purgeUser(u.login))),
-                  ),
+                onSelect: () => void erase(),
               },
             ]}
           />

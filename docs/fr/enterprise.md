@@ -166,7 +166,7 @@ uid dédié `neo-engine`) permet, avec `engines.allow_operators: true`, de les o
 
 Un login peut être **désactivé** (Réglages › Organisation, ou `POST /api/users/{login}/disable`) : il est refusé
 
-Dans *Réglages › Organisation › Utilisateurs*, **Préparer son départ**, au menu d'une personne, montre ce qu'elle a : conversations, artefacts, tâches planifiées, tâches du Kanban non terminées, liens de partage, clés d'API, comptes Slack et Teams liés et connexions à des services (des nombres et des noms seulement, aucun contenu ; `GET /api/users/{login}/departure`).
+Dans *Réglages › Organisation › Utilisateurs*, **Préparer son départ**, au menu d'une personne, montre ce qu'elle a : conversations, artefacts, tâches planifiées, tâches du Kanban non terminées, liens de partage, clés d'API, comptes Slack et Teams liés et connexions à des services (des nombres et des noms seulement, aucun contenu ; `GET /api/users/{login}/departure`). **Effacer ses données** dit d'abord ce qui sera supprimé et propose de le confier ; après une désactivation ou un effacement, neo nomme les connexions GitHub ou GitLab qu'il a retirées, à révoquer là-bas aussi.
 (403) même si l'IdP l'admet encore. **L'effet est immédiat** : ses onglets et terminaux ouverts sont déconnectés, et
 les agents au travail dans ses conversations s'arrêtent avant leur prochain appel d'outil. Un changement de rôle ou un
 transfert de conversations déconnecte le login de la même façon : il revient avec ce qu'il a désormais. Un administrateur ne
@@ -194,6 +194,10 @@ Pour qui n'est pas sur la liste, l'agent n'existe pas : il n'est pas listé, auc
 `enterprise.code_access: ["group:Devs", "ann@example.com"]` réserve le mode Code à une liste (absent : tout le monde ; `[]` : administrateurs seuls). Pour les autres, le menu Code n'est pas là, aucune session de code ne peut être ouverte, et un tour dans une session de code ouverte avant est refusé.
 
 Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le menu de la personne, **Voir ses agents** (`GET /api/users/{login}/access`, réservé aux administrateurs).
+
+### Qui peut utiliser le jeton du serveur
+
+`enterprise.shared_token_access: ["group:Devs"]` réserve à une liste le jeton GitHub ou GitLab du serveur (le secret nommé dans `code`), en mode Code (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres [se connectent avec leur compte](web/code.md) : sans cela, aucun dépôt n'est listé, lu ni suivi pour eux. Cela ne couvre pas un jeton donné aux outils d'un agent par `tools.credentials` ou par un serveur MCP.
 
 ### Qui peut créer des liens de partage
 
@@ -291,6 +295,7 @@ Pour les traces, voir `telemetry` (OpenTelemetry) dans [`telemetry`](config/oper
 - `retention.pinned_days` : les conversations épinglées ont leur propre durée, au moins égale à la précédente ; sans elle (0), l'épingle garde pour toujours.
 - `retention.agents: { rh: 180 }` donne aux conversations d'un agent leur propre durée, plus courte ou plus longue, même quand `sessions_days` vaut 0. Une épinglée attend toujours au moins `pinned_days`.
 - `retention.hold: ["ann@example.com"]` place des personnes sous séquestre, par exemple le temps d'un litige : leurs conversations ne sont pas supprimées par les durées, ni elles ni personne ne peut en supprimer une (ni un agent qui en détient), et `DELETE /api/users/{login}` est refusé. Notez le motif et une date de revue en commentaire dans `config.yaml`. Le séquestre ne fige pas le contenu : rembobiner ou relancer un message modifie toujours une conversation.
+- *Réglages › Organisation* montre aux administrateurs les durées générales, celles de chaque agent et le nombre de personnes sous séquestre.
 
 Ne confondez pas avec `backup` (dépôt Git privé) : celui-ci sauvegarde la configuration, les profils et les skills,
 jamais les conversations.

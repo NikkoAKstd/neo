@@ -132,7 +132,7 @@ The same goes for models served by an external harness (`engine-*`), which runs 
 
 A login can be **disabled** (Settings › Organization, or `POST /api/users/{login}/disable`): it is refused (403) even if the identity provider still admits it. **It takes effect at once**: its open tabs and terminals are disconnected, and the agents at work in its conversations stop before their next tool call. A change of role, or a transfer of conversations, disconnects the login in the same way: it comes back with what it has now. An administrator cannot disable themselves. Disabling also **closes what would outlive the account**: the links it shared, and the links to its conversations, stop working and their copies are erased; its GitHub and GitLab sign-ins are removed from the vault (revoke the access at GitHub or GitLab too: neo does not ask them). An account enabled again makes its links and signs in anew.
 
-*Settings › Organization › Users*, **Prepare their departure** in the menu of a person shows what they have: conversations, artifacts, scheduled tasks, unfinished Kanban tasks, shared links, API keys, linked Slack and Teams accounts and sign-ins to services (numbers and names only, no content; `GET /api/users/{login}/departure`).
+*Settings › Organization › Users*, **Prepare their departure** in the menu of a person shows what they have: conversations, artifacts, scheduled tasks, unfinished Kanban tasks, shared links, API keys, linked Slack and Teams accounts and sign-ins to services (numbers and names only, no content; `GET /api/users/{login}/departure`). **Erase their data** first says what will be deleted and suggests handing over; after disabling or erasing, neo names the GitHub or GitLab sign-ins it removed, to revoke there too.
 
 Who owns each kind of data, and where it is enforced: [Isolation between accounts](contributing/tenant-isolation.md).
 
@@ -154,6 +154,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 ### Who can use Code mode
 
 `enterprise.code_access: ["group:Devs", "ann@example.com"]` keeps Code mode for a list (not set: everyone; `[]`: administrators only). For the others the Code menu is not there, no code session can be started, and a turn in a code session opened before is refused.
+
+### Who can use the server's token
+
+`enterprise.shared_token_access: ["group:Devs"]` keeps the GitHub or GitLab token of the server (the secret named in `code`) for a list, in Code mode (not set: everyone; `[]`: administrators only). The others [sign in with their own account](web/code.md): without it, no repository is listed, read or followed for them. This does not cover a token given to an agent's tools through `tools.credentials` or an MCP server.
 
 ### Who can make sharing links
 
@@ -228,6 +232,7 @@ For traces, see [`telemetry`](config/operations.md#telemetry--traces-and-opentel
 - `retention.sessions_days`: conversations **without activity** for that number of days are deleted (every hour, in batches); sessions in progress never are, and **pinned** ones only after `retention.pinned_days`, which is at least as long (0, the default: a pin keeps for ever).
 - `retention.agents: { hr: 180 }` gives the conversations of an agent their own duration, shorter or longer, even when `sessions_days` is 0. A pinned one still waits at least for `pinned_days`.
 - `retention.hold: ["ann@example.com"]` puts people under a hold, for instance while a dispute lasts: their conversations are not deleted by the durations, neither they nor anyone can delete one (nor an agent that holds some), and `DELETE /api/users/{login}` is refused. Write the reason and a review date as a comment in `config.yaml`. A hold does not freeze the content: rewinding or retrying a message still changes a conversation.
+- *Settings › Organization* shows administrators the general durations, those of each agent and the number of people under a hold.
 - Before changing a duration, an administrator can see in Settings › Organization how many conversations the rule now in force deletes within 7 days. Each person sees the number of their own in Settings › Usage, under **My usage**.
 
 Do not confuse this with `backup` (private Git repository), which backs up the configuration, profiles and skills, never the conversations.
