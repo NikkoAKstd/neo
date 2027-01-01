@@ -671,6 +671,22 @@ impl Governance {
         may_use_agent(&self.store, &self.config, login, agent).await
     }
 
+    /// The agent of `login`'s group (`enterprise.group_agents`), when they may use it.
+    pub async fn group_agent(&self, login: &str) -> Option<String> {
+        if !self.enterprise() || self.config.enterprise.group_agents.is_empty() {
+            return None;
+        }
+        let groups = groups_of(&self.store, &self.config, login).await;
+        for (group, agent) in &self.config.enterprise.group_agents {
+            if groups.iter().any(|g| g.eq_ignore_ascii_case(group))
+                && self.may_use_agent(login, agent).await
+            {
+                return Some(agent.clone());
+            }
+        }
+        None
+    }
+
     /// What each person and each group of the identity provider spent in the month that starts on `first`, the
     /// highest first. Someone in several groups counts in each.
     pub async fn month_spend(

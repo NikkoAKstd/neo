@@ -12,6 +12,7 @@ use ring::{digest, rand::SystemRandom};
 use serde_json::{json, Value};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 fn b64(b: &[u8]) -> String {
@@ -130,7 +131,7 @@ impl Browser {
             origin: s.origin.clone(),
             cookie: String::new(),
             // Each browser its own address: attempts are counted per address.
-            from: format!("198.51.100.{}", rand_byte()),
+            from: format!("198.51.100.{}", next_address()),
         }
     }
     fn ask(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
@@ -179,10 +180,10 @@ impl Browser {
     }
 }
 
-fn rand_byte() -> u8 {
-    let mut b = [0; 1];
-    ring::rand::SecureRandom::fill(&SystemRandom::new(), &mut b).unwrap();
-    b[0]
+/// A new one each time: two browsers with the same address would share its attempts.
+fn next_address() -> u8 {
+    static NEXT: AtomicU8 = AtomicU8::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// An authenticator with one passkey.
