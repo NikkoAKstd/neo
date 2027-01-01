@@ -593,6 +593,11 @@ impl Governance {
         self.may_enter(&owner).await.then_some(owner)
     }
 
+    /// [`may_use_agent`] for the callers that hold the governance.
+    pub async fn may_use_agent(&self, login: &str, agent: &str) -> bool {
+        may_use_agent(&self.store, &self.config, login, agent).await
+    }
+
     /// Désactive ou réactive un login, et l'applique tout de suite.
     pub async fn set_disabled(&self, login: &str, disabled: bool) -> neo_store::Result<()> {
         self.store.user_set_disabled(login, disabled).await?;
@@ -1072,12 +1077,8 @@ impl PersonBudget {
     }
 }
 
-/// The budgets of `login` (`enterprise` mode): the day's and the month's, those that have a limit. Empty when a
-/// read fails or nothing limits them.
-pub async fn person_budget(store: &Store, config: &Config, login: &str) -> Vec<PersonBudget> {
-    if !config.deployment.mode.is_enterprise() {
-        return Vec::new();
-    }
+/// The groups of `login`, from its sign-ins and from SCIM.
+async fn groups_of(store: &Store, config: &Config, login: &str) -> Vec<String> {
     let mut groups = match store.user_get(login).await {
         Ok(Some(row)) => row.groups,
         _ => Vec::new(),
@@ -1087,6 +1088,32 @@ pub async fn person_budget(store: &Store, config: &Config, login: &str) -> Vec<P
             groups.extend(more);
         }
     }
+    groups
+}
+
+/// Whether `login` may use `agent` now (`enterprise.agent_access`; `personal` mode: always).
+pub async fn may_use_agent(store: &Store, config: &Config, login: &str, agent: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || login == crate::auth::LOCAL_LOGIN
+        || !e.agent_access.contains_key(agent)
+    {
+        return true;
+    }
+    e.agent_open(agent, login, &groups_of(store, config, login).await)
+}
+
+/// What a person reads when a turn is refused because its agent is not theirs to use any more.
+pub const AGENT_CLOSED: &str =
+    "You may not use this agent. Nothing was run; the conversation stays readable. Ask an administrator.";
+
+/// The budgets of `login` (`enterprise` mode): the day's and the month's, those that have a limit. Empty when a
+/// read fails or nothing limits them.
+pub async fn person_budget(store: &Store, config: &Config, login: &str) -> Vec<PersonBudget> {
+    if !config.deployment.mode.is_enterprise() {
+        return Vec::new();
+    }
+    let groups = groups_of(store, config, login).await;
     let limits = config.enterprise.person_limits(login, &groups);
     let mut out = Vec::new();
     for (period, max_tokens, max_usd) in [

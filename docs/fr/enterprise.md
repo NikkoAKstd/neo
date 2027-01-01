@@ -169,6 +169,21 @@ peut pas se désactiver lui-même. Désactiver **ferme aussi ce qui survivrait a
 
 À qui appartient chaque sorte de données, et où c'est appliqué : [Isolation entre comptes](contributing/tenant-isolation.md).
 
+### Qui peut utiliser un agent
+
+Chaque agent est ouvert à tout le monde, sauf si `enterprise.agent_access` lui donne une liste :
+
+```yaml
+enterprise:
+  agent_access:
+    rh: ["group:RH", "ann@example.com"]   # logins, *@domaine, groupes de l'annuaire
+    finance: []                           # administrateurs seuls
+```
+
+Pour qui n'est pas sur la liste, l'agent n'existe pas : il n'est pas listé, aucune conversation ne peut être ouverte avec lui (interface, API, Slack ou Teams), une requête REST qui le nomme (`?profile=`, `/api/profiles/<nom>`) répond « introuvable », et ses tâches planifiées ou Kanban pour lui ne s'exécutent pas. Un salon n'est ouvert qu'à ceux qui peuvent utiliser **tous** ses agents. L'accès est revérifié à chaque tour : qui quitte un groupe garde ses anciennes conversations en lecture et ne peut plus y écrire. Les administrateurs gardent accès à tout. `neo doctor` signale une liste qui nomme un agent ou un groupe inconnu, ou sur laquelle ne figure personne qui s'est connecté.
+
+**Pas encore protégé** : les projets, la page Fichiers et les dossiers attachés, la recherche dans les conversations et la mémoire, les requêtes qui ne nomment l'agent que dans leur corps, et Oracle. Ne comptez pas sur cette seule liste pour des données qu'un tiers ne doit jamais voir.
+
 ## Provisionnement SCIM 2.0
 
 L'IdP (Okta, Entra ID, Keycloak, OneLogin…) peut créer, désactiver et ranger les logins dans des groupes par SCIM 2.0,

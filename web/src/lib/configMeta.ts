@@ -55,6 +55,7 @@ const OF_KEY: Record<string, string> = {
   "enterprise.user_monthly_tokens": "org",
   "enterprise.user_monthly_usd": "org",
   "enterprise.group_limits": "org",
+  "enterprise.agent_access": "org",
   "tools.mcp_code_mode": "mcp",
 };
 const OF_PREFIX: Record<string, string> = {
@@ -481,6 +482,7 @@ export const META: Record<string, Meta> = {
   "enterprise.user_monthly_tokens": e(["Jetons par mois et par utilisateur", "Tokens per month per user"], undefined, { kind: "int", zero: ["Sans limite", "No limit"] }),
   "enterprise.user_monthly_usd": e(["Dollars par mois et par utilisateur", "Dollars per month per user"], undefined, { kind: "float", zero: ["Sans limite", "No limit"] }),
   "enterprise.group_limits": e(["Limites par groupe", "Limits per group"], ["Par groupe du fournisseur d'identité : daily_tokens, daily_usd, monthly_tokens, monthly_usd. Dans plusieurs groupes, la plus haute s'applique.", "Per group of the identity provider: daily_tokens, daily_usd, monthly_tokens, monthly_usd. In several groups, the highest applies."], { kind: "json" }),
+  "enterprise.agent_access": e(["Qui peut utiliser un agent", "Who may use an agent"], ["Par nom d'agent : des logins, *@domaine ou group:<nom>. Un agent absent est ouvert à tous ; une liste vide, aux administrateurs seuls.", "By agent name: logins, *@domain or group:<name>. An agent not listed is open to everyone; an empty list, to administrators only."], { kind: "json" }),
   "enterprise.user_limits": e(["Plafonds propres à un utilisateur", "Per-user ceilings"], ["Plafonds qui remplacent les valeurs ci-dessus pour un login. Objet JSON : {\"chef@exemple.com\": {\"daily_usd\": 50}}.", "Ceilings overriding the values above for a login. JSON object: {\"boss@example.com\": {\"daily_usd\": 50}}."], { kind: "json" }),
   "enterprise.scim.enabled": e(["Provisionnement SCIM", "SCIM provisioning"], ["Laisse l'annuaire créer et désactiver les comptes (SCIM 2.0).", "Lets the directory create and disable accounts (SCIM 2.0)."]),
   "enterprise.scim.token_env": e(["Variable du jeton SCIM", "SCIM token variable"], ["Nom de la variable de .env du jeton de l'annuaire (16 caractères au moins).", "Name of the .env variable holding the directory's token (at least 16 characters)."]),

@@ -142,6 +142,47 @@ pub async fn run(app: &AppState) -> Vec<Check> {
         Err(e) => out.push(check("database", "fail", format!("database: {e}"))),
     }
     out.extend(identity_checks(app, &cfg, &home).await);
+    if cfg.deployment.mode.is_enterprise() && !cfg.enterprise.agent_access.is_empty() {
+        let people = app.store.users_list().await.unwrap_or_default();
+        for (agent, list) in &cfg.enterprise.agent_access {
+            let known = app.sessions.profiles.get(agent).is_ok();
+            let used = people
+                .iter()
+                .filter(|u| !u.disabled)
+                .any(|u| cfg.enterprise.agent_open(agent, &u.login, &u.groups));
+            let unknown: Vec<&str> = list
+                .iter()
+                .filter_map(|w| w.strip_prefix("group:"))
+                .filter(|g| {
+                    !people
+                        .iter()
+                        .any(|u| u.groups.iter().any(|m| m.eq_ignore_ascii_case(g)))
+                })
+                .collect();
+            if !known {
+                out.push(check(
+                    "access",
+                    "warn",
+                    format!("agent_access: no agent named {agent}"),
+                ));
+            } else if !used {
+                out.push(check(
+                    "access",
+                    "warn",
+                    format!("agent {agent}: nobody who signed in may use it"),
+                ));
+            } else if !unknown.is_empty() {
+                out.push(check(
+                    "access",
+                    "warn",
+                    format!(
+                        "agent {agent}: nobody is in the group(s) {}",
+                        unknown.join(", ")
+                    ),
+                ));
+            }
+        }
+    }
     if let Some(f) = neo_store::secrets_folder::folder_for(&home) {
         let names = f.names();
         match f.down_since() {

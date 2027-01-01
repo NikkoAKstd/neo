@@ -105,6 +105,15 @@ impl BudgetPolicy for ServerBudget {
         // Mode `enterprise` : le plafond du login propriétaire de la session passe d'abord.
         if self.config.deployment.mode.is_enterprise() {
             if let Ok(Some(owner)) = self.store.session_owner(&id).await {
+                // Asked at every turn: leaving a group closes the agent at once.
+                if !self.config.enterprise.agent_access.is_empty() {
+                    let (agent, _) = self.session(session).await?;
+                    if !crate::governance::may_use_agent(&self.store, &self.config, &owner, &agent)
+                        .await
+                    {
+                        return Some(crate::governance::AGENT_CLOSED.to_owned());
+                    }
+                }
                 if let Some(why) =
                     crate::governance::user_daily_exhausted(&self.store, &self.config, &owner).await
                 {

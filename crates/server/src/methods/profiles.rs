@@ -183,7 +183,7 @@ fn skills_enabled_count(layer: &SessionLayer, profile: &str) -> usize {
 /// `profiles.list`
 pub(super) async fn list(
     layer: Arc<SessionLayer>,
-    _ctx: Ctx,
+    ctx: Ctx,
     params: Value,
 ) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
@@ -194,6 +194,11 @@ pub(super) async fn list(
         .map_err(|_| RpcError::new(INTERNAL_LIST, "cannot list profiles"))?;
     let mut rows = Vec::with_capacity(infos.len());
     for info in &infos {
+        if let Some(g) = layer.governance.get() {
+            if !g.may_use_agent(&ctx.identity.login, &info.name).await {
+                continue;
+            }
+        }
         let (model, provider) = effective_model(&layer, info);
         let mut row = json!({
             "name": info.name,

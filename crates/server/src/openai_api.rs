@@ -359,12 +359,14 @@ async fn models(State(app): State<AppState>, headers: HeaderMap) -> Response {
         Err(e) => e.into_response(),
         Ok(key) => {
             // An agent deleted since is no longer there to be called.
-            let data: Vec<Value> = key
-                .agents
-                .iter()
-                .filter(|a| app.sessions.profiles.get(a).is_ok())
-                .map(|a| model_json(a, key.created_at))
-                .collect();
+            let mut data: Vec<Value> = Vec::new();
+            for a in &key.agents {
+                if app.sessions.profiles.get(a).is_ok()
+                    && app.governance.may_use_agent(&key.owner, a).await
+                {
+                    data.push(model_json(a, key.created_at));
+                }
+            }
             ok_json(&json!({"object": "list", "data": data}))
         }
     }

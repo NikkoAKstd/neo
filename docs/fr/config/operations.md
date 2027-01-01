@@ -35,6 +35,7 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 | `enterprise.user_monthly_tokens` | `u64` | `0` | Jetons par mois civil (UTC) et par login (0 : sans limite) |
 | `enterprise.user_monthly_usd` | `f64` | `0` | Dollars par mois civil et par login (0 : sans limite) |
 | `enterprise.group_limits` | `Map` | `{}` | Plafonds par groupe de l'IdP : `{"Developpeurs": {monthly_usd: 100}}` |
+| `enterprise.agent_access` | `Map` | `{}` | Qui peut utiliser un agent, par nom : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-utiliser-un-agent)) |
 | `enterprise.user_limits` | `Map` | `{}` | Plafonds propres à un login : `{"chef@example.com": {daily_usd: 50}}` |
 | `enterprise.scim.enabled` | `bool` | `false` | Provisionnement SCIM 2.0 sur `/scim/v2` ([enterprise.md](../enterprise.md)) |
 | `enterprise.scim.token_env` | `String?` | `null` | Nom de la variable (`.env`) du jeton Bearer de l'IdP (≥ 16 caractères) |

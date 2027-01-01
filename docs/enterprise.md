@@ -133,6 +133,21 @@ A login can be **disabled** (Settings › Organization, or `POST /api/users/{log
 
 Who owns each kind of data, and where it is enforced: [Isolation between accounts](contributing/tenant-isolation.md).
 
+### Who can use an agent
+
+Every agent is open to everyone, unless `enterprise.agent_access` gives it a list:
+
+```yaml
+enterprise:
+  agent_access:
+    hr: ["group:HR", "ann@example.com"]   # logins, *@domain, groups of the identity provider
+    finance: []                           # administrators only
+```
+
+For someone who is not on the list, the agent does not exist: it is not listed, a conversation with it cannot be started from the interface, the API, Slack or Teams, a REST request naming it (`?profile=`, `/api/profiles/<name>`) answers "not found", and their scheduled and Kanban tasks for it do not run. A room is only for those who may use **all** its agents. Access is checked again at every turn: someone who leaves a group keeps their past conversations to read, and can no longer write in them. Administrators keep access to everything. `neo doctor` warns about a list naming an unknown agent or group, or that nobody who signed in is on.
+
+**Not protected yet**: projects, the Files page and attached folders, search over past conversations and memories, requests that name the agent in their body only, and Oracle. Do not rely on this list alone for data an outsider must never see.
+
 ## SCIM 2.0 provisioning
 
 The identity provider (Okta, Entra ID, Keycloak, OneLogin…) can create and disable logins and put them in groups through SCIM 2.0, instead of waiting for their first sign-in. A colleague who leaves is cut off **as soon as** the identity provider disables them, even if their SSO session is still running.

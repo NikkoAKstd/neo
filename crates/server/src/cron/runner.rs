@@ -341,7 +341,11 @@ pub(super) async fn run_job(
     };
     // A task works for its owner: none of it runs once their account is closed or they may only read.
     if let (Some(owner), Some(gov)) = (job.owner.as_deref(), layer.governance.get()) {
-        if let Some(why) = crate::task_owner::cannot_work(gov, owner).await {
+        let mut why = crate::task_owner::cannot_work(gov, owner).await;
+        if why.is_none() && !gov.may_use_agent(owner, &job.profile).await {
+            why = Some("its owner may not use its agent");
+        }
+        if let Some(why) = why {
             let _ = svc
                 .store
                 .skip_run(&job.id, started.timestamp_millis(), why)

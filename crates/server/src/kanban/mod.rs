@@ -433,7 +433,15 @@ impl KanbanDispatcher {
         let KanbanClaim { task, run } = claim;
         // A task works for its owner: none of it runs once their account is closed or they may only read.
         let refused = match (&task.owner, self.layer.governance.get()) {
-            (Some(owner), Some(gov)) => crate::task_owner::cannot_work(gov, owner).await,
+            (Some(owner), Some(gov)) => {
+                let agent = task.assignee.as_deref().unwrap_or("default");
+                match crate::task_owner::cannot_work(gov, owner).await {
+                    None if !gov.may_use_agent(owner, agent).await => {
+                        Some("its owner may not use its agent")
+                    }
+                    why => why,
+                }
+            }
             _ => None,
         };
         let ended = match refused {
