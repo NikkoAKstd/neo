@@ -3699,6 +3699,10 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
 }
 .rate-reasons { display: inline-flex; flex-wrap: wrap; gap: 2px; }
 
+.dlg.welcome { max-height: 85vh; overflow-y: auto; width: min(560px, calc(100vw - 32px)); }
+.dlg.welcome h3 { margin: 14px 0 6px; font-size: var(--t13); }
+.dlg.welcome ul { margin: 0; padding-left: 18px; }
+
 /* Printing one document (lib/printDocument.tsx): black on white, nothing else of the page. */
 .print-document { display: none; }
 @media print {

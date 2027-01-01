@@ -10,6 +10,10 @@ Le premier écran propose l'agent et le projet sous le titre, le modèle sous la
 
 ![Chat : conversation, thème clair](../../assets/screenshots/web/chat-conversation-light.png)
 
+**Accueil.** En mode `enterprise`, une personne sans conversation est accueillie une fois : ce que fait neo, les agents qu'elle peut utiliser, le mot et le contact de l'entreprise, et une chose à essayer. *Aide › Revoir l'accueil* le rouvre.
+
+![Accueil d'une nouvelle personne](../../assets/screenshots/web/welcome.png)
+
 ## Ajouter quelque chose : le bouton « + »
 
 **+** joint une image (PNG, JPEG, GIF, WebP) ou un fichier (document, code, texte) ; vous pouvez aussi le déposer sur la conversation, ou coller une capture. Sur téléphone : **Prendre une photo**, **Photothèque** (un HEIC d'iPhone est converti en JPEG) et **Joindre un fichier**. Le même menu porte *Mode plan*, *Valider le plan*, *Comparer des modèles*, *Apprendre de cette conversation* et l'espace partagé.
