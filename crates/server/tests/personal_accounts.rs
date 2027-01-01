@@ -102,6 +102,9 @@ async fn a_conversation_only_uses_the_account_of_the_one_person_behind_it() {
             .unwrap(),
     }
     assert_eq!(route(&anns).await.unwrap(), name);
+    // The approval card says whose account will act.
+    let said = mcp.account("tickets", &anns).await;
+    assert_eq!(said, Some(format!("with the account of {ANN}")));
     // Bob never gets Ann's.
     assert!(route(&bobs).await.unwrap_err().contains("not connected"));
 

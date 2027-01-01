@@ -96,7 +96,7 @@ mcp_servers:
 - Each person connects and disconnects in *Settings › Integrations › My connections*. neo's vault is required; tokens are kept there, encrypted.
 - A call uses the account of the conversation's owner, and only there. It is refused in rooms, in threads other people write in, in a conversation someone else (an administrator included) has written in until its owner writes again, and in work without an owner. A scheduled task uses its creator's account. There is never a fallback to a shared account.
 - The list of the server's tools is learned when the first person connects. Your rights per tool and per agent apply to everyone.
-- A disabled login's accounts are no longer used; erasing a person revokes and deletes their tokens. The audit log notes whose account was used, for which server and tool.
+- A disabled login's accounts are no longer used; erasing a person revokes and deletes their tokens. The audit log notes whose account was used, for which server and tool. In `enterprise` mode, an approval card of a connector says whose access will be used: the person's account, or the server's shared access.
 - A host refused at sign-in is allowed by an administrator (`mcp.oauth.allowed_hosts`).
 - Server log and Settings show one server; `client_credentials` and programs (stdio) stay shared.
 

@@ -88,6 +88,9 @@ impl Tool for AdminOnly {
     fn approval(&self, args: &Value) -> Option<ApprovalSpec> {
         self.inner.approval(args)
     }
+    async fn card_note(&self, session: &str) -> Option<String> {
+        self.inner.card_note(session).await
+    }
     fn prepare_args(&self, session: &str, args: Value) -> Value {
         self.inner.prepare_args(session, args)
     }
