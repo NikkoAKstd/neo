@@ -148,6 +148,8 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 **Not protected yet**: another agent with the same folder attached or a shell can read the files of a closed project; task, artifact and shared-workspace lists may still show the names of things belonging to a closed agent; and Oracle is not checked. Do not rely on this list alone for data an outsider must never see.
 
+To see what a given person may use: Settings › Organization, the person's menu, **See their agents** (`GET /api/users/{login}/access`, administrators only).
+
 ## SCIM 2.0 provisioning
 
 The identity provider (Okta, Entra ID, Keycloak, OneLogin…) can create and disable logins and put them in groups through SCIM 2.0, instead of waiting for their first sign-in. A colleague who leaves is cut off **as soon as** the identity provider disables them, even if their SSO session is still running.

@@ -22,6 +22,7 @@ import {
   verifyAudit,
   type OrgUser,
   transferSessions,
+  userAccess,
 } from "@/lib/governance";
 import { Info } from "../Info";
 
@@ -75,6 +76,12 @@ function UserRow({ u, others, onChange, setErr, setDone }: { u: OrgUser; others:
       setDone(tr("{0} conversation(s) et {1} artefact(s) confiés à {2}.", r.transferred, r.artifacts, login));
     });
   };
+  const showAccess = () =>
+    act(async () => {
+      const r = await userAccess(u.login);
+      const usable = r.agents.join(", ") || tr("aucun");
+      setDone(r.closed.length ? tr("Agents ouverts à {0} : {1}. Fermés : {2}.", u.login, usable, r.closed.join(", ")) : tr("Agents ouverts à {0} : {1}.", u.login, usable));
+    });
   const act = async (f: () => Promise<unknown>) => {
     setErr("");
     try {
@@ -108,6 +115,7 @@ function UserRow({ u, others, onChange, setErr, setDone }: { u: OrgUser; others:
                     (ok) => void (ok && act(() => setUserDisabled(u.login, !u.disabled))),
                   ),
               },
+              { label: tr("Voir ses agents"), icon: "shield", onSelect: () => void showAccess() },
               { label: tr("Confier son travail à…"), icon: "rooms", disabled: others.length === 0, onSelect: () => void handOver() },
               { kind: "separator" },
               {
