@@ -237,6 +237,14 @@ async fn delete_inner(app: &AppState, name: &str) -> Result<Json<Value>, RestErr
         .session_ids_of_profile(&canon)
         .await
         .map_err(|_| RestError::internal())?;
+    for id in &ids {
+        if app.governance.held_session(id).await {
+            return Err(RestError::Detail(
+                StatusCode::CONFLICT,
+                crate::governance::HELD.into(),
+            ));
+        }
+    }
     let mut guards = Vec::with_capacity(ids.len());
     for id in &ids {
         match app.sessions.registry.begin_delete(id) {

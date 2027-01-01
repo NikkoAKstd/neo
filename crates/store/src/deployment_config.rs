@@ -200,6 +200,8 @@ pub struct RetentionSettings {
     /// Volume des images envoyées à partir duquel les administrateurs sont prévenus, en Mio (absent : 5120).
     /// Aucune image montrée n'est supprimée pour autant.
     pub images_warn_mb: Option<u32>,
+    /// Logins sous séquestre : rien de leurs conversations n'est supprimé, ni par la durée, ni à la demande.
+    pub hold: Vec<String>,
 }
 
 impl RetentionSettings {
@@ -219,7 +221,21 @@ impl RetentionSettings {
                     .into(),
             ));
         }
+        if self
+            .hold
+            .iter()
+            .any(|w| w.is_empty() || w.len() > 256 || w.chars().any(char::is_control))
+        {
+            return Err(ConfigError::Invalid(
+                "retention: hold entries are logins".into(),
+            ));
+        }
         Ok(())
+    }
+
+    /// Whether the conversations of `login` are under a hold.
+    pub fn held(&self, login: &str) -> bool {
+        self.hold.iter().any(|h| h.eq_ignore_ascii_case(login))
     }
 }
 
@@ -758,6 +774,7 @@ mod retention_tests {
     fn a_pin_never_keeps_less_than_no_pin() {
         let ok = |sessions_days, pinned_days| {
             RetentionSettings {
+                hold: vec![],
                 sessions_days,
                 pinned_days,
                 images_warn_mb: None,

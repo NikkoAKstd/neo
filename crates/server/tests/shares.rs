@@ -225,3 +225,17 @@ async fn only_those_on_the_list_make_links_and_their_links_stop_with_it() {
     assert_eq!(st, StatusCode::FORBIDDEN, "{v}");
     assert!(v.to_string().contains("may not make sharing links"), "{v}");
 }
+
+#[tokio::test]
+async fn a_hold_refuses_deletion_and_erasure() {
+    let srv = start_with(vec![], |c| c.retention.hold = vec![LOGIN.into()]).await;
+    let mut c = connect(&srv).await;
+    let (_, id) = create(&mut c).await;
+    say(&srv, &id, Role::User, "hello", None).await;
+    let me = token(&srv, LOGIN).await;
+    for uri in [format!("/api/sessions/{id}"), format!("/api/users/{LOGIN}")] {
+        let (st, v) = http(&srv, "DELETE", &uri, Some(&me), Value::Null).await;
+        assert_eq!(st, StatusCode::CONFLICT, "{uri}: {v}");
+        assert!(v.to_string().contains("under a hold"), "{v}");
+    }
+}

@@ -157,7 +157,7 @@ async fn old_unpinned_sessions_are_purged_and_the_database_is_snapshotted() {
         .await
         .unwrap();
     let gone = store
-        .purge_sessions_before(i64::MAX, None, vec![])
+        .purge_sessions_before(i64::MAX, None, vec![], vec![])
         .await
         .unwrap();
     assert_eq!(gone, vec![a.id.0.clone()]);
@@ -175,12 +175,12 @@ async fn old_unpinned_sessions_are_purged_and_the_database_is_snapshotted() {
 
     // A duration of its own ends what a pin keeps.
     assert!(store
-        .purge_sessions_before(i64::MAX, Some(0), vec![])
+        .purge_sessions_before(i64::MAX, Some(0), vec![], vec![])
         .await
         .unwrap()
         .is_empty());
     let gone = store
-        .purge_sessions_before(0, Some(i64::MAX), vec![])
+        .purge_sessions_before(0, Some(i64::MAX), vec![], vec![])
         .await
         .unwrap();
     assert_eq!(gone, vec![b.id.0.clone()]);
@@ -200,19 +200,42 @@ async fn the_conversations_about_to_be_deleted_are_counted() {
         })
         .await
         .unwrap();
-    assert_eq!(store.count_sessions_before(0, None, None).await.unwrap(), 0);
     assert_eq!(
         store
-            .count_sessions_before(i64::MAX, None, None)
+            .count_sessions_before(0, None, None, vec![])
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        store
+            .count_sessions_before(i64::MAX, None, None, vec![])
             .await
             .unwrap(),
         1
     );
     assert_eq!(
         store
-            .count_sessions_before(i64::MAX, None, Some("ann"))
+            .count_sessions_before(i64::MAX, None, Some("ann"), vec![])
             .await
             .unwrap(),
         0
     );
+}
+
+#[tokio::test]
+async fn a_held_owner_keeps_every_conversation() {
+    let (store, _dir) = open();
+    let s = store.create_session(new_session()).await.unwrap();
+    store.session_claim(&s.id, "ann@ex.com").await.unwrap();
+    let held = || vec!["Ann@ex.com".to_owned()];
+    assert!(store
+        .purge_sessions_before(i64::MAX, None, vec![], held())
+        .await
+        .unwrap()
+        .is_empty());
+    let due = store.count_sessions_before(i64::MAX, None, None, held());
+    assert_eq!(due.await.unwrap(), 0);
+    let gone = store.purge_sessions_before(i64::MAX, None, vec![], vec![]);
+    assert_eq!(gone.await.unwrap().len(), 1);
 }

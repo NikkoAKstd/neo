@@ -1003,7 +1003,7 @@ impl Governance {
             let cutoff = before(c.retention.sessions_days);
             match self
                 .store
-                .purge_sessions_before(cutoff, pinned, running())
+                .purge_sessions_before(cutoff, pinned, running(), c.retention.hold.clone())
                 .await
             {
                 Ok(ids) if !ids.is_empty() => {
@@ -1129,6 +1129,22 @@ impl Governance {
         Ok(dest)
     }
 
+    /// Whether `login` is under a hold (`retention.hold`).
+    pub fn held(&self, login: &str) -> bool {
+        self.config.retention.held(login)
+    }
+
+    /// Whether the conversation `id` belongs to someone under a hold. A storage error holds it.
+    pub async fn held_session(&self, id: &str) -> bool {
+        if self.config.retention.hold.is_empty() {
+            return false;
+        }
+        match self.store.session_owner(&SessionId(id.to_owned())).await {
+            Ok(owner) => owner.is_some_and(|o| self.held(&o)),
+            Err(_) => true,
+        }
+    }
+
     /// How many conversations the retention rule deletes within `days` from now; `None` without a rule.
     pub async fn retention_due(&self, days: u32, owner: Option<&str>) -> Option<i64> {
         let keep = &self.config.retention;
@@ -1140,7 +1156,7 @@ impl Governance {
         };
         let pinned = (keep.pinned_days > 0).then(|| before(keep.pinned_days));
         self.store
-            .count_sessions_before(before(keep.sessions_days), pinned, owner)
+            .count_sessions_before(before(keep.sessions_days), pinned, owner, keep.hold.clone())
             .await
             .ok()
     }
@@ -1344,6 +1360,10 @@ pub async fn may_use_code(store: &Store, config: &Config, login: &str) -> bool {
     }
     e.code_open(login, &groups_of(store, config, login).await)
 }
+
+/// What is said when a deletion is refused by a hold.
+pub const HELD: &str =
+    "This is under a hold (retention.hold): nothing is deleted. Ask an administrator.";
 
 /// Whether `login` may make sharing links (`enterprise.share_access`). The local account always may.
 pub async fn may_share(store: &Store, config: &Config, login: &str) -> bool {
