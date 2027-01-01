@@ -39,6 +39,7 @@ mod oracle;
 mod provider_balance;
 mod providers;
 mod push;
+mod ratings;
 pub(crate) mod scim;
 mod semantic;
 mod server_config;
@@ -525,6 +526,12 @@ pub fn routes() -> Router<AppState> {
         .route("/api/sessions/{id}/messages", get(sessions::messages))
         .route("/api/sessions/import", post(session_import::import))
         .route("/api/sessions/{id}/export", get(sessions::export))
+        .route("/api/sessions/{id}/ratings", get(ratings::list))
+        .route(
+            "/api/sessions/{id}/ratings/{message}",
+            put(ratings::set).delete(ratings::remove),
+        )
+        .route("/api/ratings", get(ratings::totals))
         .route("/api/sessions/{id}/interviews", get(crate::interview::list))
         .route(
             "/api/sessions/{id}/interviews/{interview}",

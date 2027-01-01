@@ -586,6 +586,7 @@ const ERASED_ROWS: &[&str] = &[
     "DELETE FROM auth_tokens WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM session_shares WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM interviews WHERE LOWER(login) = LOWER(?1)",
+    "DELETE FROM message_ratings WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM code_issue_watches WHERE LOWER(login) = LOWER(?1)",
 ];
 
@@ -602,6 +603,11 @@ const ANONYMIZED: &[&str] = &[
 
 /// The export beyond the sessions: the key, its columns, and the rest of the query. Never a secret.
 const EXPORTED: &[(&str, &str, &str)] = &[
+    (
+        "ratings",
+        "session_id,message_id,good,reason,comment,updated_at",
+        "message_ratings WHERE LOWER(login) = LOWER(?1) ORDER BY updated_at",
+    ),
     (
         "artifacts",
         "a.id,a.title,a.kind,a.created_at,a.updated_at,v.content",
