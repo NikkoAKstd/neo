@@ -81,7 +81,7 @@ In the **+** menu, *Plan mode* makes the conversation read-only: the agent explo
 
 ## Files modified by the agent
 
-Menu "…" → *Files modified by the agent* (or "Review and restore" under an answer that changed files): the list of files the agent wrote, with each one's diff.
+Menu "…" → *Files modified by the agent* (or "Review and restore" under an answer that changed files): the list of files the agent wrote, with each one's diff. A diff shows the real line numbers in the margin, before and after; copying the code does not take them.
 
 - *Restore* returns to the state before the agent (the current state is kept first, so it can be undone).
 - *Keep* removes the file from the list without touching it.

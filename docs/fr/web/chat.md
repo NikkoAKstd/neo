@@ -105,7 +105,7 @@ Il faut les outils (`tools.enabled`), et une conversation créée après la mise
 
 ## Fichiers modifiés par l'agent
 
-Menu « … » → *Fichiers modifiés par l'agent* (ou « Revoir et rétablir » sous une réponse qui a modifié des fichiers) : la liste des fichiers que l'agent a écrits, avec le diff de chacun par rapport à l'état actuel.
+Menu « … » → *Fichiers modifiés par l'agent* (ou « Revoir et rétablir » sous une réponse qui a modifié des fichiers) : la liste des fichiers que l'agent a écrits, avec le diff de chacun par rapport à l'état actuel. Un diff montre en marge les vrais numéros de ligne, avant et après ; copier le code ne les emporte pas.
 
 - *Rétablir* revient à l'état d'avant l'agent. Le démon garde d'abord l'état actuel, donc c'est annulable ; impossible pendant un tour.
 - *Garder* retire le fichier de la liste sans y toucher.
