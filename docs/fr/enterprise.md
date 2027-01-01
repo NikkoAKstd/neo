@@ -195,6 +195,10 @@ Pour qui n'est pas sur la liste, l'agent n'existe pas : il n'est pas listé, auc
 
 Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le menu de la personne, **Voir ses agents** (`GET /api/users/{login}/access`, réservé aux administrateurs).
 
+### Qui peut utiliser le jeton du serveur
+
+`enterprise.shared_token_access: ["group:Devs"]` réserve à une liste le jeton GitHub ou GitLab du serveur (le secret nommé dans `code`), en mode Code (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres [se connectent avec leur compte](web/code.md) : sans cela, aucun dépôt n'est listé, lu ni suivi pour eux. Cela ne couvre pas un jeton donné aux outils d'un agent par `tools.credentials` ou par un serveur MCP.
+
 ### Qui peut créer des liens de partage
 
 `enterprise.share_access: ["group:Support"]` réserve les [liens de partage](web/chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres n'en créent pas, et les liens qu'ils avaient créés ne s'ouvrent plus ; ils se rouvrent si la personne revient dans la liste.

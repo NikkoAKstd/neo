@@ -90,6 +90,8 @@ neo_core::veiled! {
 /// The fields of [`CodeMode`], used through it.
 pub struct CodeParts {
     store: Store,
+    /// For `enterprise.shared_token_access`.
+    config: neo_store::config::Config,
     settings: CodeSettings,
     /// `tools.network`: the environments only narrow it.
     network: NetSettings,
@@ -151,6 +153,7 @@ impl CodeMode {
         let c = &config.code;
         CodeMode::veil(CodeParts {
             store,
+            config: config.clone(),
             network: config.tools.network.clone(),
             secrets,
             client,
@@ -235,6 +238,9 @@ impl CodeMode {
                 return Ok(Some((of(token), "sign_in")));
             }
         }
+        if !self.may_share_token(login).await {
+            return Ok(None);
+        }
         Ok(self
             .token_names(forge)
             .into_iter()
@@ -242,6 +248,14 @@ impl CodeMode {
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty())
             .map(|t| (of(t), "secret")))
+    }
+
+    /// `login` may use the token of the server (`enterprise.shared_token_access`); `None`: the terminal.
+    async fn may_share_token(&self, login: Option<&str>) -> bool {
+        match login {
+            Some(l) => crate::governance::may_use_shared_token(&self.store, &self.config, l).await,
+            None => true,
+        }
     }
 
     /// The token of a sign-in, renewed when it is about to end.
@@ -311,13 +325,16 @@ impl CodeMode {
     }
 
     async fn need_access(&self, login: Option<&str>, forge: Forge) -> Result<Access, String> {
-        self.access(login, forge)
-            .await?
-            .map(|(a, _)| a)
-            .ok_or_else(|| {
-                let (name, names) = (forge.label(), self.token_names(forge).join(" or "));
-                format!("no {name} access: sign in with {name}, or set the secret {names}")
-            })
+        if let Some((a, _)) = self.access(login, forge).await? {
+            return Ok(a);
+        }
+        let (name, names) = (forge.label(), self.token_names(forge).join(" or "));
+        Err(match self.may_share_token(login).await {
+            true => format!("no {name} access: sign in with {name}, or set the secret {names}"),
+            false => format!(
+                "no {name} access: the server's token is not yours to use, sign in with {name}"
+            ),
+        })
     }
 
     /// The access of the owner of a session to its repository.

@@ -155,6 +155,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 `enterprise.code_access: ["group:Devs", "ann@example.com"]` keeps Code mode for a list (not set: everyone; `[]`: administrators only). For the others the Code menu is not there, no code session can be started, and a turn in a code session opened before is refused.
 
+### Who can use the server's token
+
+`enterprise.shared_token_access: ["group:Devs"]` keeps the GitHub or GitLab token of the server (the secret named in `code`) for a list, in Code mode (not set: everyone; `[]`: administrators only). The others [sign in with their own account](web/code.md): without it, no repository is listed, read or followed for them. This does not cover a token given to an agent's tools through `tools.credentials` or an MCP server.
+
 ### Who can make sharing links
 
 `enterprise.share_access: ["group:Support"]` keeps [sharing links](web/chat.md) for a list (not set: everyone; `[]`: administrators only). For the others no link is made, and the links they made before stop opening; they open again if the person comes back on the list.

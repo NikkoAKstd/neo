@@ -288,6 +288,8 @@ pub struct EnterpriseSettings {
     pub code_access: Option<Vec<String>>,
     /// Who may make sharing links, as `code_access`. Not set: everyone.
     pub share_access: Option<Vec<String>>,
+    /// Who may use the server's token on GitHub and GitLab in Code mode, as `code_access`. Not set: everyone.
+    pub shared_token_access: Option<Vec<String>>,
     /// The agent a new conversation starts with, by group of the identity provider, when the person picks none.
     /// Someone in several of these groups gets the first by group name whose agent they may use.
     pub group_agents: BTreeMap<String, String>,
@@ -342,6 +344,7 @@ impl Default for EnterpriseSettings {
             agent_access: BTreeMap::new(),
             code_access: None,
             share_access: None,
+            shared_token_access: None,
             group_agents: BTreeMap::new(),
             group_turns: BTreeMap::new(),
             company_message: None,
@@ -432,6 +435,14 @@ impl EnterpriseSettings {
         }) {
             return bad("code_access entries are logins, *@domain or group:<name>");
         }
+        if self.shared_token_access.iter().flatten().any(|w| {
+            w.is_empty()
+                || w.len() > 256
+                || w.chars().any(char::is_control)
+                || w.trim_start_matches("group:").is_empty()
+        }) {
+            return bad("shared_token_access entries are logins, *@domain or group:<name>");
+        }
         if self.share_access.iter().flatten().any(|w| {
             let w = w.strip_prefix("group:").unwrap_or(w);
             w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
@@ -451,6 +462,13 @@ impl EnterpriseSettings {
     /// Whether `login`, a member of `groups`, may use Code mode. Administrators always may.
     pub fn code_open(&self, login: &str, groups: &[String]) -> bool {
         self.code_access
+            .as_ref()
+            .is_none_or(|list| self.listed(list, login, groups))
+    }
+
+    /// Whether `login`, a member of `groups`, may use the server's token. Administrators always may.
+    pub fn shared_token_open(&self, login: &str, groups: &[String]) -> bool {
+        self.shared_token_access
             .as_ref()
             .is_none_or(|list| self.listed(list, login, groups))
     }
