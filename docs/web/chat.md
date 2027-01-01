@@ -10,6 +10,10 @@ The first screen offers the agent and the project under the title, and the model
 
 ![Chat: a conversation, light theme](../assets/screenshots/web/chat-conversation-light-en.png)
 
+**Welcome.** In `enterprise` mode, a person with no conversation yet is greeted once: what neo does, the agents they can use, the company's message and contact, and one thing to try. *Help › Show the welcome again* opens it again.
+
+![Welcome of a new person](../assets/screenshots/web/welcome-en.png)
+
 ## Adding something: the "+" button
 
 **+** attaches an image or a file (or drop it on the conversation, or paste a screenshot). On a phone: **Take a photo**, **Photo library** (an iPhone's HEIC is converted to JPEG) and **Attach a file**. The same menu holds *Plan mode*, *Compare models*, *Learn from this conversation* and the shared space.
@@ -81,7 +85,7 @@ In the **+** menu, *Plan mode* makes the conversation read-only: the agent explo
 
 ## Files modified by the agent
 
-Menu "…" → *Files modified by the agent* (or "Review and restore" under an answer that changed files): the list of files the agent wrote, with each one's diff.
+Menu "…" → *Files modified by the agent* (or "Review and restore" under an answer that changed files): the list of files the agent wrote, with each one's diff. A diff shows the real line numbers in the margin, before and after; copying the code does not take them.
 
 - *Restore* returns to the state before the agent (the current state is kept first, so it can be undone).
 - *Keep* removes the file from the list without touching it.

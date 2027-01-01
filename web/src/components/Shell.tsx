@@ -1,5 +1,6 @@
 "use client";
 
+import { Welcome } from "./Welcome";
 import { MaintenanceBanner } from "./MaintenanceBanner";
 import { colon, tr, trn } from "@/lib/i18n";
 import { cronInbox, INBOX_SEEN_EVENT } from "@/lib/cron";
@@ -513,6 +514,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <CommandPalette modes={[...MODES, ...EXTRA_LINKS]} />
       <ShortcutsSheet />
       <DialogHost />
+      <Welcome />
       <UnpushedHost />
       <div className="shell">
         <Rail />

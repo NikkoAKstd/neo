@@ -7,6 +7,7 @@ import { getDeployment, type Deployment } from "@/lib/governance";
 import { linkParts } from "@/lib/linkify";
 import { NEWS, SEEN_KEY, tourHref, unread } from "@/lib/whatsnew";
 import { Icon, type IconName } from "./Icon";
+import { WelcomeDialog } from "./Welcome";
 
 /** Le modèle de Neo en une page : qui travaille, sur quoi, avec qui. Rien à configurer ici, tout renvoie vers l'écran concerné. */
 const STEPS: Array<{ icon: IconName; name: string; what: string; href: string; go: string }> = [
@@ -66,6 +67,26 @@ function Company() {
   );
 }
 
+/** The welcome of a new person, opened again (`enterprise` mode). */
+function WelcomeAgain() {
+  const [deployment, setDeployment] = useState<Deployment | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    getDeployment().then(setDeployment, () => undefined);
+  }, []);
+  if (deployment?.mode !== "enterprise") return null;
+  return (
+    <>
+      <p>
+        <button type="button" className="btn" onClick={() => setOpen(true)}>
+          {tr("Revoir l'accueil")}
+        </button>
+      </p>
+      {open && <WelcomeDialog deployment={deployment} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 /** Les nouveautés, avec « Montre-moi » : ouvre l'écran et fait clignoter l'élément. Lues dès qu'on quitte la page. */
 function WhatsNew() {
   const [fresh, setFresh] = useState<string[]>([]);
@@ -114,6 +135,8 @@ export function Aide() {
           <p className="muted small">{tr("Une conversation s'appuie sur un agent, un projet facultatif et, si besoin, un espace partagé. Le projet est au centre : c'est lui qui dit dans quels fichiers on travaille et avec qui.")}</p>
         </div>
       </header>
+
+      <WelcomeAgain />
 
       <h2 className="aide-h">{tr("Je veux…")}</h2>
       <ul className="aide-tasks">

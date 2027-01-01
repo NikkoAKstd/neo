@@ -765,6 +765,8 @@ select.input { appearance: none; padding-right: 30px; background-image: var(--ch
 .drawer { width: 360px; flex: none; border-left: 1px solid var(--line); background: var(--panel); padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .composer.inline { padding: 0; max-width: none; align-items: center; }
 .diff { background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px; overflow: auto; max-height: 320px; font: var(--t12)/1.55 var(--mono); margin: 0; }
+/* The real line numbers, before and after: drawn, so never selected nor copied. */
+.diff div[data-n]::before { content: attr(data-n); white-space: pre; display: inline-block; margin-right: 12px; color: var(--muted); user-select: none; }
 .diff .add { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
 .diff .del { color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, transparent); }
 @media (max-width: 760px) { .drawer { position: fixed; inset: 0 0 0 auto; width: min(360px, 100%); z-index: 6; } }
@@ -3696,6 +3698,10 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
   .chat-channel > select { grid-row: 2; }
 }
 .rate-reasons { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+
+.dlg.welcome { max-height: 85vh; overflow-y: auto; width: min(560px, calc(100vw - 32px)); }
+.dlg.welcome h3 { margin: 14px 0 6px; font-size: var(--t13); }
+.dlg.welcome ul { margin: 0; padding-left: 18px; }
 
 /* Printing one document (lib/printDocument.tsx): black on white, nothing else of the page. */
 .print-document { display: none; }
