@@ -27,7 +27,7 @@ For a proxy that asks for a password, add `--tools-proxy-auth-env PROXY_CREDENTI
 ## What changes, and what does not
 
 - The address filter stays: neo refuses IP addresses and internal names, resolves the name and checks its address, **then** asks the proxy for it. The machine must therefore still resolve outside names.
-- [Internal services](administration/network-and-packages.md#internal-services-a-private-registry-git-server-or-api), the loopback and `no_proxy` hosts never go through the proxy.
+- [Internal services](administration/network-and-packages.md#internal-services-a-private-registry-git-server-or-api), the loopback, private addresses, internal names (`.internal`, `.local`, `.lan`, single labels) and `no_proxy` hosts never go through the proxy.
 - The agent's commands follow the proxy in `allowlist` mode only. In `open` mode they connect directly: where direct traffic is blocked, use `allowlist`.
 - Basic authentication only (for NTLM or Kerberos, a local relay such as Cntlm). No SOCKS, no PAC file. PostgreSQL never goes through the proxy.
 - Not covered: the `git` clone of Code mode and local MCP servers follow their own environment variables; Slack's live connection (socket mode) connects directly.

@@ -6,6 +6,7 @@
 //! The credentials are read from a variable, kept in memory and never written in a message.
 
 use std::io;
+use std::net::IpAddr;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -44,7 +45,7 @@ pub fn declared() -> Option<&'static Outbound> {
     GLOBAL.get()
 }
 
-/// The declared proxy, if `host` goes through it (never the loopback, never a host listed as direct).
+/// The declared proxy, if `host` goes through it (never the loopback, the private network or a host listed as direct).
 pub fn for_host(host: &str) -> Option<&'static Outbound> {
     GLOBAL.get().filter(|p| !p.is_direct(host))
 }
@@ -88,7 +89,17 @@ impl Outbound {
             .trim_end_matches(']')
             .trim_end_matches('.')
             .to_ascii_lowercase();
-        if h == "localhost" || h == "::1" || h.starts_with("127.") {
+        // The machine and the private network are never asked to the proxy.
+        match h.parse::<IpAddr>() {
+            Ok(IpAddr::V4(a)) if a.is_loopback() || a.is_private() || a.is_link_local() => {
+                return true
+            }
+            Ok(IpAddr::V6(a)) if a.is_loopback() || a.segments()[0] & 0xfe00 == 0xfc00 => {
+                return true
+            }
+            _ => {}
+        }
+        if crate::netpolicy::is_internal_name(&h) {
             return true;
         }
         self.direct.iter().any(|d| {
@@ -199,7 +210,15 @@ mod tests {
         }
         let direct = vec!["*.corp.example".into(), "db.internal".into()];
         let p = Outbound::new("http://proxy:3128", Some("u:p".into()), &direct).unwrap();
-        for h in ["git.corp.example", "db.internal", "localhost", "127.0.0.1"] {
+        for h in [
+            "git.corp.example",
+            "db.internal",
+            "vault",
+            "localhost",
+            "127.0.0.1",
+            "10.2.0.4",
+            "fd12::1",
+        ] {
             assert!(p.is_direct(h), "{h}");
         }
         assert!(!p.is_direct("corp.example.evil.com"));
