@@ -2383,6 +2383,7 @@ fn feed_title(event: &str, data: &Value) -> String {
         "skill.created" => "Skill created",
         "automation.skipped" => "Automation not run",
         "limit.near" => "Server limit nearly reached",
+        "account.work_left" => "Account disabled with work left",
         other => other,
     };
     if id.is_empty() {

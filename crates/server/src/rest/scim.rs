@@ -449,12 +449,66 @@ async fn put_user(
     save_user(&app, &id, f, "scim.user.replace").await
 }
 
+/// The directory disabled `login`: when work of theirs is running or waiting, the administrators are told
+/// (audit log, activity feed, webhooks and the devices of those named in `enterprise.admins`). Nothing is stopped
+/// or moved here.
+async fn tell_of_work_left(app: &AppState, login: &str) {
+    let Ok(held) = app.store.holdings(login).await else {
+        app.sessions
+            .log
+            .warn("scim: the work left by a disabled account could not be read");
+        return;
+    };
+    let mut running = 0;
+    for (s, _) in app.sessions.registry.running_turns() {
+        let id = neo_store::SessionId(s.stored_id.clone());
+        let owner = app.store.session_owner(&id).await;
+        if owner.is_ok_and(|o| o.is_some_and(|o| o.eq_ignore_ascii_case(login))) {
+            running += 1;
+        }
+    }
+    if running + held.scheduled_tasks + held.kanban_tasks == 0 {
+        return;
+    }
+    let what = json!({
+        "name": login,
+        "running": running,
+        "scheduled_tasks": held.scheduled_tasks,
+        "kanban_tasks": held.kanban_tasks,
+    });
+    app.governance
+        .audit("scim", "account.work_left", login, "ok", what.clone());
+    app.sessions.notify_webhook("account.work_left", what, None);
+    if let Some(push) = app.sessions.push.get() {
+        let note = format!(
+            "{login} was disabled by the directory with work left: {running} running, {} scheduled, {} on the board.",
+            held.scheduled_tasks, held.kanban_tasks
+        );
+        for admin in &app.config.enterprise.admins {
+            if !admin.contains('*') {
+                push.announce(
+                    "",
+                    neo_store::profile::DEFAULT_PROFILE,
+                    crate::push::web::Audience::Person(admin.clone()),
+                    &note,
+                );
+            }
+        }
+    }
+}
+
 async fn save_user(app: &AppState, id: &str, f: ScimUserFields, action: &str) -> Response {
+    // Only when this change is the one that disables: a directory repeats itself.
+    let was_active = matches!(app.store.scim_user(id).await, Ok(Some(u)) if u.active);
     match app.store.scim_update_user(id, f).await {
         Ok(u) => {
             app.governance.forget(&u.login);
             app.governance
                 .audit("scim", action, &u.login, "ok", json!({"active": u.active}));
+            if !u.active && was_active {
+                // Before access is closed, which stops what runs.
+                tell_of_work_left(app, &u.login).await;
+            }
             if !u.active && app.close_access("scim", &u.login).await.is_err() {
                 return error(
                     StatusCode::INTERNAL_SERVER_ERROR,
@@ -565,11 +619,15 @@ async fn delete_user(
     if let Err(r) = check(&app, &headers) {
         return r;
     }
+    let was_active = matches!(app.store.scim_user(&id).await, Ok(Some(u)) if u.active);
     match app.store.scim_delete_user(&id).await {
         Ok(login) => {
             app.governance.forget(&login);
             app.governance
                 .audit("scim", "scim.user.delete", &login, "ok", json!({}));
+            if was_active {
+                tell_of_work_left(&app, &login).await;
+            }
             if app.close_access("scim", &login).await.is_err() {
                 return error(
                     StatusCode::INTERNAL_SERVER_ERROR,

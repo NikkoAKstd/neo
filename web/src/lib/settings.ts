@@ -384,6 +384,7 @@ function eventTitle(e: FeedEntry): string | null {
     "skill.created": () => tr("Skill créé"),
     "automation.skipped": () => tr("Automatisation non lancée"),
     "limit.near": () => tr("Limite du serveur bientôt atteinte"),
+    "account.work_left": () => tr("Compte désactivé avec du travail en attente"),
   };
   const label = labels[e.event]?.();
   if (!label) return null;

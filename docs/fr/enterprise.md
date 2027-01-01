@@ -231,6 +231,8 @@ enterprise:
 - Chaque opération est **auditée** sous l'acteur `scim` (`scim.user.create`, `scim.group.patch`…) ; un jeton faux,
   `scim.auth` refusé.
 
+Quand l'annuaire désactive ou supprime une personne qui a encore un travail en cours, des tâches planifiées ou des tâches Kanban non terminées, les administrateurs sont prévenus : entrée d'audit `account.work_left`, fil d'activité, webhooks, et notification sur les appareils de ceux nommés dans `enterprise.admins`. Rien n'est confié tout seul : voir « Préparer son départ » ci-dessus.
+
 ## Journal d'audit
 
 Le serveur note qui a fait quoi : connexions (`auth.login`), chaque écriture REST (`rest.POST /api/…` avec son statut),

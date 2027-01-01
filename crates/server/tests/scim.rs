@@ -136,6 +136,24 @@ async fn scim_provisions_users_and_groups_that_drive_roles() {
     // Without a group, the default role (reader).
     let (_, me) = as_login(&srv, "alice@example.com", "/api/auth/me").await;
     assert_eq!(me["role"], "reader");
+    // Something of theirs is waiting: the administrators are to be told when they are disabled.
+    let job = neo_store::NewCronJob {
+        name: "weekly".into(),
+        prompt: "report".into(),
+        schedule: "0 9 * * 1".into(),
+        timezone: "UTC".into(),
+        deliver: "local".into(),
+        model: None,
+        provider: None,
+        base_url: None,
+        next_run_at: None,
+    };
+    let origin = neo_store::JobOrigin {
+        owner: Some("alice@example.com".into()),
+        paused: true,
+        ..Default::default()
+    };
+    srv.state.store.create_job_with(job, origin).await.unwrap();
 
     // A group makes her an operator.
     let (st, group) = scim(
@@ -206,6 +224,7 @@ async fn scim_provisions_users_and_groups_that_drive_roles() {
         "scim.group.create",
         "scim.group.patch",
         "scim.user.patch",
+        "account.work_left",
         "scim.user.delete",
     ];
     let mut actions: Vec<String> = Vec::new();
