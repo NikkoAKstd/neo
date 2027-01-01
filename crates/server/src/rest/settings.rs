@@ -406,6 +406,16 @@ pub(super) async fn maintenance(State(app): State<AppState>, headers: HeaderMap)
     if !budgets.is_empty() {
         out["budgets"] = json!(budgets);
     }
+    // The caller's own conversations the retention rule is about to delete, for "My usage".
+    let owner = app.governance.isolation().then_some(login.as_str());
+    if let Some(due) = app
+        .governance
+        .retention_due(7, owner)
+        .await
+        .filter(|n| *n > 0)
+    {
+        out["retention_due_week"] = json!(due);
+    }
     let admin = !app.governance.enterprise()
         || app.governance.role(&login).await == neo_store::config::Role::Admin;
     if admin {

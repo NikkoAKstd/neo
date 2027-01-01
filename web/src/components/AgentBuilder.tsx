@@ -22,6 +22,7 @@ import { ApprovalView } from "./Cards";
 import { Markdown } from "./Markdown";
 import { ToolView } from "./ToolView";
 import { DiffBlock } from "./TurnSummary";
+import { fenced } from "@/lib/fence";
 import { Info } from "./Info";
 import { AgentFilePreview } from "./AgentFilePreview";
 
@@ -576,6 +577,12 @@ function Source({ b, onDone, onFail, leave }: Common & { leave: (go: () => void)
         {files.map((f) => <button key={f.id} role="tab" aria-selected={f.id === id} className={f.id === id ? "on" : ""} onClick={() => f.id !== id && leave(() => setId(f.id))}>{f.label}</button>)}
       </div>
       <textarea className="input mono" rows={18} spellCheck={false} aria-label={file.label} value={text} onChange={(e) => { setText(e.target.value); setDiff(null); }} />
+      {text.trim() !== "" && (
+        <details className="ab-preview">
+          <summary className="small">{tr("Aperçu en couleurs")}</summary>
+          <Markdown text={fenced(text, id === "policy" || id === "tests" ? "yaml" : "markdown")} />
+        </details>
+      )}
       {bad && <p className="err" role="alert">{bad}</p>}
       {diff && (changed(diff) ? <DiffView lines={diff} /> : <p className="muted small">{tr("Aucun changement.")}</p>)}
       <div className="row-actions">

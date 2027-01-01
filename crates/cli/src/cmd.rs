@@ -166,6 +166,12 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
             Ok(0)
         }
         Some(Command::Agents { action }) => agents(&home_dir()?, action, out),
+        Some(Command::ExportAgent { name, output }) => {
+            crate::agent_file::export(&home_dir()?, &name, output, out)
+        }
+        Some(Command::PreviewAgent { file, json }) => {
+            crate::agent_file::preview(&home_dir()?, &file, json, out)
+        }
         Some(Command::Skills { action }) => skills(action, term, out).await,
         Some(Command::Update {
             check,

@@ -169,6 +169,20 @@ fn is_name(s: &str) -> bool {
 }
 
 /// The archive of the agent `name` whose folder is `dir`.
+/// The archive of the agent `name` of this server's data folder, for the command line, and its name.
+pub fn export_here(
+    config: &neo_store::config::Config,
+    name: &str,
+) -> Result<(String, Vec<u8>), String> {
+    let registry = crate::app::agents_registry(config);
+    let name = neo_store::profile::canonical_profile_name(name)
+        .ok()
+        .filter(|n| registry.exists(n))
+        .ok_or_else(|| format!("no agent named `{name}`"))?;
+    let bytes = export(&registry.dir(&name), &name)?;
+    Ok((name, bytes))
+}
+
 pub fn export(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
     let mut files = collect(dir, name == DEFAULT_PROFILE)?;
     let needs = Needs::of(&files);

@@ -15,7 +15,7 @@ Le bouton **Éditeur** d'un agent (Réglages › Agents) ouvre un **canevas de n
 - **Outils personnalisés** : des appels à une API web, sans code ([détail ci-dessous](#outils-personnalisés-dun-agent)).
 - **Sous-agents** : un formulaire par spécialiste (quand l'utiliser, outils, modèle, tours d'outils, rôle) écrit `<agent>/agents/<nom>.md`, au [format des agents personnalisés](../cli/customize.md#agents-personnalisés) ; `delegate_task {agent}` les voit tout de suite.
 - **Test** : une vraie conversation avec l'agent **tel qu'il est enregistré**. Elle agit pour de bon et reste dans l'historique ; « Nouveau test » repart d'une conversation vide.
-- **Source** : les mêmes fichiers tels quels (`SOUL.md`, droits en YAML, sous-agents en Markdown) ; « Valider et comparer » contrôle le texte côté serveur et montre les différences avant « Enregistrer ».
+- **Source** : les mêmes fichiers tels quels (`SOUL.md`, droits en YAML, sous-agents en Markdown) ; « Valider et comparer » contrôle le texte côté serveur et montre les différences avant « Enregistrer ». *Aperçu en couleurs*, sous le texte, montre le fichier avec les couleurs de son format.
 
 ![Éditeur d'agent : panneau de test](../../assets/screenshots/web/agent-builder-test.png)
 

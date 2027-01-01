@@ -14,8 +14,9 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use neo_store::config::Role;
+use neo_store::config::{Config, Role};
 use neo_store::profile::DEFAULT_PROFILE;
+use neo_store::profiles::ProfileRegistry;
 use serde_json::{json, Value};
 
 use super::agent_export::{collect, Needs, FILES, FOLDERS, FORMAT, MAX_FILE, MAX_FILES, MAX_TOTAL};
@@ -140,6 +141,30 @@ fn compare(
     json!({"name": name, "exists": exists, "files": changes, "needs": needs, "missing": missing})
 }
 
+/// What the archive holds and would change among `profiles`, with the models `known` there.
+fn examine(
+    bytes: &[u8],
+    profiles: &ProfileRegistry,
+    known: &dyn Fn(&str) -> bool,
+) -> Result<Value, String> {
+    let files = read(bytes)?;
+    let name = named(&files)?;
+    let current = if profiles.exists(&name) {
+        Some(collect(&profiles.dir(&name), name == DEFAULT_PROFILE)?)
+    } else {
+        None
+    };
+    Ok(compare(&name, files, current, known))
+}
+
+/// [`examine`] on this server's data folder, for the command line. Nothing is written.
+pub fn examine_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
+    let models = config.effective_models();
+    examine(bytes, &crate::app::agents_registry(config), &|m: &str| {
+        models.contains_key(m)
+    })
+}
+
 pub(super) async fn preview(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -159,15 +184,7 @@ pub(super) async fn preview(
     let profiles = app.sessions.profiles.clone();
     let models = app.sessions.mcfg().effective_models();
     let done = tokio::task::spawn_blocking(move || {
-        let files = read(&body)?;
-        let name = named(&files)?;
-        let current = if profiles.exists(&name) {
-            Some(collect(&profiles.dir(&name), name == DEFAULT_PROFILE)?)
-        } else {
-            None
-        };
-        let known = |m: &str| models.contains_key(m);
-        Ok::<_, String>(compare(&name, files, current, &known))
+        examine(&body, &profiles, &|m: &str| models.contains_key(m))
     })
     .await;
     match done {
