@@ -1,12 +1,14 @@
 name: Release
 
 # Personne n'écrit de numéro de version : il se calcule depuis les titres des commits (scripts/next-version.sh).
-#   merge sur develop -> préversion vX.Y.Z-rc.N (N augmente tout seul) ; jamais proposée par `neo update`
+#   à la demande      -> préversion vX.Y.Z-rc.N depuis develop (Run workflow, « prerelease »), à la clôture d'une phase ;
+#                        N augmente tout seul ; jamais proposée par `neo update`
 #   merge sur main    -> version stable vX.Y.Z
 # Rien que de la documentation, des tests ou de la CI depuis la dernière version : aucune publication.
 #
 # Le numéro est écrit dans un commit « release: » qui n'existe que sous le tag : les branches sont protégées, et ce commit ne
-# change que la version. Actions > Release > Run workflow : construit les archives en artefacts, ne publie rien.
+# change que la version. Actions > Release > Run workflow, case « prerelease » décochée : construit les archives en
+# artefacts, ne publie rien.
 #
 # Linux x86_64, Linux arm64 et les deux macOS se compilent EN MÊME TEMPS : chacun écrit la version de son côté
 # (scripts/release-commit.sh, même commit partout). Le job `linux` crée la release ; les autres y joignent leurs fichiers
@@ -23,9 +25,13 @@ name: Release
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   workflow_dispatch:
     inputs:
+      prerelease:
+        description: "Publier une préversion de develop (à lancer sur cette branche)"
+        type: boolean
+        default: false
       macos:
         description: "Construire aussi les archives macOS (plus long)"
         type: boolean
@@ -38,8 +44,7 @@ env:
 permissions:
   contents: read
 
-# Jamais d'annulation en cours de route. GitHub ne garde qu'une exécution en attente : de trois merges rapprochés sur develop,
-# le deuxième peut ne pas avoir sa préversion ; la suivante le contient.
+# Jamais d'annulation en cours de route. GitHub ne garde qu'une exécution en attente.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -59,7 +64,7 @@ jobs:
         with:
           fetch-depth: 0 # les tags et les titres des commits
       - id: plan
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || (inputs.prerelease && github.ref_name == 'develop')
         run: scripts/next-version.sh ${{ github.ref_name == 'main' && 'stable' || 'rc' }}
 
   linux:
