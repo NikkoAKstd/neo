@@ -510,6 +510,19 @@ impl Store {
             tx.execute("DELETE FROM chat_links WHERE login = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM chat_codes WHERE login = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM scim_group_members WHERE login = ?1", params![login])?;
+            for sql in ERASED_ROWS.iter().chain(ANONYMIZED.iter()) {
+                tx.execute(sql, params![login])?;
+            }
+            // Who posted in a room: the message stays for the others, without the login.
+            let quoted = format!(
+                "%\"{}\"%",
+                login.to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+            );
+            tx.execute(
+                "UPDATE room_events SET actor_json = '{\"kind\":\"user\",\"id\":\"erased\"}' \
+                 WHERE LOWER(actor_json) LIKE ?1 ESCAPE '\\'",
+                params![quoted],
+            )?;
             tx.execute("DELETE FROM users WHERE login = ?1", params![login])?;
             tx.commit()?;
             Ok(n as u64)
@@ -556,10 +569,116 @@ impl Store {
                 }));
             }
             let user = user_get(conn, &login)?;
-            Ok(serde_json::json!({"login": login, "user": user, "sessions": out}))
+            let mut export = serde_json::json!({"login": login, "user": user, "sessions": out});
+            for (key, columns, from) in EXPORTED {
+                export[*key] = rows_of(conn, columns, from, &login)?;
+            }
+            Ok(export)
         })
         .await
     }
+}
+
+/// What goes with a person beyond their sessions and artifacts, sign-in tokens included. `?1`: their login.
+const ERASED_ROWS: &[&str] = &[
+    "DELETE FROM auth_tokens WHERE LOWER(login) = LOWER(?1)",
+    "DELETE FROM session_shares WHERE LOWER(login) = LOWER(?1)",
+    "DELETE FROM interviews WHERE LOWER(login) = LOWER(?1)",
+    "DELETE FROM code_issue_watches WHERE LOWER(login) = LOWER(?1)",
+];
+
+/// What stays for others and loses the login that marks it.
+const ANONYMIZED: &[&str] = &[
+    "UPDATE cron_jobs SET created_by = 'erased' WHERE LOWER(created_by) = LOWER(?1)",
+    "UPDATE cron_hooks SET created_by = 'erased' WHERE LOWER(created_by) = LOWER(?1)",
+    "UPDATE kanban_tasks SET created_by = 'erased' WHERE LOWER(created_by) = LOWER(?1)",
+    "UPDATE kanban_comments SET author = 'erased' WHERE LOWER(author) = LOWER(?1)",
+    "UPDATE kanban_attachments SET uploaded_by = 'erased' WHERE LOWER(uploaded_by) = LOWER(?1)",
+    "UPDATE artifact_versions SET author = 'erased' WHERE LOWER(author) = LOWER(?1)",
+    "UPDATE skill_lifecycle_events SET actor = 'erased' WHERE LOWER(actor) = LOWER(?1)",
+];
+
+/// The export beyond the sessions: the key, its columns, and the rest of the query. Never a secret.
+const EXPORTED: &[(&str, &str, &str)] = &[
+    (
+        "artifacts",
+        "a.id,a.title,a.kind,a.created_at,a.updated_at,v.content",
+        "artifacts a LEFT JOIN artifact_versions v ON v.artifact_id = a.id AND v.version = a.version \
+         WHERE LOWER(a.owner) = LOWER(?1) ORDER BY a.created_at",
+    ),
+    (
+        "usage",
+        "day,model,input,output,cached,cost_nusd",
+        "user_ledger WHERE login = ?1 ORDER BY day, model",
+    ),
+    (
+        "scheduled_tasks",
+        "id,name,schedule,prompt,created_at",
+        "cron_jobs WHERE LOWER(owner) = LOWER(?1) ORDER BY created_at",
+    ),
+    (
+        "tasks",
+        "id,title,body,status,result,created_at",
+        "kanban_tasks WHERE LOWER(owner) = LOWER(?1) ORDER BY created_at",
+    ),
+    (
+        "shared_links",
+        "id,title,messages,created_at,expires_at,views",
+        "session_shares WHERE LOWER(login) = LOWER(?1) ORDER BY created_at",
+    ),
+    (
+        "api_keys",
+        "id,name,agents,created_at,expires_at,last_used_at",
+        "api_keys WHERE owner = LOWER(?1) ORDER BY created_at",
+    ),
+    (
+        "chat_accounts",
+        "platform,team,account,name,created_at",
+        "chat_links WHERE login = LOWER(?1) ORDER BY created_at",
+    ),
+    (
+        "approval_rules",
+        "profile,place,command,accepted,updated_at",
+        "approval_rules WHERE owner = LOWER(?1) ORDER BY updated_at",
+    ),
+    (
+        "questions_asked",
+        "title,who,intro,questions,answers,created_at",
+        "interviews WHERE LOWER(login) = LOWER(?1) ORDER BY created_at",
+    ),
+    (
+        "watched_repositories",
+        "repo,label,profile,created_at",
+        "code_issue_watches WHERE LOWER(login) = LOWER(?1) ORDER BY created_at",
+    ),
+];
+
+/// The rows of one part of an export, each an object of `columns` (`a.b` is keyed `b`), as text.
+fn rows_of(
+    conn: &crate::sql::Connection,
+    columns: &str,
+    from: &str,
+    login: &str,
+) -> Result<serde_json::Value> {
+    let names: Vec<&str> = columns
+        .split(',')
+        .map(|c| c.rsplit('.').next().unwrap_or(c))
+        .collect();
+    let cast: Vec<String> = columns
+        .split(',')
+        .map(|c| format!("CAST({c} AS TEXT)"))
+        .collect();
+    let mut stmt = conn.prepare(&format!("SELECT {} FROM {from}", cast.join(", ")))?;
+    let rows = stmt
+        .query_map(params![login], |r| {
+            let mut o = serde_json::Map::new();
+            for (i, name) in names.iter().enumerate() {
+                o.insert((*name).to_owned(), r.get::<_, Option<String>>(i)?.into());
+            }
+            Ok(serde_json::Value::Object(o))
+        })?
+        .collect::<crate::sql::Result<Vec<_>>>()?;
+    Ok(rows.into())
 }
 
 fn user_from_row(r: &crate::sql::Row<'_>) -> crate::sql::Result<UserRow> {
