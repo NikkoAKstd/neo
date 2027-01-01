@@ -44,8 +44,16 @@ const KNOWN: &[(&str, &str)] = &[
     ("agent_runs", "user_row_id"),
 ];
 
+/// Both tests read and write the SQLite file itself. The same SQL runs on PostgreSQL in the governance tests.
+fn on_postgres() -> bool {
+    std::env::var_os("NEO_TEST_POSTGRES_URL").is_some()
+}
+
 #[test]
 fn every_column_that_may_name_a_person_is_known() {
+    if on_postgres() {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("neo.db");
     drop(Store::open(&path).unwrap());
@@ -89,6 +97,9 @@ fn every_column_that_may_name_a_person_is_known() {
 
 #[tokio::test]
 async fn erasing_removes_or_anonymizes_and_the_export_holds_it() {
+    if on_postgres() {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("neo.db");
     let store = Store::open(&path).unwrap();
