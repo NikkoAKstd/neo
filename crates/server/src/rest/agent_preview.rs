@@ -95,11 +95,24 @@ fn named(files: &BTreeMap<String, Vec<u8>>) -> Result<String, String> {
         .ok_or_else(|| "the name of the agent is not valid".to_owned())
 }
 
+/// What the agent asks for that this server does not have: models it names and folders it opens. Its MCP servers
+/// come with their definition, and whether a secret is set cannot be told from here.
+fn missing(needs: &Needs, known: &dyn Fn(&str) -> bool) -> Value {
+    let models: Vec<&String> = needs.models.iter().filter(|m| !known(m)).collect();
+    let folders: Vec<&String> = needs
+        .folders
+        .iter()
+        .filter(|f| !Path::new(f).is_dir())
+        .collect();
+    json!({"models": models, "folders": folders})
+}
+
 /// What `files` would change in `current` (the agent of that name here, if there is one), and what they need.
 fn compare(
     name: &str,
     mut files: BTreeMap<String, Vec<u8>>,
     current: Option<BTreeMap<String, Vec<u8>>>,
+    known: &dyn Fn(&str) -> bool,
 ) -> Value {
     let needs = Needs::of(&files);
     files.remove(MANIFEST);
@@ -123,7 +136,8 @@ fn compare(
         .iter()
         .map(|(path, what)| json!({"path": path, "status": what}))
         .collect();
-    json!({"name": name, "exists": exists, "files": changes, "needs": needs})
+    let missing = missing(&needs, known);
+    json!({"name": name, "exists": exists, "files": changes, "needs": needs, "missing": missing})
 }
 
 pub(super) async fn preview(
@@ -143,6 +157,7 @@ pub(super) async fn preview(
         .into_response();
     }
     let profiles = app.sessions.profiles.clone();
+    let models = app.sessions.mcfg().effective_models();
     let done = tokio::task::spawn_blocking(move || {
         let files = read(&body)?;
         let name = named(&files)?;
@@ -151,7 +166,8 @@ pub(super) async fn preview(
         } else {
             None
         };
-        Ok::<_, String>(compare(&name, files, current))
+        let known = |m: &str| models.contains_key(m);
+        Ok::<_, String>(compare(&name, files, current, &known))
     })
     .await;
     match done {
@@ -189,7 +205,7 @@ mod tests {
         current.remove(MANIFEST);
         current.insert("SOUL.md".into(), b"two\n".to_vec());
         current.insert("profile.yaml".into(), b"x\n".to_vec());
-        let v = compare("lawyer", files, Some(current));
+        let v = compare("lawyer", files, Some(current), &|_| false);
         assert_eq!(
             v["files"],
             json!([
@@ -199,6 +215,7 @@ mod tests {
             ])
         );
         assert_eq!(v["needs"]["models"], json!(["big"]));
+        assert_eq!(v["missing"]["models"], json!(["big"]));
     }
 
     #[test]

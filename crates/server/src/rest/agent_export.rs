@@ -90,12 +90,12 @@ fn archive(files: &BTreeMap<String, Vec<u8>>) -> std::io::Result<Vec<u8>> {
 /// What a server must have for this agent to work, read from its YAML files: names only, never a value.
 #[derive(Default, serde::Serialize)]
 pub(super) struct Needs {
-    models: BTreeSet<String>,
+    pub(super) models: BTreeSet<String>,
     mcp_servers: BTreeSet<String>,
     /// Names of the variables or secrets it reads: `…_env: NAME` and `${NAME}`.
     secrets: BTreeSet<String>,
     /// Host folders its rights open.
-    folders: BTreeSet<String>,
+    pub(super) folders: BTreeSet<String>,
 }
 
 impl Needs {

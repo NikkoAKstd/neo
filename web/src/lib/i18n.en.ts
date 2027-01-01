@@ -2192,6 +2192,8 @@ export const EN: Record<string, string> = {
   "Seuls les modèles autorisés à recevoir ces données sont proposés (niveaux fixés par un administrateur)": "Only the models allowed to receive this data are offered (levels set by an administrator)",
   "Données confidentielles": "Confidential data",
   "Données internes": "Internal data",
+  "Modèles absents de ce serveur : {0}": "Models missing on this server: {0}",
+  "Dossiers absents de ce serveur : {0}": "Folders missing on this server: {0}",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
