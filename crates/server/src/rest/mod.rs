@@ -108,6 +108,12 @@ pub fn routes() -> Router<AppState> {
         .route("/api/profiles/active", get(profiles::active))
         .route("/api/profiles/{name}/export", get(agent_export::get))
         .route(
+            "/api/agent-import",
+            post(agent_preview::create).layer(axum::extract::DefaultBodyLimit::max(
+                agent_preview::MAX_BODY,
+            )),
+        )
+        .route(
             "/api/agent-import/preview",
             post(agent_preview::preview).layer(axum::extract::DefaultBodyLimit::max(
                 agent_preview::MAX_BODY,

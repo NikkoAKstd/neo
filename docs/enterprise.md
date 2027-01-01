@@ -149,7 +149,7 @@ enterprise:
 
 For someone who is not on the list, the agent does not exist: it is not listed, a conversation with it cannot be started from the interface, the API, Slack or Teams, a REST request naming it (`?profile=`, `/api/profiles/<name>`, `profile` in the body) answers "not found", its projects and the files of their folders are not there, memory search leaves it out, and their scheduled and Kanban tasks for it do not run. A room is only for those who may use **all** its agents. Access is checked again at every turn: someone who leaves a group keeps their past conversations to read, and can no longer write in them. Administrators keep access to everything. `neo doctor` warns about a list naming an unknown agent or group, or that nobody who signed in is on.
 
-**Not protected yet**: another agent with the same folder attached or a shell can read the files of a closed project; artifact and shared-workspace lists may still show the names of things belonging to a closed agent (the task and board lists leave them out, except a task of your own). Oracle refuses to hand work to, or show, a work agent closed to the person asking; its web page and its brief are not checked. Do not rely on this list alone for data an outsider must never see.
+**Not protected yet**: another agent with the same folder attached or a shell can read the files of a closed project; artifact and shared-workspace lists may still show the names of things belonging to a closed agent (the task and board lists leave them out, except a task of your own). Oracle refuses to hand work to, or show, a work agent closed to the person asking, and its web page leaves the work of that agent out; its notes and its brief are not checked. Do not rely on this list alone for data an outsider must never see.
 
 ### Who can use Code mode
 
@@ -226,6 +226,7 @@ For traces, see [`telemetry`](config/operations.md#telemetry--traces-and-opentel
 
   On Kubernetes, put `dir` on a volume that is backed up (snapshot): the copy is local. On PostgreSQL ([high availability](high-availability.md)), these copies are disabled: back up the database with `pg_dump` or the managed offer's backups.
 - `retention.sessions_days`: conversations **without activity** for that number of days are deleted (every hour, in batches); sessions in progress never are, and **pinned** ones only after `retention.pinned_days`, which is at least as long (0, the default: a pin keeps for ever).
+- `retention.agents: { hr: 180 }` gives the conversations of an agent their own duration, shorter or longer, even when `sessions_days` is 0. A pinned one still waits at least for `pinned_days`.
 - `retention.hold: ["ann@example.com"]` puts people under a hold, for instance while a dispute lasts: their conversations are not deleted by the durations, neither they nor anyone can delete one (nor an agent that holds some), and `DELETE /api/users/{login}` is refused. Write the reason and a review date as a comment in `config.yaml`. A hold does not freeze the content: rewinding or retrying a message still changes a conversation.
 - Before changing a duration, an administrator can see in Settings › Organization how many conversations the rule now in force deletes within 7 days. Each person sees the number of their own in Settings › Usage, under **My usage**.
 

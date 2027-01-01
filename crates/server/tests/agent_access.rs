@@ -319,3 +319,84 @@ async fn task_lists_do_not_name_a_closed_agent() {
         );
     }
 }
+
+#[tokio::test]
+async fn oracle_page_does_not_show_the_work_of_a_closed_agent() {
+    let srv = srv().await;
+    let session = srv
+        .state
+        .store
+        .create_session_in_profile(
+            neo_store::NewSession {
+                model: "m".into(),
+                system_prompt: String::new(),
+                tools_json: "[]".into(),
+                mcp_tools_json: "[]".into(),
+                cwd: None,
+            },
+            "hr",
+        )
+        .await
+        .unwrap();
+    let work = neo_store::NewOracleWork {
+        session_id: session.id.0,
+        title: "pay slips".into(),
+        project: None,
+        created: true,
+    };
+    srv.state.store.oracle_work_add(work).await.unwrap();
+    for (login, seen) in [(LOGIN, true), (BOB, false)] {
+        let token = srv
+            .state
+            .auth
+            .tokens
+            .issue(login, now())
+            .await
+            .unwrap()
+            .access;
+        let req = Request::builder()
+            .uri("/api/oracle")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = http_body_util::BodyExt::collect(resp.into_body())
+            .await
+            .unwrap()
+            .to_bytes();
+        assert_eq!(
+            String::from_utf8_lossy(&bytes).contains("pay slips"),
+            seen,
+            "{login}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn only_an_administrator_creates_an_agent_from_a_file() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.admins = vec![LOGIN.into()];
+    })
+    .await;
+    for (login, refused) in [(BOB, true), (LOGIN, false)] {
+        let token = srv
+            .state
+            .auth
+            .tokens
+            .issue(login, now())
+            .await
+            .unwrap()
+            .access;
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/agent-import")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::from("not an archive"))
+            .unwrap();
+        let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(resp.status() == StatusCode::FORBIDDEN, refused, "{login}");
+    }
+}

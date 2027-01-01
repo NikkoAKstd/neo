@@ -13,13 +13,38 @@
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use serde_json::{json, Value};
 
 use super::settings::{authed, done};
 use super::{Params, RestError};
 use crate::app::AppState;
 use crate::oracle::day::imap::{Account, PORT};
+use crate::routes_auth::authenticate;
+
+/// The work of an agent closed to `login` (`enterprise.agent_access`) does not show its title nor its report.
+async fn leave_closed_out(app: &AppState, login: &str, status: &mut Value) {
+    let closed = app.governance.closed_agents(login).await;
+    if closed.is_empty() {
+        return;
+    }
+    let Some(work) = status["work"].as_array_mut() else {
+        return;
+    };
+    let mut kept = Vec::with_capacity(work.len());
+    for w in work.drain(..) {
+        let id = neo_store::SessionId(w["session_id"].as_str().unwrap_or_default().into());
+        // A conversation that is gone has no agent left to name.
+        let open = match app.store.get_session(&id).await {
+            Ok(s) => !closed.contains(&s.profile),
+            Err(_) => true,
+        };
+        if open {
+            kept.push(w);
+        }
+    }
+    *work = kept;
+}
 
 fn refused(m: String) -> RestError {
     RestError::Detail(StatusCode::BAD_REQUEST, m)
@@ -33,9 +58,10 @@ fn body_object(body: &Bytes) -> Result<serde_json::Map<String, Value>, RestError
 }
 
 pub(super) async fn status(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Response {
-    if let Err(r) = authed(&app, &headers).await {
-        return r;
-    }
+    let who = match authenticate(&app, &headers).await {
+        Ok(who) => who,
+        Err(e) => return e.into_response(),
+    };
     done(
         async {
             let p = Params::parse(uri.query())?;
@@ -49,6 +75,7 @@ pub(super) async fn status(State(app): State<AppState>, headers: HeaderMap, uri:
             if let Some(e) = error {
                 status["error"] = json!(e);
             }
+            leave_closed_out(&app, &who.login, &mut status).await;
             Ok(status)
         }
         .await,

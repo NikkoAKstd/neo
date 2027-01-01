@@ -137,6 +137,75 @@ pub struct Holdings {
     pub chat_accounts: u64,
 }
 
+/// Which conversations the retention durations reach: idle since before a date, in milliseconds.
+#[derive(Debug, Clone, Default)]
+pub struct Expiry {
+    /// `None`: those of an agent without a duration of its own are kept.
+    pub before_ms: Option<i64>,
+    /// Pinned ones, which are otherwise kept for ever.
+    pub pinned_before_ms: Option<i64>,
+    /// Agents with their own date, in place of `before_ms`.
+    pub agents: std::collections::HashMap<String, i64>,
+    /// Logins under a hold.
+    pub held: Vec<String>,
+}
+
+impl Expiry {
+    /// Nothing idle since after this can be reached.
+    fn latest(&self) -> i64 {
+        let dates = self.agents.values().copied();
+        dates
+            .chain(self.before_ms)
+            .chain(self.pinned_before_ms)
+            .max()
+            .unwrap_or(i64::MIN)
+    }
+
+    fn reaches(&self, owner: Option<&str>, agent: &str, pinned: bool, updated_ms: i64) -> bool {
+        if is_held(&self.held, owner) {
+            return false;
+        }
+        let own = self.agents.get(agent).copied();
+        let date = match (pinned, own) {
+            // A pin never shortens: it waits for the older of the two dates.
+            (true, Some(own)) => self.pinned_before_ms.map(|p| p.min(own)),
+            (true, None) => self.pinned_before_ms,
+            (false, own) => own.or(self.before_ms),
+        };
+        date.is_some_and(|d| updated_ms < d)
+    }
+}
+
+/// The ids `expiry` reaches, oldest first; of the login `only` when given.
+fn expired(
+    conn: &crate::sql::Connection,
+    expiry: &Expiry,
+    only: Option<&str>,
+) -> crate::sql::Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, owner, profile, pinned, updated_at FROM sessions \
+         WHERE updated_at < ?1 AND (?2 IS NULL OR LOWER(owner) = LOWER(?2)) ORDER BY updated_at",
+    )?;
+    let rows = stmt
+        .query_map(params![expiry.latest(), only], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })?
+        .collect::<crate::sql::Result<Vec<_>>>()?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, owner, agent, pinned, at)| {
+            expiry.reaches(owner.as_deref(), agent, *pinned != 0, *at)
+        })
+        .map(|r| r.0)
+        .collect())
+}
+
 fn is_held(held: &[String], owner: Option<&str>) -> bool {
     owner.is_some_and(|o| held.iter().any(|h| h.eq_ignore_ascii_case(o)))
 }
@@ -505,30 +574,17 @@ impl Store {
     /// `pinned_before_ms` (`None` : jamais) ; aucune de celles en cours (`skip`). Rend les identifiants supprimés.
     pub async fn purge_sessions_before(
         &self,
-        before_ms: i64,
-        pinned_before_ms: Option<i64>,
+        expiry: Expiry,
         skip: Vec<String>,
-        held: Vec<String>,
     ) -> Result<Vec<String>> {
         self.write(move |conn| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let ids: Vec<String> = {
-                let mut stmt = tx.prepare(
-                    "SELECT id, owner FROM sessions WHERE (pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2) \
-                     ORDER BY updated_at",
-                )?;
-                let rows = stmt
-                    .query_map(params![before_ms, pinned_before_ms.unwrap_or(i64::MIN)], |r| {
-                        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
-                    })?
-                    .collect::<crate::sql::Result<Vec<_>>>()?;
-                // Filtered before the batch is cut: held or running ones never fill it.
-                rows.into_iter()
-                    .filter(|(id, owner)| !skip.contains(id) && !is_held(&held, owner.as_deref()))
-                    .map(|(id, _)| id)
-                    .take(500)
-                    .collect()
-            };
+            // Filtered before the batch is cut: held or running ones never fill it.
+            let ids: Vec<String> = expired(&tx, &expiry, None)?
+                .into_iter()
+                .filter(|id| !skip.contains(id))
+                .take(500)
+                .collect();
             for id in &ids {
                 tx.execute("DELETE FROM messages WHERE session_id = ?1", params![id])?;
                 tx.execute(crate::subagent_tasks::DROP_HISTORY_OF_PARENT, params![id])?;
@@ -540,30 +596,11 @@ impl Store {
         .await
     }
 
-    /// How many conversations [`Store::purge_sessions_before`] would delete with these dates, all of them or those
-    /// of `owner`. Those of the `held` logins are not counted.
-    pub async fn count_sessions_before(
-        &self,
-        before_ms: i64,
-        pinned_before_ms: Option<i64>,
-        owner: Option<&str>,
-        held: Vec<String>,
-    ) -> Result<i64> {
+    /// How many conversations [`Store::purge_sessions_before`] would delete, all of them or those of `owner`.
+    pub async fn count_sessions_before(&self, expiry: Expiry, owner: Option<&str>) -> Result<i64> {
         let owner = owner.map(str::to_owned);
-        self.read(move |conn| {
-            let mut stmt = conn.prepare(
-                "SELECT owner FROM sessions WHERE ((pinned = 0 AND updated_at < ?1) OR (pinned <> 0 AND updated_at < ?2)) \
-                 AND (?3 IS NULL OR LOWER(owner) = LOWER(?3))",
-            )?;
-            let owners = stmt
-                .query_map(
-                    params![before_ms, pinned_before_ms.unwrap_or(i64::MIN), owner],
-                    |r| r.get::<_, Option<String>>(0),
-                )?
-                .collect::<crate::sql::Result<Vec<_>>>()?;
-            Ok(owners.iter().filter(|o| !is_held(&held, o.as_deref())).count() as i64)
-        })
-        .await
+        self.read(move |conn| Ok(expired(conn, &expiry, owner.as_deref())?.len() as i64))
+            .await
     }
 
     /// Supprime toutes les données d'un login : ses sessions, ses artefacts, sa consommation, sa fiche. Le journal d'audit
