@@ -75,6 +75,8 @@ pub struct McpServerDef {
     /// `auth: oauth` : le jeton vient du gestionnaire OAuth du serveur hôte et
     /// l'en-tête `Authorization` est posé à chaque requête HTTP.
     pub oauth: bool,
+    /// Each person signs in with their own account: calls go to one connection per person.
+    pub personal: bool,
     /// Le serveur peut demander des informations à l'utilisateur (`elicitation/create`).
     pub elicitation: bool,
     /// Le serveur peut demander une complétion au modèle (`sampling/createMessage`).
@@ -137,6 +139,7 @@ impl McpServerDef {
         self.allow.clear();
         self.files_write.clear();
         self.oauth = false;
+        self.personal = false;
         self.elicitation = false;
         self.sampling = false;
         self

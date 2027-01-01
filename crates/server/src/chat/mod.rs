@@ -807,6 +807,13 @@ async fn turn(app: &AppState, p: &dyn Platform, m: &Message, thread: &ChatThread
         }
         text = files::with_files(app, &text, &taken);
     }
+    // A thread several people write in uses nobody's personal accounts, save when its owner asks.
+    app.governance.mark_shared_turn(
+        &id.0,
+        owner
+            .as_deref()
+            .is_some_and(|o| !o.eq_ignore_ascii_case(&login)),
+    );
     let prompt = match owner {
         Some(o) if !o.eq_ignore_ascii_case(&login) => format!("[Message from {login}]\n{text}"),
         _ => text,

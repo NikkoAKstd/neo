@@ -251,6 +251,10 @@ const ROUTES: &[(&str, &str)] = &[
         "/api/mcp",
         "MCP servers: the team; written by administrators",
     ),
+    (
+        "/api/connections",
+        "personal accounts: each login sees and changes only its own",
+    ),
     ("/api/skills", "skills: the team"),
     (
         "/api/commands",

@@ -88,8 +88,10 @@ export function McpTab() {
                 {result[s.name] && <span className="small" style={{ whiteSpace: "pre-wrap" }}>{result[s.name]}</span>}
               </div>
               <div className="row-ctl">
-              {s.auth === "oauth" && (
+              {s.accounts === "personal" && <span className="pill scheduled">{tr("comptes personnels")}</span>}
+              {s.auth === "oauth" && s.accounts !== "personal" && (
                 <OAuthButton
+                  shared={s.accounts === "shared"}
                   server={s.name}
                   signedIn={!s.needs_auth}
                   onDone={() => {
@@ -476,7 +478,7 @@ function AddServer({ onDone, onFail }: { onDone: () => void; onFail: (e: unknown
  * Le bouton d'autorisation d'un serveur `auth: oauth` : ouvre la page du fournisseur (onglet à part), suit le flux
  * (`/api/mcp/oauth/flows/{id}`) jusqu'au retour du navigateur, puis recharge la liste. Connecté : « Déconnecter ».
  */
-function OAuthButton({ server, signedIn, onDone, onFail }: { server: string; signedIn: boolean; onDone: () => void; onFail: (e: unknown) => void }) {
+function OAuthButton({ shared, server, signedIn, onDone, onFail }: { shared?: boolean; server: string; signedIn: boolean; onDone: () => void; onFail: (e: unknown) => void }) {
   const [state, setState] = useState<"idle" | "starting" | "waiting" | "exchanging">("idle");
   const [url, setUrl] = useState("");
   const [msg, setMsg] = useState("");
@@ -566,7 +568,15 @@ function OAuthButton({ server, signedIn, onDone, onFail }: { server: string; sig
             {tr("Déconnecter")}
           </button>
         ) : (
-          <button type="button" className="btn primary" onClick={start}>
+          <button
+            type="button"
+            className="btn primary"
+            onClick={() => {
+              // Ouverture dans le même geste : la confirmation rend la main avant `start`, qui ouvre la fenêtre.
+              if (!shared) return start();
+              void askConfirm({ title: tr("Autoriser un compte partagé pour {0} ?", server), help: tr("Tous ceux dont l'agent peut se servir de ce serveur agiront avec ce compte, sous son nom. Pour que chacun utilise le sien, mettez « accounts: personal » sur ce serveur dans config.yaml."), ok: tr("Autoriser") }).then((ok) => void (ok && start()));
+            }}
+          >
             {tr("Autoriser")}
           </button>
         )}

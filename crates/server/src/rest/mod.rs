@@ -691,6 +691,11 @@ pub fn routes() -> Router<AppState> {
             "/api/mcp/oauth/settings",
             get(mcp::oauth_settings).put(mcp::set_oauth_settings),
         )
+        .route("/api/connections", get(mcp::connections))
+        .route(
+            "/api/connections/{name}",
+            post(mcp::connect).delete(mcp::disconnect),
+        )
         .route("/api/mcp/catalog", get(mcp::catalog))
         .route("/api/mcp/servers/{name}/npm-latest", get(mcp::npm_latest))
         .route("/api/mcp/servers/{name}/npm-update", post(mcp::npm_update))

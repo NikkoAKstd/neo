@@ -268,6 +268,9 @@ impl AppState {
                 signed_out.push(forge.label());
             }
         }
+        if let Some(m) = self.mcp_service() {
+            m.forget_accounts(login).await;
+        }
         if shares > 0 || !signed_out.is_empty() {
             self.governance.audit(
                 by,
@@ -1841,7 +1844,13 @@ async fn roles_layer(
         {
             allowed = match percent_encoding::percent_decode_str(seg).decode_utf8() {
                 Ok(sid) if matches!(sid.as_ref(), "" | "import" | "search") => true,
-                Ok(sid) => g.can_use_session(&id.login, role, &sid, !write).await,
+                Ok(sid) => {
+                    let ok = g.can_use_session(&id.login, role, &sid, !write).await;
+                    if ok && write {
+                        g.note_write(&id.login, &sid, false).await;
+                    }
+                    ok
+                }
                 // Only where isolation applies: `personal` keeps its plain 404 from the handler.
                 Err(_) => !g.isolation(),
             };
