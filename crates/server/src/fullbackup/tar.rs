@@ -321,10 +321,7 @@ pub struct Contents {
 /// Reads a whole archive: judges each entry, gives it to `sink`, then compares what was read with the
 /// manifest. `Ok` means that nothing is missing, added or changed; the caller must not use what `sink`
 /// received before.
-pub fn read<R: Read>(
-    mut r: R,
-    mut sink: impl FnMut(Entry) -> Result<()>,
-) -> Result<Contents> {
+pub fn read<R: Read>(mut r: R, mut sink: impl FnMut(Entry) -> Result<()>) -> Result<Contents> {
     let mut entries = 0usize;
     let mut files: Vec<FileCard> = Vec::new();
     let mut manifest: Option<Manifest> = None;

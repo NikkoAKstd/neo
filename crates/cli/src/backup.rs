@@ -21,17 +21,18 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use neo_store::config::{Config, CONFIG_FILE};
+use neo_store::config::{Config, FullBackupSettings, CONFIG_FILE};
 use neo_store::Store;
 
-pub(crate) use neo_server::fullbackup::Level;
-use neo_server::fullbackup::{
-    self, judge, missing_secrets, now_ms, private, unpack, Scratch, ASIDE, RESTORE_TMP,
-};
-pub(crate) use neo_server::fullbackup::DB_FILE;
+use crate::args::StorageArgs;
 use crate::engine::home_dir;
 use crate::render::{put, Sink};
 use crate::{cli_err, CliError, Result};
+pub(crate) use neo_server::fullbackup::Level;
+pub(crate) use neo_server::fullbackup::DB_FILE;
+use neo_server::fullbackup::{
+    self, judge, missing_secrets, now_ms, private, unpack, Scratch, ASIDE, RESTORE_TMP,
+};
 
 /// `neo backup [--output FILE] [--with-secrets]`
 pub async fn backup(output: Option<String>, with_secrets: bool, out: Sink) -> Result<u8> {
@@ -107,14 +108,6 @@ pub async fn backup_in(
 
 // -------------------------------------------------------------------------------------- restore
 
-/// `neo restore FILE [--force] [--check]`
-pub async fn restore(archive: String, force: bool, check: bool, out: Sink) -> Result<u8> {
-    if check {
-        return check_archive(Path::new(&archive), out).await;
-    }
-    restore_in(&home_dir()?, archive, force, out).await
-}
-
 /// `neo restore FILE --check`.
 pub async fn check_archive(archive: &Path, out: Sink) -> Result<u8> {
     fullbackup::check(archive, &mut |level, text| line(&out, &level, text)).await?;
@@ -123,6 +116,112 @@ pub async fn check_archive(archive: &Path, out: Sink) -> Result<u8> {
         "restore: this archive can be restored; nothing was written in the data folder\n",
     );
     Ok(0)
+}
+
+/// The storage of the full backups: the settings, replaced by what the command line gives.
+fn storage_settings(home: &Path, args: &StorageArgs) -> FullBackupSettings {
+    // On a new server there is no config.yaml yet.
+    let mut cfg = Config::load(home)
+        .map(|c| c.backup.full)
+        .unwrap_or_default();
+    if args.from.is_some() {
+        cfg.to = args.from.clone();
+        cfg.endpoint = args.endpoint.clone();
+    } else if args.endpoint.is_some() {
+        cfg.endpoint = args.endpoint.clone();
+    }
+    if let Some(r) = &args.region {
+        cfg.region = r.clone();
+    }
+    if args.key_env.is_some() {
+        cfg.key_env = args.key_env.clone();
+    }
+    cfg
+}
+
+fn size_text(bytes: u64) -> String {
+    if bytes < 1 << 20 {
+        format!("{} KiB", bytes.div_ceil(1024))
+    } else {
+        format!("{} MiB", bytes >> 20)
+    }
+}
+
+/// `neo backup --send`.
+pub async fn send(home: &Path, args: &StorageArgs, out: Sink) -> Result<u8> {
+    let cfg = storage_settings(home, args);
+    let copy = fullbackup::run(home, &cfg).await?;
+    put(
+        &out,
+        &format!(
+            "backup: {} sent ({}{}{})\n",
+            copy.name,
+            size_text(copy.size),
+            if copy.encrypted {
+                ", encrypted, with secrets"
+            } else {
+                ", NOT encrypted, without secrets"
+            },
+            if copy.postgres {
+                "; the conversations are in PostgreSQL and NOT in it"
+            } else {
+                ""
+            }
+        ),
+    );
+    Ok(0)
+}
+
+/// `neo backup --list`.
+pub async fn list(home: &Path, args: &StorageArgs, out: Sink) -> Result<u8> {
+    let cfg = storage_settings(home, args);
+    let found = fullbackup::storage(home, &cfg)?.list().await?;
+    if found.is_empty() {
+        put(&out, "backup: no copy on the storage\n");
+    }
+    for o in found {
+        put(&out, &format!("{}  {}\n", o.name, size_text(o.size)));
+    }
+    Ok(0)
+}
+
+/// `neo restore FILE|NAME`: takes the copy from the storage when asked, decrypts it when it is
+/// encrypted, then restores or checks it like any archive.
+pub async fn restore_from(
+    home: &Path,
+    archive: String,
+    remote: bool,
+    args: &StorageArgs,
+    force: bool,
+    check: bool,
+    out: Sink,
+) -> Result<u8> {
+    let cfg = storage_settings(home, args);
+    let key_env = cfg.key_env.as_deref().unwrap_or("NEO_BACKUP_KEY");
+    let key = neo_store::config::read_secret(home, key_env);
+    let tmp = tempfile::tempdir().map_err(cli_err)?;
+    private(tmp.path());
+    let file = if remote {
+        let storage = fullbackup::storage(home, &cfg)?;
+        let name = if archive == "latest" {
+            storage
+                .list()
+                .await?
+                .pop()
+                .ok_or_else(|| CliError("no copy on the storage".into()))?
+                .name
+        } else {
+            archive
+        };
+        put(&out, &format!("restore: taking {name} from the storage\n"));
+        fullbackup::fetch(&storage, &name, key.as_deref(), tmp.path()).await?
+    } else {
+        fullbackup::open_copy(Path::new(&archive), key.as_deref(), tmp.path()).await?
+    };
+    if check {
+        return check_archive(&file, out).await;
+    }
+    restore_in(home, file.display().to_string(), force, out).await
 }
 
 /// Moves made one after the other, undone in the reverse order unless they are kept.
@@ -511,7 +610,6 @@ pub async fn import_home_in(home: &Path, source: &str, dry_run: bool, out: Sink)
 }
 
 // --------------------------------------------------------------------------------------- doctor
-
 
 pub(crate) fn line(out: &Sink, level: &Level, text: &str) {
     let tag = match level {

@@ -1285,6 +1285,100 @@ pub struct BackupSettings {
     pub token_env: Option<String>,
     /// Période entre deux sauvegardes, en heures (1..=720).
     pub interval_h: u32,
+    /// The full copies (`neo backup`), scheduled and sent away from the server.
+    pub full: FullBackupSettings,
+}
+
+/// `backup.full` : the archive of `neo backup`, every `interval_h`, encrypted, sent to `to`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FullBackupSettings {
+    pub enabled: bool,
+    /// `s3://bucket[/prefix]`, `azure://account/container[/prefix]`, `gs://bucket[/prefix]`, or
+    /// the absolute path of a folder mounted from elsewhere.
+    pub to: Option<String>,
+    /// Address of an S3-compatible storage (or of an emulator) instead of the provider's.
+    pub endpoint: Option<String>,
+    /// Region of an S3 storage.
+    pub region: String,
+    /// NAME of the variable (environment or `.env`) that holds the encryption key, never the key.
+    /// Without one, the copies are not encrypted and do not hold the secrets.
+    pub key_env: Option<String>,
+    /// The administrator keeps the encryption key and the key of the vault away from the copies.
+    pub key_kept_apart: bool,
+    /// Hours between two copies (1..=720).
+    pub interval_h: u32,
+    /// Copies kept: the last of each of these many days, weeks and months.
+    pub keep_days: u32,
+    pub keep_weeks: u32,
+    pub keep_months: u32,
+    /// `false`: neo never deletes, the storage applies its own retention.
+    pub delete: bool,
+    /// Every how many copies one is taken back and checked (0: never).
+    pub verify_every: u32,
+}
+
+impl Default for FullBackupSettings {
+    fn default() -> Self {
+        FullBackupSettings {
+            enabled: false,
+            to: None,
+            endpoint: None,
+            region: "us-east-1".to_owned(),
+            key_env: None,
+            key_kept_apart: false,
+            interval_h: 24,
+            keep_days: 7,
+            keep_weeks: 4,
+            keep_months: 6,
+            delete: true,
+            verify_every: 7,
+        }
+    }
+}
+
+impl FullBackupSettings {
+    fn validate(&self) -> Result<(), ConfigError> {
+        let bad = |m: &str| Err(ConfigError::Invalid(format!("backup.full: {m}")));
+        if let Some(to) = &self.to {
+            let storage = ["s3://", "azure://", "gs://"]
+                .iter()
+                .any(|s| to.strip_prefix(s).is_some_and(|r| !r.is_empty()));
+            if !(storage || std::path::Path::new(to).is_absolute()) || to.contains(['?', '@', ' '])
+            {
+                return bad("to is s3://, azure://, gs:// or the absolute path of a folder");
+            }
+        }
+        if let Some(e) = &self.endpoint {
+            let local = ["http://127.0.0.1", "http://localhost"]
+                .iter()
+                .any(|p| e.starts_with(p));
+            if !(local || (e.starts_with("https://") && registry_url_ok(e))) {
+                return bad("endpoint must be an https:// URL without credentials or query");
+            }
+        }
+        if self.region.is_empty()
+            || !self
+                .region
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+        {
+            return bad("region holds letters, digits and hyphens");
+        }
+        if !(1..=720).contains(&self.interval_h) {
+            return bad("interval_h goes from 1 to 720");
+        }
+        if self.enabled && self.to.is_none() {
+            return bad("enabled needs to");
+        }
+        if self.enabled && self.key_env.is_some() && !self.key_kept_apart {
+            return bad(
+                "keep the key of key_env and the key of the vault away from the copies (without them \
+                 they cannot be restored), then set key_kept_apart: true",
+            );
+        }
+        Ok(())
+    }
 }
 
 impl Default for BackupSettings {
@@ -1295,12 +1389,14 @@ impl Default for BackupSettings {
             branch: "main".to_owned(),
             token_env: None,
             interval_h: 24,
+            full: FullBackupSettings::default(),
         }
     }
 }
 
 impl BackupSettings {
     fn validate(&self) -> Result<(), ConfigError> {
+        self.full.validate()?;
         let bad = |m: &str| Err(ConfigError::Invalid(format!("backup: {m}")));
         if let Some(r) = &self.repo {
             if !registry_url_ok(r) || !r.starts_with("https://") {

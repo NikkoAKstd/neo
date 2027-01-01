@@ -450,6 +450,14 @@ impl AppState {
                 }
             });
         }
+        if config.backup.full.enabled {
+            tokio::spawn(crate::fullbackup::watch(
+                config.data_dir.clone(),
+                config.backup.full.clone(),
+                store.clone(),
+                shutdown.clone(),
+            ));
+        }
         if let Some(a) = crate::automations::Automations::new(
             &config.automations,
             config.automations_per_hour,

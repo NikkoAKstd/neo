@@ -264,6 +264,28 @@ pub async fn run(app: &AppState) -> Vec<Check> {
             "Créer le dossier",
         ));
     }
+    if cfg.backup.full.enabled {
+        let state = crate::fullbackup::State::read(&cfg.data_dir);
+        let now = chrono::Utc::now().timestamp_millis();
+        let full = &cfg.backup.full;
+        out.push(if let Some(e) = &state.error {
+            check(
+                "full-backup",
+                "fail",
+                format!("last full backup failed: {e}"),
+            )
+        } else if state.too_old(full, now) {
+            check("full-backup", "fail", "no recent full backup")
+        } else if full.key_env.is_none() {
+            check(
+                "full-backup",
+                "warn",
+                "full backups are not encrypted and do not hold the secrets (backup.full.key_env)",
+            )
+        } else {
+            check("full-backup", "ok", "full backups are scheduled")
+        });
+    }
     if cfg.backup.repo.is_some() {
         if !on_path("git") {
             out.push(check(

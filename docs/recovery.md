@@ -27,6 +27,50 @@ A copy on the same disk does not survive the loss of that disk. Send the archive
 
 `neo backup` also names, at the end, whatever it left out: links, special files, names that are too long.
 
+## Copies made by neo, away from the server
+
+neo can make the archive itself, encrypt it and send it elsewhere, and say when it stops working.
+
+```yaml
+backup:
+  full:
+    enabled: true
+    to: s3://my-bucket/neo          # or azure://account/container/neo, gs://bucket/neo, /mnt/backups
+    key_env: NEO_BACKUP_KEY         # openssl rand -base64 32, in .env or the environment
+    key_kept_apart: true            # you keep this key and the vault key away from the copies
+    interval_h: 24
+```
+
+| Storage | Access |
+|---|---|
+| `s3://` (AWS, or MinIO and others with `endpoint`) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optionally `AWS_SESSION_TOKEN`, in `.env` or the environment; `region` |
+| `azure://account/container` | the identity of the server ([workload identity](installation/kubernetes-identity.md)), or `AZURE_STORAGE_SAS_TOKEN` |
+| `gs://` | the identity of the Google Cloud machine |
+| a folder | a disk or share mounted from elsewhere, writable by neo |
+
+Give the account the smallest rights: write, read and list. With `delete: false`, neo never deletes and does not need the right to: let the storage apply its retention. Otherwise neo keeps the last copy of each of the last `keep_days` days (7), `keep_weeks` weeks (4) and `keep_months` months (6), and deletes the others **after** a new one has arrived; the last good copy is never deleted.
+
+- **Encryption**: AES-256-GCM before anything leaves; the storage never has the key. **Without `key_env`, the copies are not encrypted and do not hold the secrets** (`.env`, `vault.enc`, `mcp-tokens`, `hooks.key`): you would enter them again.
+- **Check**: the first copy, then one in `verify_every` (7), is taken back from the storage and restored into a temporary folder, like `neo restore --check`.
+- **Alerts**: the card in Settings › System › Backup shows the last good copy, its age, size and what it does not hold; a failure and a copy that is too old (three periods) appear in Doctor, in the notification feed of the administrators and in the metrics (`neo_full_backup_last_success_timestamp_seconds`, `neo_full_backup_failures_total`).
+- With two servers, only the active one makes the copies. The work runs beside the conversations, after checking there is room for it.
+
+```bash
+neo backup --send     # one copy now
+neo backup --list     # what is on the storage
+neo restore latest --remote --check
+```
+
+**On a new server**, without any `config.yaml`: put the storage access and the key in the environment, then
+
+```bash
+neo restore latest --from s3://my-bucket/neo     # --endpoint, --region, --key-env if needed
+```
+
+The key is read from `NEO_BACKUP_KEY` unless `--key-env` names another variable. A downloaded `.enc` file is restored the same way: `neo restore neo-….tar.gz.enc`.
+
+**Not in these copies**: the PostgreSQL database (use the provider's copies, and restore them at the time of the copy, which `neo restore` prints) and the workspaces of the agents. One request writes a copy, so it must stay under 5 GB. A person erased under the GDPR stays in the older copies until these expire.
+
 ## Checking an archive
 
 ```bash

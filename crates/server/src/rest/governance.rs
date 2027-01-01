@@ -65,7 +65,15 @@ pub(crate) async fn metrics(State(app): State<AppState>, headers: HeaderMap) -> 
         }
     }
     let running = app.sessions.registry.running_count();
-    let body = g.metrics.render(g.mode(), app.connections.count(), running);
+    let config = app.models.config();
+    let full = config
+        .backup
+        .full
+        .enabled
+        .then(|| crate::fullbackup::State::read(&config.data_dir));
+    let body = g
+        .metrics
+        .render(g.mode(), app.connections.count(), running, full.as_ref());
     (
         [(
             http::header::CONTENT_TYPE,

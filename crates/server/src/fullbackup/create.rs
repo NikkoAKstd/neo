@@ -25,13 +25,7 @@ pub const SECRETS: [&str; 4] = [".env", "vault.enc", "mcp-tokens", "hooks.key"];
 /// Jamais sauvegardés : recréables ou propres à la machine.
 /// `backups` : les copies de la base, déjà dans l'archive telle qu'elle est maintenant.
 const SIGN_INS: &str = "sign-ins";
-const SKIPPED: [&str; 5] = [
-    "cache",
-    ".neo-envs",
-    "neo.db-wal",
-    "backups",
-    SIGN_INS,
-];
+const SKIPPED: [&str; 5] = ["cache", ".neo-envs", "neo.db-wal", "backups", SIGN_INS];
 /// Nos dossiers de travail (suivis du numéro du processus) : ce qu'un arrêt brutal en laisse n'est pas à sauver.
 const BACKUP_TMP: &str = ".backup-tmp-";
 pub const RESTORE_TMP: &str = ".restore-tmp-";
@@ -175,9 +169,7 @@ fn write_archive(
     let file = options
         .open(target)
         .map_err(|e| Failed::Create(err(format!("{}: {e}", target.display()))))?;
-    let own = target
-        .canonicalize()
-        .map_err(|e| Failed::Write(err(e)))?;
+    let own = target.canonicalize().map_err(|e| Failed::Write(err(e)))?;
     let write = || -> Result<(usize, u64, Manifest)> {
         let mut w = Writer::new(GzEncoder::new(file, Compression::default()), manifest);
         w.dir(ROOT)?;
@@ -301,11 +293,10 @@ pub fn judge(dir: &Path, contents: &Contents, say: &mut Say<'_>) -> Result<()> {
     if dir.join(CONFIG_FILE).is_file() {
         // The secrets may not be in the archive, and the configuration loads without them.
         Config::load(dir).map_err(|e| Error(format!("{CONFIG_FILE} of the archive: {e}")))?;
-        say(Level::Ok,
-            &format!("{CONFIG_FILE} loads and validates"),
-        );
+        say(Level::Ok, &format!("{CONFIG_FILE} loads and validates"));
     } else {
-        say(Level::Warn,
+        say(
+            Level::Warn,
             &format!("no {CONFIG_FILE}: the defaults apply"),
         );
     }
@@ -317,7 +308,8 @@ pub fn judge(dir: &Path, contents: &Contents, say: &mut Say<'_>) -> Result<()> {
         if manifest.database.is_some() {
             return Err(Error("the database of the archive is missing".into()));
         }
-        say(Level::Warn,
+        say(
+            Level::Warn,
             if manifest.postgres {
                 "no conversation: they are in PostgreSQL, restore them with pg_restore"
             } else {
@@ -353,7 +345,8 @@ pub fn judge(dir: &Path, contents: &Contents, say: &mut Say<'_>) -> Result<()> {
             )));
         }
     }
-    say(Level::Ok,
+    say(
+        Level::Ok,
         &format!(
             "database: sound, version {}, {} conversations, {} messages",
             r.schema, r.sessions, r.messages
@@ -411,7 +404,8 @@ pub async fn check(archive: &Path, say: &mut Say<'_>) -> Result<()> {
                 before.schema, after.schema
             )));
         }
-        say(Level::Ok,
+        say(
+            Level::Ok,
             &if before.schema == after.schema {
                 "database: opens in this neo".to_owned()
             } else {
@@ -424,14 +418,15 @@ pub async fn check(archive: &Path, say: &mut Say<'_>) -> Result<()> {
     }
     let without = missing_secrets(&dir);
     if without.is_empty() {
-        say(Level::Ok,
+        say(
+            Level::Ok,
             "secrets: all there (but the key of the vault, which is never)",
         );
     } else {
-        say(Level::Warn,
+        say(
+            Level::Warn,
             &format!("not in the archive: {}", without.join(", ")),
         );
     }
     Ok(())
 }
-

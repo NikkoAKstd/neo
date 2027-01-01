@@ -27,6 +27,50 @@ Une copie sur le même disque ne survit pas à la perte de ce disque. Envoyez le
 
 `neo backup` nomme aussi, à la fin, ce qu'il a laissé de côté : liens, fichiers spéciaux, noms trop longs.
 
+## Les copies faites par neo, hors du serveur
+
+neo peut faire lui-même l'archive, la chiffrer, l'envoyer ailleurs, et dire quand cela ne marche plus.
+
+```yaml
+backup:
+  full:
+    enabled: true
+    to: s3://mon-bucket/neo          # ou azure://compte/conteneur/neo, gs://bucket/neo, /mnt/sauvegardes
+    key_env: NEO_BACKUP_KEY          # openssl rand -base64 32, dans .env ou l'environnement
+    key_kept_apart: true             # vous gardez cette clé et celle du coffre loin des copies
+    interval_h: 24
+```
+
+| Stockage | Accès |
+|---|---|
+| `s3://` (AWS, ou MinIO et autres avec `endpoint`) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, au besoin `AWS_SESSION_TOKEN`, dans `.env` ou l'environnement ; `region` |
+| `azure://compte/conteneur` | l'identité du serveur ([identité de charge de travail](installation/kubernetes-identity.md)), ou `AZURE_STORAGE_SAS_TOKEN` |
+| `gs://` | l'identité de la machine Google Cloud |
+| un dossier | un disque ou un partage monté d'ailleurs, où neo peut écrire |
+
+Donnez au compte les droits les plus petits : écrire, lire et lister. Avec `delete: false`, neo ne supprime jamais et n'a pas besoin de ce droit : laissez le stockage appliquer sa conservation. Sinon neo garde la dernière copie de chacun des `keep_days` derniers jours (7), des `keep_weeks` semaines (4) et des `keep_months` mois (6), et supprime les autres **après** l'arrivée d'une nouvelle ; la dernière copie bonne n'est jamais supprimée.
+
+- **Chiffrement** : AES-256-GCM avant tout départ ; le stockage n'a jamais la clé. **Sans `key_env`, les copies ne sont pas chiffrées et ne contiennent pas les secrets** (`.env`, `vault.enc`, `mcp-tokens`, `hooks.key`) : il faudrait les ressaisir.
+- **Vérification** : la première copie, puis une sur `verify_every` (7), est reprise du stockage et restaurée dans un dossier temporaire, comme `neo restore --check`.
+- **Alertes** : la carte Réglages › Système › Sauvegarde montre la dernière copie bonne, son âge, sa taille et ce qu'elle ne contient pas ; un échec et une copie trop ancienne (trois périodes) apparaissent dans le Docteur, dans les notifications des administrateurs et dans les métriques (`neo_full_backup_last_success_timestamp_seconds`, `neo_full_backup_failures_total`).
+- Avec deux serveurs, seul l'actif fait les copies. Le travail se déroule à côté des conversations, après vérification qu'il y a la place.
+
+```bash
+neo backup --send     # une copie maintenant
+neo backup --list     # ce qui est sur le stockage
+neo restore latest --remote --check
+```
+
+**Sur un serveur neuf**, sans aucun `config.yaml` : mettez l'accès au stockage et la clé dans l'environnement, puis
+
+```bash
+neo restore latest --from s3://mon-bucket/neo     # --endpoint, --region, --key-env au besoin
+```
+
+La clé est lue dans `NEO_BACKUP_KEY`, sauf si `--key-env` nomme une autre variable. Un fichier `.enc` téléchargé se restaure de même : `neo restore neo-….tar.gz.enc`.
+
+**Absents de ces copies** : la base PostgreSQL (utilisez les copies du fournisseur, et restaurez-les à l'heure de la copie, que `neo restore` affiche) et les espaces de travail des agents. Une seule requête écrit une copie : elle doit rester sous 5 Go. Une personne effacée au titre du RGPD reste dans les anciennes copies jusqu'à leur expiration.
+
 ## Vérifier une archive
 
 ```bash

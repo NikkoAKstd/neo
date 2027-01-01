@@ -138,6 +138,7 @@ impl Metrics {
         mode: DeploymentMode,
         ws_connections: usize,
         running_turns: usize,
+        full_backup: Option<&crate::fullbackup::State>,
     ) -> String {
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
         let mut s = String::with_capacity(4096);
@@ -272,6 +273,23 @@ impl Metrics {
             "Database backups that failed.",
             &one(g(&self.db_backup_failures)),
         );
+        if let Some(b) = full_backup {
+            metric(
+                "neo_full_backup_last_success_timestamp_seconds",
+                "gauge",
+                "When the last full backup reached its storage (0: never).",
+                &one(b
+                    .last_good
+                    .as_ref()
+                    .map_or(0, |g| (g.at_ms / 1000).max(0) as u64)),
+            );
+            metric(
+                "neo_full_backup_failures_total",
+                "counter",
+                "Full backups that failed.",
+                &one(b.failures),
+            );
+        }
         metric(
             "neo_db_errors_total",
             "counter",
@@ -1037,7 +1055,7 @@ mod tests {
         m.http_status(200);
         m.http_status(503);
         m.turn("ok", 3.0, Some((10, 5)), 2, 1);
-        let t = m.render(DeploymentMode::Personal, 1, 0);
+        let t = m.render(DeploymentMode::Personal, 1, 0, None);
         assert!(t.contains("neo_http_requests_total{status=\"2xx\"} 1"));
         assert!(t.contains("neo_http_requests_total{status=\"5xx\"} 1"));
         assert!(t.contains("neo_turn_duration_seconds_bucket{le=\"5\"} 1"));

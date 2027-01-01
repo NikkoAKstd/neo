@@ -35,6 +35,23 @@ Deployment mode, database, backups, updates and traces: the `config.yaml` sectio
 | `enterprise.scim.token_env` | `String?` | `null` | Name of the variable (`.env`) of the identity provider's Bearer token (≥ 16 characters) |
 | `enterprise.scim.require_provisioned` | `bool` | `false` | Only provisioned, active logins get in (`enterprise.admins` always) |
 
+## `backup.full` — Full copies away from the server
+
+The archive of `neo backup`, made on a schedule, encrypted and sent to S3, Azure Blob Storage, Google Cloud Storage or a mounted folder. How it works and how to restore: [Disaster recovery](../recovery.md#copies-made-by-neo-away-from-the-server).
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `enabled` | `bool` | `false` | Scheduled copies (`neo backup --send` only needs `to`) |
+| `to` | `String?` | `null` | `s3://`, `azure://account/container`, `gs://`, or the absolute path of a folder |
+| `endpoint` | `String?` | `null` | Address of an S3-compatible storage (`https://`) |
+| `region` | `String` | `us-east-1` | S3 region |
+| `key_env` | `String?` | `null` | Variable holding the encryption key (32 characters at least) |
+| `key_kept_apart` | `bool` | `false` | Required with `key_env`: you keep the keys away from the copies |
+| `interval_h` | `u32` | `24` | 1..=720 |
+| `keep_days`, `keep_weeks`, `keep_months` | `u32` | `7`, `4`, `6` | Copies kept |
+| `delete` | `bool` | `true` | `false`: neo never deletes |
+| `verify_every` | `u32` | `7` | One copy in this many is taken back and checked (0: never) |
+
 ## `backup` — Backup to a private Git repository
 
 A copy of **the configuration, the profiles and the skills** in a private Git repository (GitHub, GitLab, Gitea…), on demand (Settings › System › Backup) or every `interval_h` hours. Neither `.env`, nor the vault, nor the MCP tokens, nor the conversation database (for that one: `neo backup`).

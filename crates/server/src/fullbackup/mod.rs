@@ -1,9 +1,15 @@
-//! Full backups: the archive (`create`), its format (`tar`).
+//! Full backups: the archive (`create`), its format (`tar`), and the scheduled copies sent away
+//! from the server (`run`, `storage`, `crypto`).
 
 mod create;
+pub mod crypto;
+mod run;
+mod storage;
 mod tar;
 
 pub use create::*;
+pub use run::*;
+pub use storage::{Object, Storage};
 pub use tar::{truncated, Contents, DatabaseCard, Entry, Manifest};
 
 /// Why a backup or a restore cannot be done, said to a person.

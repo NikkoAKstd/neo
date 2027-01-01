@@ -37,14 +37,31 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
         Some(Command::Backup {
             output,
             with_secrets,
-        }) => crate::backup::backup(output, with_secrets, out).await,
+            send,
+            list,
+            from,
+        }) => {
+            if send {
+                crate::backup::send(&home_dir()?, &from, out).await
+            } else if list {
+                crate::backup::list(&home_dir()?, &from, out).await
+            } else {
+                crate::backup::backup(output, with_secrets, out).await
+            }
+        }
         Some(Command::Oracle { action }) => crate::oracle::run(action, term, out, err).await,
         Some(Command::Feed { action }) => crate::backup::feed(action, out).await,
         Some(Command::Restore {
             archive,
+            remote,
+            from,
             force,
             check,
-        }) => crate::backup::restore(archive, force, check, out).await,
+        }) => {
+            let remote = remote || from.from.is_some();
+            crate::backup::restore_from(&home_dir()?, archive, remote, &from, force, check, out)
+                .await
+        }
         Some(Command::ImportHome {
             path,
             dry_run,
