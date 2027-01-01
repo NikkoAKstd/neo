@@ -15,8 +15,8 @@ use axum::http::{HeaderMap, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use neo_store::{
-    ArchivedFilter, MessageOrder, MessageRecord, Role, SessionId, SessionOrder, SessionQuery,
-    SessionSummary, SourceFilter, StoreError, MAX_PAGE_LIMIT, PAGE_BYTE_BUDGET,
+    ArchivedFilter, MessageOrder, MessageRecord, Role, SearchQuery, SessionId, SessionOrder,
+    SessionQuery, SessionSummary, SourceFilter, StoreError, MAX_PAGE_LIMIT, PAGE_BYTE_BUDGET,
 };
 use serde_json::{json, Map, Value};
 
@@ -599,9 +599,9 @@ async fn messages_inner(
 /// Longest query accepted, in characters.
 const MAX_QUERY_CHARS: usize = 200;
 
-/// `GET /api/sessions/search?q=<words>&limit=<n>[&profile=][&exclude_sources=]` :
-/// `{"results": [row]}`, one row per conversation whose messages hold every word, most recently
-/// active first. When none holds them all, the words are tried with one left out: `closest` is `{"missing": word, "results": [row]}`, else null. A row: `session_id`, `lineage_root` (null: no compression chains), `snippet` (the
+/// `GET /api/sessions/search?q=<words>&limit=<n>[&profile=][&exclude_sources=][&sort=relevance|date]` :
+/// `{"results": [row]}`, one row per conversation whose messages hold every word, those that answer best
+/// first with the recent ones favoured (`sort=date`: most recently active first). When none holds them all, the words are tried with one left out: `closest` is `{"missing": word, "results": [row]}`, else null. A row: `session_id`, `lineage_root` (null: no compression chains), `snippet` (the
 /// match marked `>>>like this<<<`), `role`, `source`, `model`, `session_started`, `title`,
 /// `last_active`, `archived`, `profile`. A blank query answers an empty list.
 pub(super) async fn search(
@@ -632,15 +632,24 @@ async fn search_inner(
     }
     let profile = session_profile(app, p.get("profile"))?;
     let exclude = csv(&p, "exclude_sources");
+    let by_relevance = p.get("sort") != Some("date");
     let role = app.governance.role(login).await;
     let find = |words: String| {
         let (profile, exclude) = (profile.clone(), exclude.clone());
         async move {
             let hits = app
                 .store
-                .search_sessions(&words, profile.as_deref(), &exclude, limit as u32)
+                .search_messages(SearchQuery {
+                    query: &words,
+                    profile: profile.as_deref(),
+                    exclude_sources: &exclude,
+                    limit: limit as u32,
+                    by_relevance,
+                    ..SearchQuery::default()
+                })
                 .await
-                .map_err(store_failure)?;
+                .map_err(store_failure)?
+                .hits;
             // `enterprise` mode: the sessions of other logins are left out.
             let mut kept = Vec::with_capacity(hits.len());
             for h in hits {

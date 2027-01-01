@@ -116,9 +116,11 @@ export type SearchHit = {
 /** `closest`: no conversation holds every word; these hold all but `missing`. */
 export type SearchResults = { results: SearchHit[]; closest?: { missing: string; results: SearchHit[] } | null };
 
+export type SearchSort = "relevance" | "date";
+
 /** Recherche plein texte dans les messages (au moins deux caractères). */
-export async function searchSessions(q: string): Promise<SearchResults> {
-  return apiJson<SearchResults>(`/api/sessions/search?${new URLSearchParams({ q, limit: "30" })}`);
+export async function searchSessions(q: string, sort: SearchSort = "relevance"): Promise<SearchResults> {
+  return apiJson<SearchResults>(`/api/sessions/search?${new URLSearchParams({ q, limit: "30", sort })}`);
 }
 
 /** Télécharge une session (JSON, avec ses messages) : réimportable par `importSessions`. */
