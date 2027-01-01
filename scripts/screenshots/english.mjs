@@ -5,6 +5,7 @@
 import { readFile } from "node:fs/promises";
 
 const DEMO = {
+  "Aucune donnée de client dans une conversation. Règles : ": "No client data in a conversation. Rules: ",
   "Confidentiel": "Confidential",
   "site-vitrine": "showcase-site",
   "comptabilite": "accounting",

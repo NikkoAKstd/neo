@@ -18,6 +18,14 @@ async function fakeEfforts(context) {
   });
 }
 
+/** L'accueil n'existe qu'en mode entreprise : la démonstration est personnelle, on le lui fait croire. */
+async function fakeEnterprise({ context }) {
+  await context.route("**/api/deployment", async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ json: { ...(await r.json()), mode: "enterprise", company: { message: "Aucune donnée de client dans une conversation. Règles : https://intranet.example.com/ia", contact: "support-ia@example.com" } } });
+  });
+}
+
 const fanAgents = (labels, statusOf) => labels.map((label, i) => ({ label, status: statusOf(i), subagent_id: `${label}${i}`, seconds: 20 + ((i * 17) % 60), tool_count: 3 + (i % 5), last_tool: ["read_file", "search_files", "terminal"][i % 3], tokens: 9000 + i * 310, why: statusOf(i) === "failed" ? "Le fichier n'existe plus." : null }));
 /** Une dispersion en cours (mode Matrix) : 28 modules lus, la vérification commence. */
 export const FAN_RUN = {
@@ -868,6 +876,11 @@ export const WEB_SHOTS = [
       }
       await ctx.page.waitForSelector(".art-panel .art-frame", { timeout: 5_000 });
     }, settleMs: 900 },
+  { id: "web/welcome", title: "Accueil d'une nouvelle personne (mode entreprise), rouvert depuis l'Aide : ce que fait neo, le mot de l'entreprise et les agents", path: "/aide/", waitFor: "text=Espace partagé",
+    before: fakeEnterprise, prepare: async ({ page }) => {
+      await page.getByRole("button", { name: /Revoir l'accueil|Show the welcome again/ }).click();
+      await page.locator(".dlg.welcome li").first().waitFor();
+    } },
   { id: "web/help", title: "Aide : comment ça s'organise (agent, projet, espace partagé, salon)", path: "/aide/", waitFor: "text=Espace partagé" },
   { id: "web/chat-options", title: "Chat : la pastille du modèle ouvre ses réglages (modèle, effort, vitesse, autonomie)", path: "/", waitFor: ".composer-bar", prepare: async ({ page }) => {
       await page.locator(".model-pill").first().click();

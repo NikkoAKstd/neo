@@ -309,6 +309,13 @@
       "theme": "dark",
       "viewport": "1280x800"
     },
+    "web/welcome": {
+      "file": "web/welcome.png",
+      "title": "Accueil d'une nouvelle personne (mode entreprise), rouvert depuis l'Aide : ce que fait neo, le mot de l'entreprise et les agents",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
     "web/help": {
       "file": "web/help.png",
       "title": "Aide : comment ça s'organise (agent, projet, espace partagé, salon)",
@@ -1376,6 +1383,13 @@
     "web/chat-artifact-en": {
       "file": "web/chat-artifact-en.png",
       "title": "En anglais. Chat : l'artefact produit par l'agent s'ouvre dans un volet à droite (aperçu, code, versions, téléchargement)",
+      "kind": "web",
+      "theme": "dark",
+      "viewport": "1280x800"
+    },
+    "web/welcome-en": {
+      "file": "web/welcome-en.png",
+      "title": "En anglais. Accueil d'une nouvelle personne (mode entreprise), rouvert depuis l'Aide : ce que fait neo, le mot de l'entreprise et les agents",
       "kind": "web",
       "theme": "dark",
       "viewport": "1280x800"

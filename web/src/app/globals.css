@@ -3696,3 +3696,7 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
   .chat-channel > select { grid-row: 2; }
 }
 .rate-reasons { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+
+.dlg.welcome { max-height: 85vh; overflow-y: auto; width: min(560px, calc(100vw - 32px)); }
+.dlg.welcome h3 { margin: 14px 0 6px; font-size: var(--t13); }
+.dlg.welcome ul { margin: 0; padding-left: 18px; }
