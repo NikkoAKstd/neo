@@ -549,11 +549,19 @@ impl McpPool {
 
     /// The connection of one person to `base` (`base@key`): its definition, made from the server's and made again
     /// when that one changed. `None`: no such server.
-    pub fn instance(&self, base: &str, key: &str) -> Option<String> {
+    pub fn instance(&self, base: &str, key: &str, own: Option<(&str, &str)>) -> Option<String> {
         let name = format!("{base}{}{key}", super::INSTANCE_MARK);
         let mut st = self.lock();
         let mut def = st.defs.get(base)?.clone();
         def.name.clone_from(&name);
+        if let Some((placeholder, token)) = own {
+            if let super::defs::McpTransportKind::Http { headers, .. } = &mut def.transport {
+                for v in headers.values_mut() {
+                    *v = v.replace(placeholder, token);
+                }
+            }
+            def.secrets.push(token.to_owned());
+        }
         if st
             .defs
             .get(&name)

@@ -172,7 +172,10 @@ pub(super) async fn connections(State(app): State<AppState>, headers: HeaderMap)
                 true => service(&app)?
                     .connections(&login)
                     .into_iter()
-                    .map(|(name, connected)| json!({"name": name, "connected": connected}))
+                    .map(|(name, connected)| {
+                        let token = service(&app).is_ok_and(|s| s.takes_token(&name));
+                        json!({"name": name, "connected": connected, "token": token})
+                    })
                     .collect(),
                 false => Vec::new(),
             };
@@ -200,6 +203,34 @@ pub(super) async fn connect(
                 Err(AuthError::Unknown) => Err(not_found(&name)),
                 Err(AuthError::NotOauth(m)) => Err(RestError::bad_request(m)),
                 // A host the administrator has not allowed: said as it is, never added by a person for themselves.
+                Err(AuthError::Failed(m)) => Err(RestError::bad_request(&m)),
+            }
+        }
+        .await,
+    )
+}
+
+/// `PUT /api/connections/{name}` `{token}`: one's own token for a connector that takes one.
+pub(super) async fn save_token(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(name): Path<String>,
+    axum::Json(body): axum::Json<Value>,
+) -> Response {
+    let login = match owner_of(&app, &headers).await {
+        Ok(o) => o,
+        Err(r) => return r,
+    };
+    reply(
+        async {
+            let token = body
+                .get("token")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            match service(&app)?.save_token(&name, &login, token) {
+                Ok(()) => Ok(json!({"ok": true})),
+                Err(AuthError::Unknown) => Err(not_found(&name)),
+                Err(AuthError::NotOauth(m)) => Err(RestError::bad_request(m)),
                 Err(AuthError::Failed(m)) => Err(RestError::bad_request(&m)),
             }
         }

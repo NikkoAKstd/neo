@@ -115,3 +115,57 @@ async fn a_conversation_only_uses_the_account_of_the_one_person_behind_it() {
     governance.set_disabled(ANN, true).await.unwrap();
     assert!(route(&anns).await.is_err());
 }
+
+#[tokio::test]
+async fn each_person_saves_their_own_token_for_a_connector_that_takes_one() {
+    let keys = tempfile::tempdir().unwrap();
+    let key = keys.path().join("vault.key");
+    std::fs::write(&key, "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.mcp.enabled = true;
+        c.vault.key_file = key.to_string_lossy().into_owned();
+        c.mcp_servers.insert(
+            "forge".into(),
+            McpServerEntry {
+                url: Some("https://forge.example.com/mcp".into()),
+                headers: [("Authorization".into(), "Bearer ${PERSONAL_TOKEN}".into())].into(),
+                accounts: Some("personal".into()),
+                ..McpServerEntry::default()
+            },
+        );
+    })
+    .await;
+    let mcp = srv.state.mcp_service().expect("mcp");
+    let new = NewSession {
+        model: "m".into(),
+        system_prompt: String::new(),
+        tools_json: "[]".into(),
+        mcp_tools_json: "[]".into(),
+        cwd: None,
+    };
+    let anns = srv.state.store.create_session(new).await.unwrap().id;
+    srv.state
+        .store
+        .session_assign_task(&anns, ANN, false)
+        .await
+        .unwrap();
+
+    let refused = mcp.route("forge", "list", &anns.0).await.unwrap_err();
+    assert!(refused.contains("not connected"), "{refused}");
+    assert!(mcp.save_token("forge", ANN, "  ").is_err());
+    mcp.save_token("forge", ANN, "ann-token").unwrap();
+    assert_eq!(mcp.connections(ANN), vec![("forge".to_owned(), true)]);
+    assert_eq!(mcp.connections(BOB), vec![("forge".to_owned(), false)]);
+    let connection = mcp.route("forge", "list", &anns.0).await.unwrap();
+    assert!(connection.starts_with("forge@"), "{connection}");
+    // Disconnecting, or erasing the person, removes the token.
+    mcp.forget_accounts(ANN).await;
+    assert_eq!(mcp.connections(ANN), vec![("forge".to_owned(), false)]);
+}

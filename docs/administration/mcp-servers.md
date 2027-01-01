@@ -100,6 +100,19 @@ mcp_servers:
 - A host refused at sign-in is allowed by an administrator (`mcp.oauth.allowed_hosts`).
 - Server log and Settings show one server; `client_credentials` and programs (stdio) stay shared.
 
+A connector that takes a **token** rather than a sign-in (a forge, a deployment service): put `${PERSONAL_TOKEN}` in its header, and each person saves their own token in *My connections*.
+
+```yaml
+mcp_servers:
+  forge:
+    url: https://forge.example.com/mcp
+    headers:
+      Authorization: "Bearer ${PERSONAL_TOKEN}"
+    accounts: personal
+```
+
+The token is kept in neo's vault, never shown again and hidden from the logs. Without it, a call is refused; there is no fallback to a shared token. neo does not test it when it is saved.
+
 ## 7. Checking
 
 ```bash

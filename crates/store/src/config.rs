@@ -4020,11 +4020,26 @@ pub fn validate_mcp_server(
         return Err("files is only for stdio servers (command)".into());
     }
     e.files.validate()?;
+    // `${PERSONAL_TOKEN}` in a header: the token each person saves in *My connections*.
+    let own_token = e.headers.values().any(|v| v.contains(PERSONAL_TOKEN_REF));
+    let elsewhere = e
+        .env
+        .values()
+        .chain(&e.args)
+        .any(|v| v.contains(PERSONAL_TOKEN_REF));
+    if elsewhere || (own_token && e.accounts.as_deref() != Some("personal")) {
+        return Err(
+            "${PERSONAL_TOKEN} is only for the headers of a server with accounts: personal".into(),
+        );
+    }
     match e.accounts.as_deref() {
         None | Some("shared") => {}
         Some("personal") => {
-            if e.auth.as_deref() != Some("oauth") || e.url.is_none() {
-                return Err("accounts: personal needs auth: oauth and a url".into());
+            let oauth = e.auth.as_deref() == Some("oauth");
+            if e.url.is_none() || oauth == own_token {
+                return Err(
+                    "accounts: personal needs a url, and either auth: oauth or ${PERSONAL_TOKEN} in a header".into(),
+                );
             }
             if e.oauth
                 .as_ref()
@@ -4105,6 +4120,9 @@ pub fn validate_mcp_server(
     }
     Ok(())
 }
+
+/// What stands in a header for the token of the person the server is called for.
+pub const PERSONAL_TOKEN_REF: &str = "${PERSONAL_TOKEN}";
 
 /// Remplace chaque `${NOM}` par `lookup(NOM)` ; `$${` donne un `${` littéral.
 pub fn resolve_refs(
