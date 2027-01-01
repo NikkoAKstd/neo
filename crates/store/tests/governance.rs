@@ -1,5 +1,6 @@
 //! Journal d'audit chaîné, annuaire, propriétaires de sessions, purge et copie de la base.
 
+use neo_store::Expiry;
 use neo_store::{AuditQuery, NewAudit, NewMessage, NewSession, Role, Spent, Store};
 
 fn new_session() -> NewSession {
@@ -156,10 +157,7 @@ async fn old_unpinned_sessions_are_purged_and_the_database_is_snapshotted() {
         )
         .await
         .unwrap();
-    let gone = store
-        .purge_sessions_before(i64::MAX, None, vec![], vec![])
-        .await
-        .unwrap();
+    let gone = store.purge_sessions_before(all(), vec![]).await.unwrap();
     assert_eq!(gone, vec![a.id.0.clone()]);
     assert!(store.get_session(&b.id).await.is_ok());
 
@@ -175,12 +173,25 @@ async fn old_unpinned_sessions_are_purged_and_the_database_is_snapshotted() {
 
     // A duration of its own ends what a pin keeps.
     assert!(store
-        .purge_sessions_before(i64::MAX, Some(0), vec![], vec![])
+        .purge_sessions_before(
+            Expiry {
+                pinned_before_ms: Some(0),
+                ..all()
+            },
+            vec![]
+        )
         .await
         .unwrap()
         .is_empty());
     let gone = store
-        .purge_sessions_before(0, Some(i64::MAX), vec![], vec![])
+        .purge_sessions_before(
+            Expiry {
+                before_ms: Some(0),
+                pinned_before_ms: Some(i64::MAX),
+                ..all()
+            },
+            vec![],
+        )
         .await
         .unwrap();
     assert_eq!(gone, vec![b.id.0.clone()]);
@@ -202,21 +213,21 @@ async fn the_conversations_about_to_be_deleted_are_counted() {
         .unwrap();
     assert_eq!(
         store
-            .count_sessions_before(0, None, None, vec![])
+            .count_sessions_before(
+                Expiry {
+                    before_ms: Some(0),
+                    ..all()
+                },
+                None
+            )
             .await
             .unwrap(),
         0
     );
+    assert_eq!(store.count_sessions_before(all(), None).await.unwrap(), 1);
     assert_eq!(
         store
-            .count_sessions_before(i64::MAX, None, None, vec![])
-            .await
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        store
-            .count_sessions_before(i64::MAX, None, Some("ann"), vec![])
+            .count_sessions_before(all(), Some("ann"))
             .await
             .unwrap(),
         0
@@ -230,12 +241,53 @@ async fn a_held_owner_keeps_every_conversation() {
     store.session_claim(&s.id, "ann@ex.com").await.unwrap();
     let held = || vec!["Ann@ex.com".to_owned()];
     assert!(store
-        .purge_sessions_before(i64::MAX, None, vec![], held())
+        .purge_sessions_before(
+            Expiry {
+                held: held(),
+                ..all()
+            },
+            vec![]
+        )
         .await
         .unwrap()
         .is_empty());
-    let due = store.count_sessions_before(i64::MAX, None, None, held());
+    let due = store.count_sessions_before(
+        Expiry {
+            held: held(),
+            ..all()
+        },
+        None,
+    );
     assert_eq!(due.await.unwrap(), 0);
-    let gone = store.purge_sessions_before(i64::MAX, None, vec![], vec![]);
+    let gone = store.purge_sessions_before(all(), vec![]);
+    assert_eq!(gone.await.unwrap().len(), 1);
+}
+
+fn all() -> Expiry {
+    Expiry {
+        before_ms: Some(i64::MAX),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn an_agent_with_its_own_duration_follows_it() {
+    let (store, _dir) = open();
+    store.create_session(new_session()).await.unwrap();
+    let kept = Expiry {
+        agents: [("default".to_owned(), 0)].into(),
+        ..all()
+    };
+    assert_eq!(store.count_sessions_before(kept, None).await.unwrap(), 0);
+    // Only agents with a duration: the others stay.
+    let only = |agent: &str| Expiry {
+        agents: [(agent.to_owned(), i64::MAX)].into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        store.count_sessions_before(only("hr"), None).await.unwrap(),
+        0
+    );
+    let gone = store.purge_sessions_before(only("default"), vec![]);
     assert_eq!(gone.await.unwrap().len(), 1);
 }

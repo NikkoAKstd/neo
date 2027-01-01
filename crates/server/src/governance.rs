@@ -997,13 +997,10 @@ impl Governance {
                 }
             }
         }
-        if c.retention.sessions_days > 0 {
-            let before = |days: u32| crate::app::now_secs() * 1000 - i64::from(days) * 86_400_000;
-            let pinned = (c.retention.pinned_days > 0).then(|| before(c.retention.pinned_days));
-            let cutoff = before(c.retention.sessions_days);
+        if c.retention.deletes() {
             match self
                 .store
-                .purge_sessions_before(cutoff, pinned, running(), c.retention.hold.clone())
+                .purge_sessions_before(expiry(&c.retention, 0), running())
                 .await
             {
                 Ok(ids) if !ids.is_empty() => {
@@ -1148,15 +1145,11 @@ impl Governance {
     /// How many conversations the retention rule deletes within `days` from now; `None` without a rule.
     pub async fn retention_due(&self, days: u32, owner: Option<&str>) -> Option<i64> {
         let keep = &self.config.retention;
-        if keep.sessions_days == 0 {
+        if !keep.deletes() {
             return None;
         }
-        let before = |kept: u32| {
-            crate::app::now_secs() * 1000 - i64::from(kept.saturating_sub(days)) * 86_400_000
-        };
-        let pinned = (keep.pinned_days > 0).then(|| before(keep.pinned_days));
         self.store
-            .count_sessions_before(before(keep.sessions_days), pinned, owner, keep.hold.clone())
+            .count_sessions_before(expiry(keep, days), owner)
             .await
             .ok()
     }
@@ -1359,6 +1352,25 @@ pub async fn may_use_code(store: &Store, config: &Config, login: &str) -> bool {
         return true;
     }
     e.code_open(login, &groups_of(store, config, login).await)
+}
+
+/// What `retention` reaches `within` days from now.
+fn expiry(
+    keep: &neo_store::deployment_config::RetentionSettings,
+    within: u32,
+) -> neo_store::Expiry {
+    let now = crate::app::now_secs() * 1000;
+    let before = |days: u32| now - i64::from(days.saturating_sub(within)) * 86_400_000;
+    neo_store::Expiry {
+        before_ms: (keep.sessions_days > 0).then(|| before(keep.sessions_days)),
+        pinned_before_ms: (keep.pinned_days > 0).then(|| before(keep.pinned_days)),
+        agents: keep
+            .agents
+            .iter()
+            .map(|(a, d)| (a.clone(), before(*d)))
+            .collect(),
+        held: keep.hold.clone(),
+    }
 }
 
 /// What is said when a deletion is refused by a hold.
