@@ -173,7 +173,7 @@ scripts/linux-test.sh --privileged --release -p neo-server --test soak_tools -- 
 
 - **SemVer**: `MAJOR.MINOR.PATCH`
 - **Automatic**: the titles of the pull requests decide the next number; never change it yourself
-- **`develop`** publishes release candidates (`1.14.0-rc.1`), **`main`** stable versions. See [checks and releases](docs/contributing/ci-cd.md)
+- **`develop`** publishes release candidates on demand (`1.14.0-rc.1`), **`main`** stable versions. See [checks and releases](docs/contributing/ci-cd.md)
 - **Linux archive**: `scripts/package-release.sh`
 
 ---

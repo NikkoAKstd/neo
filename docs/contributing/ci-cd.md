@@ -7,7 +7,7 @@ The same checks run on your machine and on GitHub.
 | `scripts/ci-local.sh` | before each pull request | your machine |
 | `ci.yml` | on each pull request and each merge on `develop` or `main` | GitHub |
 | `pull-request.yml` | on each pull request: checks its title and target branch | GitHub |
-| `release.yml` | on each merge: release candidate from `develop`, stable version from `main` | GitHub |
+| `release.yml` | stable version on each merge to `main`; release candidate from `develop` on demand | GitHub |
 | `release-retry.yml` | every hour and by hand: runs a release again when GitHub had no Mac for it | GitHub |
 | `site.yml` | on each merge on `main` that touches the documentation: publishes the site | GitHub |
 | `security.yml` | every Monday and by hand: [all the security tests](security-tests.md), on their own; `ci.yml` runs them with the other tests | GitHub |
@@ -64,7 +64,7 @@ feat/…, fix/…  ──squash──▶  develop  ──merge commit──▶  
                             v1.14.0-rc.1, rc.2…         v1.14.0
 ```
 
-- **`develop`** receives every pull request. A merge that changes the product publishes a **release candidate**; one that only touches documentation, tests or checks publishes nothing.
+- **`develop`** receives every pull request. A merge publishes nothing. A **release candidate** is published on demand, at the end of each phase of the plan: *Actions › Release › Run workflow*, on `develop`, with `prerelease` ticked (nothing is published when only documentation, tests or checks changed since the previous one).
 - **`main`** is what people install. Merging `develop` into it publishes the **stable version**.
 
 Nobody writes a version number. `scripts/next-version.sh` works it out from the titles of the commits since the last stable version; the strongest one wins:

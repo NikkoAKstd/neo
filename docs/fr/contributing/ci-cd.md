@@ -7,7 +7,7 @@ Les mêmes vérifications tournent sur votre poste et sur GitHub.
 | `scripts/ci-local.sh` | avant chaque pull request | votre poste |
 | `ci.yml` | à chaque pull request et à chaque merge sur `develop` ou `main` | GitHub |
 | `pull-request.yml` | à chaque pull request : vérifie son titre et la branche visée | GitHub |
-| `release.yml` | à chaque merge : préversion depuis `develop`, version stable depuis `main` | GitHub |
+| `release.yml` | version stable à chaque merge sur `main` ; préversion de `develop` à la demande | GitHub |
 | `release-retry.yml` | toutes les heures et à la main : relance une publication quand GitHub n'avait pas de Mac pour elle | GitHub |
 | `site.yml` | à chaque merge sur `main` qui touche la documentation : publie le site | GitHub |
 | `security.yml` | chaque lundi et à la main : [tous les tests de sécurité](security-tests.md), à part ; `ci.yml` les lance avec les autres tests | GitHub |
@@ -64,7 +64,7 @@ feat/…, fix/…  ──squash──▶  develop  ──commit de merge──�
                             v1.14.0-rc.1, rc.2…            v1.14.0
 ```
 
-- **`develop`** reçoit toutes les pull requests. Un merge qui change le produit publie une **préversion** (*release candidate*) ; s'il ne touche que la documentation, les tests ou les contrôles, rien n'est publié.
+- **`develop`** reçoit toutes les pull requests. Un merge ne publie rien. Une **préversion** (*release candidate*) se publie à la demande, à la clôture de chaque phase du plan : *Actions › Release › Run workflow*, sur `develop`, case `prerelease` cochée (rien ne sort si seuls la documentation, les tests ou les contrôles ont changé depuis la précédente).
 - **`main`** est ce que les gens installent. Y fusionner `develop` publie la **version stable**.
 
 Personne n'écrit de numéro de version. `scripts/next-version.sh` le calcule d'après les titres des commits depuis la dernière version stable ; le plus fort l'emporte :
