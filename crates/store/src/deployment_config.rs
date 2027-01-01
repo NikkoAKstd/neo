@@ -268,6 +268,8 @@ pub struct EnterpriseSettings {
     /// Who may use an agent, by its name: logins, `*@domain` and `group:<name>`. An agent with no entry is
     /// open to everyone; an empty list, to administrators only.
     pub agent_access: BTreeMap<String, Vec<String>>,
+    /// Who may use Code mode, like `agent_access`. Not set: everyone; an empty list, administrators only.
+    pub code_access: Option<Vec<String>>,
     /// The agent a new conversation starts with, by group of the identity provider, when the person picks none.
     /// Someone in several of these groups gets the first by group name whose agent they may use.
     pub group_agents: BTreeMap<String, String>,
@@ -320,6 +322,7 @@ impl Default for EnterpriseSettings {
             user_limits: BTreeMap::new(),
             group_limits: BTreeMap::new(),
             agent_access: BTreeMap::new(),
+            code_access: None,
             group_agents: BTreeMap::new(),
             group_turns: BTreeMap::new(),
             company_message: None,
@@ -404,14 +407,30 @@ impl EnterpriseSettings {
                 return bad("agent_access entries are logins, *@domain or group:<name>");
             }
         }
+        if self.code_access.iter().flatten().any(|w| {
+            let w = w.strip_prefix("group:").unwrap_or(w);
+            w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
+        }) {
+            return bad("code_access entries are logins, *@domain or group:<name>");
+        }
         Ok(())
     }
 
     /// Whether `login`, a member of `groups`, may use `agent`. Administrators always may.
     pub fn agent_open(&self, agent: &str, login: &str, groups: &[String]) -> bool {
-        let Some(list) = self.agent_access.get(agent) else {
-            return true;
-        };
+        self.agent_access
+            .get(agent)
+            .is_none_or(|list| self.listed(list, login, groups))
+    }
+
+    /// Whether `login`, a member of `groups`, may use Code mode. Administrators always may.
+    pub fn code_open(&self, login: &str, groups: &[String]) -> bool {
+        self.code_access
+            .as_ref()
+            .is_none_or(|list| self.listed(list, login, groups))
+    }
+
+    fn listed(&self, list: &[String], login: &str, groups: &[String]) -> bool {
         if self.admins.iter().any(|a| login_matches(a, login))
             || self.role_from_groups(groups) == Role::Admin
         {

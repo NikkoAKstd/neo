@@ -189,6 +189,10 @@ Pour qui n'est pas sur la liste, l'agent n'existe pas : il n'est pas listé, auc
 
 **Pas encore protégé** : un autre agent qui a le même dossier, ou un terminal, peut lire les fichiers d'un projet fermé ; les listes de tâches, d'artefacts et d'espaces partagés peuvent encore montrer le nom d'éléments d'un agent fermé . Oracle refuse de confier ou de montrer le travail d'un agent de travail fermé à la personne qui demande ; sa page web et sa synthèse ne sont pas vérifiées. Ne comptez pas sur cette seule liste pour des données qu'un tiers ne doit jamais voir.
 
+### Qui peut utiliser le mode Code
+
+`enterprise.code_access: ["group:Devs", "ann@example.com"]` réserve le mode Code à une liste (absent : tout le monde ; `[]` : administrateurs seuls). Pour les autres, le menu Code n'est pas là, aucune session de code ne peut être ouverte, et un tour dans une session de code ouverte avant est refusé.
+
 Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le menu de la personne, **Voir ses agents** (`GET /api/users/{login}/access`, réservé aux administrateurs).
 
 ## Provisionnement SCIM 2.0

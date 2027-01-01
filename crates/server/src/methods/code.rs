@@ -145,6 +145,11 @@ pub(super) async fn status(
     let Some(code) = layer.code.get() else {
         return Ok(json!({"enabled": false}));
     };
+    if let Some(g) = layer.governance.get() {
+        if !g.may_use_code(&ctx.identity.login).await {
+            return Ok(json!({"enabled": false}));
+        }
+    }
     Ok(code.overview(Some(&ctx.identity.login)).await)
 }
 

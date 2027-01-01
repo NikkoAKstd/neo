@@ -252,3 +252,21 @@ async fn the_company_message_is_given_with_the_contact() {
     assert_eq!(company["message"], "Rules: https://example.com/ai");
     assert_eq!(company["contact"], "it@example.com");
 }
+
+#[tokio::test]
+async fn code_mode_is_only_for_those_on_its_list() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.code_access = Some(vec![LOGIN.into()]);
+    })
+    .await;
+    let mut bob = connect_as(&srv, BOB).await;
+    let v = call(&mut bob, 1, "code.sessions", json!({})).await;
+    assert!(!v["error"].is_null(), "{v}");
+    let v = call(&mut bob, 2, "code.status", json!({})).await;
+    assert_eq!(v["result"]["enabled"], false, "{v}");
+    let mut ann = connect(&srv).await;
+    let refused = call(&mut ann, 1, "code.sessions", json!({})).await;
+    assert_ne!(refused["error"]["code"], -32601, "{refused}");
+}

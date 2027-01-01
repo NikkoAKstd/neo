@@ -160,6 +160,7 @@ enterprise:
   user_monthly_tokens: 0                 # jetons par mois civil (UTC) et par login (0 : sans limite)
   user_monthly_usd: 0.0                  # dollars par mois civil et par login (0 : sans limite)
   agent_access: {}                       # qui peut utiliser un agent : {"rh": ["group:RH", "ann@example.com"]}
+  code_access: null                      # qui peut utiliser le mode Code : ["group:Devs"] ; null : tout le monde
                                          # absent : tous ; liste vide : les administrateurs seuls
   company_message: null                  # mot de l'entreprise montré dans l'Aide (texte et adresses web)
   group_turns: {}                        # réponses en même temps par groupe : {"Support": 1} (0 : sans limite)

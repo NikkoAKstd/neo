@@ -1969,6 +1969,13 @@ impl crate::ws::dispatch::Guard for SessionGuard {
                 }
             }
         }
+        // `code.status` answers itself, so that the menu is hidden rather than in error.
+        if method.starts_with("code.")
+            && method != "code.status"
+            && !g.may_use_code(&ctx.identity.login).await
+        {
+            return false;
+        }
         // An agent named in the request (`session.create` answers as for an unknown one itself).
         if method != "session.create" {
             let named = params.get("profile").or_else(|| {
