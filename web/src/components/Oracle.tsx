@@ -4,7 +4,9 @@ import { agentName } from "@/lib/agentName";
 import { nbsp, tr } from "@/lib/i18n";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useId } from "react";
+import { useCallback, useEffect, useRef, useState, useId, type ReactNode } from "react";
+import { useRatings } from "@/lib/ratings";
+import { RateAnswer } from "./RateAnswer";
 import { ApprovalView, ClarifyView } from "./Cards";
 import { PlanReviewView } from "./PlanReview";
 import { Markdown } from "./Markdown";
@@ -42,7 +44,7 @@ import { OracleDay } from "./OracleDay";
 const POLL_MS = 5000;
 
 /** Un message de la conversation d'Oracle : les rapports et le brief, posés par le serveur, sont repliés. */
-function OracleItem({ item }: { item: Item }) {
+function OracleItem({ item, rate }: { item: Item; rate?: ReactNode }) {
   if (item.kind === "user") {
     const sys = systemMessage(item.text);
     if (sys) {
@@ -69,6 +71,7 @@ function OracleItem({ item }: { item: Item }) {
       <div className="msg assistant">
         {item.text && <Markdown text={item.text} />}
         {item.streaming && <span className="caret" aria-hidden />}
+        {!item.streaming && rate && <div className="msg-actions">{rate}</div>}
       </div>
     );
   }
@@ -76,10 +79,14 @@ function OracleItem({ item }: { item: Item }) {
   return <div className={`note ${item.level}`}>{item.text}</div>;
 }
 
+/** Une réponse est la dernière de son tour quand rien d'autre de l'agent ne la suit. */
+const endsTurn = (next?: ReturnType<typeof groupItems>[number]) => !next || (next.kind !== "tools" && next.item.kind === "user");
+
 /** La conversation : transcript, cartes en attente et zone de saisie. Vit dans la portée de la conversation d'Oracle. */
 function OracleChat({ sessionId, onTurnEnd }: { sessionId: string; onTurnEnd: () => void }) {
   const conv = useConv();
   const st = useConvState();
+  const [ratings, rate] = useRatings(st.storedId, st.conn === "open");
   const touch = useTouch();
   // Gardé dans le navigateur : quitter la page (ou une nouvelle conversation d'Oracle) ne perd pas ce qu'on tapait.
   const [draft, setDraft] = useDraft("oracle");
@@ -148,7 +155,7 @@ function OracleChat({ sessionId, onTurnEnd }: { sessionId: string; onTurnEnd: ()
             <p>{tr("Dites-le simplement, Oracle s'occupe du reste.")}</p>
           </div>
         )}
-        {blocks.map((b) => (b.kind === "tools" ? <ToolGroup key={b.id} tools={b.tools} /> : <OracleItem key={b.item.id} item={b.item} />))}
+        {blocks.map((b, i) => (b.kind === "tools" ? <ToolGroup key={b.id} tools={b.tools} /> : <OracleItem key={b.item.id} item={b.item} rate={b.item.kind === "assistant" && b.item.rowId !== undefined && endsTurn(blocks[i + 1]) ? <RateAnswer value={ratings.get(b.item.rowId)} onRate={(r) => void rate((b.item as { rowId: number }).rowId, r).catch((e) => setErr(errorText(e)))} /> : undefined} />))}
         {st.cards.map((c, i) =>
           c.kind === "approval" ? <ApprovalView key={c.id} card={c} active={i === 0} /> : c.kind === "plan" ? <PlanReviewView key={c.id} card={c} /> : <ClarifyView key={c.id} card={c} />,
         )}
