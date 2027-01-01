@@ -8,6 +8,7 @@ export type Deployment = {
   metrics: boolean;
   db_backup: boolean;
   retention_days: number;
+  pinned_retention_days?: number;
   rate_limit_per_min: number;
   groups_header: boolean;
   role?: string;

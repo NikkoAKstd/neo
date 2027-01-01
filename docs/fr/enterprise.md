@@ -266,7 +266,8 @@ Pour les traces, voir `telemetry` (OpenTelemetry) dans [`telemetry`](config/oper
   volume sauvegardé (snapshot) : la copie est locale. Sur PostgreSQL ([haute disponibilité](high-availability.md)),
   ces copies sont désactivées : sauvegardez la base avec `pg_dump` ou les sauvegardes de l'offre gérée.
 - `retention.sessions_days` : les conversations **sans activité** depuis ce nombre de jours sont supprimées (chaque
-  heure, par lots) ; les sessions **épinglées** et les sessions en cours ne le sont jamais.
+  heure, par lots) ; les sessions en cours ne le sont jamais, et les **épinglées** seulement selon `retention.pinned_days`.
+- `retention.pinned_days` : les conversations épinglées ont leur propre durée, au moins égale à la précédente ; sans elle (0), l'épingle garde pour toujours.
 
 Ne confondez pas avec `backup` (dépôt Git privé) : celui-ci sauvegarde la configuration, les profils et les skills,
 jamais les conversations.

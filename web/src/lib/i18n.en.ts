@@ -436,6 +436,7 @@ export const EN: Record<string, string> = {
   "Chaîne rompue à l'entrée #{0} : le journal a été modifié.": "Chain broken at entry #{0}: the log was modified.",
   "Cible": "Target",
   "Cloisonnement des sessions par login :": "Per-login session isolation:",
+  "Conversations épinglées : {0} jours": "Pinned conversations: {0} days",
   "Conservation des conversations : illimitée": "Conversation retention: unlimited",
   "Conservation des conversations : {0} jours": "Conversation retention: {0} days",
   "Copier la base maintenant": "Copy the database now",

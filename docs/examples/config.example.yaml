@@ -133,10 +133,11 @@ db_backup:
   keep: 7                                # copies gardées (1..=365), les plus anciennes sont supprimées
   dir: null                              # chemin absolu ; null : <données>/backups/db
 
-# --- Conservation des conversations. Les sessions épinglées ne sont jamais supprimées. ---
+# --- Conservation des conversations. Les sessions épinglées sont gardées, sauf si pinned_days le dit. ---
 retention:
   images_warn_mb: 5120                   # prévenir les administrateurs au-delà de ce volume d'images (aucune image montrée n'est supprimée)
   sessions_days: 0                       # 0 : tout garder ; sinon 7..=36500 jours sans activité
+  pinned_days: 0                         # 0 : l'épingle garde pour toujours ; sinon au moins sessions_days
 
 # --- Réglages qui ne valent qu'en deployment.mode: enterprise. ---
 data_levels:                             # which data may go to which model (public, internal, confidential)
