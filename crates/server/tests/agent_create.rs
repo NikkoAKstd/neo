@@ -666,8 +666,8 @@ async fn a_profile_is_updated_after_a_card_and_default_is_refused() {
         "profile_update revue",
         "model: (the root's) → fast",
         "→ après",
-        "REPLACED (currently 16 bytes)",
-        "│ nouvelle persona",
+        "persona REPLACED",
+        "+ nouvelle persona",
     ] {
         assert!(command.contains(must), "{must}: {command}");
     }

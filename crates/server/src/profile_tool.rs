@@ -290,6 +290,45 @@ impl ProfileUpdateTool {
     }
 }
 
+/// Above this, the two texts are shown one after the other instead of compared line by line.
+const DIFF_CELLS: usize = 4_000_000;
+
+/// `old` against `new`, one line each: `- ` removed, `+ ` added, `  ` kept.
+fn line_diff(old: &str, new: &str) -> Vec<String> {
+    let clean = |l: &str| l.replace(|c: char| c.is_control() && c != '\t', "\u{fffd}");
+    let a: Vec<String> = old.lines().map(clean).collect();
+    let b: Vec<String> = new.lines().map(clean).collect();
+    let (n, m) = (a.len(), b.len());
+    // `common[i][j]`: lines that `a[i..]` and `b[j..]` can keep.
+    let mut common = Vec::new();
+    if n.saturating_mul(m) <= DIFF_CELLS {
+        common = vec![vec![0u32; m + 1]; n + 1];
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                common[i][j] = if a[i] == b[j] {
+                    common[i + 1][j + 1] + 1
+                } else {
+                    common[i + 1][j].max(common[i][j + 1])
+                };
+            }
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < n || j < m {
+        if !common.is_empty() && i < n && j < m && a[i] == b[j] {
+            out.push(format!("  {}", a[i]));
+            (i, j) = (i + 1, j + 1);
+        } else if i < n && (common.is_empty() || j == m || common[i + 1][j] >= common[i][j + 1]) {
+            out.push(format!("- {}", a[i]));
+            i += 1;
+        } else {
+            out.push(format!("+ {}", b[j]));
+            j += 1;
+        }
+    }
+    out
+}
+
 #[async_trait::async_trait]
 impl Tool for ProfileUpdateTool {
     fn name(&self) -> &str {
@@ -337,11 +376,12 @@ impl Tool for ProfileUpdateTool {
             lines.push(format!("description: {old} → {d}"));
         }
         if let Some(s) = &ch.soul {
-            let old = self.registry.soul(&ch.name).map_or(0, |t| t.len());
-            lines.push(format!(
-                "persona REPLACED (currently {old} bytes), new text added to the system prompt of its sessions:"
-            ));
-            lines.extend(s.lines().map(|l| format!("│ {l}")));
+            let old = self.registry.soul(&ch.name).unwrap_or_default();
+            lines.push(
+                "persona REPLACED, new text added to the system prompt of its sessions (- removed, + added):"
+                    .to_string(),
+            );
+            lines.extend(line_diff(&old, s));
         }
         Some(ApprovalSpec {
             command: lines.join("\n"),
@@ -387,5 +427,23 @@ impl Tool for ProfileUpdateTool {
             "name": name,
             "message": "Profile updated. New sessions of this profile use it; the user chooses the profile."
         })))
+    }
+}
+
+#[cfg(test)]
+mod diff_tests {
+    use super::line_diff;
+
+    #[test]
+    fn the_card_says_what_is_removed_and_added() {
+        assert_eq!(
+            line_diff(
+                "Be kind.\nBe brief.\nSign.",
+                "Be kind.\nBe thorough.\nSign."
+            ),
+            ["  Be kind.", "- Be brief.", "+ Be thorough.", "  Sign."]
+        );
+        assert_eq!(line_diff("", "a"), ["+ a"]);
+        assert_eq!(line_diff("a\u{1b}[2J", ""), ["- a\u{fffd}[2J"]);
     }
 }
