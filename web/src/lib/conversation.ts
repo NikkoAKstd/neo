@@ -321,6 +321,7 @@ export function reduceEvent(s: ConvState, e: GatewayEvent): ConvState {
       // Le message attend son tour : le nombre de messages servis avant lui, jamais de qui ils sont.
       if (str(p.kind) === "queued") {
         const n = typeof p.ahead === "number" ? p.ahead : 0;
+        if (p.own_limit === true) return { ...s, running: true, status: tr("Vous avez atteint votre limite de réponses en même temps : celle-ci commence quand l'une des vôtres se termine.") };
         const status = n === 0 ? tr("Le serveur est occupé : votre message est le prochain.") : n === 1 ? tr("Le serveur est occupé : 1 message avant le vôtre.") : tr("Le serveur est occupé : {0} messages avant le vôtre.", String(n));
         return { ...s, running: true, status };
       }

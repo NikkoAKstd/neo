@@ -15,7 +15,9 @@
 //! cron run) only when no other turn waits. Within a class, people take turns:
 //! the slot goes to whoever has the fewest turns running, then to the oldest
 //! of theirs; a person alone is served in order. A slot that is free is taken
-//! at once by any class (none is held back).
+//! at once by any class (none is held back), unless its person already has as
+//! many turns running as `tools.max_turns_per_person` allows: their next ones
+//! wait, and the others pass. The server's own work has no such limit.
 //!
 //! A [`TurnPermit`] releases its slot when dropped, so a slot is returned on
 //! completion, error, cancellation, panic and task abort alike. A slot is
@@ -53,6 +55,8 @@ struct Waiter {
 #[derive(Default)]
 struct State {
     free: usize,
+    /// Turns one person may have running at once; 0: no limit.
+    per_person: usize,
     /// Slots held, for each person.
     running: HashMap<String, usize>,
     next_id: u64,
@@ -75,17 +79,34 @@ impl State {
         }
     }
 
+    /// Whether `who` already has as many turns running as one person may.
+    fn capped(&self, who: &str) -> bool {
+        self.per_person > 0
+            && !who.is_empty()
+            && self.running.get(who).copied().unwrap_or(0) >= self.per_person
+    }
+
     /// The waiter the next slot goes to, counted as running from now.
     fn next(&mut self) -> Option<Waiter> {
-        let running = &self.running;
-        let queue = [
-            &mut self.resumed,
-            &mut self.interactive,
-            &mut self.background,
-        ]
-        .into_iter()
-        .find(|q| !q.is_empty())?;
-        let at = turn_of(queue.iter().map(|w| w.who.as_str()), running)?;
+        let mut found = None;
+        for (class, queue) in [&self.resumed, &self.interactive, &self.background]
+            .into_iter()
+            .enumerate()
+        {
+            let may: Vec<usize> = (0..queue.len())
+                .filter(|&i| !self.capped(&queue[i].who))
+                .collect();
+            if let Some(at) = turn_of(may.iter().map(|&i| queue[i].who.as_str()), &self.running) {
+                found = Some((class, may[at]));
+                break;
+            }
+        }
+        let (class, at) = found?;
+        let queue = match class {
+            0 => &mut self.resumed,
+            1 => &mut self.interactive,
+            _ => &mut self.background,
+        };
         let waiter = queue.remove(at)?;
         self.begin(&waiter.who);
         Some(waiter)
@@ -209,16 +230,27 @@ impl Drop for Queued<'_> {
 
 impl TurnLimiter {
     pub fn new(max: usize) -> TurnLimiter {
+        Self::with_per_person(max, 0)
+    }
+
+    /// [`Self::new`], where one person has at most `per_person` turns running (0: no limit).
+    pub fn with_per_person(max: usize, per_person: usize) -> TurnLimiter {
         TurnLimiter {
             parked: Arc::new(Semaphore::new(max.max(1) * PARKED_PER_SLOT)),
             inner: Arc::new(Inner {
                 state: Mutex::new(State {
                     free: max.max(1),
+                    per_person,
                     ..State::default()
                 }),
                 moved: watch::Sender::new(()),
             }),
         }
+    }
+
+    /// Whether the turns of `who` wait because of their own limit.
+    pub fn at_own_limit(&self, who: &str) -> bool {
+        self.inner.lock().capped(who)
     }
 
     /// Turns that wait for a slot right now.
@@ -276,7 +308,7 @@ impl TurnLimiter {
         }
         let (rx, id) = {
             let mut s = self.inner.lock();
-            if s.free > 0 {
+            if s.free > 0 && !s.capped(who) {
                 s.free -= 1;
                 s.begin(who);
                 return Some(TurnPermit {
@@ -322,5 +354,36 @@ impl TurnLimiter {
                 _ = moved.changed() => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod own_limit_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn one_person_at_their_limit_waits_while_the_others_pass() {
+        let (limiter, go) = (TurnLimiter::with_per_person(2, 1), CancellationToken::new());
+        let first = limiter.acquire_for(Priority::Interactive, "ann", &go).await;
+        let (lim, cancel) = (limiter.clone(), go.clone());
+        let second =
+            tokio::spawn(
+                async move { lim.acquire_for(Priority::Interactive, "ann", &cancel).await },
+            );
+        while limiter.waiting() == 0 {
+            tokio::task::yield_now().await;
+        }
+        assert!(limiter.at_own_limit("ann"));
+        // A slot stays free: someone else takes it without waiting.
+        let bob = limiter.acquire_for(Priority::Interactive, "bob", &go).await;
+        assert_eq!(limiter.waiting(), 1);
+        // Bob ending does not help Ann; her own answer ending does.
+        drop(bob);
+        assert_eq!((limiter.waiting(), limiter.available()), (1, 1));
+        drop(first);
+        assert!(second.await.unwrap().is_some());
+        // The server's own work is not limited.
+        let a = limiter.acquire_for(Priority::Background, "", &go).await;
+        assert!(a.is_some() && !limiter.at_own_limit(""));
     }
 }

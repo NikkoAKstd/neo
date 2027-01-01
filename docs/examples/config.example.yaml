@@ -479,6 +479,7 @@ tools:
   # en cours de conversation (cache de prompt). Redémarrage nécessaire.
   lazy: [artifact_live, cronjob_manage, interview, session_search, send_message, skill_create, skill_manage]
   max_turn_s: 1800                      # 60..=14400 : durée maximale d'un tour, en secondes
+  max_turns_per_person: 0               # 0..=64 : tours en même temps pour une personne ; 0 : pas de limite
   max_concurrent_turns: 2               # 1..=64 : tours en même temps sur tout le serveur
   max_waiting_turns: 100                # 1..=1000 : messages qui attendent une de ces places ; au-delà, refusés aussitôt
   envs: true                            # Python (venv) et Node (npm prefix) PAR PROFIL ET PROJET, jamais par session ; l'installation reste tools.packages

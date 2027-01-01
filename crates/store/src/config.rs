@@ -2029,6 +2029,8 @@ pub struct ToolsSettings {
     /// Messages that may wait for one of these slots, 1..=1000 (default 100). Beyond, a new message is refused at once,
     /// and kept by nobody. Scheduled jobs and the other background turns have as much room of their own.
     pub max_waiting_turns: usize,
+    /// Turns one person may have running at once, 0..=64; 0 (default): as many as there are slots.
+    pub max_turns_per_person: usize,
     /// Longest a turn may run before it is cancelled with "turn exceeded the maximum duration",
     /// seconds (60..=14400). Default 1800 (30 min). Time waiting for an approval counts.
     pub max_turn_s: u64,
@@ -2105,6 +2107,7 @@ impl Default for ToolsSettings {
             max_rounds: DEFAULT_MAX_ROUNDS,
             max_concurrent_turns: DEFAULT_MAX_CONCURRENT_TURNS,
             max_waiting_turns: DEFAULT_MAX_WAITING_TURNS,
+            max_turns_per_person: 0,
             max_turn_s: DEFAULT_MAX_TURN_S,
             shell: ShellToolSettings::default(),
             allow: ToolsAllow::default(),
@@ -2309,6 +2312,9 @@ impl ToolsSettings {
         }
         if !MAX_CONCURRENT_TURNS_RANGE.contains(&self.max_concurrent_turns) {
             return bad("tools.max_concurrent_turns must be in 1..=64".into());
+        }
+        if self.max_turns_per_person > 64 {
+            return bad("tools.max_turns_per_person must be in 0..=64".into());
         }
         if !MAX_WAITING_TURNS_RANGE.contains(&self.max_waiting_turns) {
             return bad("tools.max_waiting_turns must be in 1..=1000".into());

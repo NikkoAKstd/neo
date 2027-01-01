@@ -501,8 +501,12 @@ async fn smart_resume(layer: &SessionLayer, stored: &SessionId, user_row_id: i64
 
 /// Runs the turn to its end. Never panics outward: a panic of `run_turn`
 /// What a turn that waits for a slot says of its place. Never who the others are.
-fn queued_text(ahead: usize) -> String {
+fn queued_text(ahead: usize, own_limit: bool) -> String {
     match ahead {
+        _ if own_limit => {
+            "You reached your own limit of answers at once: this one starts when one of yours ends."
+                .into()
+        }
         0 => "The server is busy: your message is next.".into(),
         1 => "The server is busy: 1 message before yours.".into(),
         n => format!("The server is busy: {n} messages before yours."),
@@ -582,9 +586,11 @@ pub async fn run(spec: TurnSpec) {
     let taken = seat
         .take_told(priority, &cancel, |ahead| {
             queued = true;
+            // Theirs, not the server's: say so.
+            let own = seat.at_own_limit();
             session.broadcast(
                 "status.update",
-                json!({"kind": "queued", "ahead": ahead, "text": queued_text(ahead)}),
+                json!({"kind": "queued", "ahead": ahead, "own_limit": own, "text": queued_text(ahead, own)}),
             );
         })
         .await;

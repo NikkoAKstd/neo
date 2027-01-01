@@ -58,6 +58,12 @@ impl Seat {
         who.clone_into(&mut self.lock().who);
     }
 
+    /// Whether this turn's person already has as many turns running as one person may.
+    pub fn at_own_limit(&self) -> bool {
+        let who = self.lock().who.clone();
+        self.limiter.at_own_limit(&who)
+    }
+
     /// The first slot of the turn; `false` when `cancel` fires first.
     pub async fn take(&self, priority: Priority, cancel: &CancellationToken) -> bool {
         self.take_told(priority, cancel, |_| {}).await
