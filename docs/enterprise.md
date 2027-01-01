@@ -144,9 +144,9 @@ enterprise:
     finance: []                           # administrators only
 ```
 
-For someone who is not on the list, the agent does not exist: it is not listed, a conversation with it cannot be started from the interface, the API, Slack or Teams, a REST request naming it (`?profile=`, `/api/profiles/<name>`) answers "not found", and their scheduled and Kanban tasks for it do not run. A room is only for those who may use **all** its agents. Access is checked again at every turn: someone who leaves a group keeps their past conversations to read, and can no longer write in them. Administrators keep access to everything. `neo doctor` warns about a list naming an unknown agent or group, or that nobody who signed in is on.
+For someone who is not on the list, the agent does not exist: it is not listed, a conversation with it cannot be started from the interface, the API, Slack or Teams, a REST request naming it (`?profile=`, `/api/profiles/<name>`, `profile` in the body) answers "not found", its projects and the files of their folders are not there, memory search leaves it out, and their scheduled and Kanban tasks for it do not run. A room is only for those who may use **all** its agents. Access is checked again at every turn: someone who leaves a group keeps their past conversations to read, and can no longer write in them. Administrators keep access to everything. `neo doctor` warns about a list naming an unknown agent or group, or that nobody who signed in is on.
 
-**Not protected yet**: projects, the Files page and attached folders, search over past conversations and memories, requests that name the agent in their body only, and Oracle. Do not rely on this list alone for data an outsider must never see.
+**Not protected yet**: another agent with the same folder attached or a shell can read the files of a closed project; task, artifact and shared-workspace lists may still show the names of things belonging to a closed agent; and Oracle is not checked. Do not rely on this list alone for data an outsider must never see.
 
 ## SCIM 2.0 provisioning
 

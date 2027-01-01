@@ -211,11 +211,15 @@ fn home(sessions: &[&SessionSummary], preview: usize) -> Value {
 /// `projects.tree {preview_limit?, profile?}` → `{projects: [...]}`, « Home » en dernier.
 pub(super) async fn tree(
     layer: Arc<SessionLayer>,
-    _ctx: Ctx,
+    ctx: Ctx,
     params: Value,
 ) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
     let profile = profile_of(&layer, &p)?;
+    let closed = match layer.governance.get() {
+        Some(g) => g.closed_agents(&ctx.identity.login).await,
+        None => Vec::new(),
+    };
     let preview = match p.get("preview_limit") {
         None | Some(Value::Null) => DEFAULT_PREVIEW,
         Some(v) => v
@@ -223,11 +227,12 @@ pub(super) async fn tree(
             .map(|n| n.min(u64::from(MAX_PREVIEW)) as u32)
             .ok_or_else(|| invalid_params("invalid preview_limit"))?,
     } as usize;
-    let projects = layer
+    let mut projects = layer
         .store
         .list_projects_visible(&profile)
         .await
         .map_err(project_error)?;
+    projects.retain(|p| !closed.contains(&p.profile));
     let sessions = recent_sessions(&layer, &profile).await?;
     let ws = layer
         .store
@@ -297,7 +302,7 @@ fn groups(sessions: &[&SessionSummary]) -> Vec<Value> {
 /// `projects.project_sessions {project_id, profile?}` → `{project: {..., repos: [{groups}]}}`.
 pub(super) async fn project_sessions(
     layer: Arc<SessionLayer>,
-    _ctx: Ctx,
+    ctx: Ctx,
     params: Value,
 ) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
@@ -305,11 +310,15 @@ pub(super) async fn project_sessions(
     let id = opt_string(&p, "project_id")?
         .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| invalid_params("project_id is required"))?;
-    let projects = layer
+    let mut projects = layer
         .store
         .list_projects_visible(&profile)
         .await
         .map_err(project_error)?;
+    if let Some(g) = layer.governance.get() {
+        let closed = g.closed_agents(&ctx.identity.login).await;
+        projects.retain(|p| !closed.contains(&p.profile));
+    }
     let sessions = recent_sessions(&layer, &profile).await?;
     let ws = layer
         .store

@@ -292,6 +292,21 @@ impl Store {
         .await
     }
 
+    /// The agent that owns the project `id`, whoever asks.
+    pub async fn project_owner(&self, id: &str) -> Result<Option<String>> {
+        let id = id.to_string();
+        self.read(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT profile FROM projects WHERE id = ?1",
+                    params![id],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?)
+        })
+        .await
+    }
+
     pub async fn get_project(&self, profile: &str, id: &str) -> Result<Project> {
         let (profile, id) = (profile.to_string(), id.to_string());
         self.read(move |conn| load(conn, &profile, &id)).await
