@@ -4254,6 +4254,8 @@ pub struct Config {
     pub retention: crate::deployment_config::RetentionSettings,
     /// Réglages propres au mode `enterprise`.
     pub enterprise: crate::deployment_config::EnterpriseSettings,
+    /// Which data may go to which model.
+    pub data_levels: crate::data_levels::DataLevels,
     /// La base : SQLite (défaut) ou PostgreSQL (`url_env`).
     pub database: crate::deployment_config::DatabaseSettings,
     /// Data directory; an empty/absent value means the home directory.

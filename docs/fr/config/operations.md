@@ -2,6 +2,18 @@
 
 Mode de déploiement, base de données, sauvegardes, mises à jour et traces : les sections de `config.yaml` pour la personne qui exploite le serveur. [Toutes les sections](../config.md).
 
+## `data_levels` — Quelles données vont à quel modèle
+
+| Clé | Type | Défaut | Description |
+|---|---|---|---|
+| `data_levels.providers` | table | `{}` | Les données les plus sensibles que chaque fournisseur peut recevoir : `public`, `internal` ou `confidential`. Noms de la section `providers:` (le modèle de `llm:` est `default`). Absent : `public` |
+| `data_levels.agents` | table | `{}` | Ce sur quoi un agent travaille (ses dossiers, ses fichiers), par nom d'agent. Absent : `public` |
+| `data_levels.connectors` | table | `{}` | Ce à quoi un serveur MCP donne accès. Absent : `public` |
+
+Une conversation prend le niveau le plus haut de ce que son agent **peut** atteindre (ce qui est déclaré pour lui, et tout connecteur qu'il peut utiliser). On ne lui propose que les modèles dont le fournisseur atteint ce niveau, secours et routage automatique compris ; `models.allowed` s'applique toujours, la règle la plus stricte l'emporte. Quand aucun ne convient, le tour est refusé : rien ne part chez un autre fournisseur. Sans rien de déclaré, rien ne change. L'agent ne peut pas modifier ces clés.
+
+**Pas encore couvert** : la dictée et la voix, les images, la recherche par le sens, la relecture des skills ; les niveaux propres aux projets et dossiers partagés ; le niveau conservé par un travail confié à un autre agent ; ce qu'une conversation confidentielle laisse en mémoire ou dans la recherche des conversations passées ; l'inscription d'un refus au journal d'audit.
+
 ## `deployment`, `database`, `audit`, `metrics`, `db_backup`, `retention`, `enterprise` — Modes de déploiement
 
 `deployment.mode` vaut `personal` (défaut) ou `enterprise` (alias `corp`). Le mode ne change que des valeurs par défaut et

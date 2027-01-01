@@ -2,6 +2,18 @@
 
 Deployment mode, database, backups, updates and traces: the `config.yaml` sections for the person who runs the server. [All the sections](../config.md).
 
+## `data_levels` — Which data may go to which model
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `data_levels.providers` | map | `{}` | The most sensitive data each provider may receive: `public`, `internal` or `confidential`. Names as under `providers:` (the `llm:` model is `default`). Not listed: `public` |
+| `data_levels.agents` | map | `{}` | What an agent works on (its folders, its files), by agent name. Not listed: `public` |
+| `data_levels.connectors` | map | `{}` | What an MCP server gives access to. Not listed: `public` |
+
+A conversation takes the highest level of what its agent **can** reach (what is declared for it, and every connector it can use). It is only offered the models whose provider reaches that level, fallbacks and automatic routing included; `models.allowed` still applies, the stricter wins. When none may be used, the turn is refused: nothing goes to another provider. With nothing declared, nothing changes. The agent cannot change these keys.
+
+**Not covered yet**: dictation and speech, images, search by meaning, the reviewer of skills; levels of projects and shared folders on their own; the level kept by work handed to another agent; what a confidential conversation leaves in memory or in the search of past conversations; the audit entry of a refusal.
+
 ## `deployment`, `database`, `audit`, `metrics`, `db_backup`, `retention`, `enterprise` — Deployment modes
 
 `deployment.mode` is `personal` (default) or `enterprise` (alias `corp`). The mode only changes default values and makes a few safeguards mandatory; the details, roles by group, separate sessions and the GDPR are in [enterprise.md](../enterprise.md). All these sections are on the **configuration floor**.

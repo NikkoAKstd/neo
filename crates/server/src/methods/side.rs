@@ -149,6 +149,20 @@ pub(super) async fn side_messages(
             "Side question, answer it briefly from the conversation above and do not use tools:\n\n{question}"
         ),
     ));
+    let allowed = crate::aux_model::session_allowed(
+        &layer.store,
+        &layer.mcfg(),
+        &layer.profiles,
+        &rec.id,
+        &rec.profile,
+    )
+    .await;
+    if !crate::aux_model::model_allowed(&layer.mcfg(), allowed.as_deref(), &rec.model) {
+        return Err(RpcError::new(
+            codes::INVALID_PARAMS,
+            "the model of this conversation is not allowed for its data",
+        ));
+    }
     Ok((rec.model, messages))
 }
 
