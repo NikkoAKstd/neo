@@ -4,6 +4,8 @@ import { decimal } from "@/lib/numbers";
 import { tr } from "@/lib/i18n";
 import type { Item } from "@/lib/conversation";
 import { Icon } from "./Icon";
+import { ConnectorFiles } from "./ConnectorFiles";
+import { connectorFiles } from "@/lib/connectorFiles";
 import { summarize, summaryLine, type ToolItem } from "@/lib/toolgroups";
 import { highlight, viewKind } from "@/lib/highlight";
 import { numberedLines, type Numbered } from "@/lib/numbered";
@@ -40,11 +42,13 @@ function FileLines({ lines, path }: { lines: Numbered; path: string }) {
   );
 }
 
-export function ToolView({ tool }: { tool: Tool }) {
+/** `bare`: the files are left to the group that holds the tool. */
+export function ToolView({ tool, bare }: { tool: Tool; bare?: boolean }) {
   const out = resultText(tool.result);
   const path = (tool.args as { path?: unknown } | undefined)?.path;
   const file = tool.name === "read_file" && typeof path === "string" && out.length <= 100_000 ? numberedLines(out) : null;
-  return (
+  const saved = bare ? [] : connectorFiles(out);
+  const view = (
     <details className={`tool ${tool.status}`}>
       <summary>
         <span className="tool-icon" role="img" aria-label={tool.status === "running" ? tr("en cours") : tool.status === "ok" ? tr("réussi") : tr("échec")}>
@@ -60,6 +64,14 @@ export function ToolView({ tool }: { tool: Tool }) {
       {!file && out && <pre className="tool-out">{out.length > 20000 ? tr("{0}\n… (tronqué à l'affichage)", out.slice(0, 20000)) : out}</pre>}
     </details>
   );
+  return saved.length ? (
+    <>
+      {view}
+      <ConnectorFiles files={saved} />
+    </>
+  ) : (
+    view
+  );
 }
 
 /**
@@ -69,7 +81,8 @@ export function ToolView({ tool }: { tool: Tool }) {
 export function ToolGroup({ tools }: { tools: ToolItem[] }) {
   const s = summarize(tools);
   const state = s.running ? "running" : s.failed > 0 ? "error" : "ok";
-  return (
+  const saved = connectorFiles(tools.map((t) => resultText(t.result)).join("\n"));
+  const view = (
     <details className={`tool toolgroup tg-${state}`}>
       <summary>
         <span className="tool-icon" role="img" aria-label={state === "running" ? tr("en cours") : state === "ok" ? tr("réussis") : tr("au moins un échec")}>
@@ -81,9 +94,17 @@ export function ToolGroup({ tools }: { tools: ToolItem[] }) {
       </summary>
       <div className="toolgroup-list">
         {tools.map((t) => (
-          <ToolView key={t.id} tool={t} />
+          <ToolView key={t.id} tool={t} bare />
         ))}
       </div>
     </details>
+  );
+  return saved.length ? (
+    <>
+      {view}
+      <ConnectorFiles files={saved} />
+    </>
+  ) : (
+    view
   );
 }
