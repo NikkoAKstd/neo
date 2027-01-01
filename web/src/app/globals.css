@@ -3696,3 +3696,15 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
   .chat-channel > select { grid-row: 2; }
 }
 .rate-reasons { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+
+/* Printing one document (lib/printDocument.tsx): black on white, nothing else of the page. */
+.print-document { display: none; }
+@media print {
+  body.printing-document { background: #fff; height: auto; overflow: visible; }
+  body.printing-document > :not(.print-document) { display: none !important; }
+  body.printing-document > .print-document { display: block; }
+  .print-document * { color: #000 !important; background: transparent !important; border-color: #999 !important; overflow: visible !important; }
+  .print-document pre, .print-document pre code { white-space: pre-wrap !important; }
+  .print-document button { display: none !important; }
+  .print-document :is(pre, table, img) { break-inside: avoid; }
+}
