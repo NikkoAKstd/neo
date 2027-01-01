@@ -85,7 +85,7 @@ Each session created remembers its **owner** (the login that opened it), in both
 - administrators see everything, but are not notified of other people's conversations;
 - a session without an owner (created before the update, or by a task of the team) stays visible to everyone; see [Tasks](#tasks-whose-name-they-work-in) for the others.
 
-To reassign the sessions of a colleague who leaves: Settings › Organization, or `POST /api/users/{login}/transfer?to={other login}`.
+To hand over the work of a colleague who leaves: Settings › Organization, the menu of the person, **Hand over their work to…**, or `POST /api/users/{login}/transfer?to={other login}`. Their conversations, artifacts and artifact folders move; the history of an artifact keeps who wrote each version. What the agents remember about the person does not follow.
 
 ### Tasks: whose name they work in
 

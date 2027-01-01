@@ -6,7 +6,7 @@ import { useState } from "react";
 import { ConfigPanel } from "./ConfigPanel";
 import { PANELS, txt } from "@/lib/configMeta";
 import { Err, useLoad } from "./common";
-import { askConfirm } from "../Dialogs";
+import { askConfirm, askText } from "../Dialogs";
 import { errorText } from "@/lib/rpc";
 import { ago } from "@/lib/sessions";
 import { compact } from "@/lib/settings";
@@ -21,6 +21,7 @@ import {
   setUserDisabled,
   verifyAudit,
   type OrgUser,
+  transferSessions,
 } from "@/lib/governance";
 import { Info } from "../Info";
 
@@ -60,7 +61,20 @@ function DeploymentPanel() {
   );
 }
 
-function UserRow({ u, onChange, setErr }: { u: OrgUser; onChange: () => void; setErr: (s: string) => void }) {
+function UserRow({ u, others, onChange, setErr, setDone }: { u: OrgUser; others: string[]; onChange: () => void; setErr: (s: string) => void; setDone: (s: string) => void }) {
+  const handOver = async () => {
+    const to = (await askText({ title: tr("Confier le travail de {0}", u.login), help: tr("Ses conversations, ses artefacts et leurs dossiers passent à la personne indiquée. Ce que les agents ont retenu d'elle ne la suit pas. Logins connus : {0}", others.join(", ")), label: tr("Login de la personne qui reprend"), ok: tr("Confier") }))?.trim();
+    if (!to) return;
+    const login = others.find((o) => o.toLowerCase() === to.toLowerCase());
+    if (!login) {
+      setErr(tr("« {0} » n'est pas un login connu.", to));
+      return;
+    }
+    await act(async () => {
+      const r = await transferSessions(u.login, login);
+      setDone(tr("{0} conversation(s) et {1} artefact(s) confiés à {2}.", r.transferred, r.artifacts, login));
+    });
+  };
   const act = async (f: () => Promise<unknown>) => {
     setErr("");
     try {
@@ -94,6 +108,7 @@ function UserRow({ u, onChange, setErr }: { u: OrgUser; onChange: () => void; se
                     (ok) => void (ok && act(() => setUserDisabled(u.login, !u.disabled))),
                   ),
               },
+              { label: tr("Confier son travail à…"), icon: "rooms", disabled: others.length === 0, onSelect: () => void handOver() },
               { kind: "separator" },
               {
                 label: tr("Effacer ses données"),
@@ -116,11 +131,13 @@ function UserRow({ u, onChange, setErr }: { u: OrgUser; onChange: () => void; se
 function UsersPanel() {
   const users = useLoad(listUsers);
   const [err, setErr] = useState("");
+  const [done, setDone] = useState("");
   const rows = users.data?.users ?? [];
   return (
     <section className="panel form">
       <div className="card-title">{tr("Utilisateurs")}</div>
       <Err text={err || users.err} />
+      {done && <p className="small" role="status">{done}</p>}
       {users.data && rows.length === 0 && <p className="muted small">{tr("Aucun login ne s'est encore connecté.")}</p>}
       {rows.length > 0 && (
         <div className="tbl-wrap">
@@ -137,7 +154,7 @@ function UsersPanel() {
             </thead>
             <tbody>
               {rows.map((u) => (
-                <UserRow key={u.login} u={u} onChange={users.reload} setErr={setErr} />
+                <UserRow key={u.login} u={u} others={rows.filter((o) => o.login !== u.login && !o.disabled).map((o) => o.login)} onChange={users.reload} setErr={setErr} setDone={setDone} />
               ))}
             </tbody>
           </table>
