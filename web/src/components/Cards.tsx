@@ -1,5 +1,6 @@
 "use client";
 
+import { DiffBlock } from "./TurnSummary";
 import { tr } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { SETTLE_MS, describeApproval, fileAction, fileActionLabel, fileChange, keyChoice, remaining, riskOf, waitLabel } from "@/lib/approval";
@@ -93,13 +94,7 @@ export function ApprovalView({ card, active = true }: { card: ApprovalCard; acti
             {fileActionLabel(file)} <code>{file.path}</code>
           </p>
           {change ? (
-            <pre className="cmd multiline change" tabIndex={0} aria-label={tr("Ce qui sera écrit")}>
-              {change.map((l, i) => (
-                <span key={i} className={l.sign === "+" ? "add" : l.sign === "-" ? "del" : undefined}>
-                  {`${l.sign} ${l.text}\n`}
-                </span>
-              ))}
-            </pre>
+            <DiffBlock text={change.map((l) => `${l.sign} ${l.text}`).join("\n")} label={tr("Ce qui sera écrit")} className="approval-diff" />
           ) : (
             card.description && <p className="card-desc pre">{describeApproval(card.description)}</p>
           )}
