@@ -55,6 +55,7 @@ fn row(app: &AppState, p: &ProfileInfo) -> Value {
         "gateway_running": false,
         "description": p.meta.description,
         "description_auto": p.meta.description_auto,
+        "examples": p.meta.examples,
         "display_name": p.meta.display_name,
         "bot_title": p.meta.bot_title,
         "ui_meta": p.meta.ui_meta,

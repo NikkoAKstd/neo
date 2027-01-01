@@ -31,6 +31,14 @@ Le nom s'écrit en minuscules (`a-z`, `0-9`, `-`) et ne peut pas être `authoriz
 
 Un profil n'est pas décrit dans ce fichier. Il a son propre dossier, `profiles/<nom>/`, avec sa personnalité (`SOUL.md`) et ses réglages (`config.yaml`). Le plus simple est de le créer dans l'interface, page **Agents**.
 
+Une conversation vide propose quoi demander. La personne qui crée un agent peut écrire jusqu'à quatre demandes, qui remplacent les demandes générales, dans `profiles/<nom>/profile.yaml` :
+
+```yaml
+examples:
+  - Rédige l'offre d'emploi d'un préparateur de commandes
+  - Que dit la convention collective sur les congés ?
+```
+
 Dans `profiles/<nom>/config.yaml`, une clé présente **remplace** celle du fichier principal ; une clé absente en hérite. Exemple :
 
 ```yaml
