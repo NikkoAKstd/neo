@@ -386,7 +386,7 @@ async fn what_the_interface_shows_follows_the_file_without_a_restart() {
         (st, &body),
         (
             StatusCode::OK,
-            &json!({"reasoning": "hidden", "share_days": 30})
+            &json!({"reasoning": "hidden", "share_days": 30, "ratings": true})
         )
     );
 
