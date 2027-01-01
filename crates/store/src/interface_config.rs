@@ -26,6 +26,8 @@ pub struct InterfaceSettings {
     pub reasoning: ReasoningView,
     /// Durée la plus longue d'un lien vers une conversation, en jours ; 0 : pas de lien.
     pub share_days: u32,
+    /// Whether people can rate the answers (#160).
+    pub ratings: bool,
 }
 
 impl InterfaceSettings {
@@ -44,6 +46,7 @@ impl Default for InterfaceSettings {
         Self {
             reasoning: ReasoningView::default(),
             share_days: 30,
+            ratings: true,
         }
     }
 }

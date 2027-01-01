@@ -17,7 +17,7 @@ pub(super) async fn get(State(app): State<AppState>, headers: HeaderMap) -> Resp
     }
     let i = current(&app).await;
     done(Ok(
-        json!({ "reasoning": i.reasoning, "share_days": i.share_days }),
+        json!({ "reasoning": i.reasoning, "share_days": i.share_days, "ratings": i.ratings }),
     ))
 }
 

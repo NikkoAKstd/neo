@@ -26,6 +26,7 @@ The name is in lowercase (`a-z`, `0-9`, `-`), and cannot be `authorization`, `co
 | Key | Type | Default | Description |
 |-----|------|--------|-------------|
 | `reasoning` | `hidden` \| `collapsed` \| `shown` | `hidden` | The reasoning some models publish before answering. `hidden`: only "Thinking… 12 s" while waiting. `collapsed`: a line to open above the answer. `shown`: open while the model thinks, folded afterwards. Applied the next time the page loads, without a restart. Each person can choose otherwise in **Settings → Appearance** (remembered in their browser). In the terminal, it is the option `--show-reasoning`. |
+| `ratings` | `bool` | `true` | Whether people can [rate the answers](../web/chat.md). `false`: the buttons are hidden and no rating is taken; those already given stay counted. Applied at the next page load. |
 | `share_days` | `u32` | `30` | The longest duration, in days (365 at most), of a [reading link to a conversation](../web/sharing.md#sharing-a-conversation). It also bounds the links of [interviews](../web/sharing.md#interviews-asking-someone-without-an-account). `0`: no links, and those already sent no longer open. Applied immediately. |
 
 ## `profiles` — Profiles

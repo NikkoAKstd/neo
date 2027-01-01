@@ -400,3 +400,32 @@ async fn only_an_administrator_creates_an_agent_from_a_file() {
         assert_eq!(resp.status() == StatusCode::FORBIDDEN, refused, "{login}");
     }
 }
+
+#[tokio::test]
+async fn an_administrator_can_turn_ratings_off() {
+    let srv = start_with(vec![], |c| {
+        std::fs::write(
+            c.data_dir.join("config.yaml"),
+            "interface:\n  ratings: false\n",
+        )
+        .unwrap();
+    })
+    .await;
+    let token = srv
+        .state
+        .auth
+        .tokens
+        .issue(LOGIN, now())
+        .await
+        .unwrap()
+        .access;
+    let req = Request::builder()
+        .method("PUT")
+        .uri("/api/sessions/x/ratings/1")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{\"good\":true}"))
+        .unwrap();
+    let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
