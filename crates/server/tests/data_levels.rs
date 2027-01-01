@@ -84,6 +84,11 @@ async fn a_turn_is_refused_rather_than_sent_to_a_lower_provider() {
     let mut c = connect(&srv).await;
     let (rt, _) = create(&mut c).await;
     let frames = submit(&mut c, &rt).await;
+    assert_eq!(
+        support::find(&frames, |f| support::is_event(f, "session.info"))["params"]["payload"]
+            ["data_level"],
+        "confidential"
+    );
     let shown = serde_json::to_string(&frames).unwrap();
     assert!(
         shown.contains("not_allowed") || shown.contains("allowed"),

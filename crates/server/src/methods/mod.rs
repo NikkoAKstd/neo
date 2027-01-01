@@ -1181,6 +1181,11 @@ impl SessionLayer {
             v["permissions"] = permissions_json(&policy);
         }
         self.add_workspace_info(rec, &mut v).await;
+        // Absent for public data: the conversation says how sensitive what it can reach is.
+        let level = neo_store::data_levels::level_of(&self.mcfg(), &self.profiles, &rec.profile);
+        if level > neo_store::data_levels::Level::Public {
+            v["data_level"] = serde_json::json!(level);
+        }
         let entry = self.mcfg().effective_models().get(&rec.model).cloned();
         if let Ok(Some(e)) = self.store.session_reasoning_effort(&rec.id).await {
             let levels: Option<Vec<String>> = entry.as_ref().and_then(|m| {

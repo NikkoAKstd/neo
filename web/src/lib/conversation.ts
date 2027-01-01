@@ -121,6 +121,8 @@ export type ConvState = {
   planReview?: boolean;
   /** Mode plan : lecture seule, l'agent soumet un plan (`exit_plan_mode`) que l'on approuve avant qu'il agisse. */
   planMode?: boolean;
+  /** Sensibilité de ce que la conversation peut atteindre (`data_levels`) ; absente quand tout est public. */
+  dataLevel?: "internal" | "confidential";
   /** L'agent peut disperser le travail entre beaucoup de sous-agents (réglage `fan_out`, voir fanOut.ts). */
   fanOut?: boolean;
   /** La dernière dispersion de la session, tant que la personne ne l'a pas refermée. */
@@ -158,6 +160,7 @@ export const initialState = (): ConvState => ({
   profile: undefined,
   approvalMode: undefined,
   planMode: undefined,
+  dataLevel: undefined,
   reasoningEffort: undefined,
 });
 
@@ -496,6 +499,7 @@ function applyInfo(s: ConvState, p: Record<string, unknown>): ConvState {
     planReview: "model" in p ? p.plan_review === true : s.planReview,
     // Absent d'une `session.info` complète quand le mode plan est coupé.
     planMode: "model" in p ? p.plan_mode === true : s.planMode,
+    dataLevel: "model" in p ? (p.data_level === "internal" || p.data_level === "confidential" ? p.data_level : undefined) : s.dataLevel,
     fanOut: "model" in p ? p.fan_out === true : s.fanOut,
     reasoningEffort: "reasoning_effort" in p ? str(p.reasoning_effort) : s.reasoningEffort,
     fast: typeof p.fast === "boolean" ? p.fast : s.fast,

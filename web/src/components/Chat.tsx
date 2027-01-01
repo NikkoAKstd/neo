@@ -1757,6 +1757,11 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
                   </>
                 )}
               </SettingsMenu>
+              {live && st.dataLevel && (
+                <span className="data-level" title={tr("Seuls les modèles autorisés à recevoir ces données sont proposés (niveaux fixés par un administrateur)")}>
+                  <Icon name="shield" size={13} /> {st.dataLevel === "confidential" ? tr("Données confidentielles") : tr("Données internes")}
+                </span>
+              )}
               <span className="bar-spacer" />
               <DictateButton draft={draft} setDraft={setDraft} onError={fail} disabled={st.conn !== "open"} />
               {st.running && (draft.trim() !== "" || attach.ready.length > 0) && (
