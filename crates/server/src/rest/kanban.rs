@@ -427,7 +427,12 @@ pub(super) async fn board(State(app): State<AppState>, headers: HeaderMap, uri: 
         let include_archived = q.get("include_archived") == Some("true");
         let tenant = q.get("tenant").filter(|t| !t.is_empty());
         let tasks = app.store.kanban_list_tasks(&slug, include_archived, tenant).await.map_err(kerr)?;
-        let (assignees, tenants) = app.store.kanban_facets(&slug).await.map_err(kerr)?;
+        let (mut assignees, tenants) = app.store.kanban_facets(&slug).await.map_err(kerr)?;
+        let closed = match who.login.as_deref() {
+            Some(me) => app.governance.closed_agents(me).await,
+            None => Vec::new(),
+        };
+        assignees.retain(|a| !closed.contains(a));
         let latest = app.store.kanban_latest_event(&slug).await.map_err(kerr)?;
         let diags = board_diagnostics(&app, &slug).await?;
         let metas = app.store.kanban_meta(&slug).await.map_err(kerr)?;
@@ -440,6 +445,9 @@ pub(super) async fn board(State(app): State<AppState>, headers: HeaderMap, uri: 
                     .filter(|t| t.status == *st)
                     .map(|t| {
                         let mut v = task_view(&app, &who, t);
+                        if t.assignee.as_ref().is_some_and(|a| closed.contains(a)) {
+                            v["assignee"] = Value::Null;
+                        }
                         put_meta(&mut v, metas.get(&t.id));
                         attach_diagnostics(&mut v, diags.get(&t.id).filter(|_| !hidden(&app, &who, t)));
                         v

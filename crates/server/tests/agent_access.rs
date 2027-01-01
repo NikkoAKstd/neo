@@ -270,3 +270,52 @@ async fn code_mode_is_only_for_those_on_its_list() {
     let refused = call(&mut ann, 1, "code.sessions", json!({})).await;
     assert_ne!(refused["error"]["code"], -32601, "{refused}");
 }
+
+#[tokio::test]
+async fn task_lists_do_not_name_a_closed_agent() {
+    let srv = srv().await;
+    let job = neo_store::NewCronJob {
+        name: "pay slips".into(),
+        prompt: "report".into(),
+        schedule: "0 9 * * 1".into(),
+        timezone: "UTC".into(),
+        deliver: "local".into(),
+        model: None,
+        provider: None,
+        base_url: None,
+        next_run_at: None,
+    };
+    let origin = neo_store::JobOrigin {
+        profile: Some("hr".into()),
+        paused: true,
+        ..Default::default()
+    };
+    srv.state.store.create_job_with(job, origin).await.unwrap();
+    assert!(srv.state.governance.closed_agents(LOGIN).await.is_empty());
+    for (login, seen) in [(LOGIN, true), (BOB, false)] {
+        let token = srv
+            .state
+            .auth
+            .tokens
+            .issue(login, now())
+            .await
+            .unwrap()
+            .access;
+        let req = Request::builder()
+            .uri("/api/cron/jobs")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = http_body_util::BodyExt::collect(resp.into_body())
+            .await
+            .unwrap()
+            .to_bytes();
+        assert_eq!(
+            String::from_utf8_lossy(&bytes).contains("pay slips"),
+            seen,
+            "{login}"
+        );
+    }
+}
