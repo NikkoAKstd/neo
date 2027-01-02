@@ -345,6 +345,9 @@ pub(super) async fn run_job(
         if why.is_none() && !gov.may_use_agent(owner, &job.profile).await {
             why = Some("its owner may not use its agent");
         }
+        if why.is_none() && !gov.may_use_cron(owner).await {
+            why = Some("its owner may not use scheduled tasks");
+        }
         if let Some(why) = why {
             let _ = svc
                 .store

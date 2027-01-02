@@ -86,6 +86,26 @@ pub(super) async fn viewer(app: &AppState, headers: &HeaderMap) -> Result<Asker,
     Ok(who)
 }
 
+/// [`viewer`], refused to whoever may not use scheduled tasks (`enterprise.cron_access`). The Kanban board shares
+/// `viewer` and is not concerned.
+async fn person(app: &AppState, headers: &HeaderMap) -> Result<Asker, Response> {
+    let who = viewer(app, headers).await?;
+    closed(app, who.login.as_deref()).await?;
+    Ok(who)
+}
+
+/// 403 when scheduled tasks are not open to `login`.
+pub(super) async fn closed(app: &AppState, login: Option<&str>) -> Result<(), Response> {
+    match login {
+        Some(l) if !app.governance.may_use_cron(l).await => Err(RestError::Detail(
+            StatusCode::FORBIDDEN,
+            crate::governance::CRON_CLOSED.into(),
+        )
+        .into_response()),
+        _ => Ok(()),
+    }
+}
+
 fn refused(r: crate::task_owner::Refused) -> RestError {
     RestError::Detail(StatusCode::FORBIDDEN, r.0)
 }
@@ -116,10 +136,7 @@ fn shown(app: &AppState, who: &Asker, job: &CronJob, mut v: Value) -> Value {
 }
 
 async fn authed(app: &AppState, headers: &HeaderMap) -> Result<(), Response> {
-    authenticate(app, headers)
-        .await
-        .map(|_| ())
-        .map_err(IntoResponse::into_response)
+    person(app, headers).await.map(|_| ())
 }
 
 fn done(r: Result<Value, RestError>) -> Reply {
@@ -537,7 +554,7 @@ fn route_profile(app: &AppState, p: &Params) -> Result<Option<String>, RestError
 
 /// `GET /api/cron/jobs`
 pub(super) async fn list(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Reply {
-    let who = match viewer(&app, &headers).await {
+    let who = match person(&app, &headers).await {
         Ok(who) => who,
         Err(r) => return r,
     };
@@ -594,7 +611,7 @@ pub(super) async fn create(
     uri: Uri,
     req: Request<Body>,
 ) -> Reply {
-    let who = match viewer(&app, &headers).await {
+    let who = match person(&app, &headers).await {
         Ok(who) => who,
         Err(r) => return r,
     };
@@ -707,7 +724,7 @@ pub(super) async fn get_one(
     id: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> Reply {
-    let who = match viewer(&app, &headers).await {
+    let who = match person(&app, &headers).await {
         Ok(who) => who,
         Err(r) => return r,
     };
@@ -731,7 +748,7 @@ pub(super) async fn update(
     uri: Uri,
     req: Request<Body>,
 ) -> Reply {
-    let who = match viewer(&app, &headers).await {
+    let who = match person(&app, &headers).await {
         Ok(who) => who,
         Err(r) => return r,
     };
@@ -898,7 +915,7 @@ async fn action(
     req: Request<Body>,
     what: Action,
 ) -> Reply {
-    let who = match viewer(&app, &headers).await {
+    let who = match person(&app, &headers).await {
         Ok(who) => who,
         Err(r) => return r,
     };
@@ -970,7 +987,7 @@ async fn ownership(
     req: Request<Body>,
     answering: bool,
 ) -> Reply {
-    let who = match viewer(&app, &headers).await {
+    let who = match person(&app, &headers).await {
         Ok(who) => who,
         Err(r) => return r,
     };
@@ -1078,7 +1095,7 @@ pub(super) async fn runs(
     id: Result<Path<String>, PathRejection>,
     uri: Uri,
 ) -> Reply {
-    let who = match viewer(&app, &headers).await {
+    let who = match person(&app, &headers).await {
         Ok(who) => who,
         Err(r) => return r,
     };
@@ -1216,7 +1233,7 @@ pub(super) async fn targets(State(app): State<AppState>, headers: HeaderMap, uri
 
 /// `GET /api/cron/inbox` -> `{"unread":n,"items":[…]}`: the finished runs, newest first.
 pub(super) async fn inbox(State(app): State<AppState>, headers: HeaderMap) -> Reply {
-    let who = match viewer(&app, &headers).await {
+    let who = match person(&app, &headers).await {
         Ok(who) => who,
         Err(r) => return r,
     };

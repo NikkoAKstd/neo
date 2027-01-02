@@ -551,3 +551,35 @@ async fn rooms_are_only_for_those_on_their_list() {
         assert!(why.contains("enterprise.room_access"), "{method}: {v}");
     }
 }
+
+#[tokio::test]
+async fn scheduled_tasks_are_only_for_those_on_their_list() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.cron_access = Some(vec![LOGIN.into()]);
+    })
+    .await;
+    assert_eq!(get(&srv, LOGIN, "/api/cron/jobs").await, StatusCode::OK);
+    for uri in [
+        "/api/cron/jobs",
+        "/api/cron/delivery-targets",
+        "/api/cron/inbox",
+    ] {
+        assert_eq!(
+            get(&srv, "bob@example.com", uri).await,
+            StatusCode::FORBIDDEN,
+            "{uri}"
+        );
+    }
+    let body = json!({"name": "n", "prompt": "p", "schedule": "every 1h"});
+    assert_eq!(
+        post(&srv, "bob@example.com", "/api/cron/jobs", body).await,
+        StatusCode::FORBIDDEN
+    );
+    // The Kanban board, which shares the same sign-in code, stays open.
+    assert_eq!(
+        get(&srv, "bob@example.com", "/api/plugins/kanban/boards").await,
+        StatusCode::OK
+    );
+}

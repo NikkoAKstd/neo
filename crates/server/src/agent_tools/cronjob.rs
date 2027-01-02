@@ -1462,6 +1462,13 @@ impl Tool for CronJobTool {
         }
         let view = self.store_view(&ctx.session_id).await?;
         let asker = self.asker(&ctx.session_id).await;
+        if let (Some(login), Some(layer)) = (asker.login.as_deref(), self.link.layer()) {
+            if let Some(g) = layer.governance.get() {
+                if !g.may_use_cron(login).await {
+                    return Err(crate::governance::CRON_CLOSED.into());
+                }
+            }
+        }
         let args_include_disabled = args.get("include_disabled").and_then(Value::as_bool);
         let (_, caller, plan) = self.plan(&view, &args, Utc::now())?;
         let svc = self.link.cron();

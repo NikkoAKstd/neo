@@ -706,6 +706,10 @@ impl Governance {
         may_use_rooms(&self.store, &self.config, login).await
     }
 
+    pub async fn may_use_cron(&self, login: &str) -> bool {
+        may_use_cron(&self.store, &self.config, login).await
+    }
+
     pub async fn may_use_code(&self, login: &str) -> bool {
         may_use_code(&self.store, &self.config, login).await
     }
@@ -1484,6 +1488,22 @@ pub async fn may_use_rooms(store: &Store, config: &Config, login: &str) -> bool 
         return true;
     }
     e.room_open(login, &groups_of(store, config, login).await)
+}
+
+/// What a person reads when scheduled tasks are not theirs.
+pub const CRON_CLOSED: &str =
+    "You may not use scheduled tasks (enterprise.cron_access). Ask an administrator.";
+
+/// Whether `login` may use scheduled tasks (`enterprise.cron_access`). The local account always may.
+pub async fn may_use_cron(store: &Store, config: &Config, login: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || e.cron_access.is_none()
+        || login == crate::auth::LOCAL_LOGIN
+    {
+        return true;
+    }
+    e.cron_open(login, &groups_of(store, config, login).await)
 }
 
 /// Whether `login` may use neo from Slack and Teams (`enterprise.chat_access`). The local account always may.
