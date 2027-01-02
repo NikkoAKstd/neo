@@ -667,7 +667,7 @@ function HttpToolsForm({ b, onDone, onFail }: Common) {
           ))}
           <button type="button" className="btn" onClick={() => set({ headers: { ...t.headers, "": "" } })}><Icon name="plus" size={14} /> {tr("En-tête")}</button>
           {t.method === "POST" && (
-            <label>{tr("Corps JSON (modèle)")}<textarea className="input" rows={4} value={t.body ?? ""} placeholder={'{"texte": "{{message}}"}'} onChange={(e) => set({ body: e.target.value || null })} /></label>
+            <label>{tr("Corps JSON (modèle)")}<textarea className="input mono" rows={4} spellCheck={false} value={t.body ?? ""} placeholder={'{"texte": "{{message}}"}'} onChange={(e) => set({ body: e.target.value || null })} /></label>
           )}
           <button type="button" className="btn danger" onClick={drop}>{tr("Supprimer cet outil")}</button>
         </>

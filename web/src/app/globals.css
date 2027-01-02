@@ -3058,7 +3058,7 @@ button.code-stat:hover { background: var(--panel-2); }
 .dlg .env-field .seg { justify-self: start; }
 .dlg small { color: var(--muted); font-size: var(--t12); line-height: 1.4; }
 .dlg textarea.input { width: 100%; resize: vertical; }
-.dlg textarea.mono { font: var(--t12_5)/1.5 var(--mono); }
+textarea.mono { font: var(--t12_5)/1.5 var(--mono); }
 .dlg label.check { display: flex; align-items: center; gap: 8px; color: var(--text); }
 /* Une variable par ligne : nom, valeur, secret, retirer. */
 .var-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto auto; align-items: center; gap: 6px 8px; }
