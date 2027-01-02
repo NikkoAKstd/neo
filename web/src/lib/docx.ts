@@ -109,14 +109,25 @@ const levels = (numbered: boolean) =>
 
 const NUMBERING = `${HEAD}<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="1">${levels(false)}</w:abstractNum><w:abstractNum w:abstractNumId="2">${levels(true)}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num></w:numbering>`;
 
-/** A Word document of a Markdown text. */
-export function wordDocument(text: string): Uint8Array {
+/** The styles of a company template, with ours for the names it does not have. */
+export function withTemplate(template: string): string {
+  const end = template.lastIndexOf("</w:styles>");
+  if (end < 0) return STYLES;
+  const missing = (STYLES.match(/<w:style [^]*?<\/w:style>/g) ?? []).filter((s) => {
+    const id = /w:styleId="([^"]+)"/.exec(s)![1]!;
+    return !template.includes(`w:styleId="${id}"`);
+  });
+  return template.slice(0, end) + missing.join("") + template.slice(end);
+}
+
+/** A Word document of a Markdown text, in the styles of the company's template if there is one. */
+export function wordDocument(text: string, template?: string): Uint8Array {
   return zip([
     ["[Content_Types].xml", `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${OFFICE}.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${OFFICE}.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="${OFFICE}.numbering+xml"/></Types>`],
     ["_rels/.rels", `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`],
     ["word/_rels/document.xml.rels", `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${REL}/numbering" Target="numbering.xml"/></Relationships>`],
     ["word/document.xml", `${HEAD}<w:document xmlns:w="${W}"><w:body>${body(text)}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1418" w:right="1418" w:bottom="1418" w:left="1418"/></w:sectPr></w:body></w:document>`],
-    ["word/styles.xml", STYLES],
+    ["word/styles.xml", template ? withTemplate(template) : STYLES],
     ["word/numbering.xml", NUMBERING],
   ]);
 }

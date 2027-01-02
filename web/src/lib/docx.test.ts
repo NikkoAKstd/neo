@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { body, wordDocument } from "./docx";
+import { body, withTemplate, wordDocument } from "./docx";
 
 describe("a Markdown text as a Word document", () => {
   it("keeps headings, lists, tables, code and emphasis", () => {
@@ -24,5 +24,15 @@ describe("a Markdown text as a Word document", () => {
     const text = new TextDecoder().decode(file);
     expect(text.startsWith("PK")).toBe(true);
     for (const part of ["[Content_Types].xml", "word/document.xml", "word/styles.xml", "word/numbering.xml"]) expect(text).toContain(part);
+  });
+});
+
+describe("withTemplate", () => {
+  it("keeps the template's styles and adds the ones it lacks", () => {
+    const out = withTemplate('<w:styles><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="theirs"/></w:style></w:styles>');
+    expect(out).toContain("theirs");
+    expect(out.match(/w:styleId="Heading1"/g)).toHaveLength(1);
+    expect(out).toContain('w:styleId="CodeChar"');
+    expect(out.endsWith("</w:styles>")).toBe(true);
   });
 });
