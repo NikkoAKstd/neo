@@ -185,6 +185,8 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 ### Who can use Oracle
 
+The menu leaves out Code, Oracle, Rooms and Recurring for someone who may not use them.
+
 `enterprise.oracle_access: ["group:Devs"]` keeps [Oracle](oracle.md) for a list (not set: everyone; `[]`: administrators only). For the others the page says why it is closed, and Oracle's conversation cannot be read nor written to. What Oracle runs on its own (briefs, night pass, work handed out) is not concerned.
 
 ### Who can make sharing links

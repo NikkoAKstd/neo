@@ -1,12 +1,13 @@
 "use client";
 
+import { serverInterface } from "@/lib/reasoning";
 import { Welcome } from "./Welcome";
 import { MaintenanceBanner } from "./MaintenanceBanner";
 import { colon, tr, trn } from "@/lib/i18n";
 import { cronInbox, INBOX_SEEN_EVENT } from "@/lib/cron";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { friendlyDetail, isRefused, reconnectLabel, secondsLeft } from "@/lib/reconnect";
 import { ConversationProvider, useConv, useConvState } from "@/lib/useConversation";
 import { paletteKey } from "@/lib/shortcuts";
@@ -210,8 +211,19 @@ function ThemeToggle() {
   );
 }
 
-/** Sur téléphone la barre du bas montre les modes `primary` ; les autres sont sous « Plus ». */
-const SECONDARY_MODES = MODES.filter((m) => !m.primary);
+/** Sur téléphone la barre du bas montre les modes `primary` ; les autres sont sous « Plus ».
+ * Les modes sans ceux que le serveur ferme à cette personne (#166) n'y sont pas. Avant sa réponse : tous. */
+function useOpenModes(): Mode[] {
+  const [closed, setClosed] = useState<string[]>([]);
+  useEffect(() => {
+    let live = true;
+    void serverInterface().then((v) => live && setClosed(v?.closed ?? []));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return useMemo(() => MODES.filter((m) => !closed.some((page) => m.href === `/${page}/`)), [closed]);
+}
 
 function Rail() {
   const path = usePathname() ?? "/";
@@ -224,7 +236,8 @@ function Rail() {
     return () => document.removeEventListener("keydown", esc);
   }, [more]);
   const [collapsed, setCollapsed] = useState(false);
-  const activeIdx = MODES.findIndex((m) => m.match(path));
+  const modes = useOpenModes();
+  const activeIdx = modes.findIndex((m) => m.match(path));
   const list = useRef<HTMLUListElement>(null);
   // Fenêtre basse : la liste défile ; l'écran ouvert y reste visible.
   useEffect(() => {
@@ -236,9 +249,9 @@ function Rail() {
     if (r.top < u.top) ul.scrollTop += r.top - u.top - 8;
     else if (r.bottom > u.bottom) ul.scrollTop += r.bottom - u.bottom + 24;
   }, [activeIdx, collapsed]);
-  const active = activeIdx >= 0 ? MODES[activeIdx] : undefined;
+  const active = activeIdx >= 0 ? modes[activeIdx] : undefined;
   // Position de la pastille qui glisse : rang du mode, plus la hauteur des titres de section placés avant lui.
-  const activeGap = active ? MODES.slice(0, activeIdx + 1).filter((m, i) => m.group >= 0 && (i === 0 || MODES[i - 1]!.group !== m.group)).length : 0;
+  const activeGap = active ? modes.slice(0, activeIdx + 1).filter((m, i) => m.group >= 0 && (i === 0 || modes[i - 1]!.group !== m.group)).length : 0;
   const st = useConvState();
   // L'état de l'agent se voit depuis n'importe quel mode : un tour en cours, ou une carte qui attend une réponse.
   const sessions = useLive();
@@ -330,11 +343,11 @@ function Rail() {
         style={{
           ["--idx" as string]: Math.max(0, activeIdx),
           ["--gap" as string]: activeGap,
-          ["--n" as string]: MODES.length,
+          ["--n" as string]: modes.length,
         }}
         data-active={activeIdx >= 0}
       >
-        {MODES.map((m, i) => {
+        {modes.map((m, i) => {
           const on = m.match(path);
           // Menu déplié : au bout de la ligne, pour ne pas couvrir l'icône. Replié ou sur téléphone : sur l'icône.
           const marks = (
@@ -348,7 +361,7 @@ function Rail() {
           );
           return (
             <Fragment key={m.href}>
-            {m.group >= 0 && (i === 0 || MODES[i - 1]!.group !== m.group) && (
+            {m.group >= 0 && (i === 0 || modes[i - 1]!.group !== m.group) && (
               <li className={`rail-group${m.primary ? "" : " rail-sec"}`} aria-hidden="true">
                 {GROUPS[m.group]}
               </li>
@@ -404,7 +417,7 @@ function Rail() {
           <button type="button" className="more-scrim" aria-label={tr("Fermer")} onClick={() => setMore(false)} />
           <div className="more-sheet" role="dialog" aria-label={tr("Autres modes")}>
             <div className="more-grid">
-              {SECONDARY_MODES.map((m) => (
+              {modes.filter((m) => !m.primary).map((m) => (
                 <Link key={m.href} href={m.href} className={`more-item${m.match(path) ? " active" : ""}`} aria-current={m.match(path) ? "page" : undefined}>
                   <Icon name={m.icon} size={22} />
                   <span>{m.href === "/cron/" && unread > 0 ? `${m.label} (${badge(unread)})` : m.label}</span>
@@ -504,6 +517,13 @@ function WaitingElsewhere() {
 /** Le nombre d'une pastille : au plus « 99+ ». */
 const badge = (n: number) => (n > 99 ? "99+" : String(n));
 
+/** La palette propose les mêmes modes que le menu. */
+function Palette() {
+  const modes = useOpenModes();
+  const links = useMemo(() => [...modes, ...EXTRA_LINKS], [modes]);
+  return <CommandPalette modes={links} />;
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname() ?? "/";
   // La page d'un lien partagé se lit sans compte, celle des copies de l'appareil sans réseau : ni menu, ni connexion au serveur.
@@ -511,7 +531,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <ConversationProvider>
       <Attention />
-      <CommandPalette modes={[...MODES, ...EXTRA_LINKS]} />
+      <Palette />
       <ShortcutsSheet />
       <DialogHost />
       <Welcome />

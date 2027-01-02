@@ -406,3 +406,17 @@ async fn what_the_interface_shows_follows_the_file_without_a_restart() {
     let resp = router(srv.state.clone()).oneshot(anonymous).await.unwrap();
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn the_interface_names_the_pages_closed_to_a_person() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start_in(dir, vec![], |c| {
+        tune(c);
+        c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec![LOGIN.into()];
+        c.enterprise.code_access = Some(vec!["somebody@example.com".into()]);
+    })
+    .await;
+    let (_, body) = send(&srv, "GET", "/api/interface", None).await;
+    assert_eq!(body["closed"], json!(["code"]), "{body}");
+}

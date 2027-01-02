@@ -221,6 +221,8 @@ Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le me
 
 ### Qui peut utiliser Oracle
 
+Le menu n'affiche pas Code, Oracle, Salons ni Récurrentes à qui n'y a pas droit.
+
 `enterprise.oracle_access: ["group:Devs"]` réserve [Oracle](oracle.md) à une liste (absent : tout le monde ; `[]` : administrateurs seuls). Pour les autres, la page dit pourquoi elle est fermée, et la conversation d'Oracle ne peut être ni lue ni écrite. Ce qu'Oracle fait de lui-même (briefs, passage de nuit, travaux confiés) n'est pas concerné.
 
 ### Qui peut utiliser les tâches planifiées

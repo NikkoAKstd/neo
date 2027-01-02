@@ -43,7 +43,7 @@ export function applyReasoning(p: ReasoningPref): void {
   window.dispatchEvent(new Event(REASONING_EVENT));
 }
 
-type ServerInterface = { reasoning?: string; ratings?: boolean };
+type ServerInterface = { reasoning?: string; ratings?: boolean; closed?: string[] };
 let asked: Promise<ServerInterface | undefined> | null = null;
 /** `GET /api/interface`, asked once. */
 export const serverInterface = () =>
