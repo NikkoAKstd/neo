@@ -219,6 +219,10 @@ Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le me
 
 `enterprise.chat_access: ["group:Devs"]` réserve neo dans [Slack et Teams](chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres en sont avertis et rien ne s'exécute, même par un bouton d'approbation qu'ils pressent.
 
+### Qui peut utiliser Oracle
+
+`enterprise.oracle_access: ["group:Devs"]` réserve [Oracle](oracle.md) à une liste (absent : tout le monde ; `[]` : administrateurs seuls). Pour les autres, la page dit pourquoi elle est fermée, et la conversation d'Oracle ne peut être ni lue ni écrite. Ce qu'Oracle fait de lui-même (briefs, passage de nuit, travaux confiés) n'est pas concerné.
+
 ### Qui peut utiliser les tâches planifiées
 
 `enterprise.cron_access: ["group:Devs"]` réserve les [tâches planifiées](config/automation.md) à une liste (absent : tout le monde ; `[]` : administrateurs seuls). Pour les autres, la page dit pourquoi elle est fermée, l'agent ne peut ni lire ni préparer de tâche, et les tâches dont ils sont propriétaires sont sautées tant qu'ils ne sont pas de retour sur la liste. Les tâches de l'équipe, sans propriétaire, continuent.

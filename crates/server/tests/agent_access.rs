@@ -583,3 +583,42 @@ async fn scheduled_tasks_are_only_for_those_on_their_list() {
         StatusCode::OK
     );
 }
+
+#[tokio::test]
+async fn oracle_is_only_for_those_on_its_list() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.oracle_access = Some(vec![LOGIN.into()]);
+    })
+    .await;
+    let conversation = srv
+        .state
+        .store
+        .create_session_in_profile(
+            neo_store::NewSession {
+                model: "m".into(),
+                system_prompt: String::new(),
+                tools_json: None,
+                mcp_tools_json: None,
+                cwd: None,
+            },
+            "default",
+        )
+        .await
+        .unwrap();
+    srv.state
+        .store
+        .mark_oracle_session(&conversation.id.0)
+        .await
+        .unwrap();
+    let uri = format!("/api/sessions/{}/messages", conversation.id.0);
+    assert_eq!(get(&srv, LOGIN, "/api/oracle").await, StatusCode::OK);
+    for closed in ["/api/oracle", uri.as_str()] {
+        assert_eq!(
+            get(&srv, "bob@example.com", closed).await,
+            StatusCode::FORBIDDEN,
+            "{closed}"
+        );
+    }
+}

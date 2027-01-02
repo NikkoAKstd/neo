@@ -706,6 +706,21 @@ impl Governance {
         may_use_rooms(&self.store, &self.config, login).await
     }
 
+    pub async fn may_use_oracle(&self, login: &str) -> bool {
+        may_use_oracle(&self.store, &self.config, login).await
+    }
+
+    /// Whether the session `id` is Oracle's conversation and `login` may not use Oracle.
+    pub async fn oracle_closed(&self, login: &str, id: &str) -> bool {
+        self.config.enterprise.oracle_access.is_some()
+            && !self.may_use_oracle(login).await
+            && self
+                .store
+                .session_source(&neo_store::SessionId(id.to_owned()))
+                .await
+                .is_ok_and(|s| s == "oracle")
+    }
+
     pub async fn may_use_cron(&self, login: &str) -> bool {
         may_use_cron(&self.store, &self.config, login).await
     }
@@ -1488,6 +1503,22 @@ pub async fn may_use_rooms(store: &Store, config: &Config, login: &str) -> bool 
         return true;
     }
     e.room_open(login, &groups_of(store, config, login).await)
+}
+
+/// What a person reads when Oracle is not theirs.
+pub const ORACLE_CLOSED: &str =
+    "You may not use Oracle (enterprise.oracle_access). Ask an administrator.";
+
+/// Whether `login` may use Oracle (`enterprise.oracle_access`). The local account always may.
+pub async fn may_use_oracle(store: &Store, config: &Config, login: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || e.oracle_access.is_none()
+        || login == crate::auth::LOCAL_LOGIN
+    {
+        return true;
+    }
+    e.oracle_open(login, &groups_of(store, config, login).await)
 }
 
 /// What a person reads when scheduled tasks are not theirs.

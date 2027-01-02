@@ -1972,6 +1972,12 @@ impl crate::ws::dispatch::Guard for SessionGuard {
                 }
             }
         }
+        // Oracle's conversation is read and written by those who may use Oracle.
+        for id in self.sessions(params) {
+            if g.oracle_closed(&ctx.identity.login, &id).await {
+                return false;
+            }
+        }
         // `code.status` answers itself, so that the menu is hidden rather than in error.
         if method.starts_with("code.")
             && method != "code.status"
