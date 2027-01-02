@@ -289,6 +289,9 @@ async fn caller(app: &AppState, headers: &HeaderMap) -> Result<ApiKey, ApiError>
     if app.governance.role(&key.owner).await == Role::Reader {
         return Err(forbidden("the account of this key may only read"));
     }
+    if !crate::governance::may_hold_api_key(&app.store, &app.config, &key.owner).await {
+        return Err(forbidden("the account of this key may not use API keys"));
+    }
     if !app.api.rates.allow(&key.id, app.config.api.max_per_minute) {
         return Err(too_many("too many requests with this key"));
     }

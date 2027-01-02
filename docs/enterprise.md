@@ -159,6 +159,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 `enterprise.shared_token_access: ["group:Devs"]` keeps the GitHub or GitLab token of the server (the secret named in `code`) for a list, in Code mode (not set: everyone; `[]`: administrators only). The others [sign in with their own account](web/code.md): without it, no repository is listed, read or followed for them. This does not cover a token given to an agent's tools through `tools.credentials` or an MCP server.
 
+### Who can have API keys
+
+`enterprise.api_key_access: ["group:Devs"]` keeps [API keys](api.md) for a list (not set: everyone; `[]`: administrators only). The others cannot create one, and their existing keys are refused; they work again if the person comes back on the list.
+
 ### Who can make sharing links
 
 `enterprise.share_access: ["group:Support"]` keeps [sharing links](web/chat.md) for a list (not set: everyone; `[]`: administrators only). For the others no link is made, and the links they made before stop opening; they open again if the person comes back on the list.
