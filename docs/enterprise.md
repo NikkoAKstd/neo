@@ -185,7 +185,9 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 ### Who can use Oracle
 
-The menu leaves out Code, Oracle, Rooms and Recurring for someone who may not use them.
+The menu leaves out Code, Oracle, Rooms, Tasks and Recurring for someone who may not use them.
+
+`enterprise.kanban_access: ["group:Devs"]` keeps the Kanban board for a list (not set: everyone; `[]`: administrators only). The others get a refusal from its page and from the agent's board tools, and their tasks no longer run: they wait for a person.
 
 `enterprise.oracle_access: ["group:Devs"]` keeps [Oracle](oracle.md) for a list (not set: everyone; `[]`: administrators only). For the others the page says why it is closed, and Oracle's conversation cannot be read nor written to. What Oracle runs on its own (briefs, night pass, work handed out) is not concerned.
 

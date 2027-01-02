@@ -710,6 +710,10 @@ impl Governance {
         may_use_oracle(&self.store, &self.config, login).await
     }
 
+    pub async fn may_use_kanban(&self, login: &str) -> bool {
+        may_use_kanban(&self.store, &self.config, login).await
+    }
+
     /// Whether the session `id` is Oracle's conversation and `login` may not use Oracle.
     pub async fn oracle_closed(&self, login: &str, id: &str) -> bool {
         self.config.enterprise.oracle_access.is_some()
@@ -1519,6 +1523,22 @@ pub async fn may_use_oracle(store: &Store, config: &Config, login: &str) -> bool
         return true;
     }
     e.oracle_open(login, &groups_of(store, config, login).await)
+}
+
+/// What a person reads when the Kanban board is not theirs.
+pub const KANBAN_CLOSED: &str =
+    "You may not use the Kanban board (enterprise.kanban_access). Ask an administrator.";
+
+/// Whether `login` may use the Kanban board (`enterprise.kanban_access`). The local account always may.
+pub async fn may_use_kanban(store: &Store, config: &Config, login: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || e.kanban_access.is_none()
+        || login == crate::auth::LOCAL_LOGIN
+    {
+        return true;
+    }
+    e.kanban_open(login, &groups_of(store, config, login).await)
 }
 
 /// What a person reads when scheduled tasks are not theirs.

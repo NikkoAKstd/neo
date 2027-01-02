@@ -25,6 +25,7 @@ pub(super) async fn get(State(app): State<AppState>, headers: HeaderMap) -> Resp
             ("oracle", g.may_use_oracle(&id.login).await),
             ("rooms", g.may_use_rooms(&id.login).await),
             ("cron", g.may_use_cron(&id.login).await),
+            ("kanban", g.may_use_kanban(&id.login).await),
         ] {
             if !open {
                 closed.push(page);

@@ -622,3 +622,19 @@ async fn oracle_is_only_for_those_on_its_list() {
         );
     }
 }
+
+#[tokio::test]
+async fn the_board_is_only_for_those_on_its_list() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.kanban_access = Some(vec![LOGIN.into()]);
+    })
+    .await;
+    let board = "/api/plugins/kanban/board";
+    assert_eq!(get(&srv, LOGIN, board).await, StatusCode::OK);
+    assert_eq!(
+        get(&srv, "bob@example.com", board).await,
+        StatusCode::FORBIDDEN
+    );
+}

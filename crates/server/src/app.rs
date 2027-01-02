@@ -2078,6 +2078,14 @@ async fn roles_layer(
         )
             .into_response();
     }
+    // The Kanban board (`enterprise.kanban_access`).
+    if path.starts_with("/api/plugins/kanban/") && !g.may_use_kanban(&id.login).await {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({"detail": crate::governance::KANBAN_CLOSED})),
+        )
+            .into_response();
+    }
     // Named in a JSON body (`profile`): the same answer. A larger body than this is refused.
     let mut req = req;
     let json_body = req

@@ -436,6 +436,9 @@ impl KanbanDispatcher {
             (Some(owner), Some(gov)) => {
                 let agent = task.assignee.as_deref().unwrap_or("default");
                 match crate::task_owner::cannot_work(gov, owner).await {
+                    None if !gov.may_use_kanban(owner).await => {
+                        Some("its owner may not use the Kanban board")
+                    }
                     None if !gov.may_use_agent(owner, agent).await => {
                         Some("its owner may not use its agent")
                     }
