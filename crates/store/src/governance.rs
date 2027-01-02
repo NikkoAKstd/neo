@@ -166,13 +166,14 @@ impl Expiry {
 
     fn reaches(
         &self,
+        id: &str,
         owner: Option<&str>,
         agent: &str,
         scheduled: bool,
         pinned: bool,
         updated_ms: i64,
     ) -> bool {
-        if is_held(&self.held, owner) {
+        if is_held(&self.held, id, owner) {
             return false;
         }
         let own = self
@@ -213,15 +214,27 @@ fn expired(
         .collect::<crate::sql::Result<Vec<_>>>()?;
     Ok(rows
         .into_iter()
-        .filter(|(_, owner, agent, pinned, at, source)| {
-            expiry.reaches(owner.as_deref(), agent, source == "cron", *pinned != 0, *at)
+        .filter(|(id, owner, agent, pinned, at, source)| {
+            expiry.reaches(
+                id,
+                owner.as_deref(),
+                agent,
+                source == "cron",
+                *pinned != 0,
+                *at,
+            )
         })
         .map(|r| r.0)
         .collect())
 }
 
-fn is_held(held: &[String], owner: Option<&str>) -> bool {
-    owner.is_some_and(|o| held.iter().any(|h| h.eq_ignore_ascii_case(o)))
+fn is_held(held: &[String], id: &str, owner: Option<&str>) -> bool {
+    held.iter().any(
+        |h| match h.strip_prefix(crate::deployment_config::HELD_CONVERSATION) {
+            Some(held) => held == id,
+            None => owner.is_some_and(|o| h.eq_ignore_ascii_case(o)),
+        },
+    )
 }
 
 impl Store {

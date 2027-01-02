@@ -1170,10 +1170,28 @@ impl Governance {
         self.config.retention.held(login)
     }
 
-    /// Whether the conversation `id` belongs to someone under a hold. A storage error holds it.
+    /// Whether erasing `login` would delete something held: themselves, or a conversation of theirs.
+    pub async fn erasure_held(&self, login: &str) -> bool {
+        if self.held(login) {
+            return true;
+        }
+        for id in self.config.retention.held_conversations() {
+            match self.store.session_owner(&SessionId(id.to_owned())).await {
+                Ok(Some(owner)) if owner.eq_ignore_ascii_case(login) => return true,
+                Ok(_) => {}
+                Err(_) => return true,
+            }
+        }
+        false
+    }
+
+    /// Whether the conversation `id` is under a hold, or belongs to someone who is. A storage error holds it.
     pub async fn held_session(&self, id: &str) -> bool {
         if self.config.retention.hold.is_empty() {
             return false;
+        }
+        if self.config.retention.held_conversations().any(|h| h == id) {
+            return true;
         }
         match self.store.session_owner(&SessionId(id.to_owned())).await {
             Ok(owner) => owner.is_some_and(|o| self.held(&o)),
@@ -1200,6 +1218,22 @@ impl Governance {
     pub fn retention_rules(&self) -> (std::collections::BTreeMap<String, u32>, usize) {
         let keep = &self.config.retention;
         (keep.agents.clone(), keep.hold.len())
+    }
+
+    /// How many conversations the durations deleted in the last `days`, as the audit log tells it (#187).
+    pub async fn retention_deleted(&self, days: u32) -> u64 {
+        let q = neo_store::AuditQuery {
+            action: Some("retention.purge".into()),
+            since_ms: Some(crate::app::now_secs() * 1000 - i64::from(days) * 86_400_000),
+            // One pass an hour at most.
+            limit: 1000,
+            ..Default::default()
+        };
+        let entries = self.store.audit_list(q).await.unwrap_or_default();
+        entries
+            .iter()
+            .filter_map(|e| e.detail["count"].as_u64())
+            .sum()
     }
 
     /// How many conversations `keep` would delete at its first pass (#187): what a change of duration is judged on.

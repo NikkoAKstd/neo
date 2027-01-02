@@ -20,6 +20,7 @@ export type Deployment = {
   /** Administrators only: the agents with a duration of their own, and how many people are under a hold. */
   retention_agents?: Record<string, number>;
   retention_holds?: number;
+  retention_deleted_month?: number;
   /** Administrators only: the features kept for a list, by setting. A feature not here is open to everyone. */
   feature_access?: Record<string, string[]>;
   rate_limit_per_min: number;

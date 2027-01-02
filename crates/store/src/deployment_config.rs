@@ -189,6 +189,9 @@ impl DbBackupSettings {
 
 // ------------------------------------------------------------------ retention
 
+/// An entry of `retention.hold` that names one conversation rather than a person.
+pub const HELD_CONVERSATION: &str = "conversation:";
+
 /// `retention` : supprime les conversations inactives depuis `sessions_days` jours (0 : jamais). Les sessions
 /// épinglées ne sont supprimées que si `pinned_days` le dit.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -243,7 +246,7 @@ impl RetentionSettings {
             .any(|w| w.is_empty() || w.len() > 256 || w.chars().any(char::is_control))
         {
             return Err(ConfigError::Invalid(
-                "retention: hold entries are logins".into(),
+                "retention: hold entries are logins, or conversation:<id>".into(),
             ));
         }
         Ok(())
@@ -257,6 +260,13 @@ impl RetentionSettings {
     /// Whether the conversations of `login` are under a hold.
     pub fn held(&self, login: &str) -> bool {
         self.hold.iter().any(|h| h.eq_ignore_ascii_case(login))
+    }
+
+    /// The conversations under a hold of their own.
+    pub fn held_conversations(&self) -> impl Iterator<Item = &str> {
+        self.hold
+            .iter()
+            .filter_map(|h| h.strip_prefix(HELD_CONVERSATION))
     }
 }
 
