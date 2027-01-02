@@ -256,6 +256,37 @@ struct Played {
     /// `None` : un modèle qui a servi n'a pas de prix connu.
     usd: Option<f64>,
     session: String,
+    /// How many times the case was played, and passed (`--repeat`).
+    runs: u32,
+    runs_passed: u32,
+}
+
+impl Played {
+    /// `PASS`, `FAIL`, or `FLAKY 2/3` for a case that passes only sometimes.
+    fn tag(&self) -> String {
+        match self.runs_passed {
+            n if n == self.runs => "PASS".to_owned(),
+            0 => "FAIL".to_owned(),
+            n => format!("FLAKY {n}/{}", self.runs),
+        }
+    }
+
+    /// Another run of the same case: costs and times add up, and one failure fails the case.
+    fn add(&mut self, next: Played) {
+        self.runs += next.runs;
+        self.runs_passed += next.runs_passed;
+        self.ms += next.ms;
+        self.used.input += next.used.input;
+        self.used.output += next.used.output;
+        self.used.cached += next.used.cached;
+        self.usd = self.usd.zip(next.usd).map(|(a, b)| a + b);
+        // The first run that fails is the one shown.
+        if self.failures.is_empty() && !next.failures.is_empty() {
+            self.failures = next.failures;
+            self.observed = next.observed;
+            self.session = next.session;
+        }
+    }
 }
 
 /// Le total d'un modèle sur tous les cas.
@@ -300,6 +331,34 @@ impl Tally {
             "cost_usd": self.usd,
         })
     }
+}
+
+/// [`play`], `opts.repeat` times: what an agent does varies from one run to the next.
+async fn played(
+    case: &Case,
+    model: Option<String>,
+    only_it: bool,
+    profile: Option<String>,
+    opts: &EvalOpts,
+    engine: &Arc<Engine>,
+    term: &Arc<dyn Terminal>,
+) -> Played {
+    let one = || {
+        play(
+            case,
+            model.clone(),
+            only_it,
+            profile.clone(),
+            opts,
+            engine,
+            term,
+        )
+    };
+    let mut all = one().await;
+    for _ in 1..opts.repeat {
+        all.add(one().await);
+    }
+    all
 }
 
 /// Joue un cas dans une session neuve. `model` : celui du cas, déjà choisi ; `only_it` : une réponse d'un modèle de
@@ -377,6 +436,8 @@ async fn play(
         }
     }
     Played {
+        runs: 1,
+        runs_passed: u32::from(failures.is_empty()),
         failures,
         observed,
         ms,
@@ -632,15 +693,15 @@ pub async fn run(
     if file.format == Some(2) {
         return bench::run(path, &file, &opts, &engine, &term, &out).await;
     }
-    if opts.repeat > 1
-        || opts.allow_commands
-        || opts.no_sandbox
-        || opts.allow_external
-        || opts.out_dir.is_some()
-    {
+    if !(1..=bench::MAX_REPEAT).contains(&opts.repeat) {
+        return Err(CliError(format!(
+            "--repeat is between 1 and {}",
+            bench::MAX_REPEAT
+        )));
+    }
+    if opts.allow_commands || opts.no_sandbox || opts.allow_external || opts.out_dir.is_some() {
         return Err(CliError(
-            "--repeat, --allow-commands, --allow-external and --out need a benchmark (`format: 2`)"
-                .into(),
+            "--allow-commands, --allow-external and --out need a benchmark (`format: 2`)".into(),
         ));
     }
     let cases: Vec<&Case> = file
@@ -681,7 +742,7 @@ pub async fn run(
             .or(case.model.as_ref())
             .or(file.model.as_ref())
             .cloned();
-        let p = play(
+        let p = played(
             case,
             model,
             false,
@@ -693,12 +754,7 @@ pub async fn run(
         .await;
         total.add(&p);
         if !opts.json {
-            let tag = if p.failures.is_empty() {
-                "PASS"
-            } else {
-                "FAIL"
-            };
-            put(&out, &format!("{tag} {}\n", case.name));
+            put(&out, &format!("{} {}\n", p.tag(), case.name));
             for f in &p.failures {
                 put(&out, &format!("     - {f}\n"));
             }
@@ -750,6 +806,10 @@ fn record(case: &Case, model: Option<&str>, p: &Played, opts: &EvalOpts) -> Valu
         "cost_usd": p.usd,
         "session_id": if opts.keep { json!(p.session) } else { Value::Null },
     });
+    if p.runs > 1 {
+        v["runs"] = json!(p.runs);
+        v["runs_passed"] = json!(p.runs_passed);
+    }
     if let Some(m) = model {
         v["model"] = json!(m);
     }
@@ -790,7 +850,7 @@ async fn compare(
     for case in cases {
         let mut cells = Vec::new();
         for (m, tally) in models.iter().zip(&mut tallies) {
-            let p = play(
+            let p = played(
                 case,
                 Some(m.clone()),
                 true,
@@ -801,12 +861,7 @@ async fn compare(
             )
             .await;
             tally.add(&p);
-            let tag = if p.failures.is_empty() {
-                "PASS"
-            } else {
-                "FAIL"
-            };
-            cells.push(format!("{tag} {}", seconds(p.ms)));
+            cells.push(format!("{} {}", p.tag(), seconds(p.ms)));
             failed.extend(
                 p.failures
                     .iter()

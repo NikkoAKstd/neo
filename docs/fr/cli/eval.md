@@ -25,6 +25,8 @@ cases:
 
 Chaque cas tourne dans une session neuve, supprimée ensuite (`--keep` la garde ; `model:` peut aussi se poser par cas). Sans `--yolo`, une action qui demande une approbation est refusée : rien n'est modifié sans l'avoir voulu. Le rapport est une ligne `PASS`/`FAIL` par cas (avec les attentes non tenues), puis un total : tokens, part relue du cache, coût ; `--json` écrit un seul objet `{type:"eval", passed, failed, cases:[…]}`. Au plus 200 cas, 512 Ko.
 
+Un agent ne répond pas deux fois pareil. `--repeat 3` joue chaque cas trois fois : un cas qui ne passe que parfois est montré `FLAKY 2/3` et compte comme raté. Les tokens, le coût et la durée sont ceux de tous les essais.
+
 ### Comparer des modèles sur vos cas
 
 Pour choisir un modèle, donnez-en plusieurs : `neo eval cas.yaml -m rapide,approfondi,local`, ou `models: [rapide, approfondi, local]` dans le fichier. Chaque cas est joué sur chacun (huit modèles au plus).

@@ -37,7 +37,7 @@ use crate::{CliError, Result};
 
 /// Runs at work at the same time, at most.
 const MAX_JOBS: u32 = 8;
-const MAX_REPEAT: u32 = 20;
+pub(super) const MAX_REPEAT: u32 = 20;
 const MAX_FIXTURES: usize = 2000;
 const MAX_FIXTURE_BYTES: u64 = 20 * 1024 * 1024;
 const RUN_SECONDS: u64 = 900;
