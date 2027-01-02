@@ -489,15 +489,15 @@ impl Slack {
 
     /// Posts in the thread. No preview is made of the links: fetching them would carry their address out.
     async fn post(&self, to: &Place, text: &str, blocks: Value) -> Sent<String> {
-        let v = self
-            .bot(
-                "chat.postMessage",
-                json!({
-                    "channel": to.channel, "thread_ts": to.thread, "text": plain(text), "blocks": blocks,
-                    "unfurl_links": false, "unfurl_media": false, "link_names": false, "parse": "none",
-                }),
-            )
-            .await?;
+        let mut body = json!({
+            "channel": to.channel, "text": plain(text), "blocks": blocks,
+            "unfurl_links": false, "unfurl_media": false, "link_names": false, "parse": "none",
+        });
+        // Outside a thread, the field is left out.
+        if !to.thread.is_empty() {
+            body["thread_ts"] = json!(to.thread);
+        }
+        let v = self.bot("chat.postMessage", body).await?;
         Ok(v["ts"].as_str().unwrap_or_default().to_owned())
     }
 }

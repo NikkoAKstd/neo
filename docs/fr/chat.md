@@ -161,6 +161,17 @@ L'identifiant, pas le nom : dans Slack, en bas des détails du canal ; dans Team
 
 Dans un canal, l'agent n'écrit pas sa mémoire et ne cherche pas dans vos autres conversations. Il lit toujours sa propre mémoire et ses documents : choisissez un agent fait pour cela.
 
+## Résultats des tâches planifiées
+
+Dans le formulaire d'une tâche planifiée, **Où envoyer le résultat** propose :
+
+- **Slack : message privé**, aux comptes liés du propriétaire de la tâche ;
+- **Slack : canal …**, l'un des [canaux ouverts](#ouvrir-un-canal). Tous ses membres lisent le résultat. Impossible pour une tâche dont seul le propriétaire lit les résultats.
+
+Le message contient le résultat et un lien vers la conversation de l'exécution (réglez `chat.public_url`). Un échec est signalé ; dans un canal, sans en dire la cause. Une réponse `[SILENT]` n'envoie rien. L'accès, le lien et la liste des canaux sont revérifiés à chaque envoi. Seule une personne choisit cette destination, dans l'interface web : un agent ne peut ni la fixer, ni changer la consigne d'une telle tâche.
+
+Pas encore : Teams, répondre dans le fil pour poursuivre la conversation de l'exécution, les relances (un message que Slack refuse n'est inscrit que dans le journal du serveur et le journal d'audit), et une limite du nombre de messages. Slack n'accepte qu'un canal où le bot a été invité.
+
 ## Ce qui ne change pas
 
 - Un message est une demande de la personne qui l'envoie : mêmes droits, mêmes budgets, même journal d'audit. Désactiver un compte dans neo le coupe ici aussi, même pendant une réponse.

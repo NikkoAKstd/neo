@@ -978,6 +978,17 @@ impl CronJobTool {
                     patch.schedule = Some(normalized);
                     patch.next_run_at = Some(Some(next));
                 }
+                // What such a task sends, and where, is a person's choice (#176).
+                let touched = ["prompt", "deliver", "attach_to_session"]
+                    .iter()
+                    .any(|k| args.get(*k).is_some_and(|v| !v.is_null()));
+                if touched && crate::chat::out::is_chat(&job.deliver) {
+                    return Err(
+                        "this job writes to Slack: only a person changes its prompt or where it \
+                                sends, in the web interface"
+                            .into(),
+                    );
+                }
                 if args.get("prompt").is_some_and(|v| !v.is_null()) {
                     let p = self.check_prompt(&text(args, "prompt")?.unwrap_or_default())?;
                     changes.push(("prompt", job.prompt.clone(), p.clone()));

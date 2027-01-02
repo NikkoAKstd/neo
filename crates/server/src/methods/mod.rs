@@ -392,6 +392,8 @@ pub struct SessionParts {
     pub push: std::sync::OnceLock<Arc<crate::push::PushService>>,
     /// Gouvernance (métriques des tours, audit), posée par `AppState`.
     pub governance: std::sync::OnceLock<Arc<crate::governance::Governance>>,
+    /// What writes to Slack by itself (#176), set the same way.
+    pub chat_out: std::sync::OnceLock<crate::chat::out::Outbound>,
     /// The skill review (`skills.creation_nudge_interval`): set once the agent exists.
     /// Runs the fixtures of the skills being evaluated.
     pub skill_agent: std::sync::OnceLock<Arc<Agent>>,
@@ -536,6 +538,7 @@ impl SessionLayer {
             automations: std::sync::OnceLock::new(),
             push: std::sync::OnceLock::new(),
             governance: std::sync::OnceLock::new(),
+            chat_out: std::sync::OnceLock::new(),
             skill_review: std::sync::OnceLock::new(),
             skill_agent: std::sync::OnceLock::new(),
             computers: std::sync::OnceLock::new(),

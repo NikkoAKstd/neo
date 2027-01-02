@@ -658,6 +658,7 @@ pub(super) async fn create(
             .map_err(refused)?;
             let results = crate::task_owner::results_of(string_field(&body, "results")?.as_deref())
                 .map_err(refused)?;
+            check_chat_target(&app, &deliver, owner.as_deref(), results.as_deref()).await?;
             let job = app
                 .store
                 .create_job_with(
@@ -787,15 +788,17 @@ pub(super) async fn update(
             patch.name = string_field(&updates, "name")?
                 .map(|n| n.trim().to_owned())
                 .filter(|n| !n.is_empty());
-            patch.deliver =
-                match string_field(&updates, "deliver")?.filter(|d| !d.trim().is_empty()) {
-                    Some(d) => {
-                        let d = deliver_of(Some(d), job.origin_session.is_some())?;
-                        check_room_target(&app, &d).await?;
-                        Some(d)
-                    }
-                    None => None,
-                };
+            patch.deliver = match string_field(&updates, "deliver")?
+                .filter(|d| !d.trim().is_empty())
+            {
+                Some(d) => {
+                    let d = deliver_of(Some(d), job.origin_session.is_some())?;
+                    check_room_target(&app, &d).await?;
+                    check_chat_target(&app, &d, job.owner.as_deref(), Some(&job.results)).await?;
+                    Some(d)
+                }
+                None => None,
+            };
             if updates.contains_key("workspace") {
                 let w = string_field(&updates, "workspace")?
                     .map(|w| w.trim().to_owned())
@@ -1148,6 +1151,24 @@ async fn check_room_target(app: &AppState, deliver: &str) -> Result<(), RestErro
     }
 }
 
+/// A Slack target is chosen by a person, and only one the task may send to (#176).
+async fn check_chat_target(
+    app: &AppState,
+    deliver: &str,
+    owner: Option<&str>,
+    results: Option<&str>,
+) -> Result<(), RestError> {
+    if !crate::chat::out::is_chat(deliver) {
+        return Ok(());
+    }
+    let private = owner.is_some() && results != Some(neo_store::RESULTS_TEAM);
+    let checked = match app.sessions.chat_out.get() {
+        Some(out) => out.check(deliver, owner, private).await,
+        None => Err("Slack is not connected on this server"),
+    };
+    checked.map_err(|why| body_error("value_error", Some("deliver"), why))
+}
+
 /// `GET /api/cron/delivery-targets`: `local` (the run's session keeps the reply), `origin`
 /// (the conversation that created the job) and `new` (a new conversation, same folder).
 pub(super) async fn targets(State(app): State<AppState>, headers: HeaderMap, uri: Uri) -> Reply {
@@ -1165,6 +1186,17 @@ pub(super) async fn targets(State(app): State<AppState>, headers: HeaderMap, uri
                 json!({"id": "new", "name": "New conversation (same folder)",
                  "home_target_set": true, "home_env_var": null}),
             ];
+            if let Some(out) = app.sessions.chat_out.get().filter(|o| o.enabled()) {
+                targets.push(json!({"id": crate::chat::out::TO_OWNER, "name": "Slack : message privé",
+                    "home_target_set": true, "home_env_var": null}));
+                for c in out.channels() {
+                    targets.push(json!({
+                        "id": format!("{}{c}", crate::chat::out::TO_CHANNEL),
+                        "name": format!("Slack : canal {c} (lu par tous ses membres)"),
+                        "home_target_set": true, "home_env_var": null,
+                    }));
+                }
+            }
             // Every active Group Chat room is a target: the reply is posted there and starts a discussion.
             if app.sessions.rooms.limits().enabled {
                 for r in app.store.list_rooms(false, 256, 0).await.unwrap_or_default() {

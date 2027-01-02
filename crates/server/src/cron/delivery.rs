@@ -111,6 +111,10 @@ pub(super) async fn deliver(
         deliver_to_room(svc, job, run_session, state, error, room_id).await;
         return;
     }
+    if crate::chat::out::is_chat(&job.deliver) {
+        deliver_to_chat(svc, job, run_session, state, error).await;
+        return;
+    }
     if job.deliver != DELIVER_ORIGIN && job.deliver != DELIVER_NEW {
         return;
     }
@@ -154,6 +158,51 @@ pub(super) async fn deliver(
     };
     if let Err(e) = svc.store.append_message(&target, msg).await {
         log.warn(&format!("cron: job {} not delivered ({e})", job.id));
+    }
+}
+
+/// The reply of the run (or its failure notice) sent to Slack (#176).
+async fn deliver_to_chat(
+    svc: &CronService,
+    job: &CronJob,
+    run_session: &str,
+    state: CronRunState,
+    error: Option<&str>,
+) {
+    let Some(out) = svc.layer.chat_out.get() else {
+        return;
+    };
+    let reply = last_reply(svc, run_session).await;
+    // Silence and empty answers send nothing.
+    if report(job, state, error, reply.as_deref()).is_none() {
+        return;
+    }
+    let failed = state == CronRunState::Failed;
+    let body = match failed {
+        true => error
+            .unwrap_or("the run failed without a message")
+            .to_owned(),
+        false => silence::strip_trailing_marker(reply.unwrap_or_default().trim())
+            .trim()
+            .to_owned(),
+    };
+    let sent = out
+        .send(
+            &job.deliver,
+            job.owner.as_deref(),
+            job.owner.is_some() && job.results == neo_store::RESULTS_OWNER,
+            &crate::chat::out::Report {
+                name: job.name.clone(),
+                failed,
+                body,
+                session: run_session.to_owned(),
+            },
+        )
+        .await;
+    if let Err(e) = sent {
+        svc.layer
+            .log
+            .warn(&format!("cron: job {} not sent to Slack ({e})", job.id));
     }
 }
 
