@@ -357,6 +357,11 @@ function NoAccess({ forges, broken, onSignIn, onRetry }: { forges: CodeForge[]; 
       </h2>
       {broken?.error && <p role="alert">{codeText(broken.error)}</p>}
       {!open.length && <p>{tr("Posez un jeton dans le secret {0}.", names)}</p>}
+      {forges.filter((f) => !f.can_sign_in).map((f) => (
+        <p key={f.forge} className="muted small">
+          {tr("Pour que chacun se connecte avec son compte {0}, un administrateur indique une application OAuth dans Réglages › Configuration ({1}).", forgeLabel(f.forge), f.forge === "gitlab" ? "code.gitlab.client_id" : "code.client_id")}
+        </p>
+      ))}
       <div className="code-acts">
         {open.map((f, i) => (
           <button key={f.forge} type="button" className={`btn${i ? "" : " primary"}`} onClick={() => onSignIn(f.forge)}>{tr("Se connecter avec {0}", forgeLabel(f.forge))}</button>
