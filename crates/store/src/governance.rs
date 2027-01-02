@@ -709,6 +709,34 @@ impl Store {
         .await
     }
 
+    /// Whether `login` has been welcomed (#174).
+    pub async fn welcome_seen(&self, login: &str) -> Result<bool> {
+        let login = login.to_owned();
+        self.read(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT 1 FROM welcome_seen WHERE LOWER(login) = LOWER(?1)",
+                    params![login],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some())
+        })
+        .await
+    }
+
+    pub async fn mark_welcome_seen(&self, login: &str) -> Result<()> {
+        let login = login.to_owned();
+        self.write(move |conn| {
+            conn.execute(
+                "INSERT INTO welcome_seen (login) VALUES (?1) ON CONFLICT (login) DO NOTHING",
+                params![login],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Who a handed-over artifact came from, if it was.
     pub async fn artifact_handed_from(&self, id: &str) -> Result<Option<String>> {
         let id = id.to_owned();
@@ -808,6 +836,7 @@ const ERASED_ROWS: &[&str] = &[
     "DELETE FROM code_issue_watches WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM session_handover WHERE LOWER(from_login) = LOWER(?1)",
     "DELETE FROM artifact_handover WHERE LOWER(from_login) = LOWER(?1)",
+    "DELETE FROM welcome_seen WHERE LOWER(login) = LOWER(?1)",
 ];
 
 /// What stays for others and loses the login that marks it.
@@ -833,6 +862,7 @@ const EXPORTED: &[(&str, &str, &str)] = &[
         "session_id",
         "session_handover WHERE LOWER(from_login) = LOWER(?1) ORDER BY session_id",
     ),
+    ("welcomed", "login", "welcome_seen WHERE LOWER(login) = LOWER(?1)"),
     (
         "handed_over_artifacts",
         "artifact_id",

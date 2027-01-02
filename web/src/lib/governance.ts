@@ -14,6 +14,8 @@ export type Deployment = {
   pinned_retention_days?: number;
   /** Conversations que la règle supprime dans les 7 jours (administrateurs). */
   retention_due_week?: number;
+  /** The person has closed their welcome (#174). */
+  welcome_seen?: boolean;
   /** Administrators only: the agents with a duration of their own, and how many people are under a hold. */
   retention_agents?: Record<string, number>;
   retention_holds?: number;

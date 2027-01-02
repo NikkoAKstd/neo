@@ -498,3 +498,37 @@ async fn the_shared_workspaces_do_not_name_a_closed_agent() {
         "{reply}"
     );
 }
+
+#[tokio::test]
+async fn a_person_is_welcomed_once() {
+    let srv = start_with(vec![], |_| {}).await;
+    let token = srv
+        .state
+        .auth
+        .tokens
+        .issue(LOGIN, now())
+        .await
+        .unwrap()
+        .access;
+    for (method, uri, seen) in [
+        ("GET", "/api/deployment", false),
+        ("POST", "/api/welcome", false),
+        ("GET", "/api/deployment", true),
+    ] {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{method} {uri}");
+        let bytes = axum::body::to_bytes(resp.into_body(), 100_000)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        if method == "GET" {
+            assert_eq!(v["welcome_seen"], seen, "{v}");
+        }
+    }
+}

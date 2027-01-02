@@ -67,14 +67,14 @@ function Company() {
   );
 }
 
-/** The welcome of a new person, opened again (`enterprise` mode). */
+/** The welcome of a new person, opened again. */
 function WelcomeAgain() {
   const [deployment, setDeployment] = useState<Deployment | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     getDeployment().then(setDeployment, () => undefined);
   }, []);
-  if (deployment?.mode !== "enterprise") return null;
+  if (!deployment) return null;
   return (
     <>
       <p>
