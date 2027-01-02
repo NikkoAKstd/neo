@@ -690,6 +690,18 @@ impl Governance {
     }
 
     /// [`may_use_code`] for the callers that hold the governance.
+    /// [`may_orchestrate`] for the owner of the conversation `session`.
+    pub async fn may_orchestrate_in(&self, session: &str) -> bool {
+        let owner = self
+            .store
+            .session_owner(&neo_store::SessionId(session.to_owned()))
+            .await;
+        match owner {
+            Ok(o) => may_orchestrate(&self.store, &self.config, o.as_deref()).await,
+            Err(_) => false,
+        }
+    }
+
     pub async fn may_use_code(&self, login: &str) -> bool {
         may_use_code(&self.store, &self.config, login).await
     }
@@ -1430,6 +1442,24 @@ pub async fn may_control_computer(store: &Store, config: &Config, login: Option<
     match login {
         Some(crate::auth::LOCAL_LOGIN) => true,
         Some(login) => e.computer_open(login, &groups_of(store, config, login).await),
+        None => false,
+    }
+}
+
+/// What an agent or a person reads when Matrix mode and workflows are not theirs.
+pub const WORKFLOWS_CLOSED: &str = "You may not run Matrix mode or workflows (enterprise.workflow_access). Nothing was started. Ask an \
+                                    administrator.";
+
+/// Whether Matrix mode and workflows may run for `login` (`enterprise.workflow_access`). The local account always may;
+/// with a list, a conversation that is nobody's may not.
+pub async fn may_orchestrate(store: &Store, config: &Config, login: Option<&str>) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise() || e.workflow_access.is_none() {
+        return true;
+    }
+    match login {
+        Some(crate::auth::LOCAL_LOGIN) => true,
+        Some(login) => e.workflow_open(login, &groups_of(store, config, login).await),
         None => false,
     }
 }

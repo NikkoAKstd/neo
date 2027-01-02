@@ -914,11 +914,35 @@ fn report(run: &Run, s: &RunState, outputs: &[Vec<Output>]) -> String {
 /// `fan_out {title, phases}`: see the module doc.
 pub struct FanOutTool {
     service: Arc<FanOutService>,
+    store: neo_store::Store,
+    config: Arc<neo_store::config::Config>,
 }
 
 impl FanOutTool {
-    pub fn new(service: Arc<FanOutService>) -> FanOutTool {
-        FanOutTool { service }
+    pub fn new(
+        service: Arc<FanOutService>,
+        store: neo_store::Store,
+        config: Arc<neo_store::config::Config>,
+    ) -> FanOutTool {
+        FanOutTool {
+            service,
+            store,
+            config,
+        }
+    }
+
+    /// Refuses a start for the owner of a conversation who may not (`enterprise.workflow_access`).
+    async fn may_start(&self, session: &str) -> Result<(), String> {
+        let owner = self
+            .store
+            .session_owner(&neo_store::SessionId(session.to_owned()))
+            .await
+            .map_err(|e| e.to_string())?;
+        if crate::governance::may_orchestrate(&self.store, &self.config, owner.as_deref()).await {
+            Ok(())
+        } else {
+            Err(crate::governance::WORKFLOWS_CLOSED.into())
+        }
     }
 }
 
@@ -1024,6 +1048,7 @@ impl Tool for FanOutTool {
             }
             Some(_) => return Err("`action` must be run, status or stop".into()),
         }
+        self.may_start(parent).await?;
         let settings = &self.service.settings;
         let plan = plan::parse(&args, settings.max_agents)?;
         let announced = plan::announced(&args);
