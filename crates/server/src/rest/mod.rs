@@ -40,6 +40,7 @@ mod mcp_catalog;
 mod mcp_registry;
 mod memory;
 mod model_catalog;
+mod model_keys;
 mod office;
 pub(crate) use model_catalog::{fetch_models_doc, normalize_catalog};
 mod oracle;
@@ -739,6 +740,11 @@ pub fn routes() -> Router<AppState> {
             post(mcp::connect)
                 .put(mcp::save_token)
                 .delete(mcp::disconnect),
+        )
+        .route("/api/model-keys", get(model_keys::list))
+        .route(
+            "/api/model-keys/{provider}",
+            axum::routing::put(model_keys::save).delete(model_keys::remove),
         )
         .route("/api/mcp/catalog", get(mcp::catalog))
         .route("/api/mcp/servers/{name}/npm-latest", get(mcp::npm_latest))

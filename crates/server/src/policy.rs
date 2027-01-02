@@ -8,6 +8,7 @@
 //! Les sous-agents d'une session agissent sous l'id stocké de leur parent : ils trouvent donc la
 //! politique du parent, sans rien de plus à faire (voir `subagents/registry.rs`).
 
+use std::collections::BTreeMap;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -30,6 +31,14 @@ pub struct SessionPolicies {
     /// The sign-ins of people, for the commands that run with their own token (`cli_run`, #168). Set once the
     /// server has them.
     pub accounts: std::sync::OnceLock<Arc<dyn PersonalAccounts>>,
+    /// Their model keys, set the same way.
+    pub model_keys: std::sync::OnceLock<Arc<dyn PersonalKeys>>,
+}
+
+/// The model keys of the person a conversation is for (#167).
+#[async_trait::async_trait]
+pub trait PersonalKeys: Send + Sync {
+    async fn keys(&self, session: &str) -> BTreeMap<String, neo_core::llm::KeyChoice>;
 }
 
 /// The own sign-in of the person a conversation is for.
@@ -49,6 +58,7 @@ impl Default for SessionPolicies {
             global: Mutex::new(Arc::new(EffectivePolicy::default())),
             table: Mutex::new(Table::default()),
             accounts: Default::default(),
+            model_keys: Default::default(),
         }
     }
 }

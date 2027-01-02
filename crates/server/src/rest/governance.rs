@@ -507,6 +507,12 @@ pub(super) async fn purge_user(
     let Ok(signed_out) = app.close_access(&me, &login).await else {
         return RestError::internal().into_response();
     };
+    // Their model keys (#167).
+    if let Some(vault) = neo_store::secrets::vault_for(&app.config.data_dir) {
+        if crate::model_keys::forget(&vault, &login).is_err() {
+            return RestError::internal().into_response();
+        }
+    }
     // Their phones: nothing more is sent to them.
     if let Some(p) = app.sessions.push.get() {
         if p.web().forget_person(&login).is_err() {

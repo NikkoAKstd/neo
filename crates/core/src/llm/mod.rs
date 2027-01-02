@@ -17,9 +17,9 @@ pub use oauth::{
     AZURE_TOKEN_FILE_ENV,
 };
 pub use provider::{
-    FallbackEvent, FallbackObserver, FallbackReason, FallbackSettings, LlmProvider, ModelCaps,
-    ModelRoute, ModelRouter, ReloadableProvider, RouteCtx, RouteObserver, RoutePolicy, RouterError,
-    DEFAULT_COOLDOWN, MAX_COOLDOWN, MAX_FALLBACKS,
+    FallbackEvent, FallbackObserver, FallbackReason, FallbackSettings, KeyChoice, LlmProvider,
+    ModelCaps, ModelRoute, ModelRouter, ReloadableProvider, RouteCtx, RouteObserver, RoutePolicy,
+    RouterError, DEFAULT_COOLDOWN, MAX_COOLDOWN, MAX_FALLBACKS,
 };
 pub(crate) use reasoning::undated;
 pub use reasoning::{table_levels, EffortScale, Levels, Reasoning, LADDER as EFFORT_LADDER};

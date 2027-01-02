@@ -575,3 +575,8 @@ export async function gateAccount(): Promise<{ admin: boolean } | null> {
     return null;
   }
 }
+
+export type ModelKey = { provider: string; required: boolean; set: boolean };
+export const modelKeys = async () => (await apiJson<{ providers: ModelKey[] }>("/api/model-keys")).providers;
+export const saveModelKey = (provider: string, key: string) => apiJson(`/api/model-keys/${encodeURIComponent(provider)}`, { method: "PUT", body: JSON.stringify({ key }) });
+export const removeModelKey = (provider: string) => apiJson(`/api/model-keys/${encodeURIComponent(provider)}`, { method: "DELETE" });

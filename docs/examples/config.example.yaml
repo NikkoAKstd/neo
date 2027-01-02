@@ -245,6 +245,7 @@ providers:
   #     assertion_file: null              # chemin absolu d'un jeton (client_assertion, token_exchange)
   #     subject_token_type: null          # token_exchange
   #   api_key_envs: []                    # clés (comptes) de secours du même provider : bascule à la limite d'usage
+  #   keys: shared                        # mode entreprise : personal (clé de chacun, obligatoire) ou optional (la sienne, sinon la partagée)
   #   headers: {}                         # passerelles : { x-portkey-api-key: "${PORTKEY}" } (${VAR} = secret)
   #   timeout_s: 60                       # attente la plus longue du début de la réponse, puis de chaque silence (5..=900)
   #   query: {}                           # { api-version: "2024-10-21" } (Azure)

@@ -177,6 +177,11 @@ pub struct ProviderEntry {
     /// repose 15 min (usage) ou 60 min (identifiants). 7 au plus, avec `api_key_env`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub api_key_envs: Vec<String>,
+    /// Who pays for the turns of a person (enterprise mode, #167). `shared` (or empty): the key above. `personal`:
+    /// each person's own key, required, kept in the vault. `optional`: their own if they gave one, else the key
+    /// above. Calls made beside a turn (titles, summaries) always use the key above.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub keys: String,
     /// Au lieu d'une clé : un jeton d'accès délivré par un fournisseur d'identité (OAuth 2.0, flux
     /// « client credentials ») : Okta, Entra ID, Keycloak, devant un proxy LiteLLM ou une passerelle.
     /// Exclusif avec `api_key_env`.
@@ -207,6 +212,17 @@ pub struct ProviderEntry {
     /// Harnais externes : ressources allouées au processus (voir [`EngineLimits`]).
     #[serde(skip_serializing_if = "EngineLimits::is_default")]
     pub limits: EngineLimits,
+}
+
+impl ProviderEntry {
+    /// Whether people put their own key here (`keys`): `Some(true)` when it is required.
+    pub fn personal_keys(&self) -> Option<bool> {
+        match self.keys.as_str() {
+            "personal" => Some(true),
+            "optional" => Some(false),
+            _ => None,
+        }
+    }
 }
 
 /// Ressources d'un harnais externe. Un champ à `0` ou absent prend la valeur par défaut.
@@ -259,6 +275,7 @@ impl Default for ProviderEntry {
             base_url: String::new(),
             api_key_env: String::new(),
             api_key_envs: Vec::new(),
+            keys: String::new(),
             oauth: None,
             headers: BTreeMap::new(),
             query: BTreeMap::new(),
@@ -894,7 +911,21 @@ fn validate_provider(name: &str, p: &ProviderEntry) -> Result<(), ConfigError> {
         ));
     }
     if is_engine_kind(&p.kind) {
+        if !p.keys.is_empty() {
+            return bad("keys is not for external harnesses");
+        }
         return validate_engine(name, p);
+    }
+    if !["", "shared", "personal", "optional"].contains(&p.keys.as_str()) {
+        return bad("keys must be shared, personal or optional");
+    }
+    // A person's key replaces the credential neo sends: one written in a header would still go out with theirs.
+    if p.personal_keys().is_some()
+        && (p.oauth.is_some()
+            || p.kind == PROVIDER_KIND_ANTHROPIC_VERTEX
+            || p.headers.values().any(|v| v.contains("${")))
+    {
+        return bad("keys: personal and optional need an API key provider (no oauth, no Vertex, no secret in headers)");
     }
     if !p.command.is_empty() || !p.args.is_empty() || !p.env.is_empty() {
         return bad("command, args and env are for external harnesses (kind engine-*) only");
