@@ -315,6 +315,13 @@ async fn may_act(app: &AppState, login: &str) -> Result<Role, &'static str> {
             "Votre compte neo n'a plus accès.",
         ));
     }
+    if !crate::governance::may_use_chat(&app.store, &app.config, login).await {
+        return Err(t(
+            c,
+            "You may not use neo from Slack or Teams. Ask an administrator.",
+            "Vous ne pouvez pas utiliser neo depuis Slack ou Teams. Demandez à un administrateur.",
+        ));
+    }
     match app.governance.role(login).await {
         Role::Reader => Err(t(
             c,

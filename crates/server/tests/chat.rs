@@ -1616,3 +1616,18 @@ async fn only_an_administrator_connects_slack_and_teams() {
         StatusCode::OK
     );
 }
+
+#[tokio::test]
+async fn a_person_who_is_not_on_the_list_is_told_and_nothing_runs() {
+    let (srv, slack) = slack_with(vec![("hello", vec![text("yes")])], |c| {
+        c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+        c.auth.operators = vec![LOGIN.into()];
+        c.enterprise.chat_access = Some(vec![]);
+    })
+    .await;
+    link(&srv, "slack", TEAM, ANN, LOGIN).await;
+    slack.writes("1", ANN, DM, "", "hello");
+    let told = slack.nth("chat.postMessage", 1).await;
+    assert!(shown(&told).contains("may not use neo"), "{told}");
+    assert!(srv.fake.requests().is_empty());
+}

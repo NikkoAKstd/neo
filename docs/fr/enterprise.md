@@ -207,6 +207,10 @@ Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le me
 
 `enterprise.computer_access: ["group:Support"]` réserve le [contrôle d'un ordinateur](computer-use.md), sur le bureau isolé ou sur l'ordinateur prêté par la personne, à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Pour les autres, l'outil de l'agent refuse et ne fait rien. La règle regarde le propriétaire de la conversation.
 
+### Qui peut utiliser Slack et Teams
+
+`enterprise.chat_access: ["group:Devs"]` réserve neo dans [Slack et Teams](chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres en sont avertis et rien ne s'exécute, même par un bouton d'approbation qu'ils pressent.
+
 ### Qui peut créer des liens de partage
 
 `enterprise.share_access: ["group:Support"]` réserve les [liens de partage](web/chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres n'en créent pas, et les liens qu'ils avaient créés ne s'ouvrent plus ; ils se rouvrent si la personne revient dans la liste.

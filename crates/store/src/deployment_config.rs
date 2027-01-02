@@ -305,6 +305,8 @@ pub struct EnterpriseSettings {
     /// Who may create and use keys of the OpenAI-compatible API: logins, `*@domain` or `group:<name>`.
     /// Not set: everyone.
     pub api_key_access: Option<Vec<String>>,
+    /// Who may talk to neo from Slack and Teams, as `code_access`. Not set: everyone.
+    pub chat_access: Option<Vec<String>>,
     /// Who may have the agent control a computer (the isolated desktop or their own), as `code_access`.
     /// Not set: everyone.
     pub computer_access: Option<Vec<String>>,
@@ -365,6 +367,7 @@ impl Default for EnterpriseSettings {
             code_access: None,
             share_access: None,
             api_key_access: None,
+            chat_access: None,
             computer_access: None,
             shared_token_access: None,
             group_agents: BTreeMap::new(),
@@ -477,6 +480,12 @@ impl EnterpriseSettings {
         }) {
             return bad("api_key_access entries are logins, *@domain or group:<name>");
         }
+        if self.chat_access.iter().flatten().any(|w| {
+            let w = w.strip_prefix("group:").unwrap_or(w);
+            w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
+        }) {
+            return bad("chat_access entries are logins, *@domain or group:<name>");
+        }
         if self.computer_access.iter().flatten().any(|w| {
             let w = w.strip_prefix("group:").unwrap_or(w);
             w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
@@ -524,6 +533,13 @@ impl EnterpriseSettings {
     /// Whether `login` may have a computer controlled (`computer_access`).
     pub fn computer_open(&self, login: &str, groups: &[String]) -> bool {
         self.computer_access
+            .as_ref()
+            .is_none_or(|list| self.listed(list, login, groups))
+    }
+
+    /// Whether `login` may use neo from Slack and Teams (`chat_access`).
+    pub fn chat_open(&self, login: &str, groups: &[String]) -> bool {
+        self.chat_access
             .as_ref()
             .is_none_or(|list| self.listed(list, login, groups))
     }

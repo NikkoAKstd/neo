@@ -167,6 +167,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 `enterprise.computer_access: ["group:Support"]` keeps [computer control](computer-use.md), on the isolated desktop or on a person's own computer, for a list (not set: everyone; `[]`: administrators only). For the others the agent's tool refuses and does nothing. The rule looks at the owner of the conversation.
 
+### Who can use Slack and Teams
+
+`enterprise.chat_access: ["group:Devs"]` keeps neo in [Slack and Teams](chat.md) for a list (not set: everyone; `[]`: administrators only). The others are told so, and nothing runs, including an approval button they press.
+
 ### Who can make sharing links
 
 `enterprise.share_access: ["group:Support"]` keeps [sharing links](web/chat.md) for a list (not set: everyone; `[]`: administrators only). For the others no link is made, and the links they made before stop opening; they open again if the person comes back on the list.
