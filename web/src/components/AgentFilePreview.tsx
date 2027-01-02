@@ -6,11 +6,12 @@ import { tr } from "@/lib/i18n";
 import { errorText } from "@/lib/rpc";
 import { askConfirm } from "./Dialogs";
 import { Icon } from "./Icon";
+import { DiffBlock } from "./TurnSummary";
 
 type Preview = {
   name: string;
   exists: boolean;
-  files: { path: string; status: "new" | "same" | "changed" | "only_here" }[];
+  files: { path: string; status: "new" | "same" | "changed" | "only_here"; diff?: string }[];
   needs: Record<"models" | "mcp_servers" | "secrets" | "folders", string[]>;
   missing: Record<"models" | "folders", string[]>;
 };
@@ -67,7 +68,17 @@ export function AgentFilePreview({ onCreated }: { onCreated: (name: string, left
           <div className="card-title">{preview.exists ? tr("L'agent « {0} » existe déjà ici", preview.name) : tr("L'agent « {0} » n'existe pas ici", preview.name)}</div>
           <p className="muted small">{tr("Rien n'a été écrit.")}</p>
           <ul className="small" data-content>
-            {preview.files.map((f) => <li key={f.path}><code>{f.path}</code> : {tr(STATUS[f.status])}</li>)}
+            {preview.files.map((f) => (
+              <li key={f.path}>
+                <code>{f.path}</code> : {tr(STATUS[f.status])}
+                {f.diff && (
+                  <details>
+                    <summary>{tr("Voir les différences")}</summary>
+                    <DiffBlock text={f.diff} label={f.path} />
+                  </details>
+                )}
+              </li>
+            ))}
           </ul>
           {NEEDS.filter(([k]) => preview.needs[k].length).map(([k, label]) => (
             <p key={k} className="small">{tr(label)} : <span data-content>{preview.needs[k].join(", ")}</span></p>
