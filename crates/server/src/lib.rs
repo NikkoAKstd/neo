@@ -44,6 +44,7 @@ pub mod memory_curator;
 pub mod memory_http;
 pub mod methods;
 pub mod model_check;
+pub mod model_keys;
 pub mod model_ranking;
 pub mod month_report;
 pub mod netcheck;

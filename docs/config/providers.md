@@ -21,9 +21,19 @@ Where the models come from, and what happens when one no longer answers. [All th
 | `timeout_s` | `u32?` | `60` | Longest wait, in seconds (5..900): for the start of the answer, then for each silence in the middle of it. The length of an answer is not limited. Raise it for a slow local model |
 | `oauth.auth_method` | `String` | `client_secret_basic` | `client_secret_basic` (HTTP Basic) or `client_secret_post` (in the body) |
 | `api_key_envs` | `[String]` | `[]` | Additional keys (accounts) of the same provider, by variable NAME (7 at most; with `api_key_env`, without `oauth`). When the current key reaches its usage limit (`429`, `402`) or is refused (`401`, `403`), the request is sent again with the next one; the refused key rests for 15 min (usage) or 60 min (credentials); if all are resting, the one that comes back first is tried. On the configuration floor like `api_key_env` |
+| `keys` | `String` | `shared` | Enterprise mode: who pays for a person's requests. `shared`: the key above. `personal`: each person's own key, required; without one nothing is sent. `optional`: their own if they saved one, else the key above. See [Each person's own key](#each-persons-own-key) |
 | `command` | `String` | **required** (harness) | External harness only: executable of the CLI (`claude`, `codex`, `kimi`), without spaces |
 | `args` | `[String]` | `[]` | External harness: arguments added to the command (32 at most) |
 | `env` | `Map` | `{}` | External harness: environment variables given to the CLI (16 at most); `${VAR}` is replaced with a secret |
+
+### Each person's own key
+
+With `keys: personal` or `optional`, everyone saves their key in **Settings › Integrations › My model keys** (or `PUT /api/model-keys/{provider}` `{"key": …}`). It is kept in the vault, never shown again, and removed when the person is erased.
+
+- It pays for that person's turns and scheduled tasks. The calls neo makes by itself (titles, summaries, routing, memory) use the shared key (`api_key_env`), which is therefore still needed.
+- A required key that is missing or refused is said; no other key takes its place, and a fallback model follows the same rule.
+- Work nobody owns, and a conversation several people write in, use the shared key.
+- Not yet: these requests still count in the person's budget, comparing models does not take a personal key (a model that requires one cannot be compared), and neo does not create keys in LiteLLM.
 
 ### External harnesses
 
