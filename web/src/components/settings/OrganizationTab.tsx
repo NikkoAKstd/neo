@@ -74,7 +74,7 @@ function DeploymentPanel() {
           {v.pinned_retention_days ? <li>{tr("Conversations épinglées : {0} jours", v.pinned_retention_days)}</li> : null}
           {v.scheduled_retention_days ? <li>{tr("Conversations des tâches planifiées : {0} jours", v.scheduled_retention_days)}</li> : null}
           {Object.entries(v.retention_agents ?? {}).map(([agent, days]) => <li key={agent}>{tr("Conversations de l'agent « {0} » : {1} jours, à la place de la durée générale", agent, days)}</li>)}
-          {v.retention_holds ? <li>{tr("Personnes sous séquestre, dont rien n'est supprimé : {0}", v.retention_holds)}</li> : null}
+          {v.retention_holds ? <li>{tr("Séquestres, sur des personnes ou des conversations : {0}", v.retention_holds)}</li> : null}
           {Object.entries(v.feature_access ?? {}).map(([setting, list]) => (
             <li key={setting}>{tr("{0} : réservé à {1}", featureNames[setting]?.() ?? setting, list.length ? list.join(", ") : tr("les administrateurs seuls"))}</li>
           ))}

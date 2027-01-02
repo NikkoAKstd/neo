@@ -291,3 +291,15 @@ async fn an_agent_with_its_own_duration_follows_it() {
     let gone = store.purge_sessions_before(only("default"), vec![]);
     assert_eq!(gone.await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_conversation_under_a_hold_of_its_own_is_not_purged() {
+    let (store, _dir) = open();
+    let held = store.create_session(new_session()).await.unwrap();
+    let other = store.create_session(new_session()).await.unwrap();
+    let mut expiry = all();
+    expiry.held = vec![format!("conversation:{}", held.id.0)];
+    let gone = store.purge_sessions_before(expiry, vec![]).await.unwrap();
+    assert_eq!(gone, vec![other.id.0]);
+    assert!(store.get_session(&held.id).await.is_ok());
+}

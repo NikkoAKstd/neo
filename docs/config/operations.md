@@ -39,7 +39,7 @@ Speech, images and videos made by the agent's tools, cloned voices and the revie
 | `retention.pinned_days` | `u32` | `0` | Deletes pinned conversations inactive for N days (0: a pin keeps for ever; otherwise from `sessions_days`, which must be set, to 36500) |
 | `retention.scheduled_days` | `u32` | `0` | Idle days for the conversations opened by scheduled tasks, in place of the other durations, pinned ones included (0: as the others; otherwise 7..=36500) |
 | `retention.agents` | `Map` | `{}` | Idle days for the conversations of an agent, in place of `sessions_days` ([details](../enterprise.md#database-copies-and-retention)) |
-| `retention.hold` | `List` | `[]` | Logins under a hold: none of their conversations is deleted, and their erasure is refused ([details](../enterprise.md#database-copies-and-retention)) |
+| `retention.hold` | `List` | `[]` | Logins under a hold: none of their conversations is deleted, and their erasure is refused; `conversation:<id>` holds one conversation ([details](../enterprise.md#database-copies-and-retention)) |
 | `retention.hold_told` | `bool` | `false` | Whether a person under a hold reads it in *My usage* |
 | `retention.images_warn_mb` | `u32?` | `null` (5120) | Size of the images sent to the server, in MB, above which the administrators are told. No count limit: an image a kept conversation shows is never removed; one that nothing has shown for 30 days is |
 | `enterprise.groups_header` | `String?` | `null` | Groups header set by the SSO proxy (`x-forwarded-groups`) |

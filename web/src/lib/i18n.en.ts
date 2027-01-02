@@ -2212,7 +2212,7 @@ export const EN: Record<string, string> = {
   "Une demande pour laquelle l'agent doit lire un fichier": "A request for which the agent has to read a file",
   "Une demande qui ne doit lancer aucune commande": "A request that must not run any command",
   "Conversations de l'agent « {0} » : {1} jours, à la place de la durée générale": "Conversations of the agent “{0}”: {1} days, in place of the general duration",
-  "Personnes sous séquestre, dont rien n'est supprimé : {0}": "People under a hold, of whom nothing is deleted: {0}",
+  "Séquestres, sur des personnes ou des conversations : {0}": "Holds, on people or conversations: {0}",
   "Mettre à jour cet agent": "Update this agent",
   "Mettre à jour l'agent « {0} » ?": "Update the agent “{0}”?",
   "Seront écrits : {0}. Ce qui a été modifié ici dans ces fichiers est remplacé. Les droits, les skills et les images ne changent pas.": "Will be written: {0}. What was changed here in these files is replaced. Rights, skills and images do not change.",

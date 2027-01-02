@@ -1170,10 +1170,28 @@ impl Governance {
         self.config.retention.held(login)
     }
 
-    /// Whether the conversation `id` belongs to someone under a hold. A storage error holds it.
+    /// Whether erasing `login` would delete something held: themselves, or a conversation of theirs.
+    pub async fn erasure_held(&self, login: &str) -> bool {
+        if self.held(login) {
+            return true;
+        }
+        for id in self.config.retention.held_conversations() {
+            match self.store.session_owner(&SessionId(id.to_owned())).await {
+                Ok(Some(owner)) if owner.eq_ignore_ascii_case(login) => return true,
+                Ok(_) | Err(neo_store::StoreError::SessionNotFound(_)) => {}
+                Err(_) => return true,
+            }
+        }
+        false
+    }
+
+    /// Whether the conversation `id` is under a hold, or belongs to someone who is. A storage error holds it.
     pub async fn held_session(&self, id: &str) -> bool {
         if self.config.retention.hold.is_empty() {
             return false;
+        }
+        if self.config.retention.held_conversations().any(|h| h == id) {
+            return true;
         }
         match self.store.session_owner(&SessionId(id.to_owned())).await {
             Ok(owner) => owner.is_some_and(|o| self.held(&o)),

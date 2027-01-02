@@ -490,7 +490,7 @@ pub(super) async fn purge_user(
     if !valid_login(&login) {
         return RestError::bad_request("invalid login").into_response();
     }
-    if app.governance.held(&login) {
+    if app.governance.erasure_held(&login).await {
         app.governance
             .audit(&me, "user.purge", &login, "refused", json!({"hold": true}));
         return RestError::Detail(StatusCode::CONFLICT, crate::governance::HELD.into())
