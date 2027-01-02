@@ -183,6 +183,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 `enterprise.cron_access: ["group:Devs"]` keeps [scheduled tasks](config/automation.md) for a list (not set: everyone; `[]`: administrators only). For the others the page says why it is closed, the agent cannot read or set up a task, and the tasks they own are skipped until they are back on the list. Tasks of the team, without an owner, still run.
 
+### Who can use Oracle
+
+`enterprise.oracle_access: ["group:Devs"]` keeps [Oracle](oracle.md) for a list (not set: everyone; `[]`: administrators only). For the others the page says why it is closed, and Oracle's conversation cannot be read nor written to. What Oracle runs on its own (briefs, night pass, work handed out) is not concerned.
+
 ### Who can make sharing links
 
 `enterprise.share_access: ["group:Support"]` keeps [sharing links](web/chat.md) for a list (not set: everyone; `[]`: administrators only). For the others no link is made, and the links they made before stop opening; they open again if the person comes back on the list.

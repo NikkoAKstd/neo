@@ -323,6 +323,8 @@ pub struct EnterpriseSettings {
     pub room_access: Option<Vec<String>>,
     /// Who may use scheduled tasks (#166): logins, `*@domain` and `group:<name>`. Not set: everyone.
     pub cron_access: Option<Vec<String>>,
+    /// Who may use Oracle (#166): logins, `*@domain` and `group:<name>`. Not set: everyone.
+    pub oracle_access: Option<Vec<String>>,
     /// Who may use the server's token on GitHub and GitLab in Code mode, as `code_access`. Not set: everyone.
     pub shared_token_access: Option<Vec<String>>,
     /// The agent a new conversation starts with, by group of the identity provider, when the person picks none.
@@ -385,6 +387,7 @@ impl Default for EnterpriseSettings {
             workflow_access: None,
             room_access: None,
             cron_access: None,
+            oracle_access: None,
             shared_token_access: None,
             group_agents: BTreeMap::new(),
             group_turns: BTreeMap::new(),
@@ -526,6 +529,12 @@ impl EnterpriseSettings {
         }) {
             return bad("cron_access entries are logins, *@domain or group:<name>");
         }
+        if self.oracle_access.iter().flatten().any(|w| {
+            let w = w.strip_prefix("group:").unwrap_or(w);
+            w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
+        }) {
+            return bad("oracle_access entries are logins, *@domain or group:<name>");
+        }
         Ok(())
     }
 
@@ -581,6 +590,13 @@ impl EnterpriseSettings {
     /// Whether `login` may use scheduled tasks (`cron_access`).
     pub fn cron_open(&self, login: &str, groups: &[String]) -> bool {
         self.cron_access
+            .as_ref()
+            .is_none_or(|list| self.listed(list, login, groups))
+    }
+
+    /// Whether `login` may use Oracle (`oracle_access`).
+    pub fn oracle_open(&self, login: &str, groups: &[String]) -> bool {
+        self.oracle_access
             .as_ref()
             .is_none_or(|list| self.listed(list, login, groups))
     }

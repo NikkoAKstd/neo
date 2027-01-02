@@ -2060,6 +2060,24 @@ async fn roles_layer(
             }
         }
     }
+    // Oracle (`enterprise.oracle_access`): its page, and its conversation by id.
+    let session = path
+        .strip_prefix("/api/sessions/")
+        .and_then(|rest| rest.split('/').next());
+    let closed = match session {
+        Some(session) => g.oracle_closed(&id.login, session).await,
+        None => {
+            (path == "/api/oracle" || path.starts_with("/api/oracle/"))
+                && !g.may_use_oracle(&id.login).await
+        }
+    };
+    if closed {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({"detail": crate::governance::ORACLE_CLOSED})),
+        )
+            .into_response();
+    }
     // Named in a JSON body (`profile`): the same answer. A larger body than this is refused.
     let mut req = req;
     let json_body = req

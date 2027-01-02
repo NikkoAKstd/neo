@@ -169,6 +169,7 @@ enterprise:
   code_access: null                      # qui peut utiliser le mode Code : ["group:Devs"] ; null : tout le monde
   shared_token_access: null              # qui peut utiliser le jeton GitHub/GitLab du serveur en mode Code
   workflow_access: null                  # qui peut lancer le mode Matrix et les workflows : ["group:Devs"] ; null : tout le monde
+  oracle_access: null                    # qui peut utiliser Oracle : ["group:Devs"] ; null : tout le monde
   cron_access: null                      # qui peut utiliser les tâches planifiées : ["group:Devs"] ; null : tout le monde
   room_access: null                      # qui peut utiliser les salons : ["group:Devs"] ; null : tout le monde
   computer_access: null                  # qui peut faire contrôler un ordinateur : ["group:Support"] ; null : tout le monde
