@@ -195,6 +195,8 @@ The menu leaves out Code, Oracle, Rooms, Tasks and Recurring for someone who may
 
 `enterprise.share_access: ["group:Support"]` keeps [sharing links](web/chat.md) for a list (not set: everyone; `[]`: administrators only). For the others no link is made, and the links they made before stop opening; they open again if the person comes back on the list.
 
+Settings › Organization shows administrators which features are kept for a list, and for whom.
+
 To see what a given person may use: Settings › Organization, the person's menu, **See their agents** (`GET /api/users/{login}/access`, administrators only).
 
 ## SCIM 2.0 provisioning

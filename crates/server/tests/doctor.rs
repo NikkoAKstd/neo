@@ -271,4 +271,12 @@ async fn the_doctor_warns_about_a_feature_list_naming_a_group_nobody_is_in() {
     );
     // An empty list is a choice: administrators only.
     assert!(!said.contains("room_access"), "{said}");
+    // The organisation screen says which features are kept, and for whom.
+    let (st, d) = api(&srv, "GET", "/api/deployment", None).await;
+    assert_eq!(st, 200, "{d}");
+    assert_eq!(
+        d["feature_access"],
+        json!({"cron_access": ["group:Nobody"], "room_access": []}),
+        "{d}"
+    );
 }

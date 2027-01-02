@@ -118,6 +118,7 @@ pub(super) async fn deployment(State(app): State<AppState>, headers: HeaderMap) 
                 let (agents, held) = app.governance.retention_rules();
                 d["retention_agents"] = json!(agents);
                 d["retention_holds"] = json!(held);
+                d["feature_access"] = app.governance.feature_access();
             }
             if let Ok(seen) = app.store.welcome_seen(&id.login).await {
                 d["welcome_seen"] = json!(seen);
