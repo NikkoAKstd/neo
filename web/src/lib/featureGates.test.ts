@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isOff, SWITCHES } from "./featureGates";
+import { CHOSEN_BY, isOff, SWITCHES } from "./featureGates";
 
 const values: Record<string, boolean> = { "chat.slack.enabled": true, "chat.teams.enabled": false };
 const value = (k: string) => values[k];
@@ -24,8 +24,14 @@ describe("isOff", () => {
     expect(isOff("rooms.max_members", off("rooms.enabled"))).toBe(false);
   });
 
+  it("leaves out the settings of the value that is not chosen", () => {
+    expect(isOff("memory.http.url", () => "")).toBe(true);
+    expect(isOff("memory.http.url", () => "http")).toBe(false);
+    expect(isOff("memory.http.url", () => undefined)).toBe(false);
+  });
+
   it("only names switches that exist, so that a rename cannot hide a setting for good", () => {
     const meta = readFileSync(`${process.cwd()}/src/lib/configMeta.ts`, "utf8");
-    for (const sw of SWITCHES) expect(meta).toContain(`"${sw}": e(`);
+    for (const sw of [...SWITCHES, ...CHOSEN_BY]) expect(meta).toContain(`"${sw}": e(`);
   });
 });
