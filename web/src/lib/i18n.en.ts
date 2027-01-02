@@ -2222,6 +2222,7 @@ export const EN: Record<string, string> = {
   "Pour commencer": "To get started",
   "Choisir votre premier modèle": "Choose your first model",
   "Créer votre premier projet": "Create your first project",
+  "Quelqu'un a modifié ce fichier entre-temps. Voici ce qui sépare sa version (-) de la vôtre (+) : enregistrer remplace la sienne.": "Someone changed this file in the meantime. Here is what separates their version (-) from yours (+): saving replaces theirs.",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

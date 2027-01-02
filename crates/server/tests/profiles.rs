@@ -970,3 +970,35 @@ async fn the_builder_restricts_tool_groups_picks_skills_and_mcp_servers_per_agen
         .await;
     assert_eq!(st, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn a_file_saved_by_someone_else_in_the_meantime_is_not_overwritten() {
+    let srv = server(vec![]).await;
+    let r = rest(&srv).await;
+    let (_, before) = r.get("/api/profiles/coder/builder").await;
+    for (uri, field) in [
+        ("/api/profiles/coder/soul", "content"),
+        ("/api/profiles/coder/tests", "text"),
+    ] {
+        let started_from = if field == "content" {
+            before["soul"].clone()
+        } else {
+            before["tests"].clone()
+        };
+        let valid = |t: &str| format!("cases:\n  - id: a\n    prompt: {t}\n");
+        let mine = json!({ field: valid("mine"), "base": started_from });
+        let theirs = json!({ field: valid("theirs") });
+        let put = |b: Value| r.send("PUT", uri, Some(b), true);
+        assert_eq!(put(theirs).await.0, StatusCode::OK, "{uri}");
+        assert_eq!(put(mine).await.0, StatusCode::CONFLICT, "{uri}");
+        // From what is there now, the write goes through.
+        let (_, now) = r.get("/api/profiles/coder/builder").await;
+        let read = if field == "content" {
+            &now["soul"]
+        } else {
+            &now["tests"]
+        };
+        let again = json!({ field: valid("mine"), "base": read });
+        assert_eq!(put(again).await.0, StatusCode::OK, "{uri}");
+    }
+}

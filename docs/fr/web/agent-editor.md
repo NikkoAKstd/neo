@@ -17,6 +17,8 @@ Le bouton **Éditeur** d'un agent (Réglages › Agents) ouvre un **canevas de n
 - **Test** : une vraie conversation avec l'agent **tel qu'il est enregistré**. Elle agit pour de bon et reste dans l'historique ; « Nouveau test » repart d'une conversation vide.
 - **Source** : les mêmes fichiers tels quels (`SOUL.md`, droits en YAML, sous-agents en Markdown) ; « Valider et comparer » contrôle le texte côté serveur et montre les différences avant « Enregistrer ». *Aperçu en couleurs*, sous le texte, montre le fichier avec les couleurs de son format.
 
+Si quelqu'un d'autre a enregistré le même fichier de la vue Source depuis que vous l'avez ouvert, **Enregistrer** est refusé et la différence entre son texte et le vôtre est montrée ; enregistrer de nouveau remplace le sien.
+
 ![Éditeur d'agent : panneau de test](../../assets/screenshots/web/agent-builder-test.png)
 
 ![Éditeur d'agent : vue source](../../assets/screenshots/web/agent-builder-source.png)

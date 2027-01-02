@@ -56,8 +56,8 @@ export type Builder = {
 export const loadBuilder = (name: string) => apiJson<Builder>(`${base(name)}/builder`);
 export const saveMeta = (name: string, m: { description?: string; model?: string }) =>
   apiJson(`${base(name)}/builder`, { method: "PUT", ...body(m) });
-export const savePolicy = (name: string, p: { yaml: string } | { policy: Policy }, dryRun = false, confirmWiden = false) =>
-  apiJson<{ before: string; after: string; widens: string[] }>(`${base(name)}/policy`, { method: "PUT", ...body({ ...p, dry_run: dryRun, confirm_widen: confirmWiden }) });
+export const savePolicy = (name: string, p: { yaml: string } | { policy: Policy }, dryRun = false, confirmWiden = false, from?: string) =>
+  apiJson<{ before: string; after: string; widens: string[] }>(`${base(name)}/policy`, { method: "PUT", ...body({ ...p, dry_run: dryRun, confirm_widen: confirmWiden, base: from }) });
 export const saveSkills = (name: string, disabled: string[]) =>
   apiJson(`${base(name)}/skills`, { method: "PUT", ...body({ disabled }) });
 export const saveMcp = (name: string, servers: string[] | null) =>
@@ -65,10 +65,10 @@ export const saveMcp = (name: string, servers: string[] | null) =>
 export const saveHttpTools = (name: string, tools: Record<string, HttpTool>) =>
   apiJson(`${base(name)}/http-tools`, { method: "PUT", ...body({ tools }) });
 export const emptyHttpTool = (): HttpTool => ({ description: "", method: "GET", url: "https://", headers: {}, params: [], body: null, timeout_s: 20 });
-export const saveTests = (name: string, text: string) =>
-  apiJson(`${base(name)}/tests`, { method: "PUT", ...body({ text }) });
-export const saveSubagent = (name: string, agent: string, text: string) =>
-  apiJson(`${base(name)}/subagents/${encodeURIComponent(agent)}`, { method: "PUT", ...body({ text }) });
+export const saveTests = (name: string, text: string, from?: string) =>
+  apiJson(`${base(name)}/tests`, { method: "PUT", ...body({ text, base: from }) });
+export const saveSubagent = (name: string, agent: string, text: string, from?: string) =>
+  apiJson(`${base(name)}/subagents/${encodeURIComponent(agent)}`, { method: "PUT", ...body({ text, base: from }) });
 export const deleteSubagent = (name: string, agent: string) =>
   apiJson(`${base(name)}/subagents/${encodeURIComponent(agent)}`, { method: "DELETE" });
 export const validateSubagent = (name: string, agent: string, text: string) =>

@@ -215,7 +215,24 @@ async fn get_inner(app: &AppState, login: &str, name: &str) -> Result<Value, Res
     }))
 }
 
-/// `PUT /api/profiles/{name}/policy {yaml, dry_run?}`
+/// What a person reads when the file they edited is no longer the one on the server.
+const CHANGED: &str = "This file was changed in the meantime: compare it with yours before saving.";
+
+/// Refuses a write when the caller says which text it started from (`base`) and the file holds another one
+/// (#163): the last to save no longer wins in silence. Without `base`, nothing is checked.
+pub(super) fn unchanged(
+    body: &serde_json::Map<String, Value>,
+    current: &str,
+) -> Result<(), RestError> {
+    match body.get("base").and_then(Value::as_str) {
+        Some(base) if base != current => {
+            Err(RestError::Detail(StatusCode::CONFLICT, CHANGED.into()))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `PUT /api/profiles/{name}/policy {yaml, dry_run?, base?}`
 pub(super) async fn put_policy(
     State(app): State<AppState>,
     headers: HeaderMap,
@@ -256,6 +273,7 @@ async fn put_policy_inner(
     let reg = app.sessions.profiles.clone();
     let n = name.clone();
     let before = policy_yaml(reg.policy_doc(&n).ok().flatten().as_ref());
+    unchanged(&body, &before)?;
     let normalized = policy_yaml(Some(&doc));
     let confirmed = body
         .get("confirm_widen")
@@ -385,6 +403,7 @@ pub(super) async fn put_tests(
             .ok_or_else(|| RestError::bad_request("text must be a string"))?
             .to_owned();
         let path = agents_dir(&app, &name).join(TESTS_FILE);
+        unchanged(&body, &std::fs::read_to_string(&path).unwrap_or_default())?;
         if text.trim().is_empty() {
             match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -429,6 +448,7 @@ pub(super) async fn put_subagent(
             .ok_or_else(|| RestError::bad_request("text must be a string"))?
             .to_owned();
         let dir = agents_dir(&app, &name);
+        unchanged(&body, &agents::read_text(&dir, &agent).unwrap_or_default())?;
         let a = agent.clone();
         tokio::task::spawn_blocking(move || agents::save(&dir, &a, &text))
             .await

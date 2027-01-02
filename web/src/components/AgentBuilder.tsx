@@ -23,6 +23,7 @@ import { Markdown } from "./Markdown";
 import { ToolView } from "./ToolView";
 import { DiffBlock } from "./TurnSummary";
 import { fenced } from "@/lib/fence";
+import { HttpError } from "@/lib/api";
 import { testTemplate } from "@/lib/testTemplate";
 import { Info } from "./Info";
 import { AgentFilePreview } from "./AgentFilePreview";
@@ -562,16 +563,27 @@ function Source({ b, onDone, onFail, leave }: Common & { leave: (go: () => void)
   const [text, setText] = useState(file.text);
   const [diff, setDiff] = useState<DiffLine[] | null>(null);
   const [bad, setBad] = useState("");
-  useEffect(() => { setText(file.text); setDiff(null); setBad(""); }, [file.text, file.id]);
+  // The text the server held when the person last saw it: a write is refused if it holds another one.
+  const [from, setFrom] = useState(file.text);
+  useEffect(() => { setText(file.text); setFrom(file.text); setDiff(null); setBad(""); }, [file.text, file.id]);
   const write = () => {
-    if (id === "soul") return writeSoul(b.name, text);
-    if (id === "policy") return savePolicy(b.name, { yaml: text });
-    if (id === "tests") return saveTests(b.name, text);
-    return saveSubagent(b.name, id.slice(4), text);
+    if (id === "soul") return writeSoul(b.name, text, from);
+    if (id === "policy") return savePolicy(b.name, { yaml: text }, false, false, from);
+    if (id === "tests") return saveTests(b.name, text, from);
+    return saveSubagent(b.name, id.slice(4), text, from);
+  };
+  /** Someone else saved first: shows what separates their text from this one; saving again then replaces it. */
+  const changedMeanwhile = async (e: unknown) => {
+    if (!(e instanceof HttpError) || e.status !== 409) return onFail(e);
+    const now = await loadBuilder(b.name);
+    const theirs = id === "soul" ? now.soul : id === "policy" ? now.policy_yaml : id === "tests" ? now.tests : (now.subagents.find((s) => `sub:${s.name}` === id)?.text ?? "");
+    setFrom(theirs);
+    setDiff(lineDiff(theirs, text));
+    setBad(tr("Quelqu'un a modifié ce fichier entre-temps. Voici ce qui sépare sa version (-) de la vôtre (+) : enregistrer remplace la sienne."));
   };
   const check = () => {
     setBad("");
-    const done = () => setDiff(lineDiff(file.text, text));
+    const done = () => setDiff(lineDiff(from, text));
     if (id === "policy") return savePolicy(b.name, { yaml: text }, true).then(done);
     if (id.startsWith("sub:")) return validateSubagent(b.name, id.slice(4), text).then((v) => (v.ok ? done() : setBad(v.subagent?.error ?? "")));
     return Promise.resolve(done());
@@ -595,7 +607,7 @@ function Source({ b, onDone, onFail, leave }: Common & { leave: (go: () => void)
       {diff && (changed(diff) ? <DiffView lines={diff} /> : <p className="muted small">{tr("Aucun changement.")}</p>)}
       <div className="row-actions">
         <button className="btn" onClick={() => void check().catch((e) => setBad(errorText(e)))}>{tr("Valider et comparer")}</button>
-        <button className="btn primary" disabled={!diff || !changed(diff)} onClick={() => void write().then(() => onDone(tr("Enregistré."))).catch(onFail)}>{tr("Enregistrer")}</button>
+        <button className="btn primary" disabled={!diff || !changed(diff)} onClick={() => void write().then(() => onDone(tr("Enregistré."))).catch((e) => changedMeanwhile(e).catch(onFail))}>{tr("Enregistrer")}</button>
       </div>
     </div>
   );
