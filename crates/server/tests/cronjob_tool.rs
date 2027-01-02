@@ -849,7 +849,7 @@ async fn update_is_validated_like_create_and_refusals_ask_no_card() {
         ),
         (
             json!({"action": "update", "job_id": "J", "deliver": "slack"}),
-            "not supported",
+            "only a person sends a result to Slack",
         ),
         (
             json!({"action": "update", "job_id": "J", "timezone": "UTC"}),
@@ -1354,7 +1354,7 @@ async fn bad_remaining_options_get_no_card_and_write_nothing() {
     assert!(t.texts[0].contains("unknown toolset"), "{}", t.texts[0]);
     assert!(t.texts[1].contains("grace_minutes") && t.texts[2].contains("grace_minutes"));
     assert!(t.texts[3].contains("continuity"), "{}", t.texts[3]);
-    assert!(t.texts[4].contains("not supported"), "{}", t.texts[4]);
+    assert!(t.texts[4].contains("only a person"), "{}", t.texts[4]);
     assert!(t.texts[5].contains("paused: true"), "{}", t.texts[5]);
     assert!(t.texts[6].contains("not both"), "{}", t.texts[6]);
     assert!(t.texts[7].contains("not both"), "{}", t.texts[7]);

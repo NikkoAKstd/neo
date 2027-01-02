@@ -517,6 +517,11 @@ impl CronJobTool {
             "origin" if has_origin => Ok(d),
             "origin" => Err("this job has no origin conversation: use `new` or `local`".into()),
             "new" => Ok(d),
+            _ if d.starts_with("slack") => Err(
+                "only a person sends a result to Slack: create the job with `local`, then ask them to choose \
+                 Slack on the scheduled tasks page, under \"Where to send the result\""
+                    .into(),
+            ),
             _ => Err(format!(
                 "delivery target `{}` is not supported: use `local` (keep the result in the run's \
                  session), `origin` (post it in the conversation that created the job) or `new` \
@@ -1385,6 +1390,16 @@ impl Tool for CronJobTool {
 
     fn schema(&self) -> Value {
         let cfg = &self.config.cron.agent;
+        // Said only where it matters: without it a model takes `origin` for a way to reach Slack.
+        let slack = match self.config.chat.slack.enabled {
+            true => {
+                " This tool cannot send a result to Slack or Teams, and `origin` does not either, even for a job \
+                 created from there: it only writes in the conversation kept in neo. When asked for Slack, create \
+                 the job with `local`, then tell the person to choose it on the scheduled tasks page, under \
+                 \"Where to send the result\": only a person can."
+            }
+            false => "",
+        };
         json!({
             "name": TOOL_NAME,
             "description": format!(
@@ -1399,7 +1414,7 @@ impl Tool for CronJobTool {
                  minutes (one-shots are free). Schedules: 'every 2h', '30m', 'in 30m' (once), 'every monday \
                  9am', 'weekdays at 9am', cron '0 9 * * *', or an ISO timestamp for one run. Prefer updating \
                  a job to creating a near-duplicate. A job never creates jobs: this tool is not offered to \
-                 scheduled runs.",
+                 scheduled runs.{slack}",
                 cfg.max_jobs, cfg.max_prompt_chars, cfg.min_interval_minutes
             ),
             "parameters": {
