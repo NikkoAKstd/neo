@@ -69,12 +69,26 @@ fn mode_of(p: &Map<String, Value>) -> Result<Mode, RpcError> {
 /// `workspaces.shared.list` `{profile}`: the shared workspaces the profile owns or belongs to.
 pub(super) async fn list(
     layer: Arc<SessionLayer>,
-    _ctx: Ctx,
+    ctx: Ctx,
     params: Value,
 ) -> Result<Value, RpcError> {
     let p = params_object(&params)?;
     let who = actor(&layer, &p)?;
-    let rows = layer.store.list_shared_for(&who).await.map_err(map)?;
+    let mut rows = layer.store.list_shared_for(&who).await.map_err(map)?;
+    // An agent closed to the person is not named (#165): neither its workspaces nor it among the members.
+    if let Some(g) = layer.governance.get() {
+        let login = &ctx.identity.login;
+        let mut closed = std::collections::HashSet::new();
+        for name in rows.iter().flat_map(profiles_in) {
+            if !g.may_use_agent(login, &name).await {
+                closed.insert(name);
+            }
+        }
+        rows.retain(|s| !closed.contains(&s.owner));
+        for s in &mut rows {
+            s.members.retain(|(m, _)| !closed.contains(m));
+        }
+    }
     Ok(json!({"workspaces": rows.iter().map(|s| row(s, &who)).collect::<Vec<_>>()}))
 }
 
