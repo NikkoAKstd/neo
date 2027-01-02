@@ -46,6 +46,8 @@ pub trait PersonalKeys: Send + Sync {
 pub trait PersonalAccounts: Send + Sync {
     /// The token of `forge` (`github` or `gitlab`) for the conversation `session`, or why there is none.
     async fn token(&self, session: &str, forge: &str) -> Result<String, String>;
+    /// The name and address the Git commits of that person carry. `None`: the forge does not say.
+    async fn author(&self, session: &str, forge: &str) -> Option<(String, String)>;
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

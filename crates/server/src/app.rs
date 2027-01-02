@@ -1742,6 +1742,8 @@ impl CliSecrets for ConfigSecrets {
         command: &str,
     ) -> Result<BTreeMap<String, String>, String> {
         let mut env = self.resolve(&self.declared(Some(session), command)?)?;
+        // The forge whose sign-in the command runs with: its commits carry that person's name and address.
+        let mut signed = None;
         for value in env.values_mut() {
             while let Some((name, forge)) = personal_forge(value) {
                 let accounts = self
@@ -1751,6 +1753,22 @@ impl CliSecrets for ConfigSecrets {
                     .ok_or("personal sign-ins are not available on this server")?;
                 let token = accounts.token(session, forge).await?;
                 *value = value.replace(&format!("${{{name}}}"), &token);
+                signed = Some(forge);
+            }
+        }
+        let accounts = self.policies.as_ref().and_then(|p| p.accounts.get());
+        if let (Some(forge), Some(accounts)) = (signed, accounts) {
+            // When the forge does not say who the person is, an empty name: Git then refuses to commit, instead of
+            // signing the work with the identity of the server.
+            let (name, email) = accounts.author(session, forge).await.unwrap_or_default();
+            for (variable, value) in [
+                ("GIT_AUTHOR_NAME", &name),
+                ("GIT_AUTHOR_EMAIL", &email),
+                ("GIT_COMMITTER_NAME", &name),
+                ("GIT_COMMITTER_EMAIL", &email),
+            ] {
+                env.entry(variable.to_owned())
+                    .or_insert_with(|| value.clone());
             }
         }
         Ok(env)
@@ -1799,6 +1817,11 @@ impl crate::policy::PersonalAccounts for CodeAccounts {
             "no personal account is used here: the conversation is nobody's, or several people write in it",
         )?;
         self.code.own_token(&login, forge).await
+    }
+
+    async fn author(&self, session: &str, forge: &str) -> Option<(String, String)> {
+        let login = self.governance.account_holder(session).await?;
+        self.code.own_author(&login, forge).await
     }
 }
 

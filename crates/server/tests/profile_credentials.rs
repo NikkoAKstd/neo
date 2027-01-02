@@ -274,6 +274,9 @@ async fn a_command_can_run_with_the_persons_own_code_sign_in_and_never_the_share
         )],
         |c| {
             global_github(c);
+            // No forge to reach: nothing of this test leaves the machine.
+            c.code.api_url = "https://127.0.0.1:9".into();
+
             c.tools
                 .credentials
                 .get_mut("github")
@@ -306,4 +309,7 @@ async fn a_command_can_run_with_the_persons_own_code_sign_in_and_never_the_share
     let execs = srv.daemon.execs();
     let ran = execs.iter().find(|(_, t, _)| t == "cli_run").unwrap();
     assert_eq!(ran.2["env"]["GH_TOKEN"], "gho_my_own_token");
+    // The forge does not know this token: no name, so Git commits nothing under the server's.
+    assert_eq!(ran.2["env"]["GIT_AUTHOR_NAME"], "");
+    assert_eq!(ran.2["env"]["GIT_COMMITTER_EMAIL"], "");
 }

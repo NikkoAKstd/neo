@@ -353,6 +353,17 @@ impl CodeMode {
         })
     }
 
+    /// The name and address `login` commits with on `forge`, as Code mode writes them.
+    pub async fn own_author(&self, login: &str, forge: &str) -> Option<(String, String)> {
+        let token = self.own_token(login, forge).await.ok()?;
+        let forge = match forge {
+            "gitlab" => Forge::GitLab,
+            _ => Forge::GitHub,
+        };
+        let account = self.account(&Access { forge, token }).await.ok()?;
+        Some((account.name, account.email))
+    }
+
     /// The access of the owner of a session to its repository.
     async fn access_of(&self, row: &CodeSession) -> Result<Access, String> {
         let login = self.login_of(&row.session_id).await;
