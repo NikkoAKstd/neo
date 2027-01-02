@@ -139,6 +139,8 @@ async fn a_ready_assigned_task_is_worked_in_a_session_of_its_profile_and_done() 
         .kanban_create_task(NewKanbanTask {
             body: Some("Cover the Q3 numbers.".into()),
             workspace_path: Some("/work/dir".into()),
+            // Held until the comment is there: the dispatcher's own tick could claim it before.
+            hold: true,
             ..new("Write the report", "coder")
         })
         .await
@@ -146,6 +148,11 @@ async fn a_ready_assigned_task_is_worked_in_a_session_of_its_profile_and_done() 
     srv.state
         .store
         .kanban_add_comment(&t.id, "alice", "use bullet points")
+        .await
+        .unwrap();
+    srv.state
+        .store
+        .kanban_set_status(&t.id, "ready", Default::default())
         .await
         .unwrap();
     srv.state.kanban.nudge();
