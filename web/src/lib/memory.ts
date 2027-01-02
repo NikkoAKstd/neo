@@ -49,11 +49,11 @@ export async function writeMemory(profile: string, file: MemoryFile, text: strin
 export const readSoul = async (profile: string) =>
   (await apiJson<{ content: string }>(`/api/profiles/${encodeURIComponent(profile)}/soul`)).content;
 
-export const writeSoul = (profile: string, content: string) =>
+export const writeSoul = (profile: string, content: string, base?: string) =>
   apiJson(`/api/profiles/${encodeURIComponent(profile)}/soul`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, base }),
   });
 
 export const memoryProvider = () => apiJson<{ active?: string | null; providers?: unknown }>("/api/memory");
