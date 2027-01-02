@@ -63,6 +63,8 @@ pub struct Slack {
     me: OnceLock<(String, String)>,
     /// The rights of the bot, as Slack repeats them with each answer.
     rights: Mutex<Option<String>>,
+    /// The names of the channels, once Slack has said them.
+    names: Mutex<std::collections::HashMap<String, String>>,
     connected: AtomicBool,
     /// Why the last connection failed.
     problem: Mutex<Option<String>>,
@@ -94,6 +96,7 @@ impl Slack {
             bot_env: cfg.bot_token_env.clone(),
             me: OnceLock::new(),
             rights: Mutex::new(None),
+            names: Mutex::default(),
             connected: AtomicBool::new(false),
             problem: Mutex::new(None),
         }
@@ -198,6 +201,33 @@ impl Slack {
 
     async fn bot(&self, method: &str, body: Value) -> Sent<Value> {
         self.call(method, &self.bot_env, body).await
+    }
+
+    /// The name of a channel. `None` when Slack does not say it: the app lacks `channels:read` (`groups:read` for a
+    /// private channel), or Slack does not answer in time.
+    pub async fn channel_name(&self, id: &str) -> Option<String> {
+        if let Some(name) = lock(&self.names).get(id) {
+            return Some(name.clone());
+        }
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("channel", id)
+            .finish();
+        let ask = self.ask("conversations.info", &self.bot_env, FORM, form);
+        let v = tokio::time::timeout(Duration::from_secs(3), ask)
+            .await
+            .ok()?
+            .ok()?;
+        // Slack allows only lower case, digits, `-` and `_`, in any alphabet.
+        let name: String = v["channel"]["name"]
+            .as_str()?
+            .chars()
+            .filter(|c| !c.is_control() && !c.is_whitespace())
+            .take(80)
+            .collect();
+        (!name.is_empty()).then(|| {
+            lock(&self.names).insert(id.to_owned(), name.clone());
+            name
+        })
     }
 
     /// Slack said that the bot does not have this right. What it did not say is tried.

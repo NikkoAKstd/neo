@@ -167,7 +167,7 @@ Dans un canal, l'agent n'écrit pas sa mémoire et ne cherche pas dans vos autre
 Dans le formulaire d'une tâche planifiée, **Où envoyer le résultat** propose :
 
 - **Slack : message privé**, aux comptes liés du propriétaire de la tâche ;
-- **Slack : canal …**, l'un des [canaux ouverts](#ouvrir-un-canal). Tous ses membres lisent le résultat. Impossible pour une tâche dont seul le propriétaire lit les résultats.
+- **Slack : canal …**, l'un des [canaux ouverts](#ouvrir-un-canal). Tous ses membres lisent le résultat. Impossible pour une tâche dont seul le propriétaire lit les résultats. La liste montre le nom du canal ; une application connectée avant cela a besoin des droits `channels:read` et `groups:read` (*OAuth & Permissions → Bot Token Scopes*, puis **Reinstall to Workspace**), sinon son identifiant est affiché.
 
 Le message contient le résultat et un lien vers la conversation de l'exécution (réglez `chat.public_url`). Un échec est signalé ; dans un canal, sans en dire la cause. Une réponse `[SILENT]` n'envoie rien. L'accès, le lien et la liste des canaux sont revérifiés à chaque envoi. Seule une personne choisit cette destination, dans l'interface web : un agent ne peut ni la fixer, ni changer la consigne d'une telle tâche.
 

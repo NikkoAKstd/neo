@@ -1208,9 +1208,10 @@ pub(super) async fn targets(State(app): State<AppState>, headers: HeaderMap, uri
                 targets.push(json!({"id": crate::chat::out::TO_OWNER, "name": "Slack: private message",
                     "home_target_set": true, "home_env_var": null}));
                 for c in out.channels() {
+                    let label = out.channel_label(&c).await;
                     targets.push(json!({
                         "id": format!("{}{c}", crate::chat::out::TO_CHANNEL),
-                        "name": format!("Slack: channel {c} (all its members read it)"),
+                        "name": format!("Slack: channel {label} (all its members read it)"),
                         "home_target_set": true, "home_env_var": null,
                     }));
                 }
