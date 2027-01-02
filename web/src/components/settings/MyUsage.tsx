@@ -9,11 +9,13 @@ export function MyUsage() {
   const m = useLoad(maintenance);
   const budgets = m.data?.budgets;
   const due = m.data?.retention_due_week;
-  if (!budgets?.length && !due) return null;
+  const held = m.data?.retention_held;
+  if (!budgets?.length && !due && !held) return null;
   return (
     <section className="panel form">
       <div className="card-title">{tr("Mon usage")}</div>
       {due ? <p className="small">{tr("Vos conversations supprimées dans les 7 jours par la règle de conservation : {0}", due)}</p> : null}
+      {held && <p className="small">{tr("Vos conversations sont conservées sous séquestre : rien n'en est supprimé. Demandez à un administrateur.")}</p>}
       <ul className="rows">
         {(budgets ?? []).map((b) => (
           <li key={b.period}>

@@ -416,6 +416,9 @@ pub(super) async fn maintenance(State(app): State<AppState>, headers: HeaderMap)
     {
         out["retention_due_week"] = json!(due);
     }
+    if app.config.retention.hold_told && app.governance.held(&login) {
+        out["retention_held"] = json!(true);
+    }
     let admin = !app.governance.enterprise()
         || app.governance.role(&login).await == neo_store::config::Role::Admin;
     if admin {

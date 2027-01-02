@@ -41,6 +41,7 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 | `retention.pinned_days` | `u32` | `0` | Supprime les conversations épinglées inactives depuis N jours (0 : l'épingle garde pour toujours ; sinon de `sessions_days`, qui doit être réglé, à 36500) |
 | `retention.agents` | `Map` | `{}` | Jours sans activité pour les conversations d'un agent, à la place de `sessions_days` |
 | `retention.hold` | `List` | `[]` | Logins sous séquestre : aucune de leurs conversations n'est supprimée, et leur effacement est refusé ([détails](../enterprise.md#copies-de-la-base-et-conservation)) |
+| `retention.hold_told` | `bool` | `false` | La personne sous séquestre le lit dans *Mon usage* |
 | `retention.images_warn_mb` | `u32?` | `null` (5120) | Volume des images envoyées au serveur, en Mio, à partir duquel les administrateurs sont prévenus. Aucun nombre maximal : une image qu'une conversation gardée montre n'est jamais retirée ; celle que rien ne montre depuis 30 jours l'est |
 | `enterprise.groups_header` | `String?` | `null` | En-tête des groupes posé par le proxy SSO (`x-forwarded-groups`) |
 | `enterprise.group_roles` | `{admins, operators, readers}` | `[]` | Groupes de l'IdP par rôle ; le plus strict gagne |

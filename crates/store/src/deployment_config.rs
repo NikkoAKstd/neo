@@ -202,6 +202,8 @@ pub struct RetentionSettings {
     pub images_warn_mb: Option<u32>,
     /// Logins sous séquestre : rien de leurs conversations n'est supprimé, ni par la durée, ni à la demande.
     pub hold: Vec<String>,
+    /// Whether a person under a hold is told so, in *My usage*.
+    pub hold_told: bool,
     /// Durée propre aux conversations d'un agent, en jours, à la place de `sessions_days`.
     pub agents: std::collections::BTreeMap<String, u32>,
 }
@@ -839,6 +841,7 @@ mod retention_tests {
         let ok = |sessions_days, pinned_days| {
             RetentionSettings {
                 hold: vec![],
+                hold_told: false,
                 agents: Default::default(),
                 sessions_days,
                 pinned_days,
