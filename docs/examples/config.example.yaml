@@ -147,6 +147,7 @@ data_levels:                             # which data may go to which model (pub
   providers: {}                          # {"azure": "confidential"}; not listed: public
   agents: {}                             # {"finance": "confidential"}: what its folders and files hold
   connectors: {}                         # {"crm": "confidential"}: by MCP server name
+  folders: {}                            # {"hr": "confidential"}: by name of tools.roots
 
 enterprise:
   groups_header: null                    # en-tête des groupes posé par le proxy SSO (oauth2-proxy : x-forwarded-groups)
