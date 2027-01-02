@@ -300,7 +300,9 @@ async fn a_command_can_run_with_the_persons_own_code_sign_in_and_never_the_share
         .vault
         .set(&format!("CODE_GITHUB_{who}"), "gho_my_own_token")
         .unwrap();
-    run_turn(&mut c, &rt).await;
+    let cards = run_turn(&mut c, &rt).await;
+    let said = cards[0]["params"]["description"].as_str().unwrap();
+    assert!(said.contains("under your own GitHub sign-in"), "{said}");
     let execs = srv.daemon.execs();
     let ran = execs.iter().find(|(_, t, _)| t == "cli_run").unwrap();
     assert_eq!(ran.2["env"]["GH_TOKEN"], "gho_my_own_token");

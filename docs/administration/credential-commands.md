@@ -65,7 +65,7 @@ An invalid declaration stops the startup and says why.
         GH_TOKEN: ${CODE_GITHUB_TOKEN}
 ```
 
-Someone who is not signed in is told to sign in, and nothing runs: the server's token never stands in. Nor is anyone's sign-in used in a conversation several people write in. It needs the Code mode. It changes the token only, not the name and address of Git commits.
+Someone who is not signed in is told to sign in, and nothing runs: the server's token never stands in. Nor is anyone's sign-in used in a conversation several people write in. It needs the Code mode. The approval card says the command runs under your own sign-in. It changes the token only, not the name and address of Git commits.
 
 ## What happens during a call
 

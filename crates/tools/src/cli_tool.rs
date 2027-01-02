@@ -67,6 +67,11 @@ pub type CliAudit = Arc<dyn Fn(&CliEvent) + Send + Sync>;
 /// variable, never a value.
 #[async_trait::async_trait]
 pub trait CliSecrets: Send + Sync {
+    /// The forges whose sign-in of the person `command` runs with, for the approval card to say so.
+    fn personal(&self, _session: &str, _command: &str) -> Vec<&'static str> {
+        Vec::new()
+    }
+
     fn env(&self, command: &str) -> Result<BTreeMap<String, String>, String>;
 
     /// Like [`CliSecrets::env`] for a command of the profile of `session` (its own declaration).
@@ -357,10 +362,17 @@ impl Tool for CliTool {
             .map(display)
             .collect::<Vec<_>>()
             .join(" ");
+        let own = Self::session_of(args)
+            .map(|s| self.secrets.personal(s, &spec.name))
+            .unwrap_or_default();
+        let as_whom = match own.is_empty() {
+            true => String::new(),
+            false => format!(", under your own {} sign-in", own.join(" and ")),
+        };
         Some(ApprovalSpec {
             command: shown,
             description: format!(
-                "Run `{}` with the credentials of `{}` (the model does not see them)",
+                "Run `{}` with the credentials of `{}` (the model does not see them){as_whom}",
                 spec.program, spec.name
             ),
             pattern_key: format!("{TOOL_NAME}:{}:{}", spec.name, words.join("\u{1f}")),
