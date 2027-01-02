@@ -1684,6 +1684,22 @@ impl ConfigSecrets {
 
 #[async_trait::async_trait]
 impl CliSecrets for ConfigSecrets {
+    fn personal(&self, session: &str, command: &str) -> Vec<&'static str> {
+        let declared = self.declared(Some(session), command).unwrap_or_default();
+        PERSONAL_SIGN_INS
+            .into_iter()
+            .filter(|(name, _)| {
+                declared
+                    .values()
+                    .any(|v| v.contains(&format!("${{{name}}}")))
+            })
+            .map(|(_, forge)| match forge {
+                "gitlab" => "GitLab",
+                _ => "GitHub",
+            })
+            .collect()
+    }
+
     fn env(&self, command: &str) -> Result<BTreeMap<String, String>, String> {
         let env = self.resolve(&self.declared(None, command)?)?;
         match env.values().any(|v| personal_forge(v).is_some()) {
