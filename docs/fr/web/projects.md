@@ -69,6 +69,18 @@ La planification se choisit (chaque jour, certains jours, chaque mois, toutes le
 - Elle peut livrer son résultat dans un salon.
 - Elle peut aussi partir à l'appel d'une adresse (GitHub, une alerte, un formulaire) : [webhooks entrants](../webhooks.md).
 
+### Vérifier avec un script, sans modèle
+
+Une tâche peut lancer un script avant d'appeler un modèle, ou à sa place. Déposez le fichier dans `<données>/cron-scripts/` (un nom finissant par `.sh` ou `.py`, 16 Kio au plus, appartenant à l'utilisateur du serveur ou à root, modifiable par personne d'autre), puis demandez à un agent de l'utiliser dans une tâche planifiée, par son nom :
+
+| Option | Effet |
+|---|---|
+| `monitor` | le script passe d'abord ; si sa sortie n'a pas changé depuis la dernière fois, l'exécution est sautée et aucun modèle n'est appelé |
+| `script` | sa sortie est ajoutée à la consigne de la tâche |
+| `script` avec `no_agent` | le script seul : sa sortie est le résultat, et une sortie vide n'envoie rien |
+
+La carte d'approbation montre le début du script et l'empreinte du fichier : un fichier modifié depuis n'est pas lancé, et l'exécution le dit. Les scripts s'exécutent isolés, sous les règles réseau des outils. `cron.agent.scripts` les désactive. L'écran des récurrentes ne permet pas encore de les choisir.
+
 L'onglet **Résultats** est la boîte de réception des exécutions terminées : les non lues sont comptées sur le menu, « Répondre » reprend la conversation de l'exécution, « Tout marquer comme lu » vide le compteur (commun à tous les utilisateurs du serveur).
 
 ![Récurrentes : résultats des exécutions](../../assets/screenshots/web/cron-inbox.png)
