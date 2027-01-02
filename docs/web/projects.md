@@ -60,6 +60,18 @@ You choose the schedule (every day, some days, every month, every N hours, only 
 - It can deliver its result to a room.
 - It can also start when an address is called (GitHub, an alert, a form): [incoming webhooks](../webhooks.md).
 
+### Check with a script, without a model
+
+A task can run a script before, or instead of, calling a model. Put the file in `<data folder>/cron-scripts/` (a name ending in `.sh` or `.py`, at most 16 KiB, owned by the server's user or root, writable by no one else), then ask an agent to use it in a scheduled task, by its name:
+
+| Option | What it does |
+|---|---|
+| `monitor` | the script runs first; if its output has not changed since the last time, the run is skipped and no model is called |
+| `script` | its output is added to the task's instructions |
+| `script` with `no_agent` | the script alone: its output is the result, and an empty one sends nothing |
+
+The approval card shows the beginning of the script and the fingerprint of the file: a file changed since is not run, and the run says so. Scripts run isolated, under the network rules of the tools. `cron.agent.scripts` turns them off. The Recurring screen does not choose them yet.
+
 The **Results** tab is the inbox of finished runs: unread ones are counted on the menu, **Answer** resumes the run's conversation.
 
 ![Recurring: results of the runs](../assets/screenshots/web/cron-inbox-en.png)
