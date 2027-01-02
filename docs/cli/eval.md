@@ -27,6 +27,8 @@ Each case runs in a fresh session, deleted afterwards (`--keep` keeps it; `model
 
 An agent does not answer the same way twice. `--repeat 3` plays each case three times: one that passes only sometimes is shown as `FLAKY 2/3` and counts as failed. Tokens, cost and duration are those of all the runs.
 
+`--max-cost 0.50` starts no further case once that many US dollars are spent: the run says how many cases were left and exits with 1. The case under way is finished, so the total can go a little above. It needs the price of the models (from the provider or `config.yaml`).
+
 ### Comparing models on your cases
 
 To choose a model, give several: `neo eval cases.yaml -m fast,deep,local`, or `models: [fast, deep, local]` in the file. Each case is played on each one (eight models at most).

@@ -373,6 +373,9 @@ pub enum Command {
         /// Run each case this many times, to see what varies (1 to 20). A case that passes only sometimes fails.
         #[arg(long, value_name = "N", default_value_t = 1)]
         repeat: u32,
+        /// Stop once this many US dollars are spent: the cases left are not run, and the run fails.
+        #[arg(long, value_name = "USD")]
+        max_cost: Option<f64>,
         /// Benchmark: run up to this many at once (1 to 8). Durations then include the wait on each other.
         #[arg(long, value_name = "N", default_value_t = 1)]
         jobs: u32,

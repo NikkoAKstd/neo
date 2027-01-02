@@ -1397,6 +1397,7 @@ async fn eval_runs_each_case_in_a_fresh_session_and_reports_pass_and_fail() {
         models: vec![],
         against: None,
         repeat: 1,
+        max_cost: None,
         allow_commands: false,
         no_sandbox: false,
         jobs: 1,
@@ -1455,6 +1456,7 @@ async fn eval_follows_a_conversation_and_compares_with_an_earlier_run() {
                 models: vec![],
                 against: against.map(|p| p.display().to_string()),
                 repeat: 1,
+                max_cost: None,
                 allow_commands: false,
                 no_sandbox: false,
                 jobs: 1,
@@ -1530,6 +1532,7 @@ async fn eval_compares_models_on_the_same_cases() {
                 models: models.iter().map(|m| (*m).to_owned()).collect(),
                 against: None,
                 repeat: 1,
+                max_cost: None,
                 allow_commands: false,
                 no_sandbox: false,
                 jobs: 1,
@@ -2087,6 +2090,7 @@ fn bench_opts() -> neo_cli::eval::EvalOpts {
         models: vec![],
         against: None,
         repeat: 1,
+        max_cost: None,
         allow_commands: false,
         no_sandbox: false,
         jobs: 1,
@@ -2493,6 +2497,7 @@ async fn eval_repeat_shows_a_case_that_passes_only_sometimes() {
             models: vec![],
             against: None,
             repeat: 2,
+            max_cost: None,
             allow_commands: false,
             no_sandbox: false,
             jobs: 1,
@@ -2508,4 +2513,44 @@ async fn eval_repeat_shows_a_case_that_passes_only_sometimes() {
     assert_eq!(code, 1);
     let text = e.out.text();
     assert!(text.contains("FLAKY 1/2 capital"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn eval_stops_when_the_cost_cannot_be_held_or_is_reached() {
+    let e = env(vec![text("Paris."), text("Rome.")], false, false, &[]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cases.yaml");
+    std::fs::write(
+        &path,
+        "cases:\n  - {name: a, message: One?, expect: {contains: [Paris]}}\n  - {name: b, message: Two?, expect: {contains: [Rome]}}\n",
+    )
+    .unwrap();
+    let code = neo_cli::eval::run(
+        path.to_str().unwrap(),
+        neo_cli::eval::EvalOpts {
+            json: false,
+            yolo: false,
+            keep: false,
+            only: None,
+            models: vec![],
+            against: None,
+            repeat: 1,
+            max_cost: Some(0.000_000_1),
+            allow_commands: false,
+            no_sandbox: false,
+            jobs: 1,
+            allow_external: false,
+            out_dir: None,
+        },
+        e.engine.clone(),
+        e.term.clone(),
+        e.out.sink(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(code, 1);
+    let text = e.out.text();
+    // The fake model has no price: the first case runs, the second is not started.
+    assert!(text.contains("PASS a") && !text.contains(" b\n"), "{text}");
+    assert!(text.contains("1 case(s) not run"), "{text}");
 }
