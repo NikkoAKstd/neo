@@ -12,6 +12,7 @@ import { errorText } from "@/lib/rpc";
 import { humanValue, isChosenInModels, metaOf, orderOf, PANELS, sectionOf, STANDARD, txt, unitLabel, type Resolved } from "@/lib/configMeta";
 import { Advanced } from "./Advanced";
 import { Info } from "../Info";
+import { isOff } from "@/lib/featureGates";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -122,6 +123,8 @@ export function useConfigEditor() {
     () =>
       collapseAuto(cfg.data?.settings ?? {})
         .filter(([key]) => !isChosenInModels(key))
+        // A pending change stays shown, even hidden: the restart banner counts it.
+        .filter(([key, s]) => s.pending || !isOff(key, (sw) => cfg.data?.settings[sw]?.value))
         .map(([key, s]) => {
           const meta = metaOf(key, s.value, s.default);
           return { key, s, meta, label: txt(meta.label), section: sectionOf(key), changed: !same(s.value, s.default), pending: !!s.pending };

@@ -39,6 +39,7 @@ The screens of *Settings*, then the Memory and Files pages. MCP servers have [th
 All the settings of `config.yaml`, in thirteen themes (administrators only). Each one has a plain **label**, some help and a field of the right type. The search covers the label, the help and the key; filters isolate the **customized**, **pending** and **immediate** settings.
 
 - A setting is validated by the server before being written, one at a time, and can return to its default.
+- While a feature is off, only its switch is shown: Slack, Teams, Code mode, web extraction, the agent's browser, the isolated desktop, fan-out, workflows, SCIM and metrics. Its settings keep their value and come back when it is turned on.
 - A setting written but not applied yet carries a "restart pending" badge, and a banner offers to restart.
 - Each theme first shows its common settings; the rest is behind **Advanced**. The **Models** tab (ranking, model sheets, routing, voice, fallback) and the **System** tab (automations, import, toolsets, server and maintenance) do the same with whole cards.
 - API keys and secrets go in the encrypted vault and are never read back.
