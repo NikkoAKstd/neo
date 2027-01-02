@@ -11,6 +11,8 @@ export type Maintenance = {
   budgets?: Budget[];
   /** Les conversations de la personne que la conservation supprime dans les 7 jours. */
   retention_due_week?: number;
+  /** The person is under a hold and the administrator lets them know. */
+  retention_held?: boolean;
   /** Pour les administrateurs seulement. */
   answers?: number;
   /** Les réponses qui retiennent le redémarrage (celles qui n'attendent pas une personne). */

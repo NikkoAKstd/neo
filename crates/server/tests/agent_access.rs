@@ -429,3 +429,33 @@ async fn an_administrator_can_turn_ratings_off() {
     let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn a_person_under_a_hold_is_told_only_when_the_administrator_says_so() {
+    for told in [false, true] {
+        let srv = start_with(vec![], |c| {
+            c.retention.hold = vec![LOGIN.into()];
+            c.retention.hold_told = told;
+        })
+        .await;
+        let token = srv
+            .state
+            .auth
+            .tokens
+            .issue(LOGIN, now())
+            .await
+            .unwrap()
+            .access;
+        let req = Request::builder()
+            .uri("/api/maintenance")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = router(srv.state.clone()).oneshot(req).await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), 100_000)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(v["retention_held"] == true, told, "{v}");
+    }
+}

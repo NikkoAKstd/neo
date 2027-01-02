@@ -2214,6 +2214,7 @@ export const EN: Record<string, string> = {
   "Conversations de l'agent « {0} » : {1} jours, à la place de la durée générale": "Conversations of the agent “{0}”: {1} days, in place of the general duration",
   "Personnes sous séquestre, dont rien n'est supprimé : {0}": "People under a hold, of whom nothing is deleted: {0}",
   "Conversation reprise de {0}.": "Conversation taken over from {0}.",
+  "Vos conversations sont conservées sous séquestre : rien n'en est supprimé. Demandez à un administrateur.": "Your conversations are kept under a hold: none of them is deleted. Ask an administrator.",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
