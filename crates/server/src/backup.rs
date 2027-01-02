@@ -78,6 +78,23 @@ pub fn looks_secret(text: &str) -> bool {
     neo_core::redact::redact_patterns(text) != text
 }
 
+/// Why `text` cannot be saved: the line where what looks like a secret is (#163). A value saved in
+/// an agent's files would be sent to the model and, once versions are kept, stay in their history.
+pub fn secret_in(text: &str) -> Option<String> {
+    if !looks_secret(text) {
+        return None;
+    }
+    let mut seen = String::new();
+    let line = text.split_inclusive('\n').position(|l| {
+        seen.push_str(l);
+        looks_secret(&seen)
+    });
+    Some(format!(
+        "line {} holds what looks like a secret: nothing was saved. Name a secret of the server instead of writing its value",
+        line.map_or(1, |n| n + 1)
+    ))
+}
+
 /// Les fichiers à sauvegarder sous `root` : `(chemin relatif, contenu)` et les chemins retenus par le scanner.
 pub fn collect(root: &Path) -> (Vec<(PathBuf, Vec<u8>)>, Vec<String>) {
     let mut files = Vec::new();
@@ -391,6 +408,14 @@ impl Backup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_secret_stops_a_save_and_says_which_line() {
+        assert_eq!(secret_in("Be kind.\nBe brief."), None);
+        let why = secret_in("Be kind.\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n").unwrap();
+        assert!(why.starts_with("line 2 "), "{why}");
+        assert!(!why.contains("sk-abc"), "{why}");
+    }
 
     #[test]
     fn only_the_whitelist_is_collected_and_secrets_are_withheld() {

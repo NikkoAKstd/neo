@@ -62,6 +62,9 @@ impl ProfileCreateTool {
         one_line("display_name", &display_name, DISPLAY_NAME_MAX_CHARS)?;
         one_line("description", &description, DESCRIPTION_MAX_CHARS)?;
         if let Some(s) = &soul {
+            if let Some(why) = crate::backup::secret_in(s) {
+                return Err(why);
+            }
             if s.len() > SOUL_MAX_BYTES {
                 return Err(format!(
                     "soul too long ({} bytes, at most {SOUL_MAX_BYTES}): keep the essentials",
@@ -247,6 +250,9 @@ impl ProfileUpdateTool {
             }
         }
         if let Some(s) = &soul {
+            if let Some(why) = crate::backup::secret_in(s) {
+                return Err(why);
+            }
             if s.len() > SOUL_MAX_BYTES {
                 return Err(format!(
                     "soul too long ({} bytes, at most {SOUL_MAX_BYTES}): keep the essentials",
