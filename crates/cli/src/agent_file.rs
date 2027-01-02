@@ -64,6 +64,30 @@ fn lines(v: &Value) -> (String, bool) {
     (text, missing)
 }
 
+pub(crate) fn check(folder: &Path, out: Sink) -> Result<u8> {
+    let v = neo_server::rest::check_agent_folder(folder).map_err(CliError)?;
+    let count = v["files"].as_array().map_or(0, Vec::len);
+    let mut text = format!("{}: valid, {count} file(s)\n", folder.display());
+    for (key, label) in [
+        ("models", "models"),
+        ("mcp_servers", "MCP servers"),
+        ("secrets", "secrets"),
+        ("folders", "folders"),
+    ] {
+        let all: Vec<&str> = v["needs"][key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        if !all.is_empty() {
+            text.push_str(&format!("needs {label}: {}\n", all.join(", ")));
+        }
+    }
+    put(&out, &text);
+    Ok(0)
+}
+
 pub(crate) fn preview(home: &Path, file: &Path, json: bool, out: Sink) -> Result<u8> {
     let bytes = std::fs::read(file).map_err(|e| CliError(format!("{}: {e}", file.display())))?;
     let v = neo_server::rest::examine_agent_file(&config(home)?, &bytes).map_err(CliError)?;

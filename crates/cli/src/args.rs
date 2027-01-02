@@ -318,6 +318,12 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Check an agent kept as a folder (an unpacked export), without a server: layout, secrets, YAML. Exits 1 when
+    /// it is refused. For the pipeline of a Git repository.
+    CheckAgent {
+        /// The folder of the agent.
+        folder: std::path::PathBuf,
+    },
     /// Create a NEW agent from an archive: persona, description, test cases and sub-agents. Its rights, skills
     /// and assets are left out, and said. An agent of that name is only touched with `--update`.
     ImportAgent {
