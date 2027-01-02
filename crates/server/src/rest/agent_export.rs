@@ -58,9 +58,12 @@ pub(super) fn collect(dir: &Path, is_default: bool) -> Result<BTreeMap<String, V
                 return Err(format!("{rel} is too large to export"));
             }
             let bytes = std::fs::read(&path).map_err(|_| format!("cannot read {rel}"))?;
-            if std::str::from_utf8(&bytes).is_ok_and(crate::backup::looks_secret) {
+            if let Some(n) = std::str::from_utf8(&bytes)
+                .ok()
+                .and_then(crate::backup::secret_line)
+            {
                 return Err(format!(
-                    "{rel} holds what looks like a secret: remove it, then export again"
+                    "{rel}, line {n}, holds what looks like a secret: remove it, then export again"
                 ));
             }
             total += bytes.len();
@@ -308,6 +311,6 @@ mod tests {
         let token = format!("token: ghp_{}\n", "a1B2".repeat(9));
         std::fs::write(dir.join("skills/lease/SKILL.md"), token).unwrap();
         let why = export(dir, "lawyer").unwrap_err();
-        assert!(why.contains("skills/lease/SKILL.md"), "{why}");
+        assert!(why.contains("skills/lease/SKILL.md, line "), "{why}");
     }
 }

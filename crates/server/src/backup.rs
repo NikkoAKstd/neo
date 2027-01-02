@@ -78,9 +78,8 @@ pub fn looks_secret(text: &str) -> bool {
     neo_core::redact::redact_patterns(text) != text
 }
 
-/// Why `text` cannot be saved: the line where what looks like a secret is (#163). A value saved in
-/// an agent's files would be sent to the model and, once versions are kept, stay in their history.
-pub fn secret_in(text: &str) -> Option<String> {
+/// The line of `text` where what looks like a secret is, counted from 1.
+pub fn secret_line(text: &str) -> Option<usize> {
     if !looks_secret(text) {
         return None;
     }
@@ -89,10 +88,17 @@ pub fn secret_in(text: &str) -> Option<String> {
         seen.push_str(l);
         looks_secret(&seen)
     });
-    Some(format!(
-        "line {} holds what looks like a secret: nothing was saved. Name a secret of the server instead of writing its value",
-        line.map_or(1, |n| n + 1)
-    ))
+    Some(line.map_or(1, |n| n + 1))
+}
+
+/// Why `text` cannot be saved: the line where what looks like a secret is (#163). A value saved in
+/// an agent's files would be sent to the model and, once versions are kept, stay in their history.
+pub fn secret_in(text: &str) -> Option<String> {
+    secret_line(text).map(|n| {
+        format!(
+            "line {n} holds what looks like a secret: nothing was saved. Name a secret of the server instead of writing its value"
+        )
+    })
 }
 
 /// Les fichiers à sauvegarder sous `root` : `(chemin relatif, contenu)` et les chemins retenus par le scanner.
