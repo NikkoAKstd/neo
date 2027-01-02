@@ -232,6 +232,7 @@ async fn r_only_an_allowed_model_is_asked_and_a_provider_that_cannot_refuses() {
             "eyes",
             image_messages(),
             &RouteCtx {
+                keys: None,
                 allowed: Some(&only_backup),
                 observer: None,
             },
@@ -257,6 +258,7 @@ async fn r_only_an_allowed_model_is_asked_and_a_provider_that_cannot_refuses() {
             "eyes",
             image_messages(),
             &RouteCtx {
+                keys: None,
                 allowed: Some(&["eyes".to_string()]),
                 observer: None,
             },

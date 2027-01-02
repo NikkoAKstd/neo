@@ -64,12 +64,40 @@ pub struct RouteCtx<'a> {
     pub allowed: Option<&'a [String]>,
     /// Called for every switch of model of THIS request, in addition to the router's own observer.
     pub observer: Option<RouteObserver<'a>>,
+    /// The providers where this request is paid with the key of one person, by provider name; a provider
+    /// that is not there uses its shared key.
+    pub keys: Option<&'a BTreeMap<String, KeyChoice>>,
+}
+
+/// Which key a request to a provider is sent with, when it is not the shared one.
+#[derive(Clone, PartialEq, Eq)]
+pub enum KeyChoice {
+    /// The person's own key.
+    Own(String),
+    /// Their own key is required and they have none: nothing is sent, and no other key is used.
+    Missing,
+}
+
+impl std::fmt::Debug for KeyChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            KeyChoice::Own(_) => "Own(…)",
+            KeyChoice::Missing => "Missing",
+        })
+    }
 }
 
 /// Who may use which model: the allowed list of a session, read by the turn loop before each call.
+#[async_trait]
 pub trait RoutePolicy: Send + Sync {
     /// The declared model names the session may use; `None`: all of them.
     fn allowed_models(&self, session: &str) -> Option<Vec<String>>;
+
+    /// [`RouteCtx::keys`] for a turn of `session`: the calls a person asked for. The calls made beside a
+    /// turn (titles, summaries) always use the shared keys.
+    async fn own_keys(&self, _session: &str) -> BTreeMap<String, KeyChoice> {
+        BTreeMap::new()
+    }
 }
 
 #[async_trait]
@@ -243,6 +271,7 @@ impl LlmError {
             LlmError::Throttled { .. } => "rate_limit".into(),
             LlmError::Timeout(_) => "timeout".into(),
             LlmError::NotAllowed(_) => "model_not_allowed".into(),
+            LlmError::OwnKeyMissing(_) => "own_key_missing".into(),
             LlmError::Status { code, class, .. } => match class {
                 ErrorClass::RateLimited => "rate_limit".into(),
                 ErrorClass::Server => "server_error".into(),
@@ -741,13 +770,20 @@ impl LlmProvider for ModelRouter {
                 return Err(LlmError::NotAllowed(model.to_owned()));
             }
         }
-        let (provider, model_id) = self.route(model);
+        let (name, model_id) = self.route(model);
         let provider = self
             .providers
-            .get(provider)
+            .get(name)
             .expect("providers checked in ModelRouter::new")
             .clone();
-        provider.stream_values(&model_id, messages, ctx).await
+        match ctx.keys.and_then(|k| k.get(name)) {
+            Some(KeyChoice::Missing) => Err(LlmError::OwnKeyMissing(name.to_owned())),
+            Some(KeyChoice::Own(key)) => {
+                let sent = provider.stream_values(&model_id, messages, ctx);
+                super::client::with_own_key(key.clone(), sent).await
+            }
+            None => provider.stream_values(&model_id, messages, ctx).await,
+        }
     }
 
     /// Essaie le modèle demandé puis ses modèles de secours (voir [`ModelRouter`]). Une erreur qui
@@ -764,6 +800,17 @@ impl LlmProvider for ModelRouter {
                 return Err(LlmError::NotAllowed(first));
             }
         }
+        // Whose key pays, by the provider of a model. A person's key that is required and missing ends here:
+        // no other key is used in its place.
+        let choice = |m: &str| ctx.keys.and_then(|k| k.get(self.route(m).0));
+        if choice(&first) == Some(&KeyChoice::Missing) {
+            return Err(LlmError::OwnKeyMissing(self.route(&first).0.to_owned()));
+        }
+        // What failed with the shared key says nothing of a person's own, and the other way round.
+        let cooled = |m: &str| match choice(m) {
+            None => self.cooled(m),
+            Some(_) => None,
+        };
         // La chaîne : le modèle demandé puis ses secours permis, sans doublon (même nom ou même
         // identifiant fournisseur sous un autre nom).
         let mut chain: Vec<String> = vec![first.clone()];
@@ -786,7 +833,9 @@ impl LlmProvider for ModelRouter {
                 req.tools.as_deref().unwrap_or_default(),
             );
             for f in spares {
-                if ctx.allowed.is_some_and(|a| !self.is_allowed(f, a)) {
+                if ctx.allowed.is_some_and(|a| !self.is_allowed(f, a))
+                    || choice(f) == Some(&KeyChoice::Missing)
+                {
                     continue;
                 }
                 let (p, id) = self.route(f);
@@ -806,16 +855,16 @@ impl LlmProvider for ModelRouter {
         if chain.len() > 1 {
             let healthy: Vec<String> = chain
                 .iter()
-                .filter(|m| self.cooled(m).is_none())
+                .filter(|m| cooled(m).is_none())
                 .cloned()
                 .collect();
             if !healthy.is_empty() && healthy.len() < chain.len() {
                 for m in &chain[1..] {
-                    if let Some(r) = self.cooled(m) {
+                    if let Some(r) = cooled(m) {
                         skipped.push((m.clone(), SkipReason::Cooling(r)));
                     }
                 }
-                if let (Some(reason), Some(to)) = (self.cooled(&first), healthy.first()) {
+                if let (Some(reason), Some(to)) = (cooled(&first), healthy.first()) {
                     if *to != first {
                         self.observe_skips(ctx, &mut skipped);
                         self.observe(
@@ -850,9 +899,20 @@ impl LlmProvider for ModelRouter {
             attempt.service_tier = if req.fast { fast_tier } else { None };
             attempt.model = model_id;
             tried.push(name.clone());
-            let err = match provider.stream(attempt).await {
+            let own = match choice(&name) {
+                Some(KeyChoice::Own(key)) => Some(key.clone()),
+                _ => None,
+            };
+            let sent = match &own {
+                Some(key) => {
+                    super::client::with_own_key(key.clone(), provider.stream(attempt)).await
+                }
+                None => provider.stream(attempt).await,
+            };
+            let err = match sent {
                 Ok(stream) => {
-                    if chain.len() == 1 {
+                    // A person's key is theirs alone: its failures cool nothing down for the others.
+                    if chain.len() == 1 || own.is_some() {
                         return Ok(stream);
                     }
                     self.cooling.clear(&name, self.route(&name).0);
@@ -870,7 +930,7 @@ impl LlmProvider for ModelRouter {
             if candidates.len() == 1 {
                 return Err(err);
             }
-            if let Some(wait) = self.rest_after(&err, reason) {
+            if let Some(wait) = self.rest_after(&err, reason).filter(|_| own.is_none()) {
                 let provider = self.route(&name).0;
                 self.cooling.arm(&name, provider, reason, wait);
             }

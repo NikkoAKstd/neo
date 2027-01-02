@@ -1222,6 +1222,7 @@ fn describe(e: &LlmError) -> String {
         LlmError::Network(_) => "network error while contacting the provider",
         LlmError::Timeout(_) => "the provider did not answer in time",
         LlmError::NotAllowed(_) => "this model is not allowed for this profile",
+        LlmError::OwnKeyMissing(_) => "this model needs your own API key",
         LlmError::Decode(_) => "the provider sent an unreadable response",
         LlmError::Truncated => "the provider's stream ended unexpectedly",
         LlmError::OutputLimit => "the model reached its output limit before it finished",
@@ -1519,6 +1520,7 @@ impl Agent {
         let ctx = RouteCtx {
             allowed,
             observer: None,
+            keys: None,
         };
         // A call beside a turn (a title, a summary, a tool that asks a model) shows in the trace it
         // belongs to. Dropped on an error: recorded as cancelled.
@@ -1616,6 +1618,7 @@ impl Agent {
         let ctx = RouteCtx {
             allowed: Some(&only),
             observer: None,
+            keys: None,
         };
         let req = ChatRequest {
             messages,
@@ -1692,6 +1695,7 @@ impl Agent {
         let ctx = RouteCtx {
             allowed: Some(&only),
             observer: None,
+            keys: None,
         };
         let tool = json!({"type": "function", "function": {
             "name": NAME,
@@ -1754,6 +1758,7 @@ impl Agent {
         let ctx = RouteCtx {
             allowed,
             observer: None,
+            keys: None,
         };
         let mut stream = self.llm.stream_values(model, messages, &ctx).await?;
         let mut out = String::new();
@@ -2826,6 +2831,10 @@ impl Agent {
             }
         };
         let allowed = self.allowed_models(session);
+        let keys = match self.route.get() {
+            Some(r) => r.own_keys(session).await,
+            None => Default::default(),
+        };
         let req_model = req.model.clone();
         // Dropped on an early return: recorded as cancelled.
         let mut span = st
@@ -2843,6 +2852,7 @@ impl Agent {
             let ctx = RouteCtx {
                 allowed: allowed.as_deref(),
                 observer: Some(&note),
+                keys: Some(&keys),
             };
             let r = tokio::select! {
                 biased;

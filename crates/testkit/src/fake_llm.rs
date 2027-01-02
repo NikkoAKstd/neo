@@ -61,6 +61,8 @@ struct Shared {
     /// when the server was started with a single script.
     routes: Mutex<Vec<(String, VecDeque<Scripted>)>>,
     requests: Mutex<Vec<Value>>,
+    /// The `authorization` header of each request, in the same order as `requests`.
+    credentials: Mutex<Vec<String>>,
     delay: Duration,
 }
 
@@ -129,6 +131,7 @@ impl FakeLlm {
             script: Mutex::new(script.into()),
             routes: Mutex::new(routes),
             requests: Mutex::new(Vec::new()),
+            credentials: Mutex::new(Vec::new()),
             delay: event_delay,
         });
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -167,6 +170,11 @@ impl FakeLlm {
     /// Request bodies received so far (parsed JSON; a non-JSON body is kept as a string).
     pub fn requests(&self) -> Vec<Value> {
         self.shared.requests.lock().unwrap().clone()
+    }
+
+    /// The `authorization` header of each request received (empty when it had none).
+    pub fn credentials(&self) -> Vec<String> {
+        self.shared.credentials.lock().unwrap().clone()
     }
 
     /// Forgets the requests received so far: over thousands of turns they weigh more than the server under test.
@@ -307,7 +315,20 @@ fn sse_response(events: Vec<String>, abort: bool, delay: Duration) -> Response {
         .unwrap()
 }
 
-async fn handle(State(shared): State<Arc<Shared>>, body: Bytes) -> Response {
+async fn handle(
+    State(shared): State<Arc<Shared>>,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Response {
+    let credential = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    shared
+        .credentials
+        .lock()
+        .unwrap()
+        .push(credential.to_owned());
     let parsed = serde_json::from_slice::<Value>(&body)
         .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&body).into_owned()));
     let next = {

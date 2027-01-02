@@ -23,9 +23,19 @@ la clé) **ou** `oauth`. Sans l'un ni l'autre, le provider n'a pas d'authentific
 | `timeout_s` | `u32?` | `60` | Attente la plus longue, en secondes (5..900) : pour le début de la réponse, puis pour chaque silence au milieu. La durée d'une réponse n'est pas limitée. À relever pour un modèle local lent |
 | `oauth.auth_method` | `String` | `client_secret_basic` | `client_secret_basic` (HTTP Basic) ou `client_secret_post` (dans le corps) |
 | `api_key_envs` | `[String]` | `[]` | Clés (comptes) supplémentaires du même provider, par NOM de variable (7 au plus ; avec `api_key_env`, sans `oauth`). Quand la clé en cours atteint sa limite d'usage (`429`, `402`) ou est refusée (`401`, `403`), la requête repart avec la suivante ; la clé refusée se repose 15 min (usage) ou 60 min (identifiants) ; si toutes se reposent, celle qui revient la première est essayée. Au plancher de config comme `api_key_env` |
+| `keys` | `String` | `shared` | Mode entreprise : qui paie les demandes d'une personne. `shared` : la clé ci-dessus. `personal` : la clé de chacun, obligatoire ; sans elle rien n'est envoyé. `optional` : la sienne si elle est enregistrée, sinon la clé ci-dessus. Voir [La clé de chacun](#la-clé-de-chacun) |
 | `command` | `String` | **requis** (harnais) | Harnais externe seulement : exécutable du CLI (`claude`, `codex`, `kimi`), sans espace |
 | `args` | `[String]` | `[]` | Harnais externe : arguments ajoutés à la commande (32 au plus) |
 | `env` | `Map` | `{}` | Harnais externe : variables d'environnement transmises au CLI (16 au plus) ; `${VAR}` est remplacé par un secret |
+
+### La clé de chacun
+
+Avec `keys: personal` ou `optional`, chacun enregistre sa clé dans **Réglages › Intégrations › Mes clés de modèles** (ou `PUT /api/model-keys/{fournisseur}` `{"key": …}`). Elle est gardée dans le coffre, n'est plus jamais affichée, et part quand la personne est effacée.
+
+- Elle paie les tours et les tâches planifiées de cette personne. Les appels que neo fait de lui-même (titres, résumés, routage, mémoire) utilisent la clé partagée (`api_key_env`), qui reste donc nécessaire.
+- Une clé obligatoire absente ou refusée est signalée ; aucune autre ne la remplace, et un modèle de secours suit la même règle.
+- Le travail sans propriétaire, et une conversation où plusieurs personnes écrivent, utilisent la clé partagée.
+- Pas encore : ces demandes comptent toujours dans le budget de la personne, la comparaison de modèles ne prend pas de clé personnelle (un modèle qui en exige une ne peut pas être comparé), et neo ne crée pas de clés dans LiteLLM.
 
 **Harnais externes** (`kind: engine-claude-code`, `engine-codex`, `engine-kimi`, `engine-copilot`, `engine-opencode`). Un modèle servi par un tel provider n'appelle
 pas d'API : chaque tour lance le CLI (`claude -p`, `codex exec --json`, `kimi --print`, `copilot -s -p`, `opencode run --format json`), relaie sa réponse, ses appels d'outils

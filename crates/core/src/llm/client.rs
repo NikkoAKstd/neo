@@ -419,6 +419,19 @@ pub enum LlmError {
         models: Vec<String>,
         last: super::FallbackReason,
     },
+    /// The provider takes each person's own key and this person has none: nothing was sent.
+    #[error("the provider {0:?} needs your own API key: add it in your settings")]
+    OwnKeyMissing(String),
+}
+
+tokio::task_local! {
+    /// The key of one person, for the request being opened (see `RouteCtx::keys`).
+    static OWN_KEY: String;
+}
+
+/// Opens a request with `key` in place of every credential the provider's client holds.
+pub(super) async fn with_own_key<F: std::future::Future>(key: String, request: F) -> F::Output {
+    OWN_KEY.scope(key, request).await
 }
 
 impl LlmError {
@@ -448,7 +461,10 @@ impl LlmError {
                     | super::FallbackReason::Timeout
                     | super::FallbackReason::Network
             ),
-            LlmError::NotAllowed(_) | LlmError::Decode(_) | LlmError::OutputLimit => false,
+            LlmError::NotAllowed(_)
+            | LlmError::OwnKeyMissing(_)
+            | LlmError::Decode(_)
+            | LlmError::OutputLimit => false,
         }
     }
 }
@@ -772,11 +788,14 @@ impl LlmClient {
             };
             rb = rb.header(name.as_str(), v);
         }
+        let own = OWN_KEY.try_with(Clone::clone).ok();
         let token = match &self.token_source {
-            Some(ts) => Some(ts.token().await.map_err(token_error)?),
-            None => None,
+            Some(ts) if own.is_none() => Some(ts.token().await.map_err(token_error)?),
+            _ => None,
         };
-        let live_key = key.or_else(|| self.key_source.as_ref().and_then(|f| f()));
+        let live_key = own
+            .or(key)
+            .or_else(|| self.key_source.as_ref().and_then(|f| f()));
         if self.format == ApiFormat::AnthropicMessages && !self.vertex {
             rb = rb.header("anthropic-version", wire::ANTHROPIC_VERSION);
         }
@@ -994,6 +1013,10 @@ impl LlmClient {
         &self,
         body: &Value,
     ) -> Result<BoxStream<'static, Result<LlmChunk, LlmError>>, LlmError> {
+        // The shared keys take no turn in a request paid with a person's own.
+        if OWN_KEY.try_with(|_| ()).is_ok() {
+            return self.open_once(body, None).await;
+        }
         if let Some(pool) = &self.key_pool {
             // One try per key at most: a refused key cools down and the next one is used.
             let mut tried = 0;

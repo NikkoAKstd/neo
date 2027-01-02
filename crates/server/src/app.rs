@@ -515,6 +515,14 @@ impl AppState {
         let chat = Arc::new(crate::chat::ChatState::new(&config));
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
+        let _ = sessions
+            .interaction
+            .policies()
+            .model_keys
+            .set(Arc::new(TurnKeys {
+                governance: governance.clone(),
+                config: config.clone(),
+            }));
         if let Some(code) = sessions.code.get() {
             let _ = sessions
                 .interaction
@@ -1348,7 +1356,15 @@ impl Journal {
 /// `models.allowed` of the profile of each session, read by the agent before every model call.
 struct ServerRoutes(Arc<crate::policy::SessionPolicies>, Arc<Config>);
 
+#[async_trait::async_trait]
 impl neo_core::llm::RoutePolicy for ServerRoutes {
+    async fn own_keys(&self, session: &str) -> BTreeMap<String, neo_core::llm::KeyChoice> {
+        match self.0.model_keys.get() {
+            Some(keys) => keys.keys(session).await,
+            None => BTreeMap::new(),
+        }
+    }
+
     fn allowed_models(&self, session: &str) -> Option<Vec<String>> {
         let mut list = self.0.effective(session).allowed_models.clone()?;
         // Allowing the routing alias (`routing.auto`) allows the models of its tiers: they are what
@@ -1739,6 +1755,27 @@ fn personal_forge(value: &str) -> Option<(&'static str, &'static str)> {
     PERSONAL_SIGN_INS
         .into_iter()
         .find(|(name, _)| value.contains(&format!("${{{name}}}")))
+}
+
+/// [`crate::policy::PersonalKeys`] over the vault.
+struct TurnKeys {
+    governance: Arc<crate::governance::Governance>,
+    config: Arc<Config>,
+}
+
+#[async_trait::async_trait]
+impl crate::policy::PersonalKeys for TurnKeys {
+    async fn keys(&self, session: &str) -> BTreeMap<String, neo_core::llm::KeyChoice> {
+        if crate::model_keys::providers(&self.config).is_empty() {
+            return BTreeMap::new();
+        }
+        // Nobody's conversation, or one several people write in: no one's key.
+        let Some(login) = self.governance.account_holder(session).await else {
+            return BTreeMap::new();
+        };
+        let vault = neo_store::secrets::vault_for(&self.config.data_dir);
+        crate::model_keys::choices(&self.config, vault.as_deref(), &login)
+    }
 }
 
 /// [`crate::policy::PersonalAccounts`] over the sign-ins of the code mode.
