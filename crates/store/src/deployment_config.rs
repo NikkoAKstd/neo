@@ -637,6 +637,31 @@ impl EnterpriseSettings {
         {
             return true;
         }
+        Self::on_list(list, login, groups)
+    }
+
+    /// The access lists of features that are set, by the name of their setting.
+    pub fn feature_lists(&self) -> Vec<(&'static str, &[String])> {
+        [
+            ("code_access", &self.code_access),
+            ("share_access", &self.share_access),
+            ("api_key_access", &self.api_key_access),
+            ("chat_access", &self.chat_access),
+            ("computer_access", &self.computer_access),
+            ("workflow_access", &self.workflow_access),
+            ("room_access", &self.room_access),
+            ("kanban_access", &self.kanban_access),
+            ("cron_access", &self.cron_access),
+            ("oracle_access", &self.oracle_access),
+            ("shared_token_access", &self.shared_token_access),
+        ]
+        .into_iter()
+        .filter_map(|(name, list)| Some((name, list.as_deref()?)))
+        .collect()
+    }
+
+    /// Whether `list` itself names `login`, whatever their role.
+    pub fn on_list(list: &[String], login: &str, groups: &[String]) -> bool {
         list.iter().any(|w| match w.strip_prefix("group:") {
             Some(g) => groups.iter().any(|m| m.eq_ignore_ascii_case(g)),
             None => login_matches(w, login),

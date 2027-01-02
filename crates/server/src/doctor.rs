@@ -195,6 +195,39 @@ pub async fn run(app: &AppState) -> Vec<Check> {
             }
         }
     }
+    if cfg.deployment.mode.is_enterprise() {
+        // The same two mistakes on the list of a feature (#166): it then opens it to fewer people than meant.
+        let lists = cfg.enterprise.feature_lists();
+        let people = match lists.is_empty() {
+            true => Vec::new(),
+            false => app.store.users_list().await.unwrap_or_default(),
+        };
+        for (setting, list) in lists {
+            let unknown: Vec<&str> = list
+                .iter()
+                .filter_map(|w| w.strip_prefix("group:"))
+                .filter(|g| {
+                    !people
+                        .iter()
+                        .any(|u| u.groups.iter().any(|m| m.eq_ignore_ascii_case(g)))
+                })
+                .collect();
+            let used = people.iter().filter(|u| !u.disabled).any(|u| {
+                neo_store::deployment_config::EnterpriseSettings::on_list(list, &u.login, &u.groups)
+            });
+            let said = if !unknown.is_empty() {
+                format!(
+                    "{setting}: nobody is in the group(s) {}",
+                    unknown.join(", ")
+                )
+            } else if !used && !list.is_empty() {
+                format!("{setting}: nobody who signed in is on the list")
+            } else {
+                continue;
+            };
+            out.push(check("access", "warn", said));
+        }
+    }
     if let Some(f) = neo_store::secrets_folder::folder_for(&home) {
         let names = f.names();
         match f.down_since() {
