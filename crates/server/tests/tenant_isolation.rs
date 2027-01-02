@@ -290,6 +290,7 @@ const ROUTES: &[(&str, &str)] = &[
     ),
     ("/api/role", "the login who asks"),
     ("/api/deployment", "mode of the server"),
+    ("/api/welcome", "the caller's own welcome"),
 ];
 
 /// Every `/api/…` route declared in the router of the REST API.

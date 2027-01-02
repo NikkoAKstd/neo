@@ -169,6 +169,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/oracle/notes", put(oracle::notes))
         .route("/api/oracle/work/{id}/close", post(oracle::close))
         .route("/api/deployment", get(governance::deployment))
+        .route("/api/welcome", post(governance::welcomed))
         .route("/api/audit", get(governance::audit))
         .route("/api/audit/verify", get(governance::audit_verify))
         .route("/api/audit/export", get(governance::audit_export))

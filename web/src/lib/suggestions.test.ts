@@ -43,6 +43,13 @@ describe("buildSuggestions", () => {
 });
 
 describe("pickTask", () => {
+  it("never offers a colleague's task", () => {
+    const tasks = [
+      { title: "Theirs", status: "blocked", owner: "bob@x", mine: false },
+      { title: "Team", status: "blocked", owner: null, mine: false },
+    ];
+    expect(pickTask([{ name: "blocked", tasks }])?.title).toBe("Team");
+  });
   const cols = [
     { name: "ready", tasks: [{ title: "R", status: "ready" }] },
     { name: "running", tasks: [{ title: "Run", status: "running" }] },

@@ -91,6 +91,18 @@ pub(crate) async fn metrics(State(app): State<AppState>, headers: HeaderMap) -> 
 }
 
 /// `GET /api/deployment`
+/// `POST /api/welcome`: the person has closed their welcome.
+pub(super) async fn welcomed(State(app): State<AppState>, headers: HeaderMap) -> Response {
+    let id = match authenticate(&app, &headers).await {
+        Ok(id) => id,
+        Err(e) => return e.into_response(),
+    };
+    match app.store.mark_welcome_seen(&id.login).await {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 pub(super) async fn deployment(State(app): State<AppState>, headers: HeaderMap) -> Response {
     match authenticate(&app, &headers).await {
         Ok(id) => {
@@ -106,6 +118,9 @@ pub(super) async fn deployment(State(app): State<AppState>, headers: HeaderMap) 
                 let (agents, held) = app.governance.retention_rules();
                 d["retention_agents"] = json!(agents);
                 d["retention_holds"] = json!(held);
+            }
+            if let Ok(seen) = app.store.welcome_seen(&id.login).await {
+                d["welcome_seen"] = json!(seen);
             }
             d["login"] = json!(id.login);
             Json(d).into_response()

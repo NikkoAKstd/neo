@@ -111,6 +111,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
         117,
         include_str!("../migrations/0117_artifact_handover.sql"),
     ),
+    (118, include_str!("../migrations/0118_welcome_seen.sql")),
 ];
 
 /// The PostgreSQL schema: a baseline equal to SQLite migrations 1..=76, then one twin per later
@@ -271,6 +272,10 @@ const PG_MIGRATIONS: &[(u32, &str)] = &[
     (
         117,
         include_str!("../migrations/postgres/0117_artifact_handover.sql"),
+    ),
+    (
+        118,
+        include_str!("../migrations/postgres/0118_welcome_seen.sql"),
     ),
 ];
 

@@ -64,6 +64,23 @@ export function WelcomeDialog({ deployment, onClose }: { deployment: Deployment;
             {tr("Pour essayer :")} <i data-content>{example}</i>
           </p>
         )}
+        {deployment.mode !== "enterprise" && (
+          <>
+            <h3>{tr("Pour commencer")}</h3>
+            <ul>
+              <li>
+                <Link href="/settings/?tab=models" onClick={onClose}>
+                  {tr("Choisir votre premier modèle")}
+                </Link>
+              </li>
+              <li>
+                <Link href="/projects/" onClick={onClose}>
+                  {tr("Créer votre premier projet")}
+                </Link>
+              </li>
+            </ul>
+          </>
+        )}
         {left.length > 0 && (
           <>
             <h3>{tr("À configurer")}</h3>
@@ -91,7 +108,7 @@ export function WelcomeDialog({ deployment, onClose }: { deployment: Deployment;
   );
 }
 
-/** Shown once, on the Chat, to a person of an `enterprise` server who has no conversation yet. */
+/** Shown once per person, on the Chat, while they have no conversation yet. */
 export function Welcome() {
   const path = usePathname();
   const [deployment, setDeployment] = useState<Deployment | null>(null);
@@ -105,7 +122,7 @@ export function Welcome() {
     let live = true;
     void (async () => {
       const d = await getDeployment();
-      if (d.mode !== "enterprise") return;
+      if (d.welcome_seen) return remember();
       const { total } = await apiJson<{ total: number }>("/api/sessions?limit=1");
       if (total === 0 && live) setDeployment(d);
       else if (total > 0) remember();
@@ -120,6 +137,7 @@ export function Welcome() {
       deployment={deployment}
       onClose={() => {
         remember();
+        void apiJson("/api/welcome", { method: "POST" }).catch(() => undefined);
         setDeployment(null);
       }}
     />

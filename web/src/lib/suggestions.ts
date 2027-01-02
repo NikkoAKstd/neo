@@ -68,9 +68,10 @@ export function buildSuggestions(c: Context, max = 4): Suggestion[] {
 }
 
 /** La tâche Kanban à proposer : d'abord une bloquée, puis une en cours, puis une prête. */
-export function pickTask(columns: Array<{ name: string; tasks: Array<{ title: string; status: string }> }>): { title: string; status: string } | null {
+export function pickTask(columns: Array<{ name: string; tasks: Array<{ title: string; status: string; mine?: boolean; owner?: string | null }> }>): { title: string; status: string } | null {
   for (const status of ["blocked", "running", "ready"]) {
-    const t = columns.find((c) => c.name === status)?.tasks[0];
+    // Never a colleague's work (#174).
+    const t = columns.find((c) => c.name === status)?.tasks.find((x) => !x.owner || x.mine !== false);
     if (t) return { title: t.title, status };
   }
   return null;

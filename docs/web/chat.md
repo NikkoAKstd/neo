@@ -10,7 +10,7 @@ The first screen offers the agent and the project under the title, and the model
 
 ![Chat: a conversation, light theme](../assets/screenshots/web/chat-conversation-light-en.png)
 
-**Welcome.** In `enterprise` mode, a person with no conversation yet is greeted once: what neo does, the agents they can use, the company's message and contact, and one thing to try. When something is still to set up (a service to connect, a Slack or Teams account to link), it is listed too, with a link to *Settings › Integrations*. *Help › Show the welcome again* opens it again.
+**Welcome.** A person with no conversation yet is greeted once, whatever the browser they use: what neo does, the agents they can use, the company's message and contact, and one thing to try. When something is still to set up (a service to connect, a Slack or Teams account to link), it is listed too, with a link to *Settings › Integrations*. In personal mode, it also points to choosing a model and creating a project. *Help › Show the welcome again* opens it again.
 
 ![Welcome of a new person](../assets/screenshots/web/welcome-en.png)
 

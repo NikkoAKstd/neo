@@ -31,6 +31,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("message_ratings", "login"),
     ("session_handover", "from_login"),
     ("artifact_handover", "from_login"),
+    ("welcome_seen", "login"),
     ("skill_lifecycle_events", "actor"),
     ("api_keys", "owner"),
     ("chat_links", "login"),
