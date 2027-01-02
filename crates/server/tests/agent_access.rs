@@ -599,8 +599,8 @@ async fn oracle_is_only_for_those_on_its_list() {
             neo_store::NewSession {
                 model: "m".into(),
                 system_prompt: String::new(),
-                tools_json: None,
-                mcp_tools_json: None,
+                tools_json: "[]".into(),
+                mcp_tools_json: "[]".into(),
                 cwd: None,
             },
             "default",
