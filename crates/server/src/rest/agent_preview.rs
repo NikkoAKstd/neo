@@ -251,6 +251,9 @@ fn import_into(profiles: &ProfileRegistry, bytes: &[u8], update: bool) -> Result
     }
 }
 
+/// In the folder of the agent: the files the last update replaced.
+const KEPT: &str = "before-import";
+
 /// Writes the files of the archive over those of an existing agent, all or none.
 fn replace_in(
     profiles: &ProfileRegistry,
@@ -265,7 +268,26 @@ fn replace_in(
         .collect();
     match write_into(profiles, name, files) {
         Ok((written, left)) => {
-            Ok(json!({"name": name, "updated": true, "written": written, "left": left}))
+            // What was changed here is not lost: a copy of each file the import replaced with another text.
+            let mut replaced = Vec::new();
+            for (path, old) in &before {
+                let Some(old) = old else { continue };
+                if std::fs::read(dir.join(path)).ok().as_ref() == Some(old) {
+                    continue;
+                }
+                let kept = dir.join(KEPT).join(path);
+                kept.parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|()| std::fs::write(&kept, old))
+                    .map_err(|e| {
+                        format!("{path} was replaced, and its copy could not be kept: {e}")
+                    })?;
+                replaced.push(path.as_str());
+            }
+            Ok(json!({
+                "name": name, "updated": true, "written": written, "left": left,
+                "replaced": replaced,
+            }))
         }
         Err(why) => {
             for (path, old) in before {
@@ -500,6 +522,10 @@ mod tests {
         let dir = profiles.dir(&name);
         let soul = std::fs::read_to_string(dir.join("SOUL.md")).unwrap();
         assert!(soul.contains("New soul."), "{soul}");
+        // The text changed here is kept, and named.
+        assert_eq!(done["replaced"], serde_json::json!(["SOUL.md"]));
+        let kept = std::fs::read_to_string(dir.join("before-import/SOUL.md")).unwrap();
+        assert!(kept.contains("Changed here."), "{kept}");
         // What the archive does not hold stays.
         assert!(dir.join("tests.yaml").exists());
     }
