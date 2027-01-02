@@ -203,6 +203,12 @@ async fn deliver_to_chat(
         svc.layer
             .log
             .warn(&format!("cron: job {} not sent to Slack ({e})", job.id));
+        // Said on the task too: its owner does not read the server log.
+        if let Err(s) = svc.store.set_cron_delivery_error(&job.id, &e).await {
+            svc.layer
+                .log
+                .warn(&format!("cron: job {}: failure not recorded ({s})", job.id));
+        }
     }
 }
 

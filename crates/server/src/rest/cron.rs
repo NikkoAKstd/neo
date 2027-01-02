@@ -104,6 +104,7 @@ fn shown(app: &AppState, who: &Asker, job: &CronJob, mut v: Value) -> Value {
         o.insert("results_hidden".into(), json!(!readable));
         if !readable {
             o.insert("last_error".into(), Value::Null);
+            o.insert("last_delivery_error".into(), Value::Null);
             for key in ["latest_execution", "live_execution"] {
                 if let Some(run) = o.get_mut(key).and_then(Value::as_object_mut) {
                     run.insert("error".into(), Value::Null);
@@ -248,7 +249,7 @@ async fn job_json(svc: &CronService, job: &CronJob, listed: bool) -> Result<Valu
         "last_run_at": iso_opt(job.last_run_at, tz),
         "last_status": job.last_status,
         "last_error": job.last_error,
-        "last_delivery_error": null,
+        "last_delivery_error": svc.store.cron_delivery_error(&job.id).await.ok().flatten(),
         "last_delivery_unverified": null,
         "last_failure": null,
         "failure_streak": 0,

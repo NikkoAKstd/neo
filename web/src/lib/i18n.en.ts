@@ -2237,6 +2237,7 @@ export const EN: Record<string, string> = {
   "Slack : message privé": "Slack: private message",
   "À la place de « {0} »": "Instead of “{0}”",
   "Laisser tel quel": "Keep as it is",
+  "Résultat non envoyé : {0}": "Result not sent: {0}",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
