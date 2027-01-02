@@ -54,7 +54,11 @@ fn lines(v: &Value) -> (String, bool) {
         text.push_str(&format!("secrets it reads: {}\n", secrets.join(", ")));
     }
     let mut missing = false;
-    for (key, label) in [("models", "missing models"), ("folders", "missing folders")] {
+    for (key, label) in [
+        ("models", "missing models"),
+        ("folders", "missing folders"),
+        ("mcp_servers", "missing MCP servers"),
+    ] {
         let absent = list(&v["missing"][key]);
         if !absent.is_empty() {
             missing = true;
@@ -172,6 +176,10 @@ pub(crate) fn import(
     for (what, said) in [
         ("models", "models it names that this server does not have"),
         ("folders", "folders it opens that this server does not have"),
+        (
+            "mcp_servers",
+            "MCP servers it uses that this server does not have",
+        ),
     ] {
         let names = list(&v["missing"][what]);
         if !names.is_empty() {
