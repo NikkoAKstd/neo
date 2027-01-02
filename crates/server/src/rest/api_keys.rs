@@ -7,7 +7,7 @@
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderMap, HeaderValue};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use neo_store::{ApiKey, NewApiKey, StoreError};
@@ -60,6 +60,12 @@ async fn make(app: &AppState, login: &str, new: New) -> Result<Value, RestError>
     if !app.config.api.enabled {
         return Err(RestError::bad_request(
             "the API is off on this server (api.enabled)",
+        ));
+    }
+    if !crate::governance::may_hold_api_key(&app.store, &app.config, login).await {
+        return Err(RestError::Detail(
+            StatusCode::FORBIDDEN,
+            "You may not use API keys (enterprise.api_key_access). Ask an administrator.".into(),
         ));
     }
     let name = new.name.trim().to_owned();

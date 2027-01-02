@@ -596,3 +596,34 @@ async fn an_image_is_stored_and_named_to_the_agent() {
     let a = b.chat(body("data:image/png;base64,AAAA")).await;
     assert_eq!(a.status, StatusCode::BAD_REQUEST, "{}", a.text);
 }
+
+#[tokio::test]
+async fn someone_off_the_list_has_no_key_and_their_key_stops() {
+    let b = bench_with(vec![("hi", vec![text("yes")])], json!({}), |c| {
+        c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+        c.enterprise.admins = vec![LOGIN.into()];
+        c.enterprise.api_key_access = Some(vec![]);
+    })
+    .await;
+    // The administrator of the bench has one; Bob, who is not on the list, gets none and theirs is refused.
+    let store = &b.srv.state.store;
+    let (key, hash) = neo_server::openai_api::new_key().unwrap();
+    let bobs = neo_store::NewApiKey {
+        owner: BOB.into(),
+        name: "old".into(),
+        hash,
+        agents: vec!["default".into()],
+        wait_cards: false,
+        memory: false,
+        expires_at: None,
+    };
+    store.api_key_create(bobs).await.unwrap();
+    let a = b.send("POST", CHAT, &key, &[], ask("hi")).await;
+    assert_eq!(a.status, StatusCode::FORBIDDEN);
+    let token = b.srv.state.auth.tokens.issue(BOB, now()).await.unwrap();
+    let new = json!({"name": "mine", "agents": ["default"]});
+    let a = b
+        .send("POST", "/api/api-keys", &token.access, &[], new)
+        .await;
+    assert_eq!(a.status, StatusCode::FORBIDDEN);
+}
