@@ -101,6 +101,20 @@ impl Store {
         .await
     }
 
+    /// Every linked account, of every login: a personal server has one person.
+    pub async fn chat_links_all(&self) -> Result<Vec<ChatLink>> {
+        self.read(move |conn| {
+            let mut stmt = conn.prepare(&format!(
+                "SELECT {LINK} FROM chat_links ORDER BY created_at, id"
+            ))?;
+            let rows = stmt
+                .query_map([], link)?
+                .collect::<crate::sql::Result<Vec<_>>>()?;
+            Ok(rows)
+        })
+        .await
+    }
+
     /// Keeps the hash of a code made for `login`; the ones it had not used yet stop working.
     pub async fn chat_code_new(&self, login: &str, hash: &str, ttl_ms: i64) -> Result<()> {
         let (login, hash) = (login.to_lowercase(), hash.to_owned());

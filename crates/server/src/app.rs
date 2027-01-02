@@ -515,6 +515,13 @@ impl AppState {
         let chat = Arc::new(crate::chat::ChatState::new(&config));
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
+        let _ = sessions.chat_out.set(crate::chat::out::Outbound {
+            store: store.clone(),
+            config: config.clone(),
+            governance: governance.clone(),
+            chat: chat.clone(),
+            secrets: secrets.clone(),
+        });
         let _ = sessions
             .interaction
             .policies()

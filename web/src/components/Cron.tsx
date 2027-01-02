@@ -48,6 +48,7 @@ const TARGET_LABEL: Record<string, string> = {
   local: tr("Local (enregistrer seulement)"),
   origin: tr("Conversation d'origine"),
   new: tr("Nouvelle conversation (même dossier)"),
+  slack: tr("Slack : message privé"),
 };
 
 /** Le résultat de la dernière exécution, dans la langue de l'interface. */
@@ -192,7 +193,7 @@ function Editor({ job, targets, onDone, onCancel }: { job?: CronJob; targets: Ta
         <select className="input narrow" value={deliver} onChange={(e) => setDeliver(e.target.value)}>
           {targets.map((t) => (
             <option key={t.id} value={t.id}>
-              {TARGET_LABEL[t.id] ?? t.name}
+              {TARGET_LABEL[t.id] ?? (t.id.startsWith("slack:") ? tr("Slack : canal {0} (lu par tous ses membres)", t.id.slice(6)) : t.name)}
             </option>
           ))}
           {!targets.some((t) => t.id === deliver) && <option value={deliver}>{deliver}</option>}

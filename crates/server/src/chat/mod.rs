@@ -17,6 +17,7 @@
 
 mod files;
 pub mod format;
+pub mod out;
 pub(crate) mod setup;
 mod slack;
 pub mod teams;
@@ -71,6 +72,20 @@ pub struct Place {
     pub service: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub person: String,
+}
+
+impl Place {
+    /// A channel, or with `private` a person (Slack opens their direct messages), outside any thread.
+    fn of_slack(channel: &str, private: bool) -> Place {
+        Place {
+            team: String::new(),
+            channel: channel.to_owned(),
+            thread: String::new(),
+            private,
+            service: String::new(),
+            person: String::new(),
+        }
+    }
 }
 
 /// A message that calls the agent.
@@ -306,25 +321,30 @@ fn code_in(text: &str) -> Option<&str> {
 }
 
 /// May `login` act in neo at this moment? The words to answer when not.
-async fn may_act(app: &AppState, login: &str) -> Result<Role, &'static str> {
-    let c = &app.config.chat;
+async fn may_act(
+    config: &Config,
+    store: &neo_store::Store,
+    governance: &crate::governance::Governance,
+    login: &str,
+) -> Result<Role, &'static str> {
+    let c = &config.chat;
     let listed = login == crate::auth::LOCAL_LOGIN
-        || crate::auth::identity::login_allowed(&app.config.auth.allowed_logins, login);
-    if !listed || !app.governance.may_enter(login).await {
+        || crate::auth::identity::login_allowed(&config.auth.allowed_logins, login);
+    if !listed || !governance.may_enter(login).await {
         return Err(t(
             c,
             "Your neo account has no access any more.",
             "Votre compte neo n'a plus accès.",
         ));
     }
-    if !crate::governance::may_use_chat(&app.store, &app.config, login).await {
+    if !crate::governance::may_use_chat(store, config, login).await {
         return Err(t(
             c,
             "You may not use neo from Slack or Teams. Ask an administrator.",
             "Vous ne pouvez pas utiliser neo depuis Slack ou Teams. Demandez à un administrateur.",
         ));
     }
-    match app.governance.role(login).await {
+    match governance.role(login).await {
         Role::Reader => Err(t(
             c,
             "Your neo account may only read.",
@@ -344,7 +364,9 @@ async fn login_of(app: &AppState, who: &ChatAccount) -> Result<Option<(String, R
     let Some(l) = found else {
         return Ok(None);
     };
-    let role = may_act(app, &l.login).await.map_err(str::to_owned)?;
+    let role = may_act(&app.config, &app.store, &app.governance, &l.login)
+        .await
+        .map_err(str::to_owned)?;
     Ok(Some((l.login, role)))
 }
 

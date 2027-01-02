@@ -1692,3 +1692,83 @@ async fn with_the_ratings_off_a_thumb_is_an_ordinary_message() {
     slack.writes("2", ANN, DM, "1.1", "+1");
     assert_eq!(slack.said(2).await, "Glad to.");
 }
+
+/// A task of `login` that delivers to `deliver`, asked through the web API.
+async fn task(srv: &Srv, login: &str, deliver: &str) -> (StatusCode, Value) {
+    let token = srv.state.auth.tokens.issue(login, now()).await.unwrap();
+    let body = serde_json::json!({"name": "news", "prompt": "hello", "schedule": "every 60m", "deliver": deliver});
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/cron/jobs")
+        .header("authorization", format!("Bearer {}", token.access))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let resp = neo_server::router(srv.state.clone())
+        .oneshot(req)
+        .await
+        .unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+#[tokio::test]
+async fn a_scheduled_task_sends_its_result_where_a_person_chose() {
+    let (srv, slack) = slack_with(
+        vec![(
+            "hello",
+            vec![text("All well."), text("Fine."), text("Still fine.")],
+        )],
+        |c| {
+            c.chat.slack.channels = vec![neo_store::chat_config::ChatChannel {
+                id: "C1".into(),
+                agent: "default".into(),
+            }];
+        },
+    )
+    .await;
+    // Nothing linked yet, and a channel nobody opened.
+    for to in ["slack", "slack:C2"] {
+        let (status, body) = task(&srv, LOGIN, to).await;
+        assert!(status.is_client_error(), "{to}: {body}");
+    }
+    link(&srv, "slack", TEAM, ANN, LOGIN).await;
+    for (to, place, n) in [("slack", ANN, 1), ("slack:C1", "C1", 2)] {
+        let (status, body) = task(&srv, LOGIN, to).await;
+        assert!(status.is_success(), "{to}: {body}");
+        let id = body["id"].as_str().unwrap();
+        let (status, body) =
+            person(&srv, LOGIN, "POST", &format!("/api/cron/jobs/{id}/trigger")).await;
+        assert!(status.is_success(), "{body}");
+        let sent = slack.nth("chat.postMessage", n).await;
+        assert_eq!(sent["channel"], place, "{sent}");
+        assert!(sent["thread_ts"].is_null(), "{sent}");
+        let said = shown(&sent);
+        assert!(
+            said.contains("news") && said.contains("https://neo.example.com/?id="),
+            "{said}"
+        );
+    }
+    // Once the link is gone, nothing more is sent to the person.
+    let (_, listed) = person(&srv, LOGIN, "GET", "/api/cron/jobs").await;
+    let jobs = listed
+        .as_array()
+        .or_else(|| listed["jobs"].as_array())
+        .unwrap();
+    let job = jobs.iter().find(|j| j["deliver"] == "slack").unwrap();
+    let id = job["id"].as_str().unwrap();
+    let linked = srv.state.store.chat_links(LOGIN).await.unwrap().0;
+    assert!(srv
+        .state
+        .store
+        .chat_link_remove(LOGIN, &linked[0].id)
+        .await
+        .unwrap());
+    let asked = srv.fake.requests().len();
+    let (status, body) = person(&srv, LOGIN, "POST", &format!("/api/cron/jobs/{id}/trigger")).await;
+    assert!(status.is_success(), "{body}");
+    eventually("the run", || srv.fake.requests().len() > asked).await;
+    quiet().await;
+    assert_eq!(slack.all("chat.postMessage").len(), 2);
+}
