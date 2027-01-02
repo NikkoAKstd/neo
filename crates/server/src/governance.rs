@@ -1420,6 +1420,20 @@ pub async fn may_hold_api_key(store: &Store, config: &Config, login: &str) -> bo
     e.api_key_open(login, &groups_of(store, config, login).await)
 }
 
+/// Whether the agent may control a computer for `login` (`enterprise.computer_access`). The local account always may;
+/// with a list, a conversation that is nobody's may not.
+pub async fn may_control_computer(store: &Store, config: &Config, login: Option<&str>) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise() || e.computer_access.is_none() {
+        return true;
+    }
+    match login {
+        Some(crate::auth::LOCAL_LOGIN) => true,
+        Some(login) => e.computer_open(login, &groups_of(store, config, login).await),
+        None => false,
+    }
+}
+
 /// What a person reads when Code mode is not theirs to use.
 pub const CODE_CLOSED: &str =
     "You may not use Code mode. Nothing was run; the conversation stays readable. Ask an administrator.";

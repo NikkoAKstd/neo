@@ -166,6 +166,7 @@ enterprise:
   agent_access: {}                       # qui peut utiliser un agent : {"rh": ["group:RH", "ann@example.com"]}
   code_access: null                      # qui peut utiliser le mode Code : ["group:Devs"] ; null : tout le monde
   shared_token_access: null              # qui peut utiliser le jeton GitHub/GitLab du serveur en mode Code
+  computer_access: null                  # qui peut faire contrôler un ordinateur : ["group:Support"] ; null : tout le monde
   api_key_access: null                   # qui peut avoir des clés d'API : ["group:Devs"] ; null : tout le monde
   share_access: null                     # qui peut créer des liens de partage : ["group:Devs"] ; null : tout le monde
                                          # absent : tous ; liste vide : les administrateurs seuls
