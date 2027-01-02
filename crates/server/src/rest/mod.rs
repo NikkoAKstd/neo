@@ -650,6 +650,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/interface", get(interface::get))
         .route("/api/office/word-styles", get(office::word_styles))
         .route(
+            "/api/office/powerpoint-theme",
+            get(office::powerpoint_theme),
+        )
+        .route(
             "/api/dashboard/marketplaces",
             get(marketplaces::list).post(marketplaces::add),
         )

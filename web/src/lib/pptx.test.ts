@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { presentation, slideXml, slides } from "./pptx";
+import { presentation, slideXml, slides, withTemplate } from "./pptx";
 
 describe("a Markdown text as a presentation", () => {
   it("starts a slide at each first or second level heading and at a rule", () => {
@@ -20,6 +20,14 @@ describe("a Markdown text as a presentation", () => {
     expect(out).toHaveLength(2);
     expect(out[0]!.table).toEqual([["a", "b"], ["1", "2"]]);
     expect(out[1]!.lines[0]!.text).toBe("after");
+  });
+
+  it("takes the colours and fonts of a company template, and nothing else", () => {
+    const theme = withTemplate('<a:theme><a:themeElements><a:clrScheme name="acme"><a:dk1/></a:clrScheme><a:fontScheme name="house"><a:majorFont/></a:fontScheme><a:fmtScheme name="other"/></a:themeElements></a:theme>');
+    expect(theme).toContain('<a:clrScheme name="acme">');
+    expect(theme).toContain('<a:fontScheme name="house">');
+    expect(theme).toContain('<a:fmtScheme name="neo">');
+    expect(withTemplate("<a:theme></a:theme>")).toContain('<a:clrScheme name="neo">');
   });
 
   it("escapes what XML reads and makes an archive with its parts", () => {

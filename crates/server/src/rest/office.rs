@@ -1,5 +1,7 @@
-//! `GET /api/office/word-styles` (#184): the styles of the company's Word template, for the documents the web page
-//! makes. The template is `<data folder>/templates/word.docx` (or `.dotx` under that name); only its styles are read.
+//! `GET /api/office/word-styles` and `/api/office/powerpoint-theme` (#184): the styles of the company's Word template
+//! and the theme of its PowerPoint one, for the files the web page makes. The templates are
+//! `<data folder>/templates/word.docx` and `powerpoint.pptx` (a `.dotx` or `.potx` under those names); only these parts
+//! are read.
 
 use std::io::Read;
 use std::path::Path;
@@ -11,30 +13,35 @@ use axum::response::{IntoResponse, Response};
 use super::settings::authed;
 use crate::app::AppState;
 
-/// A template and its styles stay small.
+/// A template and the part read in it stay small.
 const MAX_TEMPLATE: u64 = 5 * 1024 * 1024;
-const MAX_STYLES: u64 = 1024 * 1024;
+const MAX_PART: u64 = 1024 * 1024;
 
-/// `word/styles.xml` of the template under `home`, or `None` (no template, or not a Word file).
-fn styles(home: &Path) -> Option<String> {
-    let path = home.join("templates").join("word.docx");
+/// A part of a template: its file in `templates`, the entry in it, and how that entry ends.
+struct Part(&'static str, &'static str, &'static str);
+const WORD_STYLES: Part = Part("word.docx", "word/styles.xml", "</w:styles>");
+const POWERPOINT_THEME: Part = Part("powerpoint.pptx", "ppt/theme/theme1.xml", "</a:theme>");
+
+/// The part of the template under `home`, or `None` (no template, or not a file of that kind).
+fn read(home: &Path, Part(file, name, end): &Part) -> Option<String> {
+    let path = home.join("templates").join(file);
     if std::fs::metadata(&path).ok()?.len() > MAX_TEMPLATE {
         return None;
     }
     let file = std::fs::File::open(path).ok()?;
     let mut zip = zip::ZipArchive::new(file).ok()?;
-    let entry = zip.by_name("word/styles.xml").ok()?;
+    let entry = zip.by_name(name).ok()?;
     let mut out = String::new();
-    entry.take(MAX_STYLES).read_to_string(&mut out).ok()?;
-    out.contains("</w:styles>").then_some(out)
+    entry.take(MAX_PART).read_to_string(&mut out).ok()?;
+    out.contains(end).then_some(out)
 }
 
-pub(super) async fn word_styles(State(app): State<AppState>, headers: HeaderMap) -> Response {
+async fn part(app: AppState, headers: HeaderMap, part: Part) -> Response {
     if let Err(r) = authed(&app, &headers).await {
         return r;
     }
     let home = app.db_path.parent().map(Path::to_path_buf);
-    let found = tokio::task::spawn_blocking(move || styles(&home.unwrap_or_default()))
+    let found = tokio::task::spawn_blocking(move || read(&home.unwrap_or_default(), &part))
         .await
         .ok()
         .flatten();
@@ -44,6 +51,14 @@ pub(super) async fn word_styles(State(app): State<AppState>, headers: HeaderMap)
     }
 }
 
+pub(super) async fn word_styles(State(app): State<AppState>, headers: HeaderMap) -> Response {
+    part(app, headers, WORD_STYLES).await
+}
+
+pub(super) async fn powerpoint_theme(State(app): State<AppState>, headers: HeaderMap) -> Response {
+    part(app, headers, POWERPOINT_THEME).await
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -51,13 +66,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_styles_of_a_word_template_are_read() {
+    fn only_one_part_of_a_template_is_read() {
         let home = tempfile::tempdir().unwrap();
-        assert_eq!(styles(home.path()), None);
+        assert_eq!(read(home.path(), &WORD_STYLES), None);
         let dir = home.path().join("templates");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("word.docx"), "not a zip").unwrap();
-        assert_eq!(styles(home.path()), None);
+        assert_eq!(read(home.path(), &WORD_STYLES), None);
         let file = std::fs::File::create(dir.join("word.docx")).unwrap();
         let mut zip = zip::ZipWriter::new(file);
         zip.start_file("word/styles.xml", zip::write::SimpleFileOptions::default())
@@ -65,8 +80,19 @@ mod tests {
         zip.write_all(b"<w:styles></w:styles>").unwrap();
         zip.finish().unwrap();
         assert_eq!(
-            styles(home.path()).as_deref(),
+            read(home.path(), &WORD_STYLES).as_deref(),
             Some("<w:styles></w:styles>")
         );
+        assert_eq!(read(home.path(), &POWERPOINT_THEME), None);
+        let file = std::fs::File::create(dir.join("powerpoint.pptx")).unwrap();
+        let mut zip = zip::ZipWriter::new(file);
+        zip.start_file(
+            "ppt/theme/theme1.xml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(b"<a:theme></a:theme>").unwrap();
+        zip.finish().unwrap();
+        assert!(read(home.path(), &POWERPOINT_THEME).is_some());
     }
 }

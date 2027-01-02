@@ -126,8 +126,16 @@ const COLOURS = [["dk1", "000000"], ["lt1", "FFFFFF"], ["dk2", "44546A"], ["lt2"
 // PowerPoint refuses a theme without its three fills, lines, effects and backgrounds.
 const THEME = `${HEAD}<a:theme xmlns:a="${A}" name="neo"><a:themeElements><a:clrScheme name="neo">${COLOURS.map(([n, v]) => colour(n, v)).join("")}</a:clrScheme><a:fontScheme name="neo">${font("majorFont")}${font("minorFont")}</a:fontScheme><a:fmtScheme name="neo"><a:fillStyleLst>${FILL.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${`<a:ln w="6350">${FILL}</a:ln>`.repeat(3)}</a:lnStyleLst><a:effectStyleLst>${"<a:effectStyle><a:effectLst/></a:effectStyle>".repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${FILL.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
 
-/** A presentation of a Markdown text; `name` is the title of what comes before the first heading. */
-export function presentation(text: string, name: string): Uint8Array {
+/** Our theme with the colours and the fonts of a company template; the fills and lines stay ours, which PowerPoint accepts. */
+export function withTemplate(template: string): string {
+  return ["clrScheme", "fontScheme"].reduce((theme, part) => {
+    const found = new RegExp(`<a:${part}[\\s>][\\s\\S]*?</a:${part}>`).exec(template)?.[0];
+    return found ? theme.replace(new RegExp(`<a:${part}[\\s>][\\s\\S]*?</a:${part}>`), () => found) : theme;
+  }, THEME);
+}
+
+/** A presentation of a Markdown text; `name` is the title of what comes before the first heading, `template` the theme of the company's template if there is one. */
+export function presentation(text: string, name: string, template?: string): Uint8Array {
   const pages = slides(text, name);
   const override = (part: string, type: string) => `<Override PartName="/ppt/${part}.xml" ContentType="${TYPE}.${type}+xml"/>`;
   return zip([
@@ -139,7 +147,7 @@ export function presentation(text: string, name: string): Uint8Array {
     ["ppt/slideMasters/_rels/slideMaster1.xml.rels", rels([["slideLayout", "../slideLayouts/slideLayout1.xml"], ["theme", "../theme/theme1.xml"]])],
     ["ppt/slideLayouts/slideLayout1.xml", LAYOUT],
     ["ppt/slideLayouts/_rels/slideLayout1.xml.rels", rels([["slideMaster", "../slideMasters/slideMaster1.xml"]])],
-    ["ppt/theme/theme1.xml", THEME],
+    ["ppt/theme/theme1.xml", template ? withTemplate(template) : THEME],
     ...pages.flatMap((s, i): Array<[string, string]> => [
       [`ppt/slides/slide${i + 1}.xml`, slideXml(s)],
       [`ppt/slides/_rels/slide${i + 1}.xml.rels`, rels([["slideLayout", "../slideLayouts/slideLayout1.xml"]])],
