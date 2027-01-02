@@ -2227,6 +2227,7 @@ export const EN: Record<string, string> = {
   "sautée": "skipped",
   "La sortie du contrôle n'a pas changé : aucun modèle n'a été appelé.": "The check's output did not change: no model was called.",
   "Voir les différences": "Show the differences",
+  "Conversations des tâches planifiées : {0} jours": "Conversations of scheduled tasks: {0} days",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

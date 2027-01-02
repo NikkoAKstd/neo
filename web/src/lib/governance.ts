@@ -12,6 +12,7 @@ export type Deployment = {
   db_backup: boolean;
   retention_days: number;
   pinned_retention_days?: number;
+  scheduled_retention_days?: number;
   /** Conversations que la règle supprime dans les 7 jours (administrateurs). */
   retention_due_week?: number;
   /** The person has closed their welcome (#174). */

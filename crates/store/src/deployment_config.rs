@@ -206,6 +206,8 @@ pub struct RetentionSettings {
     pub hold_told: bool,
     /// Durée propre aux conversations d'un agent, en jours, à la place de `sessions_days`.
     pub agents: std::collections::BTreeMap<String, u32>,
+    /// Idle days of the conversations opened by scheduled tasks, in place of the other durations (0: none of their own).
+    pub scheduled_days: u32,
 }
 
 impl RetentionSettings {
@@ -223,6 +225,11 @@ impl RetentionSettings {
             return Err(ConfigError::Invalid(
                 "retention: pinned_days must be 0 (keep) or sessions_days..=36500, with sessions_days set"
                     .into(),
+            ));
+        }
+        if self.scheduled_days != 0 && !(7..=36_500).contains(&self.scheduled_days) {
+            return Err(ConfigError::Invalid(
+                "retention: scheduled_days must be 0 (as the others) or 7..=36500".into(),
             ));
         }
         if self.agents.values().any(|d| !(7..=36_500).contains(d)) {
@@ -244,7 +251,7 @@ impl RetentionSettings {
 
     /// Whether any conversation is ever deleted by a duration.
     pub fn deletes(&self) -> bool {
-        self.sessions_days > 0 || !self.agents.is_empty()
+        self.sessions_days > 0 || self.scheduled_days > 0 || !self.agents.is_empty()
     }
 
     /// Whether the conversations of `login` are under a hold.
@@ -893,6 +900,7 @@ mod retention_tests {
                 agents: Default::default(),
                 sessions_days,
                 pinned_days,
+                scheduled_days: 0,
                 images_warn_mb: None,
             }
             .validate()

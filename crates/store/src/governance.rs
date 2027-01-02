@@ -146,6 +146,8 @@ pub struct Expiry {
     pub pinned_before_ms: Option<i64>,
     /// Agents with their own date, in place of `before_ms`.
     pub agents: std::collections::HashMap<String, i64>,
+    /// Date of the conversations opened by scheduled tasks, in place of the two above.
+    pub scheduled_before_ms: Option<i64>,
     /// Logins under a hold.
     pub held: Vec<String>,
 }
@@ -157,15 +159,26 @@ impl Expiry {
         dates
             .chain(self.before_ms)
             .chain(self.pinned_before_ms)
+            .chain(self.scheduled_before_ms)
             .max()
             .unwrap_or(i64::MIN)
     }
 
-    fn reaches(&self, owner: Option<&str>, agent: &str, pinned: bool, updated_ms: i64) -> bool {
+    fn reaches(
+        &self,
+        owner: Option<&str>,
+        agent: &str,
+        scheduled: bool,
+        pinned: bool,
+        updated_ms: i64,
+    ) -> bool {
         if is_held(&self.held, owner) {
             return false;
         }
-        let own = self.agents.get(agent).copied();
+        let own = self
+            .scheduled_before_ms
+            .filter(|_| scheduled)
+            .or_else(|| self.agents.get(agent).copied());
         let date = match (pinned, own) {
             // A pin never shortens: it waits for the older of the two dates.
             (true, Some(own)) => self.pinned_before_ms.map(|p| p.min(own)),
@@ -183,7 +196,7 @@ fn expired(
     only: Option<&str>,
 ) -> crate::sql::Result<Vec<String>> {
     let mut stmt = conn.prepare(
-        "SELECT id, owner, profile, pinned, updated_at FROM sessions \
+        "SELECT id, owner, profile, pinned, updated_at, source FROM sessions \
          WHERE updated_at < ?1 AND (?2 IS NULL OR LOWER(owner) = LOWER(?2)) ORDER BY updated_at",
     )?;
     let rows = stmt
@@ -194,13 +207,14 @@ fn expired(
                 r.get::<_, String>(2)?,
                 r.get::<_, i64>(3)?,
                 r.get::<_, i64>(4)?,
+                r.get::<_, String>(5)?,
             ))
         })?
         .collect::<crate::sql::Result<Vec<_>>>()?;
     Ok(rows
         .into_iter()
-        .filter(|(_, owner, agent, pinned, at)| {
-            expiry.reaches(owner.as_deref(), agent, *pinned != 0, *at)
+        .filter(|(_, owner, agent, pinned, at, source)| {
+            expiry.reaches(owner.as_deref(), agent, source == "cron", *pinned != 0, *at)
         })
         .map(|r| r.0)
         .collect())

@@ -1028,7 +1028,7 @@ impl Governance {
                         "retention.purge",
                         "sessions",
                         "ok",
-                        json!({"count": ids.len(), "days": c.retention.sessions_days, "pinned_days": c.retention.pinned_days}),
+                        json!({"count": ids.len(), "days": c.retention.sessions_days, "pinned_days": c.retention.pinned_days, "scheduled_days": c.retention.scheduled_days}),
                     );
                 }
                 Ok(_) => {}
@@ -1197,6 +1197,7 @@ impl Governance {
             "db_backup": c.db_backup.enabled,
             "retention_days": c.retention.sessions_days,
             "pinned_retention_days": c.retention.pinned_days,
+            "scheduled_retention_days": c.retention.scheduled_days,
             "rate_limit_per_min": if self.enterprise() { c.enterprise.rate_limit_per_min } else { 0 },
             "groups_header": self.enterprise() && c.enterprise.groups_header.is_some(),
         })
@@ -1404,6 +1405,7 @@ fn expiry(
             .iter()
             .map(|(a, d)| (a.clone(), before(*d)))
             .collect(),
+        scheduled_before_ms: (keep.scheduled_days > 0).then(|| before(keep.scheduled_days)),
         held: keep.hold.clone(),
     }
 }
