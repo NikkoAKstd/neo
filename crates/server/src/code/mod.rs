@@ -337,6 +337,22 @@ impl CodeMode {
         })
     }
 
+    /// `login`'s OWN sign-in with `github` or `gitlab`, renewed if needed: never the token of the server.
+    pub async fn own_token(&self, login: &str, forge: &str) -> Result<String, String> {
+        let forge = match forge {
+            "gitlab" => Forge::GitLab,
+            _ => Forge::GitHub,
+        };
+        let token = match self.sign_in_entry(Some(login), forge) {
+            Some(entry) => self.signed_in(forge, &entry).await?,
+            None => None,
+        };
+        token.ok_or_else(|| {
+            let name = forge.label();
+            format!("you are not signed in with {name}: sign in on the Code page, then try again")
+        })
+    }
+
     /// The access of the owner of a session to its repository.
     async fn access_of(&self, row: &CodeSession) -> Result<Access, String> {
         let login = self.login_of(&row.session_id).await;

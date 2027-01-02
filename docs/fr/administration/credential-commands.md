@@ -58,6 +58,15 @@ Une déclaration invalide arrête le démarrage et dit pourquoi.
 
 **Par agent.** La `config.yaml` d'un agent (`profiles/<nom>/config.yaml`) peut avoir sa propre section `tools.credentials`. Elle **remplace** celle du général, sans fusion ; `credentials: {}` retire l'outil à cet agent. Les secrets viennent du même `.env`. La liste est figée à la création d'une conversation.
 
+**La connexion de chaque personne.** Écrivez `${CODE_GITHUB_TOKEN}` ou `${CODE_GITLAB_TOKEN}` à la place d'un secret de `.env` : la commande s'exécute alors avec la [connexion du mode Code](../web/code.md) de la personne pour qui est la conversation (ou sa tâche planifiée).
+
+```yaml
+      env:
+        GH_TOKEN: ${CODE_GITHUB_TOKEN}
+```
+
+Qui n'est pas connecté est invité à le faire, et rien ne s'exécute : le jeton du serveur ne prend jamais sa place. Aucune connexion personnelle n'est utilisée dans une conversation où plusieurs personnes écrivent. Il faut le mode Code. Seul le jeton change, pas le nom ni l'adresse des commits Git.
+
 ## Ce qui se passe pendant un appel
 
 1. Le serveur compare les arguments à `allow`, `deny` et `deny_write`. Si l'appel est refusé, le modèle lit pourquoi et aucune carte ne s'affiche.
