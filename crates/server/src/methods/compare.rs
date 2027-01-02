@@ -245,20 +245,6 @@ pub(super) async fn start(
     let id = SessionId(s.stored_id.clone());
     let (rec, mut messages, after) = snapshot(&layer, &s.stored_id).await?;
     let models = models(&layer, &id, &rec.profile, &p).await?;
-    // Comparing does not use personal keys yet, and a required one is never replaced by the shared one.
-    let config = layer.root_config();
-    let declared = config.effective_models();
-    if let Some(m) = models.iter().find(|m| {
-        let provider = declared.get(*m).map(|d| d.provider.as_str());
-        crate::model_keys::providers(config)
-            .iter()
-            .any(|(name, required)| *required && Some(name.as_str()) == provider)
-    }) {
-        return Err(refuse(
-            codes::INVALID_PARAMS,
-            format!("{m} needs your own API key: it cannot be compared yet"),
-        ));
-    }
     if let Some(why) = layer.agent.daily_exhausted(&s.stored_id).await {
         return Err(refuse(codes::OVERLOADED, why));
     }
@@ -332,7 +318,13 @@ impl One {
                 _ = self.compare.stop.cancelled() => None,
                 r = tokio::time::timeout(
                     ANSWER_FOR,
-                    self.layer.agent.stream_text(&self.model, messages, self.effort.clone(), tx),
+                    self.layer.agent.stream_text(
+                        &self.session.stored_id,
+                        &self.model,
+                        messages,
+                        self.effort.clone(),
+                        tx,
+                    ),
                 ) => Some(r.unwrap_or_else(|_| Err("no answer in time".to_owned()))),
             }
         };
@@ -356,12 +348,14 @@ impl One {
         // Fermée, remplacée, ou une réponse gardée : personne n'attend plus celle-ci.
         let Some(answer) = answer else { return };
         let mut spent = None;
+        let mut own_key = false;
         {
             let mut all = self.compare.answers();
             let a = &mut all[self.index];
             a.done = true;
             match answer {
                 Ok(r) => {
+                    own_key = r.own_key;
                     a.text = r.text;
                     a.cut = r.cut;
                     a.seconds = (r.elapsed.as_secs_f64() * 10.0).round() / 10.0;
@@ -383,6 +377,17 @@ impl One {
             }
         }
         if let Some(spent) = spent {
+            if own_key {
+                let _ = self
+                    .layer
+                    .store
+                    .own_key_ledger_add(
+                        &SessionId(self.session.stored_id.clone()),
+                        Some(&self.model),
+                        spent,
+                    )
+                    .await;
+            }
             let _ = self
                 .layer
                 .store

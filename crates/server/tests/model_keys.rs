@@ -23,6 +23,8 @@ async fn server(keys: &str) -> Srv {
     let base_url = format!("{}/v1", fake.base_url);
     start_in_with(dir, fake, move |c| {
         c.deployment.mode = DeploymentMode::Enterprise;
+        // Comparing is not open to every role.
+        c.enterprise.admins = vec![LOGIN.into()];
         c.providers.insert(
             "team".into(),
             ProviderEntry {
@@ -30,6 +32,14 @@ async fn server(keys: &str) -> Srv {
                 api_key_env: ENV.into(),
                 keys,
                 ..ProviderEntry::default()
+            },
+        );
+        c.models.insert(
+            "fake-model-2".into(),
+            ModelEntry {
+                provider: "team".into(),
+                model: "fake-model-2".into(),
+                ..ModelEntry::default()
             },
         );
         c.models.insert(
@@ -72,4 +82,32 @@ async fn a_saved_key_pays_for_its_owner_s_turns() {
     assert_eq!(own.unwrap().len(), 1);
     neo_server::model_keys::forget(&vault, LOGIN).unwrap();
     assert!(vault.names().is_empty());
+}
+
+#[tokio::test]
+async fn comparing_takes_the_person_s_own_key() {
+    let srv = server("personal").await;
+    let vault = neo_store::secrets::vault_for(&srv.state.sessions.root_config().data_dir).unwrap();
+    vault
+        .set(&neo_server::model_keys::entry(LOGIN, "team"), "own-key")
+        .unwrap();
+    let mut c = connect(&srv).await;
+    let (rt, _) = create(&mut c).await;
+    submit(&mut c, &rt).await;
+    let started = call(
+        &mut c,
+        9,
+        "compare.start",
+        json!({"session_id": rt, "text": "hello", "models": ["fake-model", "fake-model-2"]}),
+    )
+    .await;
+    assert!(started.get("error").is_none(), "{started}");
+    for _ in 0..200 {
+        if srv.fake.credentials().len() >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let sent = srv.fake.credentials();
+    assert!(sent.iter().all(|k| k == "Bearer own-key"), "{sent:?}");
 }
