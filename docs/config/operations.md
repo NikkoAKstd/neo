@@ -58,6 +58,7 @@ Speech, images and videos made by the agent's tools, cloned voices and the revie
 | `enterprise.code_access` | `List` | not set | Who may use Code mode: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-code-mode)) |
 | `enterprise.shared_token_access` | `List` | not set | Who may use the server's GitHub or GitLab token in Code mode ([details](../enterprise.md#who-can-use-the-servers-token)) |
 | `enterprise.computer_access` | `List` | not set | Who may have the agent control a computer: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-have-a-computer-controlled)) |
+| `enterprise.chat_access` | `List` | not set | Who may use neo from Slack and Teams: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-slack-and-teams)) |
 | `enterprise.api_key_access` | `List` | not set | Who may create and use API keys: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-have-api-keys)) |
 | `enterprise.share_access` | `List` | not set | Who may make sharing links: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-make-sharing-links)) |
 | `enterprise.agent_access` | `Map` | `{}` | Who may use an agent, by name: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-an-agent)) |

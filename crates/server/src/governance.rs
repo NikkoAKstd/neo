@@ -1434,6 +1434,18 @@ pub async fn may_control_computer(store: &Store, config: &Config, login: Option<
     }
 }
 
+/// Whether `login` may use neo from Slack and Teams (`enterprise.chat_access`). The local account always may.
+pub async fn may_use_chat(store: &Store, config: &Config, login: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || login == crate::auth::LOCAL_LOGIN
+        || e.chat_access.is_none()
+    {
+        return true;
+    }
+    e.chat_open(login, &groups_of(store, config, login).await)
+}
+
 /// What a person reads when Code mode is not theirs to use.
 pub const CODE_CLOSED: &str =
     "You may not use Code mode. Nothing was run; the conversation stays readable. Ask an administrator.";
