@@ -58,6 +58,15 @@ An invalid declaration stops the startup and says why.
 
 **Per agent.** An agent's `config.yaml` (`profiles/<name>/config.yaml`) can have its own `tools.credentials` section. It **replaces** the general one, without merging; `credentials: {}` removes the tool from that agent. The secrets come from the same `.env`. The list is frozen when a conversation is created.
 
+**Each person's own sign-in.** Write `${CODE_GITHUB_TOKEN}` or `${CODE_GITLAB_TOKEN}` in place of a secret of `.env`: the command then runs with the [Code sign-in](../web/code.md) of the person the conversation (or their scheduled task) is for.
+
+```yaml
+      env:
+        GH_TOKEN: ${CODE_GITHUB_TOKEN}
+```
+
+Someone who is not signed in is told to sign in, and nothing runs: the server's token never stands in. Nor is anyone's sign-in used in a conversation several people write in. It needs the Code mode. It changes the token only, not the name and address of Git commits.
+
 ## What happens during a call
 
 1. The server compares the arguments with `allow`, `deny` and `deny_write`. If the call is refused, the model reads why and no card is displayed.

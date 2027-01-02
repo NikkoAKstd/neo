@@ -20,7 +20,7 @@ use neo_core::llm::{
     ModelRouter,
 };
 use neo_core::{Agent, ClarifyTool, ToolRegistry};
-use neo_store::config::{Config, LEGACY_NAME};
+use neo_store::config::{read_secret, resolve_refs, Config, LEGACY_NAME};
 use neo_store::profiles::ProfileRegistry;
 use neo_store::Store;
 use neo_tools::cli_tool::{CliAudit, CliEvent, CliProfiles, CliSecrets, CliSpec, CliTool};
@@ -515,6 +515,16 @@ impl AppState {
         let chat = Arc::new(crate::chat::ChatState::new(&config));
         let governance = crate::governance::Governance::new(store.clone(), config.clone());
         let _ = sessions.governance.set(governance.clone());
+        if let Some(code) = sessions.code.get() {
+            let _ = sessions
+                .interaction
+                .policies()
+                .accounts
+                .set(Arc::new(CodeAccounts {
+                    governance: governance.clone(),
+                    code: code.clone(),
+                }));
+        }
         if let Some(m) = extensions.as_ref().and_then(|e| e.mcp()) {
             m.set_governance(governance.clone());
         }
@@ -1620,29 +1630,115 @@ struct ConfigSecrets {
     policies: Option<Arc<crate::policy::SessionPolicies>>,
 }
 
+/// Variables of `tools.credentials` that stand for the own sign-in of the person, and the forge of each.
+const PERSONAL_SIGN_INS: [(&str, &str); 2] = [
+    ("CODE_GITHUB_TOKEN", "github"),
+    ("CODE_GITLAB_TOKEN", "gitlab"),
+];
+
+impl ConfigSecrets {
+    /// Resolves the `${NAME}` of `declared`. The ones of [`PERSONAL_SIGN_INS`] are left as written, for
+    /// [`CliSecrets::env_for`] to fill in per person: they are never read from the server's secrets.
+    fn resolve(
+        &self,
+        declared: &BTreeMap<String, String>,
+    ) -> Result<BTreeMap<String, String>, String> {
+        declared
+            .iter()
+            .map(|(k, template)| {
+                resolve_refs(template, |n| {
+                    match PERSONAL_SIGN_INS.iter().any(|(v, _)| *v == n) {
+                        true => Some(format!("${{{n}}}")),
+                        false => read_secret(&self.home, n),
+                    }
+                })
+                .map(|v| (k.clone(), v))
+            })
+            .collect()
+    }
+
+    /// What `command` is declared to see, for `session`: its profile's own list when it has one.
+    fn declared(
+        &self,
+        session: Option<&str>,
+        command: &str,
+    ) -> Result<BTreeMap<String, String>, String> {
+        let own = session
+            .and_then(|s| self.policies.as_ref().and_then(|p| p.get(s)))
+            .and_then(|p| p.credentials.clone());
+        let found = match own {
+            Some(list) => list
+                .iter()
+                .find(|d| d.name == command)
+                .map(|d| d.env.clone()),
+            None => self
+                .config
+                .tools
+                .credentials
+                .get(command)
+                .map(|e| e.env.clone()),
+        };
+        found.ok_or_else(|| format!("unknown command {command:?}"))
+    }
+}
+
+#[async_trait::async_trait]
 impl CliSecrets for ConfigSecrets {
     fn env(&self, command: &str) -> Result<BTreeMap<String, String>, String> {
-        self.config.cli_env(&self.home, command)
+        let env = self.resolve(&self.declared(None, command)?)?;
+        match env.values().any(|v| personal_forge(v).is_some()) {
+            true => Err(
+                "this command runs with a person's own sign-in: use it in a conversation".into(),
+            ),
+            false => Ok(env),
+        }
     }
 
     /// The `env` declared by the session's profile for `command` when it declares its own list,
-    /// else the global one. Secrets come from the same shared `.env` either way.
-    fn env_for(&self, session: &str, command: &str) -> Result<BTreeMap<String, String>, String> {
-        let own = self
-            .policies
-            .as_ref()
-            .and_then(|p| p.get(session))
-            .and_then(|p| p.credentials.clone());
-        match own {
-            Some(list) => {
-                let decl = list
-                    .iter()
-                    .find(|d| d.name == command)
-                    .ok_or_else(|| format!("unknown command {command:?}"))?;
-                Config::resolve_cli_env(&self.home, &decl.env)
+    /// else the global one. Secrets come from the same shared `.env` either way; a personal sign-in is
+    /// that of the person the conversation is for, or the command does not run.
+    async fn env_for(
+        &self,
+        session: &str,
+        command: &str,
+    ) -> Result<BTreeMap<String, String>, String> {
+        let mut env = self.resolve(&self.declared(Some(session), command)?)?;
+        for value in env.values_mut() {
+            while let Some((name, forge)) = personal_forge(value) {
+                let accounts = self
+                    .policies
+                    .as_ref()
+                    .and_then(|p| p.accounts.get())
+                    .ok_or("personal sign-ins are not available on this server")?;
+                let token = accounts.token(session, forge).await?;
+                *value = value.replace(&format!("${{{name}}}"), &token);
             }
-            None => self.env(command),
         }
+        Ok(env)
+    }
+}
+
+/// The first personal sign-in `value` still stands for.
+fn personal_forge(value: &str) -> Option<(&'static str, &'static str)> {
+    PERSONAL_SIGN_INS
+        .into_iter()
+        .find(|(name, _)| value.contains(&format!("${{{name}}}")))
+}
+
+/// [`crate::policy::PersonalAccounts`] over the sign-ins of the code mode.
+struct CodeAccounts {
+    governance: Arc<crate::governance::Governance>,
+    code: Arc<crate::code::CodeMode>,
+}
+
+#[async_trait::async_trait]
+impl crate::policy::PersonalAccounts for CodeAccounts {
+    async fn token(&self, session: &str, forge: &str) -> Result<String, String> {
+        // Not in a conversation several people write in (`Governance::account_holder`).
+        let login = self.governance.account_holder(session).await.ok_or(
+            "no personal account is used here: the conversation is nobody's, or several people write in it",
+        )?;
+        self.code.own_token(&login, forge).await
     }
 }
 

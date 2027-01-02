@@ -27,6 +27,16 @@ struct Table {
 pub struct SessionPolicies {
     global: Mutex<Arc<EffectivePolicy>>,
     table: Mutex<Table>,
+    /// The sign-ins of people, for the commands that run with their own token (`cli_run`, #168). Set once the
+    /// server has them.
+    pub accounts: std::sync::OnceLock<Arc<dyn PersonalAccounts>>,
+}
+
+/// The own sign-in of the person a conversation is for.
+#[async_trait::async_trait]
+pub trait PersonalAccounts: Send + Sync {
+    /// The token of `forge` (`github` or `gitlab`) for the conversation `session`, or why there is none.
+    async fn token(&self, session: &str, forge: &str) -> Result<String, String>;
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -38,6 +48,7 @@ impl Default for SessionPolicies {
         SessionPolicies {
             global: Mutex::new(Arc::new(EffectivePolicy::default())),
             table: Mutex::new(Table::default()),
+            accounts: Default::default(),
         }
     }
 }

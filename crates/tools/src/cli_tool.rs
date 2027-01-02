@@ -65,12 +65,17 @@ pub type CliAudit = Arc<dyn Fn(&CliEvent) + Send + Sync>;
 
 /// Where the secrets come from. Read at each call, never kept; an `Err` names the missing
 /// variable, never a value.
+#[async_trait::async_trait]
 pub trait CliSecrets: Send + Sync {
     fn env(&self, command: &str) -> Result<BTreeMap<String, String>, String>;
 
     /// Like [`CliSecrets::env`] for a command of the profile of `session` (its own declaration).
     /// The default is the global one.
-    fn env_for(&self, _session: &str, command: &str) -> Result<BTreeMap<String, String>, String> {
+    async fn env_for(
+        &self,
+        _session: &str,
+        command: &str,
+    ) -> Result<BTreeMap<String, String>, String> {
         self.env(command)
     }
 }
@@ -339,10 +344,7 @@ impl Tool for CliTool {
     fn prepare_args(&self, session: &str, mut args: Value) -> Value {
         // The session is the server's, never the model's: what the model wrote is replaced.
         if let Value::Object(m) = &mut args {
-            m.remove(SESSION_ARG);
-            if self.profiles.is_some() {
-                m.insert(SESSION_ARG.to_string(), Value::String(session.to_string()));
-            }
+            m.insert(SESSION_ARG.to_string(), Value::String(session.to_string()));
         }
         args
     }
@@ -375,10 +377,11 @@ impl Tool for CliTool {
     async fn call(&self, ctx: ToolCtx, args: Value) -> Result<ToolOutput, String> {
         let (spec, words) = self.parse(&args)?;
         let prefix = Self::matched_prefix(&spec, &words);
-        let env = match Self::session_of(&args).map_or_else(
-            || self.secrets.env(&spec.name),
-            |s| self.secrets.env_for(s, &spec.name),
-        ) {
+        let found = match Self::session_of(&args) {
+            Some(s) => self.secrets.env_for(s, &spec.name).await,
+            None => self.secrets.env(&spec.name),
+        };
+        let env = match found {
             Ok(env) => env,
             Err(e) => {
                 self.note(CliEvent::Failed {

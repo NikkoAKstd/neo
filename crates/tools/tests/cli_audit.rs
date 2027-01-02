@@ -39,6 +39,7 @@ impl ToolRunner for Runner {
 }
 
 struct Secrets(bool);
+#[async_trait::async_trait]
 impl CliSecrets for Secrets {
     fn env(&self, _: &str) -> Result<BTreeMap<String, String>, String> {
         if self.0 {

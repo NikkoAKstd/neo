@@ -251,3 +251,57 @@ async fn an_invalid_declaration_opens_no_session() {
         "{e}"
     );
 }
+
+#[tokio::test]
+async fn a_command_can_run_with_the_persons_own_code_sign_in_and_never_the_shared_token() {
+    use sha2::{Digest, Sha256};
+    std::env::set_var(
+        "NEO_VAULT_KEY",
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    );
+    let call_gh = |id: &str| {
+        tool_call(
+            id,
+            "cli_run",
+            json!({"cli": "github", "args": ["pr", "list"]}),
+        )
+    };
+    let srv = start_in(
+        dir_with_secret(),
+        vec![(
+            "go",
+            vec![call_gh("t1"), text("no"), call_gh("t2"), text("fini")],
+        )],
+        |c| {
+            global_github(c);
+            c.tools
+                .credentials
+                .get_mut("github")
+                .unwrap()
+                .env
+                .insert("GH_TOKEN".into(), "${CODE_GITHUB_TOKEN}".into());
+        },
+    )
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, _) = create_in(&mut c, None).await.unwrap();
+    // Not signed in: nothing runs, and the server's token does not stand in.
+    run_turn(&mut c, &rt).await;
+    assert!(srv.daemon.execs().iter().all(|(_, t, _)| t != "cli_run"));
+    let told = srv.fake.requests()[1].to_string();
+    assert!(told.contains("not signed in with GitHub"), "{told}");
+
+    let who: String = Sha256::digest(LOGIN.as_bytes())[..12]
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect();
+    srv.state
+        .secrets
+        .vault
+        .set(&format!("CODE_GITHUB_{who}"), "gho_my_own_token")
+        .unwrap();
+    run_turn(&mut c, &rt).await;
+    let execs = srv.daemon.execs();
+    let ran = execs.iter().find(|(_, t, _)| t == "cli_run").unwrap();
+    assert_eq!(ran.2["env"]["GH_TOKEN"], "gho_my_own_token");
+}
