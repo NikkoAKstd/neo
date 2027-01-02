@@ -1650,12 +1650,45 @@ async fn a_thumb_in_the_thread_rates_the_last_answer() {
 }
 
 #[tokio::test]
+async fn a_button_under_an_answer_rates_it() {
+    let (srv, slack) = slack(vec![("hello", vec![text("Hi."), text("Again.")])]).await;
+    slack.writes("1", ANN, DM, "", "hello");
+    let first = slack.nth("chat.postMessage", 1).await;
+    let buttons = &first["blocks"][1]["elements"];
+    assert_eq!(buttons[1]["action_id"], "neo_bad", "{first}");
+    let key = buttons[1]["value"].as_str().unwrap();
+    slack.writes("2", ANN, DM, "1.1", "more");
+    assert_eq!(slack.said(2).await, "Again.");
+    // The first answer is rated, not the last one.
+    let press = serde_json::json!({
+        "type": "block_actions", "user": {"id": ANN},
+        "container": {"channel_id": DM},
+        "actions": [{"action_id": "neo_bad", "value": key}],
+        "response_url": format!("http://{}/respond", slack.addr),
+    });
+    slack.envelope("interactive", "rate", press);
+    let id = session_of(&srv, "slack", TEAM, DM, "1.1").await;
+    let answer: i64 = key.split(':').next().unwrap().parse().unwrap();
+    let mut kept = Vec::new();
+    for _ in 0..100 {
+        kept = srv.state.store.ratings_of(&id, LOGIN).await.unwrap();
+        if !kept.is_empty() {
+            break;
+        }
+        quiet().await;
+    }
+    assert_eq!((kept[0].message_id, kept[0].good), (answer, false));
+}
+
+#[tokio::test]
 async fn with_the_ratings_off_a_thumb_is_an_ordinary_message() {
     let (srv, slack) = slack(vec![("hello", vec![text("Hi."), text("Glad to.")])]).await;
     let home = srv.state.db_path.parent().unwrap();
     std::fs::write(home.join("config.yaml"), "interface:\n  ratings: false\n").unwrap();
     slack.writes("1", ANN, DM, "", "hello");
-    assert_eq!(slack.said(1).await, "Hi.");
+    let first = slack.nth("chat.postMessage", 1).await;
+    assert_eq!(shown(&first), "Hi.");
+    assert!(first["blocks"][1].is_null(), "{first}");
     slack.writes("2", ANN, DM, "1.1", "+1");
     assert_eq!(slack.said(2).await, "Glad to.");
 }

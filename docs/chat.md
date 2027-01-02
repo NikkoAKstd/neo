@@ -29,6 +29,7 @@ You can remove the link at any time on the same screen. It takes effect at the n
 |---|---|
 | `stop` | stop the answer being prepared |
 | `+1` or `-1` | rate the last answer of the thread as good or bad; after `-1`, you can say what was wrong. 👍 and 👎 work too. With `interface.ratings: false`, these are ordinary messages |
+| 👍 / 👎 under an answer | the same rating, with the buttons of Slack and Teams, for that answer. Typed `-1` still takes a comment |
 | `new` | in a direct message, start another conversation in the same thread |
 | `link CODE` | link your account |
 
