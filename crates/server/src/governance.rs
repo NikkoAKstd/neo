@@ -1178,7 +1178,7 @@ impl Governance {
         for id in self.config.retention.held_conversations() {
             match self.store.session_owner(&SessionId(id.to_owned())).await {
                 Ok(Some(owner)) if owner.eq_ignore_ascii_case(login) => return true,
-                Ok(_) | Err(neo_store::StoreError::SessionNotFound(_)) => {}
+                Ok(_) => {}
                 Err(_) => return true,
             }
         }
@@ -1218,6 +1218,22 @@ impl Governance {
     pub fn retention_rules(&self) -> (std::collections::BTreeMap<String, u32>, usize) {
         let keep = &self.config.retention;
         (keep.agents.clone(), keep.hold.len())
+    }
+
+    /// How many conversations the durations deleted in the last `days`, as the audit log tells it (#187).
+    pub async fn retention_deleted(&self, days: u32) -> u64 {
+        let q = neo_store::AuditQuery {
+            action: Some("retention.purge".into()),
+            since_ms: Some(crate::app::now_secs() * 1000 - i64::from(days) * 86_400_000),
+            // One pass an hour at most.
+            limit: 1000,
+            ..Default::default()
+        };
+        let entries = self.store.audit_list(q).await.unwrap_or_default();
+        entries
+            .iter()
+            .filter_map(|e| e.detail["count"].as_u64())
+            .sum()
     }
 
     /// How many conversations `keep` would delete at its first pass (#187): what a change of duration is judged on.

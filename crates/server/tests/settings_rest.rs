@@ -459,3 +459,24 @@ async fn a_shorter_duration_says_how_much_it_deletes_before_it_is_saved() {
     assert_eq!(st, StatusCode::OK, "{body}");
     assert!(srv.state.store.get_session(&old.id).await.is_ok());
 }
+
+#[tokio::test]
+async fn the_organisation_screen_counts_what_retention_deleted() {
+    let srv = server().await;
+    for count in [2, 3] {
+        srv.state
+            .store
+            .audit_append(neo_store::NewAudit {
+                actor: "system".into(),
+                action: "retention.purge".into(),
+                target: "sessions".into(),
+                outcome: "ok".into(),
+                detail: json!({"count": count}),
+            })
+            .await
+            .unwrap();
+    }
+    let (st, d) = send(&srv, "GET", "/api/deployment", None).await;
+    assert_eq!(st, StatusCode::OK, "{d}");
+    assert_eq!(d["retention_deleted_month"], 5, "{d}");
+}
