@@ -111,7 +111,7 @@ mcp_servers:
     accounts: personal
 ```
 
-Le jeton est gardé dans le coffre de neo, jamais réaffiché et masqué dans les journaux. Sans lui, l'appel est refusé ; il n'y a pas de repli sur un jeton partagé. neo ne le teste pas à l'enregistrement.
+Le jeton est gardé dans le coffre de neo, jamais réaffiché et masqué dans les journaux. Sans lui, l'appel est refusé ; il n'y a pas de repli sur un jeton partagé. neo l'essaie dès qu'il est enregistré, et dit ce que le connecteur a répondu s'il ne l'accepte pas ; il est gardé dans les deux cas. Le compte et les droits qu'il donne ne sont pas montrés.
 
 ## Les fichiers renvoyés par un connecteur
 

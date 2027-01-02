@@ -227,8 +227,10 @@ pub(super) async fn save_token(
                 .get("token")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            match service(&app)?.save_token(&name, &login, token) {
-                Ok(()) => Ok(json!({"ok": true})),
+            let mcp = service(&app)?;
+            match mcp.save_token(&name, &login, token) {
+                // Kept either way: a connector that is down must not stop anyone from saving.
+                Ok(()) => Ok(json!({"ok": true, "problem": mcp.try_token(&name, &login).await})),
                 Err(AuthError::Unknown) => Err(not_found(&name)),
                 Err(AuthError::NotOauth(m)) => Err(RestError::bad_request(m)),
                 Err(AuthError::Failed(m)) => Err(RestError::bad_request(&m)),

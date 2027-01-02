@@ -2248,6 +2248,7 @@ export const EN: Record<string, string> = {
   "Oracle": "Oracle",
   "{0} : réservé à {1}": "{0}: kept for {1}",
   "les administrateurs seuls": "administrators only",
+  "Jeton enregistré, mais le connecteur ne l'a pas accepté : {0}": "Token saved, but the connector did not accept it: {0}",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
