@@ -167,6 +167,15 @@ async fn deliver_to_room(
     room_id: &str,
 ) {
     let log = &svc.layer.log;
+    if let (Some(owner), Some(g)) = (job.owner.as_deref(), svc.layer.governance.get()) {
+        if !g.may_use_rooms(owner).await {
+            log.warn(&format!(
+                "cron: job {} is not posted in a room: its owner may not use rooms",
+                job.id
+            ));
+            return;
+        }
+    }
     let reply = last_reply(svc, run_session).await;
     let Some(text) = report(job, state, error, reply.as_deref()) else {
         return;

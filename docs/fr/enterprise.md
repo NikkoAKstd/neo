@@ -211,6 +211,10 @@ Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le me
 
 `enterprise.workflow_access: ["group:Devs"]` réserve le mode Matrix et les workflows à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Pour les autres, l'agent est refusé quand il essaie d'en lancer ou d'en reprendre un, et rien ne s'exécute. Une exécution déjà en cours n'est pas arrêtée.
 
+### Qui peut utiliser les salons
+
+`enterprise.room_access: ["group:Devs"]` réserve les salons à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Pour les autres, la page Salons dit pourquoi elle est fermée, aucun salon n'est listé ni ouvert, et leurs tâches planifiées ne publient rien dans un salon. Les messages des webhooks et des tableaux, configurés par un administrateur, ne sont pas concernés.
+
 ### Qui peut utiliser Slack et Teams
 
 `enterprise.chat_access: ["group:Devs"]` réserve neo dans [Slack et Teams](chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres en sont avertis et rien ne s'exécute, même par un bouton d'approbation qu'ils pressent.

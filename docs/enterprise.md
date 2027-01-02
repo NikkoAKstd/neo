@@ -175,6 +175,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 `enterprise.workflow_access: ["group:Devs"]` keeps Matrix mode and workflows for a list (not set: everyone; `[]`: administrators only). For the others, the agent is refused when it tries to start or resume one, and nothing runs. A run already at work is not stopped.
 
+### Who can use rooms
+
+`enterprise.room_access: ["group:Devs"]` keeps Group Chat rooms for a list (not set: everyone; `[]`: administrators only). For the others the Rooms page says why it is closed, no room is listed or opened, and their scheduled tasks post nothing in a room. Messages posted by webhooks and boards, set up by an administrator, are not concerned.
+
 ### Who can make sharing links
 
 `enterprise.share_access: ["group:Support"]` keeps [sharing links](web/chat.md) for a list (not set: everyone; `[]`: administrators only). For the others no link is made, and the links they made before stop opening; they open again if the person comes back on the list.

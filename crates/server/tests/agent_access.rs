@@ -532,3 +532,22 @@ async fn a_person_is_welcomed_once() {
         }
     }
 }
+
+#[tokio::test]
+async fn rooms_are_only_for_those_on_their_list() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec!["*@example.com".into()];
+        c.enterprise.room_access = Some(vec![LOGIN.into()]);
+    })
+    .await;
+    let mut ann = connect(&srv).await;
+    let mut bob = connect_as(&srv, BOB).await;
+    let v = call(&mut ann, 1, "groups.list", json!({})).await;
+    assert!(v["error"].is_null(), "{v}");
+    for (id, method) in [(2, "groups.list"), (3, "groups.create")] {
+        let v = call(&mut bob, id, method, json!({"room_id": "r1", "name": "R"})).await;
+        let why = v["error"]["message"].as_str().unwrap_or_default();
+        assert!(why.contains("enterprise.room_access"), "{method}: {v}");
+    }
+}
