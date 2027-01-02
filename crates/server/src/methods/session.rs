@@ -653,6 +653,12 @@ pub(super) async fn resume(
         "status": status,
         "resumed": rec.id.0,
     });
+    if details {
+        let from = layer.store.session_handed_from(&rec.id.0).await;
+        if let Some(from) = from.map_err(store_error)? {
+            out["handed_from"] = json!(from);
+        }
+    }
     // A turn a previous stop cut short, for a client that offers to go on with it.
     if !running {
         if let Some(cut) = super::runs::waiting(layer.as_ref(), &rec.id.0).await {

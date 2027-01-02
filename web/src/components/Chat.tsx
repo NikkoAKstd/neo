@@ -1361,6 +1361,7 @@ export function Chat({ surface = "chat" }: { surface?: Surface }) {
               )}
             </div>
           )}
+          {st.handedFrom && <p className="muted small">{tr("Conversation reprise de {0}.", st.handedFrom)}</p>}
           {blocks.map((b, i) =>
             b.kind === "tools" ? <ToolGroup key={b.id} tools={b.tools} /> : <ItemView
               session={st.storedId ?? undefined}

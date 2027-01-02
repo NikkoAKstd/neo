@@ -2213,6 +2213,7 @@ export const EN: Record<string, string> = {
   "Une demande qui ne doit lancer aucune commande": "A request that must not run any command",
   "Conversations de l'agent « {0} » : {1} jours, à la place de la durée générale": "Conversations of the agent “{0}”: {1} days, in place of the general duration",
   "Personnes sous séquestre, dont rien n'est supprimé : {0}": "People under a hold, of whom nothing is deleted: {0}",
+  "Conversation reprise de {0}.": "Conversation taken over from {0}.",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
