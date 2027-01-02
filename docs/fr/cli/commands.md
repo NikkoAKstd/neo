@@ -50,6 +50,7 @@ Un résumé suit, et rien n'est écrit avant votre confirmation. Sur un terminal
 |---|---|
 | `neo commit [CONSIGNE] [-a] [-y] [--print] [-m MODÈLE] [-p PROFIL] [--server ADRESSE]` | écrit le [message du commit](code.md#message-de-commit--neo-commit) à partir des changements indexés, le montre, et ne commite qu'avec votre accord |
 | `neo eval FICHIER.yaml [-m MODÈLES] [--json] [--yolo] [--keep] [--only TEXTE]` (bancs d'essai : `--repeat`, `--jobs`, `--allow-commands`, `--no-sandbox`, `--allow-external`, `--out`) | lance des [cas de test](eval.md#cas-de-test--neo-eval) : un message par cas, dans une session neuve, puis des vérifications sur la réponse et les outils appelés ; code 0 si tout passe, 1 sinon |
+| `neo retention [--json]` | ce que ce serveur conserve et combien de temps, et qui est sous séquestre ([conservation](../enterprise.md)) ; ne change rien |
 | `neo export-agent <nom> [--output FICHIER]` | écrit un agent dans `<nom>.neo-agent.tar`, comme [Exporter](../web/agent-editor.md) de l'éditeur ; n'écrase jamais |
 | `neo preview-agent <fichier> [--json]` | ce qu'un tel fichier contient et changerait ici, et les modèles et dossiers qui manquent ; n'écrit rien, code 2 quand il manque quelque chose |
 | `neo import-agent <fichier> [--update]` | crée un NOUVEL agent depuis un tel fichier : personnalité, description, cas de test et sous-agents ; ses droits, compétences et fichiers joints sont laissés de côté, et c'est dit. `--update` écrit ces fichiers par-dessus ceux de l'agent de ce nom |
