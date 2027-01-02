@@ -43,10 +43,12 @@ export function applyReasoning(p: ReasoningPref): void {
   window.dispatchEvent(new Event(REASONING_EVENT));
 }
 
-let asked: Promise<unknown> | null = null;
-const serverDefault = () =>
-  (asked ??= apiJson<{ reasoning?: string }>("/api/interface").then(
-    (r) => r.reasoning,
+type ServerInterface = { reasoning?: string; ratings?: boolean };
+let asked: Promise<ServerInterface | undefined> | null = null;
+/** `GET /api/interface`, asked once. */
+export const serverInterface = () =>
+  (asked ??= apiJson<ServerInterface>("/api/interface").then(
+    (r) => r,
     () => ((asked = null), undefined),
   ));
 
@@ -58,7 +60,7 @@ export function useReasoning(): { pref: ReasoningPref; server: Reasoning; mode: 
     let on = true;
     const read = () => setPref(reasoningPref());
     read();
-    void serverDefault().then((v) => on && setServer(effective("server", v)));
+    void serverInterface().then((v) => on && setServer(effective("server", v?.reasoning)));
     window.addEventListener(REASONING_EVENT, read);
     return () => {
       on = false;

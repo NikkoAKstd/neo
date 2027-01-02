@@ -35,6 +35,18 @@ fn failed(e: StoreError) -> Response {
     }
 }
 
+/// `interface.ratings: false`: no rating is taken or changed. Those already given can still be taken back.
+async fn turned_on(app: &AppState) -> Result<(), Response> {
+    if super::interface::current(app).await.ratings {
+        return Ok(());
+    }
+    Err(RestError::Detail(
+        StatusCode::FORBIDDEN,
+        "ratings are turned off (interface.ratings)".into(),
+    )
+    .into_response())
+}
+
 fn row(r: &Rating) -> Value {
     json!({"message_id": r.message_id, "good": r.good, "reason": r.reason, "comment": r.comment})
 }
@@ -66,6 +78,7 @@ pub(super) async fn set(
     Json(body): Json<Body>,
 ) -> Result<Json<Value>, Response> {
     let login = login(&app, &headers).await?;
+    turned_on(&app).await?;
     let rating = Rating {
         message_id: message,
         good: body.good,

@@ -26,6 +26,7 @@ Le nom s'écrit en minuscules (`a-z`, `0-9`, `-`) et ne peut pas être `authoriz
 | Clé | Type | Défaut | Description |
 |-----|------|--------|-------------|
 | `reasoning` | `hidden` \| `collapsed` \| `shown` | `hidden` | Le raisonnement que certains modèles publient avant de répondre. `hidden` : seulement « Réflexion… 12 s » pendant l'attente. `collapsed` : une ligne à ouvrir au-dessus de la réponse. `shown` : ouvert pendant que le modèle réfléchit, replié ensuite. Pris en compte au prochain chargement de la page, sans redémarrage. Chaque personne peut choisir autrement dans **Réglages → Apparence** (retenu dans son navigateur). Dans le terminal, c'est l'option `--show-reasoning`. |
+| `ratings` | `bool` | `true` | Les personnes peuvent [noter les réponses](../web/chat.md). `false` : les boutons sont masqués et aucune note n'est prise ; celles déjà données restent comptées. Pris en compte au prochain chargement de la page. |
 | `share_days` | `u32` | `30` | Durée la plus longue, en jours (365 au plus), d'un [lien de lecture vers une conversation](../web/sharing.md#partager-une-conversation). Elle borne aussi les liens des [interviews](../web/sharing.md#interviews--questionner-quelquun-sans-compte). `0` : pas de lien, et ceux déjà envoyés ne s'ouvrent plus. Pris en compte tout de suite. |
 
 ## `profiles` — Profils

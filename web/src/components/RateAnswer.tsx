@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { tr } from "@/lib/i18n";
+import { serverInterface } from "@/lib/reasoning";
 import { REASONS, type Rating, type Reason } from "@/lib/ratings";
 import { Icon } from "./Icon";
 
@@ -8,6 +10,16 @@ const LABELS: Record<Reason, string> = { wrong: "Faux", incomplete: "Incomplet",
 
 /** « Bonne » ou « mauvaise » sous une réponse ; pour une mauvaise, une raison au choix. */
 export function RateAnswer({ value, onRate, onTestCase }: { value?: Rating; onRate: (r: Rating | null) => void; onTestCase?: () => void }) {
+  // `interface.ratings: false` hides them; nothing shows before the server has said.
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void serverInterface().then((v) => live && setOn(v?.ratings !== false));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!on) return null;
   return (
     <>
       <button type="button" className={`msg-act${value?.good === true ? " on" : ""}`} aria-pressed={value?.good === true} aria-label={tr("Bonne réponse")} title={tr("Bonne réponse")} onClick={() => onRate(value?.good === true ? null : { good: true })}>
