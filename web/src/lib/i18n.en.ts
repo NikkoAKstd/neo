@@ -2241,6 +2241,7 @@ export const EN: Record<string, string> = {
   "Serveurs MCP absents de ce serveur : {0}": "MCP servers this server does not have: {0}",
   "Commentaire enregistré": "Comment saved",
   "Pour que chacun se connecte avec son compte {0}, un administrateur indique une application OAuth dans Réglages › Configuration ({1}).": "For each person to sign in with their {0} account, an administrator sets an OAuth app in Settings › Configuration ({1}).",
+  "Supprimer davantage de conversations ?": "Delete more conversations?",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

@@ -98,6 +98,11 @@ async fn put_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestErro
         )
     };
     let home = home(app).to_path_buf();
+    if let Some(sub) = key.strip_prefix("retention.") {
+        if body.get("confirm").and_then(Value::as_bool) != Some(true) {
+            confirm_shorter(app, &home, sub, &op).await?;
+        }
+    }
     let k = key.clone();
     let out = tokio::task::spawn_blocking(move || set_as_owner(&home, &k, &op))
         .await
@@ -117,6 +122,58 @@ async fn put_inner(app: &AppState, req: Request<Body>) -> Result<Value, RestErro
         "wrote": out.wrote,
         "restart_required": out.wrote && reload_class(&key) == Reload::Restart,
     }))
+}
+
+/// A duration that reaches more conversations than the one written now is not saved without a confirmation that
+/// says how many (#187). What cannot be read here is left to the writing, which refuses it.
+async fn confirm_shorter(
+    app: &AppState,
+    home: &Path,
+    sub: &str,
+    op: &EditOp,
+) -> Result<(), RestError> {
+    let Ok(config) = neo_store::config::Config::load(home) else {
+        return Ok(());
+    };
+    let Ok(mut next) = serde_json::to_value(&config.retention) else {
+        return Ok(());
+    };
+    let (parents, last) = match sub.rsplit_once('.') {
+        Some((p, l)) => (p.split('.').collect::<Vec<_>>(), l),
+        None => (Vec::new(), sub),
+    };
+    let mut at = &mut next;
+    for p in parents {
+        let Some(map) = at.as_object_mut() else {
+            return Ok(());
+        };
+        at = map.entry(p).or_insert_with(|| json!({}));
+    }
+    let Some(map) = at.as_object_mut() else {
+        return Ok(());
+    };
+    match op {
+        EditOp::Set(v) => map.insert(last.to_owned(), v.clone()),
+        _ => map.remove(last),
+    };
+    let Ok(next) = serde_json::from_value(next) else {
+        return Ok(());
+    };
+    let count = |keep| app.governance.retention_would_delete(keep);
+    let (before, after) = (
+        count(&config.retention)
+            .await
+            .map_err(|_| RestError::internal())?,
+        count(&next).await.map_err(|_| RestError::internal())?,
+    );
+    if after > before {
+        return Err(RestError::bad_request(&format!(
+            "this change deletes {} more conversation(s) once applied, and they cannot be recovered; confirm it \
+             (confirm: true)",
+            after - before
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

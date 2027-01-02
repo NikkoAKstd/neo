@@ -266,6 +266,7 @@ For traces, see [`telemetry`](config/operations.md#telemetry--traces-and-opentel
 - `retention.scheduled_days: 30` gives the conversations opened by scheduled tasks their own duration, in place of the others, pinned ones included.
 - `retention.hold: ["ann@example.com"]` puts people under a hold, for instance while a dispute lasts: their conversations are not deleted by the durations, neither they nor anyone can delete one (nor an agent that holds some), and `DELETE /api/users/{login}` is refused. Write the reason and a review date as a comment in `config.yaml`. With `retention.hold_told: true`, the person reads in *My usage* that they are under a hold. A hold does not freeze the content: rewinding or retrying a message still changes a conversation.
 - *Settings › Organization* shows administrators the general durations, those of each agent and the number of people under a hold.
+- Saving, in *Settings › Configuration*, a duration that deletes more conversations than the one written now, or taking someone off the hold, asks for a confirmation that says how many (`confirm: true` through the API). A change made by hand in `config.yaml` is not asked.
 - Before changing a duration, an administrator can see in Settings › Organization how many conversations the rule now in force deletes within 7 days. Each person sees the number of their own in Settings › Usage, under **My usage**.
 
 Do not confuse this with `backup` (private Git repository), which backs up the configuration, profiles and skills, never the conversations.

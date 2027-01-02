@@ -279,7 +279,7 @@ export type EnvVar = { is_set: boolean; description?: string; category?: string;
 export const configDoc = () => apiJson<Record<string, unknown>>("/api/config");
 export const putConfig = (config: Record<string, unknown>) => apiJson("/api/config", { method: "PUT", ...body({ config }) });
 export const envVars = () => apiJson<Record<string, EnvVar>>("/api/env");
-export const setEnv = (key: string, value: string) => apiJson<{ shadowed_by_env?: boolean }>("/api/env", { method: "PUT", ...body({ key, value }) });
+export const setEnv = (key: string, value: string) => apiJson<{ shadowed_by_env?: boolean }>("/api/env", { method: "PUT", ...body({ key, value, confirm }) });
 /** Lit le classement d'Artificial Analysis tout de suite : dit si la clé marche. */
 /** Télécharge les fiches de models.dev : niveaux d'effort, prix, contexte, vision. */
 export const refreshModelData = () => apiJson<{ ok: boolean; models?: number; detail?: string }>("/api/model/data/refresh", { method: "POST" });
@@ -342,10 +342,10 @@ export const testProvider = (name: string) => apiJson<{ ok: boolean; detail: str
 /** `value` : ce que dit `config.yaml` ; `running` : ce que le serveur a chargé au démarrage ; `pending` : un redémarrage est requis pour que `value` s'applique. */
 export type ServerSetting = { value: unknown; default: unknown; running?: unknown; hot: boolean; pending?: boolean };
 export const serverConfig = () => apiJson<{ settings: Record<string, ServerSetting> }>("/api/server-config");
-export const putServerConfig = (key: string, value: unknown) =>
+export const putServerConfig = (key: string, value: unknown, confirm?: boolean) =>
   apiJson<{ ok: boolean; wrote: boolean; restart_required: boolean }>("/api/server-config", { method: "PUT", ...body({ key, value }) });
-export const unsetServerConfig = (key: string) =>
-  apiJson<{ ok: boolean; wrote: boolean; restart_required: boolean }>("/api/server-config", { method: "PUT", ...body({ key, unset: true }) });
+export const unsetServerConfig = (key: string, confirm?: boolean) =>
+  apiJson<{ ok: boolean; wrote: boolean; restart_required: boolean }>("/api/server-config", { method: "PUT", ...body({ key, unset: true, confirm }) });
 
 // ---- Journal de notifications
 export type FeedEntry = { id: number; ts: number; event: string; status: string; title: string; data: Record<string, unknown>; seen: boolean };
