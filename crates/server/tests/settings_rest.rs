@@ -420,3 +420,42 @@ async fn the_interface_names_the_pages_closed_to_a_person() {
     let (_, body) = send(&srv, "GET", "/api/interface", None).await;
     assert_eq!(body["closed"], json!(["code"]), "{body}");
 }
+
+#[tokio::test]
+async fn a_shorter_duration_says_how_much_it_deletes_before_it_is_saved() {
+    let srv = server().await;
+    let old = srv
+        .state
+        .store
+        .create_session(neo_store::NewSession {
+            model: "m".into(),
+            system_prompt: "sys".into(),
+            tools_json: "[]".into(),
+            mcp_tools_json: "[]".into(),
+            cwd: None,
+        })
+        .await
+        .unwrap();
+    srv.state
+        .store
+        .exec_for_tests("UPDATE sessions SET updated_at = 1000", &[])
+        .unwrap();
+    let days = |d: u32| json!({"key": "retention.sessions_days", "value": d});
+    let (st, body) = send(&srv, "PUT", "/api/server-config", Some(days(30))).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap()
+            .contains("deletes 1 more conversation(s)"),
+        "{body}"
+    );
+    let mut sure = days(30);
+    sure["confirm"] = json!(true);
+    let (st, body) = send(&srv, "PUT", "/api/server-config", Some(sure)).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    // A longer duration reaches nothing more: saved without a question.
+    let (st, body) = send(&srv, "PUT", "/api/server-config", Some(days(60))).await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert!(srv.state.store.get_session(&old.id).await.is_ok());
+}

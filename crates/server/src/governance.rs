@@ -1188,6 +1188,19 @@ impl Governance {
         (keep.agents.clone(), keep.hold.len())
     }
 
+    /// How many conversations `keep` would delete at its first pass (#187): what a change of duration is judged on.
+    pub async fn retention_would_delete(
+        &self,
+        keep: &neo_store::deployment_config::RetentionSettings,
+    ) -> Result<i64, neo_store::StoreError> {
+        if !keep.deletes() {
+            return Ok(0);
+        }
+        self.store
+            .count_sessions_before(expiry(keep, 0), None)
+            .await
+    }
+
     pub async fn retention_due(&self, days: u32, owner: Option<&str>) -> Option<i64> {
         let keep = &self.config.retention;
         if !keep.deletes() {

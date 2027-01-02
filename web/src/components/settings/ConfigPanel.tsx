@@ -7,6 +7,7 @@ import { RestartButton } from "./RestartButton";
 import { Field, isWide } from "./ConfigFields";
 import { AutoRoutingForm } from "./AutoRoutingForm";
 import { Icon } from "../Icon";
+import { askConfirm } from "../Dialogs";
 import { getRole, putServerConfig, serverConfig, unsetServerConfig, type ServerSetting } from "@/lib/settings";
 import { errorText } from "@/lib/rpc";
 import { humanValue, isChosenInModels, metaOf, orderOf, PANELS, sectionOf, STANDARD, txt, unitLabel, type Resolved } from "@/lib/configMeta";
@@ -139,6 +140,17 @@ export function useConfigEditor() {
         cfg.reload();
       })
       .catch((e) => setErr({ key, text: errorText(e) }));
+  // The server refuses a change that deletes more conversations until it is confirmed (#187): it says how many.
+  const save = (key: string, send: (confirm?: boolean) => Promise<unknown>) =>
+    run(
+      key,
+      send().catch(async (e) => {
+        const text = errorText(e);
+        if (!text.includes("(confirm: true)")) throw e;
+        if (!(await askConfirm({ title: tr("Supprimer davantage de conversations ?"), help: text.replace(/; confirm it \(confirm: true\)/, "."), ok: tr("Enregistrer"), danger: true }))) return;
+        return send(true);
+      }),
+    );
   const pending = entries.filter((e) => e.pending).length;
   const banner = (
     <>
@@ -162,7 +174,7 @@ export function useConfigEditor() {
         {err?.key === AUTO && <div className="cfg-set-err banner error" role="alert">{err.text}</div>}
       </div>
     ) : (
-    <Setting key={`${e.key}:${JSON.stringify(e.s.value)}`} e={e} error={err?.key === e.key ? err.text : undefined} onSave={(v) => run(e.key, putServerConfig(e.key, v))} onReset={() => run(e.key, unsetServerConfig(e.key))} />
+    <Setting key={`${e.key}:${JSON.stringify(e.s.value)}`} e={e} error={err?.key === e.key ? err.text : undefined} onSave={(v) => save(e.key, (c) => putServerConfig(e.key, v, c))} onReset={() => save(e.key, (c) => unsetServerConfig(e.key, c))} />
     );
   return { entries, banner, row, loaded: !!cfg.data, pending };
 }
