@@ -245,6 +245,20 @@ pub(super) async fn start(
     let id = SessionId(s.stored_id.clone());
     let (rec, mut messages, after) = snapshot(&layer, &s.stored_id).await?;
     let models = models(&layer, &id, &rec.profile, &p).await?;
+    // Comparing does not use personal keys yet, and a required one is never replaced by the shared one.
+    let config = layer.root_config();
+    let declared = config.effective_models();
+    if let Some(m) = models.iter().find(|m| {
+        let provider = declared.get(*m).map(|d| d.provider.as_str());
+        crate::model_keys::providers(config)
+            .iter()
+            .any(|(name, required)| *required && Some(name.as_str()) == provider)
+    }) {
+        return Err(refuse(
+            codes::INVALID_PARAMS,
+            format!("{m} needs your own API key: it cannot be compared yet"),
+        ));
+    }
     if let Some(why) = layer.agent.daily_exhausted(&s.stored_id).await {
         return Err(refuse(codes::OVERLOADED, why));
     }

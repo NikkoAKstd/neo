@@ -705,6 +705,7 @@ async fn a_model_outside_the_allowed_list_is_refused_before_any_request() {
     let (r, _) = build(&fakes, no_cooldown());
     let allowed = ["m2".to_string()];
     let ctx = RouteCtx {
+        keys: None,
         allowed: Some(&allowed),
         observer: None,
     };
@@ -727,6 +728,7 @@ async fn the_fallbacks_are_limited_to_the_allowed_models() {
     // m1 et m4 seulement : m2 et m3 sont sautés.
     let allowed = ["m1".to_string(), "m4".to_string()];
     let ctx = RouteCtx {
+        keys: None,
         allowed: Some(&allowed),
         observer: None,
     };
@@ -743,6 +745,7 @@ async fn the_fallbacks_are_limited_to_the_allowed_models() {
     // Seul m1 permis : plus aucun secours, l'erreur sort telle quelle.
     let only = ["m1".to_string()];
     let ctx = RouteCtx {
+        keys: None,
         allowed: Some(&only),
         observer: None,
     };
@@ -756,6 +759,7 @@ async fn a_raw_provider_id_of_an_allowed_model_is_allowed() {
     let (r, _) = build(&fakes, no_cooldown());
     let allowed = ["m1".to_string()];
     let ctx = RouteCtx {
+        keys: None,
         allowed: Some(&allowed),
         observer: None,
     };
@@ -778,6 +782,7 @@ async fn the_caller_is_told_of_every_switch_with_declared_names_only() {
     let sink = seen.clone();
     let note = move |e: &FallbackEvent| sink.lock().unwrap().push(e.clone());
     let ctx = RouteCtx {
+        keys: None,
         allowed: None,
         observer: Some(&note),
     };
