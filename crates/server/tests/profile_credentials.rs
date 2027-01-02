@@ -255,7 +255,10 @@ async fn an_invalid_declaration_opens_no_session() {
 #[tokio::test]
 async fn a_command_can_run_with_the_persons_own_code_sign_in_and_never_the_shared_token() {
     use sha2::{Digest, Sha256};
-    std::env::set_var("NEO_VAULT_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");
+    std::env::set_var(
+        "NEO_VAULT_KEY",
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    );
     let call_gh = |id: &str| {
         tool_call(
             id,
