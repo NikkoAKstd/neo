@@ -146,6 +146,10 @@ pub fn ensure_tree_readable(root: &Path, plugins_dir: &Path) -> Result<(), Insta
                 fs::set_permissions(&p, fs::Permissions::from_mode(m.permissions().mode() | add));
         }
         if let Err(e) = probe_readable(&p) {
+            // git's background maintenance removes its own lock files while we look.
+            if e.kind() == std::io::ErrorKind::NotFound && p.starts_with(root.join(".git")) {
+                continue;
+            }
             let rel = p.strip_prefix(root).unwrap_or(&p).display().to_string();
             return Err(InstallError::new(
                 FailureClass::Permission,
