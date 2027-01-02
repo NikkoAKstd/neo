@@ -194,6 +194,7 @@ pub trait TurnRunner: Send + Sync {
     /// `Err` is a sentence to show.
     fn stream_text<'a>(
         &'a self,
+        _session: &'a str,
         _model: &'a str,
         _messages: Vec<neo_core::llm::ChatMessage>,
         _effort: Option<String>,
@@ -320,12 +321,15 @@ impl TurnRunner for Agent {
 
     fn stream_text<'a>(
         &'a self,
+        session: &'a str,
         model: &'a str,
         messages: Vec<neo_core::llm::ChatMessage>,
         effort: Option<String>,
         deltas: mpsc::Sender<String>,
     ) -> BoxFuture<'a, Result<neo_core::TextAnswer, String>> {
-        Box::pin(Agent::stream_text(self, model, messages, effort, deltas))
+        Box::pin(Agent::stream_text(
+            self, session, model, messages, effort, deltas,
+        ))
     }
 
     fn probe<'a>(&'a self, model: &'a str) -> BoxFuture<'a, Result<neo_core::ToolProbe, String>> {

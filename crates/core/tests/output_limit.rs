@@ -299,7 +299,11 @@ async fn a_side_call_is_continued_and_never_returned_by_half() {
 async fn an_answer_compared_side_by_side_says_it_is_incomplete() {
     let b = bench(vec![cut("half")]);
     let (tx, mut rx) = mpsc::channel(8);
-    let r = b.agent.stream_text("m", vec![], None, tx).await.unwrap();
+    let r = b
+        .agent
+        .stream_text("s", "m", vec![], None, tx)
+        .await
+        .unwrap();
     assert_eq!(rx.recv().await.as_deref(), Some("half"));
     assert!(r.cut);
 }

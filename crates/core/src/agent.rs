@@ -569,6 +569,8 @@ pub struct TextAnswer {
     pub cached: u32,
     /// Dollars the provider reported billing, in nano-dollars (0: none reported).
     pub cost_nusd: u64,
+    /// The person's own key paid for the answer.
+    pub own_key: bool,
 }
 
 /// What [`Agent::probe`] saw of a model.
@@ -1608,6 +1610,7 @@ impl Agent {
     /// refused. Shares the LLM gate with turns; the time counted starts once past it.
     pub async fn stream_text(
         &self,
+        session: &str,
         model: &str,
         messages: Vec<ChatMessage>,
         effort: Option<String>,
@@ -1619,10 +1622,15 @@ impl Agent {
         };
         let started = std::time::Instant::now();
         let only = [model.to_owned()];
+        // A person asked for this answer: their own key pays, as for a turn.
+        let keys = match self.route.get() {
+            Some(r) => r.own_keys(session).await,
+            None => Default::default(),
+        };
         let ctx = RouteCtx {
             allowed: Some(&only),
             observer: None,
-            keys: None,
+            keys: Some(&keys),
         };
         let req = ChatRequest {
             messages,
@@ -1636,6 +1644,9 @@ impl Agent {
             .await
             .map_err(|e| describe(&e))?;
         let mut out = TextAnswer::default();
+        if let Some(r) = self.route.get().filter(|_| !keys.is_empty()) {
+            out.own_key = r.paid_by_own_key(session, model).await;
+        }
         while let Some(chunk) = stream.next().await {
             match chunk.map_err(|e| describe(&e))? {
                 LlmChunk::ContentDelta(d) => {

@@ -34,7 +34,8 @@ With `keys: personal` or `optional`, everyone saves their key in **Settings › 
 - A required key that is missing or refused is said; no other key takes its place, and a fallback model follows the same rule.
 - Work nobody owns, and a conversation several people write in, use the shared key.
 - What their key pays is not counted in the person's budgets nor their group's. It still counts in the budgets of the server and of the agent, and a person whose budget is used up is refused even if their own key would pay.
-- Not yet: comparing models does not take a personal key (a model that requires one cannot be compared), and neo does not create keys in LiteLLM.
+- Comparing models uses their own key too.
+- Not yet: neo does not create keys in LiteLLM.
 
 ### External harnesses
 
