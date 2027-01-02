@@ -4,6 +4,7 @@ import { useState } from "react";
 import { apiJson } from "@/lib/api";
 import { tr } from "@/lib/i18n";
 import { errorText } from "@/lib/rpc";
+import { askConfirm } from "./Dialogs";
 import { Icon } from "./Icon";
 
 type Preview = {
@@ -31,13 +32,19 @@ export function AgentFilePreview({ onCreated }: { onCreated: (name: string, left
     setSource(file);
     send<Preview>("/api/agent-import/preview", file).then(setPreview, (e) => setErr(errorText(e)));
   };
-  const create = () => {
+  const create = (update = false) => {
     if (!source) return;
     setBusy(true);
     setErr("");
-    send<{ name: string; left: string[] }>("/api/agent-import", source)
+    send<{ name: string; left: string[] }>(update ? "/api/agent-import?update=true" : "/api/agent-import", source)
       .then((r) => { setPreview(null); onCreated(r.name, r.left); }, (e) => setErr(errorText(e)))
       .finally(() => setBusy(false));
+  };
+  // What an update writes: the persona, the description, the test cases and the sub-agents.
+  const replaced = (preview?.files ?? []).filter((f) => (f.status === "new" || f.status === "changed") && (["SOUL.md", "profile.yaml", "tests.yaml"].includes(f.path) || /^agents\/[^/]+\.md$/.test(f.path))).map((f) => f.path);
+  const update = async () => {
+    const help = tr("Seront écrits : {0}. Ce qui a été modifié ici dans ces fichiers est remplacé. Les droits, les skills et les images ne changent pas.", replaced.join(", "));
+    if (preview && (await askConfirm({ title: tr("Mettre à jour l'agent « {0} » ?", preview.name), help, ok: tr("Mettre à jour"), danger: true }))) create(true);
   };
   return (
     <>
@@ -69,7 +76,8 @@ export function AgentFilePreview({ onCreated }: { onCreated: (name: string, left
           {preview.missing.folders.length > 0 && <p className="small err">{tr("Dossiers absents de ce serveur : {0}", preview.missing.folders.join(", "))}</p>}
           {!preview.exists && <p className="muted small">{tr("La création reprend la personnalité, la description, les tests et les sous-agents. Les droits, les skills et les images sont laissés.")}</p>}
           <div className="row-actions">
-            {!preview.exists && <button type="button" className="btn primary" disabled={busy} onClick={create}>{tr("Créer cet agent")}</button>}
+            {!preview.exists && <button type="button" className="btn primary" disabled={busy} onClick={() => create()}>{tr("Créer cet agent")}</button>}
+            {preview.exists && preview.name !== "default" && replaced.length > 0 && <button type="button" className="btn primary" disabled={busy} onClick={() => void update()}>{tr("Mettre à jour cet agent")}</button>}
             <button type="button" className="btn" onClick={() => setPreview(null)}>{tr("Fermer")}</button>
           </div>
         </section>
