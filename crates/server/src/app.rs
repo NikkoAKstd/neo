@@ -1687,6 +1687,57 @@ impl ConfigSecrets {
             .collect()
     }
 
+    /// Gives `git` itself the sign-in it runs with, for the address of that forge only: unlike `gh` and `glab`, it
+    /// reads no token variable.
+    fn git_sign_in(&self, env: &mut BTreeMap<String, String>, forge: &str, token: &str) {
+        let (web, user) = match forge {
+            "gitlab" => (&self.config.code.gitlab.web_url, "oauth2"),
+            _ => (&self.config.code.web_url, "x-access-token"),
+        };
+        let web = web.trim().trim_end_matches('/');
+        if web.is_empty() {
+            return;
+        }
+        let n: usize = env
+            .get("GIT_CONFIG_COUNT")
+            .and_then(|c| c.parse().ok())
+            .unwrap_or(0);
+        let basic = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            format!("{user}:{token}"),
+        );
+        env.insert(
+            format!("GIT_CONFIG_KEY_{n}"),
+            format!("http.{web}/.extraHeader"),
+        );
+        env.insert(
+            format!("GIT_CONFIG_VALUE_{n}"),
+            format!("Authorization: Basic {basic}"),
+        );
+        env.insert("GIT_CONFIG_COUNT".into(), (n + 1).to_string());
+    }
+
+    /// The program `command` runs, for `session`.
+    fn program_of(&self, session: &str, command: &str) -> Option<String> {
+        let own = self
+            .policies
+            .as_ref()
+            .and_then(|p| p.get(session))
+            .and_then(|p| p.credentials.clone());
+        match own {
+            Some(list) => list
+                .iter()
+                .find(|d| d.name == command)
+                .map(|d| d.program.clone()),
+            None => self
+                .config
+                .tools
+                .credentials
+                .get(command)
+                .map(|e| e.program.clone()),
+        }
+    }
+
     /// What `command` is declared to see, for `session`: its profile's own list when it has one.
     fn declared(
         &self,
@@ -1751,6 +1802,7 @@ impl CliSecrets for ConfigSecrets {
         let mut env = self.resolve(&self.declared(Some(session), command)?)?;
         // The forge whose sign-in the command runs with: its commits carry that person's name and address.
         let mut signed = None;
+        let mut used = BTreeMap::new();
         for value in env.values_mut() {
             while let Some((name, forge)) = personal_forge(value) {
                 let accounts = self
@@ -1760,6 +1812,7 @@ impl CliSecrets for ConfigSecrets {
                     .ok_or("personal sign-ins are not available on this server")?;
                 let token = accounts.token(session, forge).await?;
                 *value = value.replace(&format!("${{{name}}}"), &token);
+                used.insert(forge, token);
                 signed = Some(forge);
             }
         }
@@ -1776,6 +1829,11 @@ impl CliSecrets for ConfigSecrets {
             ] {
                 env.entry(variable.to_owned())
                     .or_insert_with(|| value.clone());
+            }
+        }
+        if self.program_of(session, command).as_deref() == Some("git") {
+            for (forge, token) in used {
+                self.git_sign_in(&mut env, forge, &token);
             }
         }
         Ok(env)

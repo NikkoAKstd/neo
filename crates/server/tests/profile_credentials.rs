@@ -313,3 +313,61 @@ async fn a_command_can_run_with_the_persons_own_code_sign_in_and_never_the_share
     assert_eq!(ran.2["env"]["GIT_AUTHOR_NAME"], "");
     assert_eq!(ran.2["env"]["GIT_COMMITTER_EMAIL"], "");
 }
+
+#[tokio::test]
+async fn git_itself_gets_the_persons_sign_in_for_the_address_of_the_forge_only() {
+    std::env::set_var(
+        "NEO_VAULT_KEY",
+        "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    );
+    let srv = start_in(
+        dir_with_secret(),
+        vec![(
+            "go",
+            vec![
+                tool_call(
+                    "t1",
+                    "cli_run",
+                    json!({"cli": "github", "args": ["pr", "list"]}),
+                ),
+                text("fini"),
+            ],
+        )],
+        |c| {
+            global_github(c);
+            c.code.api_url = "https://127.0.0.1:9".into();
+            let entry = c.tools.credentials.get_mut("github").unwrap();
+            entry.program = "git".into();
+            entry
+                .env
+                .insert("GH_TOKEN".into(), "${CODE_GITHUB_TOKEN}".into());
+        },
+    )
+    .await;
+    use sha2::{Digest, Sha256};
+    let who: String = Sha256::digest(LOGIN.as_bytes())[..12]
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect();
+    srv.state
+        .secrets
+        .vault
+        .set(&format!("CODE_GITHUB_{who}"), "gho_my_own_token")
+        .unwrap();
+    let mut c = connect(&srv).await;
+    let (rt, _) = create_in(&mut c, None).await.unwrap();
+    run_turn(&mut c, &rt).await;
+    let execs = srv.daemon.execs();
+    let ran = execs.iter().find(|(_, t, _)| t == "cli_run").unwrap();
+    let env = &ran.2["env"];
+    assert_eq!(env["GIT_CONFIG_COUNT"], "1", "{env}");
+    assert_eq!(
+        env["GIT_CONFIG_KEY_0"],
+        "http.https://github.com/.extraHeader"
+    );
+    // x-access-token:gho_my_own_token
+    assert_eq!(
+        env["GIT_CONFIG_VALUE_0"],
+        "Authorization: Basic eC1hY2Nlc3MtdG9rZW46Z2hvX215X293bl90b2tlbg=="
+    );
+}

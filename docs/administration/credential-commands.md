@@ -65,7 +65,7 @@ An invalid declaration stops the startup and says why.
         GH_TOKEN: ${CODE_GITHUB_TOKEN}
 ```
 
-Someone who is not signed in is told to sign in, and nothing runs: the server's token never stands in. Nor is anyone's sign-in used in a conversation several people write in. It needs the Code mode. The approval card says the command runs under your own sign-in. A Git commit made by the command carries the name and address of that account, as in Code mode; if GitHub or GitLab does not say who it is, Git refuses to commit. A `GIT_AUTHOR_*` or `GIT_COMMITTER_*` variable you declare yourself is kept.
+Someone who is not signed in is told to sign in, and nothing runs: the server's token never stands in. Nor is anyone's sign-in used in a conversation several people write in. It needs the Code mode. The approval card says the command runs under your own sign-in. A Git commit made by the command carries the name and address of that account, as in Code mode; if GitHub or GitLab does not say who it is, Git refuses to commit. A `GIT_AUTHOR_*` or `GIT_COMMITTER_*` variable you declare yourself is kept. A command whose `program` is `git` also reads and pushes with that sign-in, on the address of GitHub or GitLab set for Code mode (`code.web_url`, `code.gitlab.web_url`) and nowhere else.
 
 ## What happens during a call
 
