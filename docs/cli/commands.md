@@ -53,7 +53,7 @@ A summary follows, and nothing is written before you confirm. On a terminal the 
 | `neo retention [--json]` | what this server keeps and for how long, and who is under a hold ([retention](../enterprise.md)); changes nothing |
 | `neo export-agent <name> [--output FILE]` | writes one agent to `<name>.neo-agent.tar`, as the editor's [Export](../web/agent-editor.md); never overwrites |
 | `neo preview-agent <file> [--json]` | what such a file holds and would change here, and which models and folders are missing; writes nothing, code 2 when something is missing |
-| `neo import-agent <file> [--update]` | creates a NEW agent from such a file: persona, description, test cases and sub-agents; its rights, skills and assets are left out, and said. `--update` writes those files over the agent of that name |
+| `neo import-agent <file> [--update]` | creates a NEW agent from such a file: persona, description, test cases and sub-agents; its rights, skills and assets are left out, and said. `--update` writes those files over the agent of that name; the files it replaced with another text are named and kept in its `before-import` folder |
 | `neo agents new <name>` | creates `<data folder>/agents/<name>.md` from a commented template (never overwrites) |
 | `neo agents` | lists the [custom agents](customize.md#custom-agents) of `<data folder>/agents/*.md` and the files it could not read (code 1 if there are any) |
 | `neo skills list` \| `show` \| `accept` \| `deprecate` \| `revoke` \| `rollback` \| `evaluate` | the [skills the agent wrote](../skills.md#the-life-of-an-agents-skill): state, findings, history and decisions |

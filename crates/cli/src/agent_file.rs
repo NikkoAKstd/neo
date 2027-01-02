@@ -122,6 +122,15 @@ pub(crate) fn import(home: &Path, file: &Path, update: bool, out: Sink) -> Resul
             list(&v["written"])
         ),
     );
+    let replaced = list(&v["replaced"]);
+    if !replaced.is_empty() {
+        put(
+            &out,
+            &format!(
+                "replaced: {replaced} (the previous files are in the `before-import` folder of the agent)\n"
+            ),
+        );
+    }
     let left = list(&v["left"]);
     if !left.is_empty() {
         put(
