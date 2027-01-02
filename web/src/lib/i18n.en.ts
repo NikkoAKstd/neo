@@ -2217,6 +2217,7 @@ export const EN: Record<string, string> = {
   "Mettre à jour l'agent « {0} » ?": "Update the agent “{0}”?",
   "Seront écrits : {0}. Ce qui a été modifié ici dans ces fichiers est remplacé. Les droits, les skills et les images ne changent pas.": "Will be written: {0}. What was changed here in these files is replaced. Rights, skills and images do not change.",
   "Conversation reprise de {0}.": "Conversation taken over from {0}.",
+  "Reprise de {0}": "Taken over from {0}",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

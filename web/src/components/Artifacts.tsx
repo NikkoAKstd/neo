@@ -220,6 +220,7 @@ export function ArtifactDetail({
   refreshKey?: number;
 }) {
   const [art, setArt] = useState<Artifact | null>(null);
+  const [handedFrom, setHandedFrom] = useState("");
   const [ver, setVer] = useState<ArtifactVersion | null>(null);
   const [versions, setVersions] = useState<VersionInfo[]>([]);
   const [pinned, setPinned] = useState<number | null>(null);
@@ -253,6 +254,7 @@ export function ArtifactDetail({
       return Promise.all([getArtifact(id, version ?? undefined), listVersions(id)])
         .then(([r, v]) => {
           setArt(r.artifact);
+          setHandedFrom(r.handed_from ?? "");
           setVer(r.version);
           setVersions(v);
           setRights({ edit: r.can_edit !== false, share: r.can_share !== false });
@@ -409,6 +411,7 @@ export function ArtifactDetail({
             {!media && <span>{sizeLabel(new Blob([ver.content]).size)}</span>}
             {media && mediaSize !== null && <span>{sizeLabel(mediaSize)}</span>}
             <span title={new Date(ver.created_at).toLocaleString()}>{when(ver.created_at)}</span>
+            {handedFrom && <span>{tr("Reprise de {0}", handedFrom)}</span>}
           </div>
         </div>
         <Menu

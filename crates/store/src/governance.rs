@@ -478,6 +478,16 @@ impl Store {
             };
             let mut artifacts = 0;
             if only != Some(Work::Conversations) {
+                conn.execute(
+                    "DELETE FROM artifact_handover WHERE artifact_id IN \
+                     (SELECT id FROM artifacts WHERE LOWER(owner) = LOWER(?1))",
+                    params![from],
+                )?;
+                conn.execute(
+                    "INSERT INTO artifact_handover (artifact_id, from_login) \
+                     SELECT id, ?1 FROM artifacts WHERE LOWER(owner) = LOWER(?1)",
+                    params![from],
+                )?;
                 artifacts = moved("artifacts")?;
                 moved("artifact_folders")?;
             }
@@ -684,7 +694,6 @@ impl Store {
         .await
     }
 
-    /// What a login has on this server, in numbers only: what an administrator weighs before they leave.
     /// Who a handed-over conversation came from, if it was.
     pub async fn session_handed_from(&self, id: &str) -> Result<Option<String>> {
         let id = id.to_owned();
@@ -700,6 +709,22 @@ impl Store {
         .await
     }
 
+    /// Who a handed-over artifact came from, if it was.
+    pub async fn artifact_handed_from(&self, id: &str) -> Result<Option<String>> {
+        let id = id.to_owned();
+        self.read(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT from_login FROM artifact_handover WHERE artifact_id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .optional()?)
+        })
+        .await
+    }
+
+    /// What a login has on this server, in numbers only: what an administrator weighs before they leave.
     pub async fn holdings(&self, login: &str) -> Result<Holdings> {
         let login = login.to_owned();
         self.read(move |conn| {
@@ -782,6 +807,7 @@ const ERASED_ROWS: &[&str] = &[
     "DELETE FROM message_ratings WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM code_issue_watches WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM session_handover WHERE LOWER(from_login) = LOWER(?1)",
+    "DELETE FROM artifact_handover WHERE LOWER(from_login) = LOWER(?1)",
 ];
 
 /// What stays for others and loses the login that marks it.
@@ -806,6 +832,11 @@ const EXPORTED: &[(&str, &str, &str)] = &[
         "handed_over",
         "session_id",
         "session_handover WHERE LOWER(from_login) = LOWER(?1) ORDER BY session_id",
+    ),
+    (
+        "handed_over_artifacts",
+        "artifact_id",
+        "artifact_handover WHERE LOWER(from_login) = LOWER(?1) ORDER BY artifact_id",
     ),
     (
         "artifacts",

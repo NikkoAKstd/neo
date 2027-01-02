@@ -31,7 +31,7 @@ async fn conversations_and_artifacts_move_together() {
         language: String::new(),
         content: "x".into(),
     };
-    store.artifact_create(artifact).await.unwrap();
+    let artifact = store.artifact_create(artifact).await.unwrap().id;
 
     // One part to one colleague, the other to another.
     let (conversations, files) = (Some(Work::Conversations), Some(Work::Artifacts));
@@ -62,6 +62,15 @@ async fn conversations_and_artifacts_move_together() {
             .unwrap()
             .as_deref(),
         Some("alice")
+    );
+    // So does the artifact: from its latest handover.
+    assert_eq!(
+        store
+            .artifact_handed_from(&artifact)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("carol")
     );
     store.purge_user("alice").await.unwrap();
     assert_eq!(store.session_handed_from(&session.0).await.unwrap(), None);

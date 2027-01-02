@@ -206,7 +206,7 @@ export async function listArtifacts(f: ListFilter = {}): Promise<Artifact[]> {
 }
 
 /** `can_edit` / `can_share` : ce que cette personne peut faire de l'artefact (le Studio s'ouvre en édition ou non). */
-export async function getArtifact(id: string, version?: number): Promise<{ artifact: Artifact; version: ArtifactVersion; can_edit?: boolean; can_share?: boolean }> {
+export async function getArtifact(id: string, version?: number): Promise<{ artifact: Artifact; version: ArtifactVersion; can_edit?: boolean; can_share?: boolean; handed_from?: string | null }> {
   return apiJson(`/api/artifacts/${encodeURIComponent(id)}${version ? `?version=${version}` : ""}`);
 }
 
