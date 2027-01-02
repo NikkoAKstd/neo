@@ -101,6 +101,14 @@ impl Outbound {
             if !self.channels().iter().any(|c| c == channel) {
                 return Err("this channel is not in the administrator's list");
             }
+            if match &self.chat.slack {
+                Some(slack) => slack.outside(channel).await,
+                None => false,
+            } {
+                return Err(
+                    "neo is not in this channel: invite it there first (/invite @neo in Slack)",
+                );
+            }
             return Ok(());
         }
         if owner.is_none() && self.governance.enterprise() {
