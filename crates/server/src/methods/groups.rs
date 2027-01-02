@@ -92,20 +92,39 @@ const RENAME_ROOM: i64 = 4117;
 /// Enregistre les méthodes de ce module.
 pub(super) fn register(d: &mut crate::ws::Dispatcher, layer: &Arc<SessionLayer>) {
     d.register("groups.capabilities", handler(layer, capabilities));
-    d.register("groups.list", handler(layer, list));
-    d.register("groups.create", handler(layer, create));
-    d.register("groups.state", handler(layer, state));
-    d.register("groups.send", handler(layer, send));
-    d.register("groups.stop", handler(layer, stop));
-    d.register("groups.approve", handler(layer, approve));
-    d.register("groups.retry", handler(layer, retry));
-    d.register("groups.continue", handler(layer, continue_discussion));
-    d.register("groups.discard", handler(layer, discard));
-    d.register("groups.rename", handler(layer, rename));
-    d.register("groups.log", handler(layer, log));
-    d.register("groups.disband", handler(layer, disband));
+    d.register("groups.list", gated(layer, list));
+    d.register("groups.create", gated(layer, create));
+    d.register("groups.state", gated(layer, state));
+    d.register("groups.send", gated(layer, send));
+    d.register("groups.stop", gated(layer, stop));
+    d.register("groups.approve", gated(layer, approve));
+    d.register("groups.retry", gated(layer, retry));
+    d.register("groups.continue", gated(layer, continue_discussion));
+    d.register("groups.discard", gated(layer, discard));
+    d.register("groups.rename", gated(layer, rename));
+    d.register("groups.log", gated(layer, log));
+    d.register("groups.disband", gated(layer, disband));
     // Not announced by `groups.capabilities` (hermex does not know it): the WebUI calls it directly.
-    d.register("groups.settings", handler(layer, settings));
+    d.register("groups.settings", gated(layer, settings));
+}
+
+/// [`handler`], for those who may use rooms only (`enterprise.room_access`).
+fn gated<F, Fut>(layer: &Arc<SessionLayer>, f: F) -> crate::ws::Handler
+where
+    F: Fn(Arc<SessionLayer>, Ctx, Value) -> Fut + Copy + Send + Sync + 'static,
+    Fut: std::future::Future<Output = Result<Value, RpcError>> + Send + 'static,
+{
+    handler(
+        layer,
+        move |layer: Arc<SessionLayer>, ctx: Ctx, params| async move {
+            if let Some(g) = layer.governance.get() {
+                if !g.may_use_rooms(&ctx.identity.login).await {
+                    return Err(RpcError::new(SERVICE_OFF, crate::governance::ROOMS_CLOSED));
+                }
+            }
+            f(layer, ctx, params).await
+        },
+    )
 }
 
 // ----------------------------------------------------------------------------- validation

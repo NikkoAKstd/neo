@@ -312,6 +312,8 @@ pub struct EnterpriseSettings {
     pub computer_access: Option<Vec<String>>,
     /// Who may have Matrix mode and workflows run for them, as `code_access`. Not set: everyone.
     pub workflow_access: Option<Vec<String>>,
+    /// Who may use Group Chat rooms, as `code_access`. Not set: everyone.
+    pub room_access: Option<Vec<String>>,
     /// Who may use the server's token on GitHub and GitLab in Code mode, as `code_access`. Not set: everyone.
     pub shared_token_access: Option<Vec<String>>,
     /// The agent a new conversation starts with, by group of the identity provider, when the person picks none.
@@ -372,6 +374,7 @@ impl Default for EnterpriseSettings {
             chat_access: None,
             computer_access: None,
             workflow_access: None,
+            room_access: None,
             shared_token_access: None,
             group_agents: BTreeMap::new(),
             group_turns: BTreeMap::new(),
@@ -501,6 +504,12 @@ impl EnterpriseSettings {
         }) {
             return bad("workflow_access entries are logins, *@domain or group:<name>");
         }
+        if self.room_access.iter().flatten().any(|w| {
+            let w = w.strip_prefix("group:").unwrap_or(w);
+            w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
+        }) {
+            return bad("room_access entries are logins, *@domain or group:<name>");
+        }
         Ok(())
     }
 
@@ -542,6 +551,13 @@ impl EnterpriseSettings {
     /// Whether `login` may run Matrix mode and workflows (`workflow_access`).
     pub fn workflow_open(&self, login: &str, groups: &[String]) -> bool {
         self.workflow_access
+            .as_ref()
+            .is_none_or(|list| self.listed(list, login, groups))
+    }
+
+    /// Whether `login` may use Group Chat rooms (`room_access`).
+    pub fn room_open(&self, login: &str, groups: &[String]) -> bool {
+        self.room_access
             .as_ref()
             .is_none_or(|list| self.listed(list, login, groups))
     }

@@ -702,6 +702,10 @@ impl Governance {
         }
     }
 
+    pub async fn may_use_rooms(&self, login: &str) -> bool {
+        may_use_rooms(&self.store, &self.config, login).await
+    }
+
     pub async fn may_use_code(&self, login: &str) -> bool {
         may_use_code(&self.store, &self.config, login).await
     }
@@ -1462,6 +1466,22 @@ pub async fn may_orchestrate(store: &Store, config: &Config, login: Option<&str>
         Some(login) => e.workflow_open(login, &groups_of(store, config, login).await),
         None => false,
     }
+}
+
+/// What a person reads when Group Chat rooms are not theirs.
+pub const ROOMS_CLOSED: &str =
+    "You may not use Group Chat rooms (enterprise.room_access). Ask an administrator.";
+
+/// Whether `login` may use Group Chat rooms (`enterprise.room_access`). The local account always may.
+pub async fn may_use_rooms(store: &Store, config: &Config, login: &str) -> bool {
+    let e = &config.enterprise;
+    if !config.deployment.mode.is_enterprise()
+        || e.room_access.is_none()
+        || login == crate::auth::LOCAL_LOGIN
+    {
+        return true;
+    }
+    e.room_open(login, &groups_of(store, config, login).await)
 }
 
 /// Whether `login` may use neo from Slack and Teams (`enterprise.chat_access`). The local account always may.
