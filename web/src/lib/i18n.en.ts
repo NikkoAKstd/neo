@@ -2226,6 +2226,7 @@ export const EN: Record<string, string> = {
   "Quelqu'un a modifié cet agent entre-temps : rechargez la page pour voir sa version avant d'enregistrer.": "Someone changed this agent in the meantime: reload the page to see their version before saving.",
   "sautée": "skipped",
   "La sortie du contrôle n'a pas changé : aucun modèle n'a été appelé.": "The check's output did not change: no model was called.",
+  "Voir les différences": "Show the differences",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
