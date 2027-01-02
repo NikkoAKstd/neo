@@ -221,6 +221,8 @@ Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le me
 
 ### Qui peut utiliser Oracle
 
+Le menu n'affiche pas Code, Oracle, Salons, Tâches ni Récurrentes à qui n'y a pas droit.
+
 `enterprise.kanban_access: ["group:Devs"]` réserve le Kanban à une liste (absent : tout le monde ; `[]` : administrateurs seuls). Les autres reçoivent un refus de sa page et des outils de l'agent sur le tableau, et leurs tâches ne s'exécutent plus : elles attendent une personne.
 
 `enterprise.oracle_access: ["group:Devs"]` réserve [Oracle](oracle.md) à une liste (absent : tout le monde ; `[]` : administrateurs seuls). Pour les autres, la page dit pourquoi elle est fermée, et la conversation d'Oracle ne peut être ni lue ni écrite. Ce qu'Oracle fait de lui-même (briefs, passage de nuit, travaux confiés) n'est pas concerné.
