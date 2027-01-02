@@ -126,15 +126,25 @@ const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const OFFICE = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 
-/** A workbook with one sheet per table. */
-export function workbook(tables: Table[]): Uint8Array {
+/** The styles: ours, or with a company theme its font, and its first accent behind the headings. */
+function styles(theme: string | undefined): string {
+  const name = /<a:minorFont>[\s\S]*?<a:latin [^>]*typeface="([^"<>&]+)"/.exec(theme ?? "")?.[1];
+  const font = theme ? `<sz val="11"/><name val="${xml(name ?? "Calibri")}"/><scheme val="minor"/>` : '<sz val="11"/><name val="Calibri"/>';
+  const heading = theme ? `<b/><color theme="0"/>${font}` : `<b/>${font}`;
+  const fill = theme ? '<fill><patternFill patternType="solid"><fgColor theme="4"/><bgColor indexed="64"/></patternFill></fill>' : "";
+  return `${HEAD}<styleSheet xmlns="${MAIN}"><fonts count="2"><font>${font}</font><font>${heading}</font></fonts><fills count="${theme ? 3 : 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill}</fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" applyFont="1"${theme ? ' fillId="2" applyFill="1"' : ""}/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+}
+
+/** A workbook with one sheet per table; `theme` is the theme of the company's template if there is one. */
+export function workbook(tables: Table[], theme?: string): Uint8Array {
   const n = tables.map((_, i) => i + 1);
   const files: Array<[string, string]> = [
-    ["[Content_Types].xml", `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${OFFICE}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${OFFICE}.styles+xml"/>${n.map((i) => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${OFFICE}.worksheet+xml"/>`).join("")}</Types>`],
+    ["[Content_Types].xml", `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${OFFICE}.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${OFFICE}.styles+xml"/>${theme ? '<Override PartName="/xl/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>' : ""}${n.map((i) => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="${OFFICE}.worksheet+xml"/>`).join("")}</Types>`],
     ["_rels/.rels", `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ["xl/workbook.xml", `${HEAD}<workbook xmlns="${MAIN}" xmlns:r="${REL}"><sheets>${n.map((i) => `<sheet name="${i}" sheetId="${i}" r:id="rId${i}"/>`).join("")}</sheets></workbook>`],
-    ["xl/_rels/workbook.xml.rels", `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${n.map((i) => `<Relationship Id="rId${i}" Type="${REL}/worksheet" Target="worksheets/sheet${i}.xml"/>`).join("")}<Relationship Id="rId${n.length + 1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`],
-    ["xl/styles.xml", `${HEAD}<styleSheet xmlns="${MAIN}"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="14" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ["xl/_rels/workbook.xml.rels", `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${n.map((i) => `<Relationship Id="rId${i}" Type="${REL}/worksheet" Target="worksheets/sheet${i}.xml"/>`).join("")}<Relationship Id="rId${n.length + 1}" Type="${REL}/styles" Target="styles.xml"/>${theme ? `<Relationship Id="rId${n.length + 2}" Type="${REL}/theme" Target="theme/theme1.xml"/>` : ""}</Relationships>`],
+    ["xl/styles.xml", styles(theme)],
+    ...(theme ? [["xl/theme/theme1.xml", theme] as [string, string]] : []),
     ...tables.map((t, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, sheet(t)]),
   ];
   return zip(files);

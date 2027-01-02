@@ -35,3 +35,21 @@ describe("xlsx", () => {
     expect(s).not.toContain("<f>");
   });
 });
+
+describe("a company theme", () => {
+  const theme = '<a:theme><a:themeElements><a:fontScheme name="house"><a:minorFont><a:latin typeface="Acme Sans"/></a:minorFont></a:fontScheme></a:themeElements></a:theme>';
+  const text = (data: Uint8Array) => new TextDecoder().decode(data);
+
+  it("gives its font and accent to the workbook, and is kept in it", () => {
+    const out = text(workbook([[["a"], ["1"]]], theme));
+    expect(out).toContain('<name val="Acme Sans"/><scheme val="minor"/>');
+    expect(out).toContain('<fgColor theme="4"/>');
+    expect(out).toContain("xl/theme/theme1.xml");
+  });
+
+  it("changes nothing when there is none", () => {
+    const out = text(workbook([[["a"], ["1"]]]));
+    expect(out).toContain('<name val="Calibri"/>');
+    expect(out).not.toContain("theme");
+  });
+});

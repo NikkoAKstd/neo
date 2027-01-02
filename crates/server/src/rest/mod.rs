@@ -654,6 +654,7 @@ pub fn routes() -> Router<AppState> {
             "/api/office/powerpoint-theme",
             get(office::powerpoint_theme),
         )
+        .route("/api/office/excel-theme", get(office::excel_theme))
         .route(
             "/api/dashboard/marketplaces",
             get(marketplaces::list).post(marketplaces::add),

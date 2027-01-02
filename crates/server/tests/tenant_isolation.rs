@@ -292,6 +292,10 @@ const ROUTES: &[(&str, &str)] = &[
         "/api/office/powerpoint-theme",
         "theme of the company's PowerPoint template",
     ),
+    (
+        "/api/office/excel-theme",
+        "theme of the company's Excel template",
+    ),
     ("/api/model-keys", "the caller's own model keys"),
     ("/api/role", "the login who asks"),
     ("/api/deployment", "mode of the server"),
