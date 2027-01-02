@@ -16,6 +16,14 @@ describe("isOff", () => {
     expect(isOff("chat.public_url", () => undefined)).toBe(false);
   });
 
+  it("hides a nested feature with the one around it, and keeps what is read anyway", () => {
+    const off = (sw: string) => (k: string) => (k === sw ? false : true);
+    expect(isOff("skills.hub.timeout_s", off("skills.enabled"))).toBe(true);
+    expect(isOff("skills.hub.timeout_s", off("skills.hub.enabled"))).toBe(true);
+    expect(isOff("skills.locked", off("skills.hub.enabled"))).toBe(false);
+    expect(isOff("rooms.max_members", off("rooms.enabled"))).toBe(false);
+  });
+
   it("only names switches that exist, so that a rename cannot hide a setting for good", () => {
     const meta = readFileSync(`${process.cwd()}/src/lib/configMeta.ts`, "utf8");
     for (const sw of SWITCHES) expect(meta).toContain(`"${sw}": e(`);
