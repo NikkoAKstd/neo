@@ -111,10 +111,25 @@ pub(crate) fn preview(home: &Path, file: &Path, json: bool, diff: bool, out: Sin
     Ok(if missing { 2 } else { 0 })
 }
 
-pub(crate) fn import(home: &Path, file: &Path, update: bool, out: Sink) -> Result<u8> {
+pub(crate) fn import(
+    home: &Path,
+    file: &Path,
+    update: bool,
+    models: &[String],
+    out: Sink,
+) -> Result<u8> {
+    let models = models
+        .iter()
+        .map(|m| match m.split_once('=') {
+            Some((old, new)) if !old.is_empty() && !new.is_empty() => {
+                Ok((old.to_owned(), new.to_owned()))
+            }
+            _ => Err(CliError(format!("--model {m}: write it `old=new`"))),
+        })
+        .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
     let bytes = std::fs::read(file).map_err(|e| CliError(format!("{}: {e}", file.display())))?;
-    let v =
-        neo_server::rest::import_agent_file(&config(home)?, &bytes, update).map_err(CliError)?;
+    let v = neo_server::rest::import_agent_file(&config(home)?, &bytes, update, &models)
+        .map_err(CliError)?;
     let list = |v: &Value| -> String {
         let all: Vec<&str> = v
             .as_array()

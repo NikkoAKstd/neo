@@ -2235,6 +2235,8 @@ export const EN: Record<string, string> = {
   "Votre clé": "Your key",
   "Slack : canal {0} (lu par tous ses membres)": "Slack: channel {0} (all its members read it)",
   "Slack : message privé": "Slack: private message",
+  "À la place de « {0} »": "Instead of “{0}”",
+  "Laisser tel quel": "Keep as it is",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",

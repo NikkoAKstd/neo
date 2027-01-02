@@ -339,6 +339,9 @@ pub enum Command {
         /// Replace the persona, description, test cases and sub-agents of the agent of that name.
         #[arg(long)]
         update: bool,
+        /// Use another model of this server where the file names one: `--model old=new` (repeatable).
+        #[arg(long = "model", value_name = "OLD=NEW")]
+        models: Vec<String>,
         /// A file written by `neo export-agent`.
         file: std::path::PathBuf,
     },
