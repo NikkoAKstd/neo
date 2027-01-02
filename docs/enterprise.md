@@ -241,6 +241,20 @@ For traces, see [`telemetry`](config/operations.md#telemetry--traces-and-opentel
 
 Do not confuse this with `backup` (private Git repository), which backs up the configuration, profiles and skills, never the conversations.
 
+### How long the copies keep what was deleted
+
+Deleting a conversation, applying a duration or erasing a person does not rewrite the copies already made. What was deleted stays in each of them until it expires:
+
+| Copy | Keeps what was deleted |
+|---|---|
+| `db_backup` | until `keep` newer copies have been made: about 7 days with the defaults (7 copies, one a day) |
+| [Copies away from the server](recovery.md#copies-made-by-neo-away-from-the-server) | up to `keep_months` months (6 by default); with `delete: false`, as long as the storage keeps them |
+| Copy made before a database conversion (`backups/upgrades/`) | until three newer conversions have happened |
+| `backup` to a Git repository | for ever, in its history, for what it copies (never the conversations) |
+| PostgreSQL, disk snapshots, your own archives | as long as your provider or you keep them |
+
+Restoring one of these copies brings back what was deleted since: erase again the people erased in between.
+
 ## Personal data (GDPR)
 
 - **Access / portability**: `GET /api/users/{login}/export` (the login itself, or an administrator) returns a JSON document with the login's profile, its sessions and their messages, its consumption, and what the agents remember about the person (`memory`). It also holds its artifacts, scheduled and Kanban tasks, shared links, API keys (names only), linked Slack and Teams accounts, approval rules, questions sent to people and watched repositories. No secret is in it.
