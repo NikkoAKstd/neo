@@ -321,6 +321,8 @@ pub struct EnterpriseSettings {
     pub workflow_access: Option<Vec<String>>,
     /// Who may use Group Chat rooms, as `code_access`. Not set: everyone.
     pub room_access: Option<Vec<String>>,
+    /// Who may use the Kanban board (#166), as `cron_access`. Not set: everyone.
+    pub kanban_access: Option<Vec<String>>,
     /// Who may use scheduled tasks (#166): logins, `*@domain` and `group:<name>`. Not set: everyone.
     pub cron_access: Option<Vec<String>>,
     /// Who may use Oracle (#166): logins, `*@domain` and `group:<name>`. Not set: everyone.
@@ -387,6 +389,7 @@ impl Default for EnterpriseSettings {
             workflow_access: None,
             room_access: None,
             cron_access: None,
+            kanban_access: None,
             oracle_access: None,
             shared_token_access: None,
             group_agents: BTreeMap::new(),
@@ -523,6 +526,12 @@ impl EnterpriseSettings {
         }) {
             return bad("room_access entries are logins, *@domain or group:<name>");
         }
+        if self.kanban_access.iter().flatten().any(|w| {
+            let w = w.strip_prefix("group:").unwrap_or(w);
+            w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
+        }) {
+            return bad("kanban_access entries are logins, *@domain or group:<name>");
+        }
         if self.cron_access.iter().flatten().any(|w| {
             let w = w.strip_prefix("group:").unwrap_or(w);
             w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
@@ -583,6 +592,13 @@ impl EnterpriseSettings {
     /// Whether `login` may use Group Chat rooms (`room_access`).
     pub fn room_open(&self, login: &str, groups: &[String]) -> bool {
         self.room_access
+            .as_ref()
+            .is_none_or(|list| self.listed(list, login, groups))
+    }
+
+    /// Whether `login` may use the Kanban board (`kanban_access`).
+    pub fn kanban_open(&self, login: &str, groups: &[String]) -> bool {
+        self.kanban_access
             .as_ref()
             .is_none_or(|list| self.listed(list, login, groups))
     }
