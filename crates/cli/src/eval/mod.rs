@@ -235,6 +235,8 @@ pub struct EvalOpts {
     pub against: Option<String>,
     /// The next four need `format: 2`.
     pub repeat: u32,
+    /// No case starts once this many US dollars are spent (test cases only).
+    pub max_cost: Option<f64>,
     /// Runs at work at the same time.
     pub jobs: u32,
     pub allow_commands: bool,
@@ -330,6 +332,18 @@ impl Tally {
             "output_tokens": self.used.output,
             "cost_usd": self.usd,
         })
+    }
+}
+
+/// Why no further case starts under `--max-cost`; `None`: go on. A model without a known price cannot be counted.
+fn over_budget(limit: Option<f64>, spent: Option<f64>) -> Option<String> {
+    let limit = limit?;
+    match spent {
+        None => {
+            Some("no price is known for a model that answered: --max-cost cannot be held".into())
+        }
+        Some(s) if s >= limit => Some(format!("{} spent, at or above --max-cost", cost(Some(s)))),
+        Some(_) => None,
     }
 }
 
@@ -690,6 +704,11 @@ pub async fn run(
     out: Sink,
 ) -> Result<u8> {
     let file = load(path)?;
+    if file.format == Some(2) && opts.max_cost.is_some() {
+        return Err(CliError(
+            "--max-cost is for test cases, not benchmarks".into(),
+        ));
+    }
     if file.format == Some(2) {
         return bench::run(path, &file, &opts, &engine, &term, &out).await;
     }
@@ -698,6 +717,9 @@ pub async fn run(
             "--repeat is between 1 and {}",
             bench::MAX_REPEAT
         )));
+    }
+    if opts.max_cost.is_some_and(|m| !(m > 0.0 && m.is_finite())) {
+        return Err(CliError("--max-cost is an amount above zero".into()));
     }
     if opts.allow_commands || opts.no_sandbox || opts.allow_external || opts.out_dir.is_some() {
         return Err(CliError(
@@ -736,7 +758,13 @@ pub async fn run(
     }
     let mut records: Vec<Value> = Vec::new();
     let mut total = Tally::new("");
-    for case in cases {
+    let mut stopped: Option<(String, usize)> = None;
+    let all_cases = cases.len();
+    for (done, case) in cases.into_iter().enumerate() {
+        if let Some(why) = over_budget(opts.max_cost, total.usd) {
+            stopped = Some((why, all_cases - done));
+            break;
+        }
         let model = models
             .first()
             .or(case.model.as_ref())
@@ -768,6 +796,9 @@ pub async fn run(
         let mut all = serde_json::Map::from_iter([("type".to_owned(), json!("eval"))]);
         all.extend(v.into_iter().filter(|(k, _)| k != "model"));
         all.insert("cases".into(), json!(records));
+        if let Some((_, left)) = &stopped {
+            all.insert("not_run".into(), json!(left));
+        }
         if let Some(c) = change {
             all.insert("against".into(), c.json());
         }
@@ -785,11 +816,14 @@ pub async fn run(
                 cost(total.usd)
             ),
         );
+        if let Some((why, left)) = &stopped {
+            put(&out, &format!("Stopped: {why}. {left} case(s) not run.\n"));
+        }
         if let Some(c) = change {
             put(&out, &c.table());
         }
     }
-    Ok(u8::from(total.passed != total.cases))
+    Ok(u8::from(total.passed != total.cases || stopped.is_some()))
 }
 
 fn record(case: &Case, model: Option<&str>, p: &Played, opts: &EvalOpts) -> Value {
@@ -847,7 +881,15 @@ async fn compare(
     let mut tallies: Vec<Tally> = models.iter().map(|m| Tally::new(m)).collect();
     let mut records: Vec<Value> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
-    for case in cases {
+    let mut stopped: Option<(String, usize)> = None;
+    for (done, case) in cases.iter().enumerate() {
+        let spent = tallies
+            .iter()
+            .try_fold(0.0, |sum, t| t.usd.map(|v| sum + v));
+        if let Some(why) = over_budget(opts.max_cost, spent) {
+            stopped = Some((why, cases.len() - done));
+            break;
+        }
         let mut cells = Vec::new();
         for (m, tally) in models.iter().zip(&mut tallies) {
             let p = played(
@@ -874,6 +916,9 @@ async fn compare(
     if !failed.is_empty() {
         say(&format!("\nFailures\n{}", failed.concat()));
     }
+    if let Some((why, left)) = &stopped {
+        say(&format!("\nStopped: {why}. {left} case(s) not run.\n"));
+    }
     let picked = choice(&tallies);
     let wide = longest(&mut models.iter().map(String::as_str));
     let widths = [6, 13, 9, 10, 10, 10];
@@ -898,7 +943,10 @@ async fn compare(
         ];
         say(&row(&t.model, wide, &cells, &widths));
     }
-    say(&format!("\n{picked}\n"));
+    // A run cut short picks no model.
+    if stopped.is_none() {
+        say(&format!("\n{picked}\n"));
+    }
     let change = before.map(|b| Change::between(&b, &records));
     if let Some(c) = &change {
         say(&c.table());
@@ -909,9 +957,14 @@ async fn compare(
         if let Some(c) = change {
             v["against"] = c.json();
         }
+        if let Some((_, left)) = &stopped {
+            v["not_run"] = json!(left);
+        }
         crate::json_out::put_line(out, &v);
     }
-    Ok(u8::from(!tallies.iter().any(|t| t.passed == t.cases)))
+    Ok(u8::from(
+        stopped.is_some() || !tallies.iter().any(|t| t.passed == t.cases),
+    ))
 }
 
 #[cfg(test)]
