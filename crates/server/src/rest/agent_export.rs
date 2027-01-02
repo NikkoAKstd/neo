@@ -106,7 +106,7 @@ pub(super) fn yaml_of<'a>(path: &str, text: &'a str) -> Option<&'a str> {
 #[derive(Default, serde::Serialize)]
 pub(super) struct Needs {
     pub(super) models: BTreeSet<String>,
-    mcp_servers: BTreeSet<String>,
+    pub(super) mcp_servers: BTreeSet<String>,
     /// Names of the variables or secrets it reads: `…_env: NAME` and `${NAME}`.
     secrets: BTreeSet<String>,
     /// Host folders its rights open.

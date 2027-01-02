@@ -13,7 +13,7 @@ type Preview = {
   exists: boolean;
   files: { path: string; status: "new" | "same" | "changed" | "only_here"; diff?: string }[];
   needs: Record<"models" | "mcp_servers" | "secrets" | "folders", string[]>;
-  missing: Record<"models" | "folders", string[]>;
+  missing: Record<"models" | "folders" | "mcp_servers", string[]>;
   available_models?: string[];
 };
 
@@ -102,6 +102,7 @@ export function AgentFilePreview({ onCreated }: { onCreated: (name: string, left
               </select>
             </label>
           ))}
+          {(preview.missing.mcp_servers ?? []).length > 0 && <p className="small err">{tr("Serveurs MCP absents de ce serveur : {0}", preview.missing.mcp_servers.join(", "))}</p>}
           {preview.missing.folders.length > 0 && <p className="small err">{tr("Dossiers absents de ce serveur : {0}", preview.missing.folders.join(", "))}</p>}
           {!preview.exists && <p className="muted small">{tr("La création reprend la personnalité, la description, les tests et les sous-agents. Les droits, les skills et les images sont laissés.")}</p>}
           <div className="row-actions">

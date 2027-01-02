@@ -6,7 +6,7 @@
 //! needs are read again from the files: what the archive says of itself is not trusted.
 
 use neo_extensions::skills::diff::unified_diff;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Component, Path};
 
@@ -100,16 +100,28 @@ fn named(files: &BTreeMap<String, Vec<u8>>) -> Result<String, String> {
         .ok_or_else(|| "the name of the agent is not valid".to_owned())
 }
 
-/// What the agent asks for that this server does not have: models it names and folders it opens. Its MCP servers
-/// come with their definition, and whether a secret is set cannot be told from here.
-fn missing(needs: &Needs, known: &dyn Fn(&str) -> bool) -> Value {
-    let models: Vec<&String> = needs.models.iter().filter(|m| !known(m)).collect();
+/// What this server has, by name.
+struct Here<'a> {
+    model: &'a dyn Fn(&str) -> bool,
+    mcp_server: &'a dyn Fn(&str) -> bool,
+}
+
+/// What the agent asks for that this server does not have: models it names, folders it opens and MCP servers (their
+/// definition, if the agent has its own, is in the rights, which an import does not write). Whether a secret is set
+/// cannot be told from here.
+fn missing(needs: &Needs, here: &Here) -> Value {
+    let models: Vec<&String> = needs.models.iter().filter(|m| !(here.model)(m)).collect();
+    let mcp_servers: Vec<&String> = needs
+        .mcp_servers
+        .iter()
+        .filter(|s| !(here.mcp_server)(s))
+        .collect();
     let folders: Vec<&String> = needs
         .folders
         .iter()
         .filter(|f| !Path::new(f).is_dir())
         .collect();
-    json!({"models": models, "folders": folders})
+    json!({"models": models, "folders": folders, "mcp_servers": mcp_servers})
 }
 
 /// What `files` would change in `current` (the agent of that name here, if there is one), and what they need.
@@ -117,7 +129,7 @@ fn compare(
     name: &str,
     mut files: BTreeMap<String, Vec<u8>>,
     current: Option<BTreeMap<String, Vec<u8>>>,
-    known: &dyn Fn(&str) -> bool,
+    here: &Here,
 ) -> Value {
     let needs = Needs::of(&files);
     files.remove(MANIFEST);
@@ -151,16 +163,12 @@ fn compare(
             entry
         })
         .collect();
-    let missing = missing(&needs, known);
+    let missing = missing(&needs, here);
     json!({"name": name, "exists": exists, "files": changes, "needs": needs, "missing": missing})
 }
 
 /// What the archive holds and would change among `profiles`, with the models `known` there.
-fn examine(
-    bytes: &[u8],
-    profiles: &ProfileRegistry,
-    known: &dyn Fn(&str) -> bool,
-) -> Result<Value, String> {
+fn examine(bytes: &[u8], profiles: &ProfileRegistry, here: &Here) -> Result<Value, String> {
     let files = read(bytes)?;
     let name = named(&files)?;
     let current = if profiles.exists(&name) {
@@ -168,7 +176,7 @@ fn examine(
     } else {
         None
     };
-    Ok(compare(&name, files, current, known))
+    Ok(compare(&name, files, current, here))
 }
 
 /// The files of `dir` that an archive would not take: everything an export does not write, dot files apart.
@@ -221,9 +229,11 @@ pub fn check_folder(dir: &Path) -> Result<Value, String> {
 /// [`examine`] on this server's data folder, for the command line. Nothing is written.
 pub fn examine_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
     let models = config.effective_models();
-    examine(bytes, &crate::app::agents_registry(config), &|m: &str| {
-        models.contains_key(m)
-    })
+    let here = Here {
+        model: &|m: &str| models.contains_key(m),
+        mcp_server: &|s: &str| config.mcp.enabled && config.mcp_servers.contains_key(s),
+    };
+    examine(bytes, &crate::app::agents_registry(config), &here)
 }
 
 /// Writes a NEW agent from the archive, on this server's data folder: persona, description, test cases and
@@ -444,8 +454,17 @@ pub(super) async fn preview(
     let profiles = app.sessions.profiles.clone();
     let models = app.sessions.mcfg().effective_models();
     let available: Vec<String> = models.keys().cloned().collect();
+    let config = app.sessions.mcfg();
+    let servers: BTreeSet<String> = match config.mcp.enabled {
+        true => config.mcp_servers.keys().cloned().collect(),
+        false => BTreeSet::new(),
+    };
     let done = tokio::task::spawn_blocking(move || {
-        examine(&body, &profiles, &|m: &str| models.contains_key(m))
+        let here = Here {
+            model: &|m: &str| models.contains_key(m),
+            mcp_server: &|s: &str| servers.contains(s),
+        };
+        examine(&body, &profiles, &here)
     })
     .await;
     match done {
@@ -552,7 +571,15 @@ mod tests {
         current.remove(MANIFEST);
         current.insert("SOUL.md".into(), b"two\n".to_vec());
         current.insert("profile.yaml".into(), b"x\n".to_vec());
-        let v = compare("lawyer", files, Some(current), &|_| false);
+        let v = compare(
+            "lawyer",
+            files,
+            Some(current),
+            &Here {
+                model: &|_| false,
+                mcp_server: &|_| false,
+            },
+        );
         let diff = v["files"][0]["diff"].as_str().unwrap();
         assert!(diff.contains("-two") && diff.contains("+one"), "{diff}");
         let statuses: Vec<(&str, &str)> = v["files"]
