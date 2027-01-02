@@ -1182,6 +1182,20 @@ impl Governance {
     }
 
     /// How many conversations the retention rule deletes within `days` from now; `None` without a rule.
+    /// The features kept for a list (`enterprise.*_access`), by setting: none in personal mode.
+    pub fn feature_access(&self) -> Value {
+        let lists = match self.enterprise() {
+            true => self.config.enterprise.feature_lists(),
+            false => Vec::new(),
+        };
+        Value::Object(
+            lists
+                .into_iter()
+                .map(|(name, list)| (name.to_owned(), json!(list)))
+                .collect(),
+        )
+    }
+
     /// The agents with a duration of their own, and how many logins are under a hold.
     pub fn retention_rules(&self) -> (std::collections::BTreeMap<String, u32>, usize) {
         let keep = &self.config.retention;

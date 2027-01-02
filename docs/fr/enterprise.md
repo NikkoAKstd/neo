@@ -235,6 +235,8 @@ Le menu n'affiche pas Code, Oracle, Salons, Tâches ni Récurrentes à qui n'y a
 
 `enterprise.share_access: ["group:Support"]` réserve les [liens de partage](web/chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres n'en créent pas, et les liens qu'ils avaient créés ne s'ouvrent plus ; ils se rouvrent si la personne revient dans la liste.
 
+*Réglages › Organisation* montre aux administrateurs les fonctionnalités réservées à une liste, et pour qui.
+
 ## Provisionnement SCIM 2.0
 
 L'IdP (Okta, Entra ID, Keycloak, OneLogin…) peut créer, désactiver et ranger les logins dans des groupes par SCIM 2.0,

@@ -37,6 +37,20 @@ const ROLE_LABEL: Record<string, string> = {
 const fmtTime = (ms: number) => new Date(ms).toLocaleString(intlLocale(), { dateStyle: "short", timeStyle: "medium" });
 const mib = (b: number) => `${(b / 1048576).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} ${tr("Mio")}`;
 
+const featureNames: Record<string, () => string> = {
+  code_access: () => tr("Mode Code"),
+  shared_token_access: () => tr("Jeton GitHub ou GitLab du serveur"),
+  share_access: () => tr("Liens de partage"),
+  api_key_access: () => tr("Clés d'API"),
+  chat_access: () => tr("Slack et Teams"),
+  computer_access: () => tr("Contrôle d'un ordinateur"),
+  workflow_access: () => tr("Mode Matrix et workflows"),
+  room_access: () => tr("Salons"),
+  kanban_access: () => tr("Tableau Kanban"),
+  cron_access: () => tr("Tâches planifiées"),
+  oracle_access: () => tr("Oracle"),
+};
+
 /** Mode de déploiement et garde-fous en vigueur. */
 function DeploymentPanel() {
   const d = useLoad(getDeployment);
@@ -61,6 +75,9 @@ function DeploymentPanel() {
           {v.scheduled_retention_days ? <li>{tr("Conversations des tâches planifiées : {0} jours", v.scheduled_retention_days)}</li> : null}
           {Object.entries(v.retention_agents ?? {}).map(([agent, days]) => <li key={agent}>{tr("Conversations de l'agent « {0} » : {1} jours, à la place de la durée générale", agent, days)}</li>)}
           {v.retention_holds ? <li>{tr("Personnes sous séquestre, dont rien n'est supprimé : {0}", v.retention_holds)}</li> : null}
+          {Object.entries(v.feature_access ?? {}).map(([setting, list]) => (
+            <li key={setting}>{tr("{0} : réservé à {1}", featureNames[setting]?.() ?? setting, list.length ? list.join(", ") : tr("les administrateurs seuls"))}</li>
+          ))}
           {v.mode === "enterprise" && <li>{v.rate_limit_per_min ? tr("Limite : {0} requêtes par minute et par login", v.rate_limit_per_min) : tr("Pas de limite de requêtes")}</li>}
         </ul>
       )}
