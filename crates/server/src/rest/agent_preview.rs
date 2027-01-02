@@ -5,6 +5,7 @@
 //! path, a link, a file too large, a text that looks like a secret, or a format newer than this server knows. The
 //! needs are read again from the files: what the archive says of itself is not trusted.
 
+use neo_extensions::skills::diff::unified_diff;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path};
@@ -136,9 +137,19 @@ fn compare(
     for path in current.keys().filter(|p| !files.contains_key(*p)) {
         changes.insert(path, "only_here");
     }
+    let text = |data: &Vec<u8>| String::from_utf8_lossy(data).into_owned();
     let changes: Vec<Value> = changes
         .iter()
-        .map(|(path, what)| json!({"path": path, "status": what}))
+        .map(|(path, what)| {
+            let mut entry = json!({"path": path, "status": what});
+            // The lines that an import would change.
+            if let (Some(old), Some(new)) = (current.get(*path), files.get(*path)) {
+                if old != new {
+                    entry["diff"] = json!(unified_diff(path, &text(old), &text(new)));
+                }
+            }
+            entry
+        })
         .collect();
     let missing = missing(&needs, known);
     json!({"name": name, "exists": exists, "files": changes, "needs": needs, "missing": missing})
@@ -444,13 +455,21 @@ mod tests {
         current.insert("SOUL.md".into(), b"two\n".to_vec());
         current.insert("profile.yaml".into(), b"x\n".to_vec());
         let v = compare("lawyer", files, Some(current), &|_| false);
+        let diff = v["files"][0]["diff"].as_str().unwrap();
+        assert!(diff.contains("-two") && diff.contains("+one"), "{diff}");
+        let statuses: Vec<(&str, &str)> = v["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| (f["path"].as_str().unwrap(), f["status"].as_str().unwrap()))
+            .collect();
         assert_eq!(
-            v["files"],
-            json!([
-                {"path": "SOUL.md", "status": "changed"},
-                {"path": "config.yaml", "status": "same"},
-                {"path": "profile.yaml", "status": "only_here"},
-            ])
+            statuses,
+            [
+                ("SOUL.md", "changed"),
+                ("config.yaml", "same"),
+                ("profile.yaml", "only_here"),
+            ]
         );
         assert_eq!(v["needs"]["models"], json!(["big"]));
         assert_eq!(v["missing"]["models"], json!(["big"]));
