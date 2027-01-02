@@ -129,6 +129,16 @@ pub(crate) fn import(home: &Path, file: &Path, update: bool, out: Sink) -> Resul
             &format!("left out (rights, skills and assets are set by hand): {left}\n"),
         );
     }
+    // The agent is installed all the same: say what will not work.
+    for (what, said) in [
+        ("models", "models it names that this server does not have"),
+        ("folders", "folders it opens that this server does not have"),
+    ] {
+        let names = list(&v["missing"][what]);
+        if !names.is_empty() {
+            put(&out, &format!("missing: {said}: {names}\n"));
+        }
+    }
     Ok(0)
 }
 

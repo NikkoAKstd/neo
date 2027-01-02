@@ -219,7 +219,10 @@ pub fn examine_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
 /// sub-agents. Rights (`config.yaml`), skills and assets are left out. An agent of that name is never touched.
 /// With `update`, an agent of that name gets those files in place of its own; what the archive does not hold stays.
 pub fn import_here(config: &Config, bytes: &[u8], update: bool) -> Result<Value, String> {
-    import_into(&crate::app::agents_registry(config), bytes, update)
+    let missing = examine_here(config, bytes)?["missing"].clone();
+    let mut done = import_into(&crate::app::agents_registry(config), bytes, update)?;
+    done["missing"] = missing;
+    Ok(done)
 }
 
 fn import_into(profiles: &ProfileRegistry, bytes: &[u8], update: bool) -> Result<Value, String> {
@@ -468,6 +471,7 @@ mod tests {
         let v = import_here(&config, &bytes, false).unwrap();
         assert_eq!(v["written"], json!(["SOUL.md"]));
         assert_eq!(v["left"], json!(["config.yaml"]));
+        assert_eq!(v["missing"]["models"], json!(["big"]));
         let registry = crate::app::agents_registry(&config);
         assert_eq!(registry.soul("lawyer").unwrap(), "one");
         assert!(import_here(&config, &bytes, false)
