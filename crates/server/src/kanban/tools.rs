@@ -308,6 +308,13 @@ impl KanbanTool {
     async fn run_tool(&self, ctx: ToolCtx, a: Value) -> Result<ToolOutput, String> {
         let c = self.caller(&ctx).await?;
         let asker = self.asker(&ctx.session_id).await;
+        if let (Some(login), Some(layer)) = (asker.login.as_deref(), self.link.layer()) {
+            if let Some(g) = layer.governance.get() {
+                if !g.may_use_kanban(login).await {
+                    return Err(crate::governance::KANBAN_CLOSED.into());
+                }
+            }
+        }
         let st = &self.store;
         let author = || {
             c.task.as_ref().map_or("orchestrator".to_owned(), |t| {
