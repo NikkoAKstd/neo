@@ -229,15 +229,37 @@ pub fn examine_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
 /// Writes a NEW agent from the archive, on this server's data folder: persona, description, test cases and
 /// sub-agents. Rights (`config.yaml`), skills and assets are left out. An agent of that name is never touched.
 /// With `update`, an agent of that name gets those files in place of its own; what the archive does not hold stays.
-pub fn import_here(config: &Config, bytes: &[u8], update: bool) -> Result<Value, String> {
-    let missing = examine_here(config, bytes)?["missing"].clone();
-    let mut done = import_into(&crate::app::agents_registry(config), bytes, update)?;
+/// `models` replaces a model the files name by one of this server (old name, new name).
+pub fn import_here(
+    config: &Config,
+    bytes: &[u8],
+    update: bool,
+    models: &BTreeMap<String, String>,
+) -> Result<Value, String> {
+    let mut missing = examine_here(config, bytes)?["missing"].clone();
+    let known = config.effective_models();
+    if let Some(m) = models.values().find(|m| !known.contains_key(*m)) {
+        return Err(format!(
+            "this server has no model `{m}`: nothing was written"
+        ));
+    }
+    let registry = crate::app::agents_registry(config);
+    let mut done = import_into(&registry, bytes, update, models)?;
+    if let Some(list) = missing["models"].as_array_mut() {
+        list.retain(|m| !m.as_str().is_some_and(|m| models.contains_key(m)));
+    }
     done["missing"] = missing;
     Ok(done)
 }
 
-fn import_into(profiles: &ProfileRegistry, bytes: &[u8], update: bool) -> Result<Value, String> {
-    let files = read(bytes)?;
+fn import_into(
+    profiles: &ProfileRegistry,
+    bytes: &[u8],
+    update: bool,
+    models: &BTreeMap<String, String>,
+) -> Result<Value, String> {
+    let mut files = read(bytes)?;
+    remap(&mut files, models)?;
     let name = named(&files)?;
     if profiles.exists(&name) {
         if !update || name == DEFAULT_PROFILE {
@@ -259,6 +281,59 @@ fn import_into(profiles: &ProfileRegistry, bytes: &[u8], update: bool) -> Result
             let _ = profiles.delete(&name);
             Err(why)
         }
+    }
+}
+
+/// Writes `new` where a file names the model `old` (`model:` and `default_model:`). The rights are not written, so not
+/// touched. An error when a name could not be replaced: nothing is written then.
+fn remap(
+    files: &mut BTreeMap<String, Vec<u8>>,
+    models: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    for (path, bytes) in files.iter_mut() {
+        if path == "config.yaml" || path == MANIFEST || models.is_empty() {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            continue;
+        };
+        let Some(yaml) = yaml_of(path, text) else {
+            continue;
+        };
+        let new: String = yaml
+            .split_inclusive('\n')
+            .map(|line| replaced_line(line, models))
+            .collect();
+        let text = text.replacen(yaml, &new, 1);
+        let mut one = BTreeMap::new();
+        one.insert(path.clone(), text.clone().into_bytes());
+        let left = Needs::of(&one).models;
+        if let Some(old) = models.keys().find(|o| left.contains(*o)) {
+            return Err(format!(
+                "{path}: the model `{old}` could not be replaced: write it as `model: {old}` on its own line"
+            ));
+        }
+        *bytes = text.into_bytes();
+    }
+    Ok(())
+}
+
+/// `line` with its model replaced, when it is a `model:` or `default_model:` line of one.
+fn replaced_line(line: &str, models: &BTreeMap<String, String>) -> String {
+    let body = line.trim_end_matches(['\n', '\r']);
+    let Some((key, value)) = body.split_once(':') else {
+        return line.to_owned();
+    };
+    let name = key.trim_start().trim_start_matches("- ").trim_start();
+    if !matches!(name, "model" | "default_model") {
+        return line.to_owned();
+    }
+    let value = value.split(" #").next().unwrap_or_default().trim();
+    let value = value.trim_matches(['"', '\'']);
+    match models.get(value) {
+        // A JSON string is a YAML one: no name can change the meaning of the line.
+        Some(new) => format!("{key}: {}{}", json!(new), &line[body.len()..]),
+        None => line.to_owned(),
     }
 }
 
@@ -368,12 +443,16 @@ pub(super) async fn preview(
     }
     let profiles = app.sessions.profiles.clone();
     let models = app.sessions.mcfg().effective_models();
+    let available: Vec<String> = models.keys().cloned().collect();
     let done = tokio::task::spawn_blocking(move || {
         examine(&body, &profiles, &|m: &str| models.contains_key(m))
     })
     .await;
     match done {
-        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Ok(mut v)) => {
+            v["available_models"] = json!(available);
+            Json(v).into_response()
+        }
         Ok(Err(why)) => RestError::Detail(StatusCode::BAD_REQUEST, why).into_response(),
         Err(_) => RestError::internal().into_response(),
     }
@@ -383,6 +462,9 @@ pub(super) async fn preview(
 pub(super) struct CreateParams {
     #[serde(default)]
     update: bool,
+    /// A JSON object, old model name to the one of this server.
+    #[serde(default)]
+    models: String,
 }
 
 /// `POST /api/agent-import[?update=true]`: writes the agent of the archive. Administrators only.
@@ -403,12 +485,28 @@ pub(super) async fn create(
         )
         .into_response();
     }
+    let models: BTreeMap<String, String> = match p.models.is_empty() {
+        true => BTreeMap::new(),
+        false => match serde_json::from_str(&p.models) {
+            Ok(m) => m,
+            Err(_) => {
+                return RestError::Detail(StatusCode::BAD_REQUEST, "invalid `models`".into())
+                    .into_response()
+            }
+        },
+    };
+    let known = app.sessions.mcfg().effective_models();
+    if let Some(m) = models.values().find(|m| !known.contains_key(*m)) {
+        let why = format!("this server has no model `{m}`: nothing was written");
+        return RestError::Detail(StatusCode::BAD_REQUEST, why).into_response();
+    }
     let profiles = app.sessions.profiles.clone();
     let sha256 = Sha256::digest(&body)
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect::<String>();
-    let done = tokio::task::spawn_blocking(move || import_into(&profiles, &body, p.update)).await;
+    let done =
+        tokio::task::spawn_blocking(move || import_into(&profiles, &body, p.update, &models)).await;
     match done {
         Ok(Ok(v)) => {
             let agent = v["name"].as_str().unwrap_or_default();
@@ -509,13 +607,13 @@ mod tests {
         let bytes = export(from.path(), "lawyer").unwrap();
         let here = tempfile::tempdir().unwrap();
         let config = Config::load(here.path()).unwrap();
-        let v = import_here(&config, &bytes, false).unwrap();
+        let v = import_here(&config, &bytes, false, &BTreeMap::new()).unwrap();
         assert_eq!(v["written"], json!(["SOUL.md"]));
         assert_eq!(v["left"], json!(["config.yaml"]));
         assert_eq!(v["missing"]["models"], json!(["big"]));
         let registry = crate::app::agents_registry(&config);
         assert_eq!(registry.soul("lawyer").unwrap(), "one");
-        assert!(import_here(&config, &bytes, false)
+        assert!(import_here(&config, &bytes, false, &BTreeMap::new())
             .unwrap_err()
             .contains("already an agent"));
     }
@@ -535,8 +633,8 @@ mod tests {
         profiles.set_soul(&name, "Changed here.").unwrap();
         std::fs::write(profiles.dir(&name).join("tests.yaml"), "cases: []").unwrap();
 
-        assert!(import_into(&profiles, &bytes, false).is_err());
-        let done = import_into(&profiles, &bytes, true).unwrap();
+        assert!(import_into(&profiles, &bytes, false, &BTreeMap::new()).is_err());
+        let done = import_into(&profiles, &bytes, true, &BTreeMap::new()).unwrap();
         assert_eq!(done["updated"], true);
         let dir = profiles.dir(&name);
         let soul = std::fs::read_to_string(dir.join("SOUL.md")).unwrap();
@@ -563,5 +661,32 @@ mod tests {
         std::fs::write(dir.join("config.yaml"), "a: 1\n").unwrap();
         std::fs::write(dir.join("notes.txt"), "x").unwrap();
         assert!(check_folder(dir).unwrap_err().contains("notes.txt"));
+    }
+
+    #[test]
+    fn a_model_the_server_lacks_is_replaced_in_the_files_that_are_written() {
+        let models: BTreeMap<String, String> = [("big".to_owned(), "small".to_owned())].into();
+        let mut files: BTreeMap<String, Vec<u8>> = [
+            ("profile.yaml", "model: big\ndescription: big\n"),
+            (
+                "agents/a.md",
+                "---\nname: a\nmodel: 'big' # the old one\n---\nmodel: big\n",
+            ),
+            ("config.yaml", "default_model: big\n"),
+        ]
+        .into_iter()
+        .map(|(p, t)| (p.to_owned(), t.as_bytes().to_vec()))
+        .collect();
+        remap(&mut files, &models).unwrap();
+        let text = |p: &str| String::from_utf8(files[p].clone()).unwrap();
+        assert_eq!(text("profile.yaml"), "model: \"small\"\ndescription: big\n");
+        // The body of a sub-agent is words, not settings.
+        assert_eq!(
+            text("agents/a.md"),
+            "---\nname: a\nmodel: \"small\"\n---\nmodel: big\n"
+        );
+        assert_eq!(text("config.yaml"), "default_model: big\n");
+        files.insert("profile.yaml".into(), b"x: {model: big}\n".to_vec());
+        assert!(remap(&mut files, &models).is_err());
     }
 }

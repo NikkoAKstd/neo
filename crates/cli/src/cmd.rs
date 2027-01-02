@@ -171,9 +171,11 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
         Some(Command::ExportAgent { name, output }) => {
             crate::agent_file::export(&home_dir()?, &name, output, out)
         }
-        Some(Command::ImportAgent { file, update }) => {
-            crate::agent_file::import(&home_dir()?, &file, update, out)
-        }
+        Some(Command::ImportAgent {
+            file,
+            update,
+            models,
+        }) => crate::agent_file::import(&home_dir()?, &file, update, &models, out),
         Some(Command::CheckAgent { folder }) => crate::agent_file::check(&folder, out),
         Some(Command::Retention { json }) => crate::retention::show(&home_dir()?, json, out),
         Some(Command::PreviewAgent { file, json, diff }) => {

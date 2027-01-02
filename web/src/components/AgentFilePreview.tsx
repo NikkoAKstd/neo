@@ -14,6 +14,7 @@ type Preview = {
   files: { path: string; status: "new" | "same" | "changed" | "only_here"; diff?: string }[];
   needs: Record<"models" | "mcp_servers" | "secrets" | "folders", string[]>;
   missing: Record<"models" | "folders", string[]>;
+  available_models?: string[];
 };
 
 const STATUS: Record<Preview["files"][number]["status"], string> = { new: "nouveau", same: "identique", changed: "différent", only_here: "seulement ici" };
@@ -26,9 +27,12 @@ export function AgentFilePreview({ onCreated }: { onCreated: (name: string, left
   const [preview, setPreview] = useState<Preview | null>(null);
   const [source, setSource] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
+  // A missing model and the one of this server written in its place.
+  const [instead, setInstead] = useState<Record<string, string>>({});
   const [err, setErr] = useState("");
   const examine = (file: File) => {
     setPreview(null);
+    setInstead({});
     setErr("");
     setSource(file);
     send<Preview>("/api/agent-import/preview", file).then(setPreview, (e) => setErr(errorText(e)));
@@ -37,7 +41,12 @@ export function AgentFilePreview({ onCreated }: { onCreated: (name: string, left
     if (!source) return;
     setBusy(true);
     setErr("");
-    send<{ name: string; left: string[] }>(update ? "/api/agent-import?update=true" : "/api/agent-import", source)
+    const query = new URLSearchParams();
+    if (update) query.set("update", "true");
+    const chosen = Object.fromEntries(Object.entries(instead).filter(([, m]) => m));
+    if (Object.keys(chosen).length) query.set("models", JSON.stringify(chosen));
+    const q = query.toString();
+    send<{ name: string; left: string[] }>(q ? `/api/agent-import?${q}` : "/api/agent-import", source)
       .then((r) => { setPreview(null); onCreated(r.name, r.left); }, (e) => setErr(errorText(e)))
       .finally(() => setBusy(false));
   };
@@ -84,6 +93,15 @@ export function AgentFilePreview({ onCreated }: { onCreated: (name: string, left
             <p key={k} className="small">{tr(label)} : <span data-content>{preview.needs[k].join(", ")}</span></p>
           ))}
           {preview.missing.models.length > 0 && <p className="small err">{tr("Modèles absents de ce serveur : {0}", preview.missing.models.join(", "))}</p>}
+          {preview.missing.models.map((m) => (
+            <label key={m} className="small">
+              {tr("À la place de « {0} »", m)}
+              <select className="input narrow" value={instead[m] ?? ""} onChange={(e) => setInstead((i) => ({ ...i, [m]: e.target.value }))}>
+                <option value="">{tr("Laisser tel quel")}</option>
+                {(preview.available_models ?? []).map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </label>
+          ))}
           {preview.missing.folders.length > 0 && <p className="small err">{tr("Dossiers absents de ce serveur : {0}", preview.missing.folders.join(", "))}</p>}
           {!preview.exists && <p className="muted small">{tr("La création reprend la personnalité, la description, les tests et les sous-agents. Les droits, les skills et les images sont laissés.")}</p>}
           <div className="row-actions">
