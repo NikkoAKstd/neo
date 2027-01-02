@@ -88,10 +88,25 @@ pub(crate) fn check(folder: &Path, out: Sink) -> Result<u8> {
     Ok(0)
 }
 
-pub(crate) fn preview(home: &Path, file: &Path, json: bool, out: Sink) -> Result<u8> {
+/// The changed lines of the files of the preview `v`, without what would move the terminal.
+fn diffs(v: &Value) -> String {
+    v["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| f["diff"].as_str())
+        .flat_map(str::chars)
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect()
+}
+
+pub(crate) fn preview(home: &Path, file: &Path, json: bool, diff: bool, out: Sink) -> Result<u8> {
     let bytes = std::fs::read(file).map_err(|e| CliError(format!("{}: {e}", file.display())))?;
     let v = neo_server::rest::examine_agent_file(&config(home)?, &bytes).map_err(CliError)?;
-    let (text, missing) = lines(&v);
+    let (mut text, missing) = lines(&v);
+    if diff {
+        text.push_str(&diffs(&v));
+    }
     put(&out, &if json { format!("{v}\n") } else { text });
     Ok(if missing { 2 } else { 0 })
 }

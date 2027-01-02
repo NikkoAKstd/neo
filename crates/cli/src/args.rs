@@ -317,6 +317,9 @@ pub enum Command {
         /// Print the preview as one JSON object.
         #[arg(long)]
         json: bool,
+        /// Also show the lines that would change in the files already here.
+        #[arg(long)]
+        diff: bool,
     },
     /// Check an agent kept as a folder (an unpacked export), without a server: layout, secrets, YAML. Exits 1 when
     /// it is refused. For the pipeline of a Git repository.

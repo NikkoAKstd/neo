@@ -176,8 +176,8 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
         }
         Some(Command::CheckAgent { folder }) => crate::agent_file::check(&folder, out),
         Some(Command::Retention { json }) => crate::retention::show(&home_dir()?, json, out),
-        Some(Command::PreviewAgent { file, json }) => {
-            crate::agent_file::preview(&home_dir()?, &file, json, out)
+        Some(Command::PreviewAgent { file, json, diff }) => {
+            crate::agent_file::preview(&home_dir()?, &file, json, diff, out)
         }
         Some(Command::Skills { action }) => skills(action, term, out).await,
         Some(Command::Update {
