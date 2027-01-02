@@ -230,6 +230,25 @@ impl Slack {
         })
     }
 
+    /// Slack says that the bot is not a member of the channel, and it has no right to post from outside. Asked each
+    /// time: someone may just have invited it. No answer: `false`, the sending says what is wrong.
+    pub async fn outside(&self, id: &str) -> bool {
+        let open = lock(&self.rights)
+            .as_deref()
+            .is_some_and(|all| all.split(',').any(|s| s.trim() == "chat:write.public"));
+        if open {
+            return false;
+        }
+        let form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("channel", id)
+            .finish();
+        let ask = self.ask("conversations.info", &self.bot_env, FORM, form);
+        match tokio::time::timeout(Duration::from_secs(3), ask).await {
+            Ok(Ok(v)) => v["channel"]["is_member"] == false,
+            _ => false,
+        }
+    }
+
     /// Slack said that the bot does not have this right. What it did not say is tried.
     fn lacks(&self, right: &str) -> bool {
         lock(&self.rights)

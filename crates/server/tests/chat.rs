@@ -117,6 +117,9 @@ async fn slack_method(
         "conversations.info" if body == "channel=C1" => {
             json!({"ok": true, "channel": {"name": "general"}})
         }
+        "conversations.info" if body == "channel=C3" => {
+            json!({"ok": true, "channel": {"name": "private-club", "is_member": false}})
+        }
         "conversations.info" => json!({"ok": false, "error": "missing_scope"}),
         // The steps of an upload take a form.
         "files.getUploadURLExternal" | "files.completeUploadExternal" => {
@@ -1726,10 +1729,12 @@ async fn a_scheduled_task_sends_its_result_where_a_person_chose() {
             vec![text("All well."), text("Fine."), text("Still fine.")],
         )],
         |c| {
-            c.chat.slack.channels = vec![neo_store::chat_config::ChatChannel {
-                id: "C1".into(),
-                agent: "default".into(),
-            }];
+            c.chat.slack.channels = ["C1", "C3"]
+                .map(|id| neo_store::chat_config::ChatChannel {
+                    id: id.into(),
+                    agent: "default".into(),
+                })
+                .into();
         },
     )
     .await;
@@ -1744,6 +1749,13 @@ async fn a_scheduled_task_sends_its_result_where_a_person_chose() {
         let (status, body) = task(&srv, LOGIN, to).await;
         assert!(status.is_client_error(), "{to}: {body}");
     }
+    // Opened by the administrator, but neo was never invited there: said when it is chosen.
+    let (status, body) = task(&srv, LOGIN, "slack:C3").await;
+    assert!(status.is_client_error(), "{body}");
+    assert!(
+        body.to_string().contains("neo is not in this channel"),
+        "{body}"
+    );
     link(&srv, "slack", TEAM, ANN, LOGIN).await;
     for (to, place, n) in [("slack", ANN, 1), ("slack:C1", "C1", 2)] {
         let (status, body) = task(&srv, LOGIN, to).await;
