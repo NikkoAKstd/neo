@@ -169,9 +169,9 @@ In the form of a scheduled task, **Where to send the result** offers:
 - **Slack: private message**, to the linked accounts of the owner of the task;
 - **Slack: channel …**, one of the [opened channels](#opening-a-channel). All its members read the result. Not for a task whose results only its owner reads.
 
-The message holds the result and a link to the conversation of the run (set `chat.public_url`). A failed run is reported; in a channel without saying why. A reply of `[SILENT]` sends nothing. Access, link and channel list are checked again at each sending. Only a person chooses this, in the web interface: an agent cannot set it, nor change the prompt of such a task.
+The message holds the result and a link to the conversation of the run (set `chat.public_url`). A failed run is reported; in a channel without saying why. A reply of `[SILENT]` sends nothing. Access, link and channel list are checked again at each sending. A result that cannot be sent is said on the task, with the reason, until its next run. Slack being busy or unreachable is tried a few times first. Only a person chooses this, in the web interface: an agent cannot set it, nor change the prompt of such a task.
 
-Not yet: Teams, answering in the thread to go on with the run's conversation, retries (a message Slack refuses is only written in the server log and the audit log), and limits on how many messages are sent. Slack only accepts a channel the bot was invited to.
+Not yet: Teams, answering in the thread to go on with the run's conversation, and limits on how many messages are sent. Slack only accepts a channel the bot was invited to.
 
 ## What stays the same
 

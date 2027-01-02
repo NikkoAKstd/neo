@@ -449,6 +449,7 @@ export function Cron() {
                 {j.last_status ? ` (${LAST[j.last_status] ?? j.last_status})` : ""}
               </div>
               {j.last_error && (j.last_status === "skipped" ? <div className="muted small">{skipped(j.last_error)}</div> : <div className="error small">{providerErrorText(serverSaid(j.last_error))}</div>)}
+              {j.last_delivery_error && <div className="error small">{tr("Résultat non envoyé : {0}", serverSaid(j.last_delivery_error))}</div>}
               {j.prompt && <div className="muted small clamp">{j.prompt}</div>}
               <TaskOwner task={j} base={cronOwnerBase(j.id)} onChanged={() => void refresh()} />
               {j.schedule_display === "webhook" && j.webhook === false && hook !== j.id && (

@@ -48,7 +48,7 @@ Vous pouvez retirer le lien à tout moment, sur le même écran. C'est pris en c
 
 La carte montre l'action exacte. Deux boutons : **Approuver une fois** ou **Refuser**. « Toujours autoriser » n'existe pas ici : ce choix se fait dans neo.
 
-- Seule une personne qui pourrait répondre à la carte dans neo peut y répondre, au moment du clic. Un clic ancien, ou venu d'ailleurs, ne fait rien.
+- Un résultat qui ne peut pas être envoyé est signalé sur la tâche, avec la raison, jusqu'à son exécution suivante. Slack occupé ou injoignable est réessayé quelques fois avant. Seule une personne qui pourrait répondre à la carte dans neo peut y répondre, au moment du clic. Un clic ancien, ou venu d'ailleurs, ne fait rien.
 - Dans un canal, les autres voient qu'une action attend, pas laquelle.
 - Si la réponse est donnée dans neo, la carte est mise à jour dans le fil.
 - Sans réponse après 15 minutes (`approval_timeout_s`), l'action est refusée.
@@ -171,7 +171,7 @@ Dans le formulaire d'une tâche planifiée, **Où envoyer le résultat** propose
 
 Le message contient le résultat et un lien vers la conversation de l'exécution (réglez `chat.public_url`). Un échec est signalé ; dans un canal, sans en dire la cause. Une réponse `[SILENT]` n'envoie rien. L'accès, le lien et la liste des canaux sont revérifiés à chaque envoi. Seule une personne choisit cette destination, dans l'interface web : un agent ne peut ni la fixer, ni changer la consigne d'une telle tâche.
 
-Pas encore : Teams, répondre dans le fil pour poursuivre la conversation de l'exécution, les relances (un message que Slack refuse n'est inscrit que dans le journal du serveur et le journal d'audit), et une limite du nombre de messages. Slack n'accepte qu'un canal où le bot a été invité.
+Pas encore : Teams, répondre dans le fil pour poursuivre la conversation de l'exécution, et une limite du nombre de messages. Slack n'accepte qu'un canal où le bot a été invité.
 
 ## Ce qui ne change pas
 

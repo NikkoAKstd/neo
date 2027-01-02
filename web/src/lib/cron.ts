@@ -17,6 +17,8 @@ export type CronJob = Owned & {
   last_run_at: string | null;
   last_status: string | null;
   last_error: string | null;
+  /** Why the result of the last run did not reach Slack. */
+  last_delivery_error?: string | null;
   deliver: string;
   /** Fuseau dans lequel la planification se lit (IANA). */
   timezone?: string;

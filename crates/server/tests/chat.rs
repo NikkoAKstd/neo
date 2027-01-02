@@ -1771,4 +1771,13 @@ async fn a_scheduled_task_sends_its_result_where_a_person_chose() {
     eventually("the run", || srv.fake.requests().len() > asked).await;
     quiet().await;
     assert_eq!(slack.all("chat.postMessage").len(), 2);
+    // And the task says why.
+    let (_, listed) = person(&srv, LOGIN, "GET", "/api/cron/jobs").await;
+    let jobs = listed
+        .as_array()
+        .or_else(|| listed["jobs"].as_array())
+        .unwrap();
+    let job = jobs.iter().find(|j| j["id"] == id).unwrap();
+    let why = job["last_delivery_error"].as_str().unwrap_or_default();
+    assert!(why.contains("no Slack account is linked"), "{job}");
 }

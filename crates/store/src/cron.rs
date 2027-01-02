@@ -707,7 +707,7 @@ impl Store {
             let run = load_run(&tx, run_id)?;
             tx.execute(
                 "UPDATE cron_jobs SET last_run_at = ?1, last_status = ?2, last_error = ?3, \
-                   updated_at = ?4 WHERE id = ?5",
+                   delivery_error = NULL, updated_at = ?4 WHERE id = ?5",
                 params![
                     run.started_at,
                     state.last_status(),
@@ -718,6 +718,32 @@ impl Store {
             )?;
             tx.commit()?;
             Ok(run)
+        })
+        .await
+    }
+
+    /// Why the result of the last finished run of a task did not arrive; `None` when it did, or goes nowhere.
+    pub async fn cron_delivery_error(&self, job_id: &str) -> Result<Option<String>> {
+        let id = job_id.to_owned();
+        self.read(move |conn| {
+            let mut s = conn.prepare("SELECT delivery_error FROM cron_jobs WHERE id = ?1")?;
+            let mut rows = s.query(params![id])?;
+            Ok(match rows.next()? {
+                Some(r) => r.get(0)?,
+                None => None,
+            })
+        })
+        .await
+    }
+
+    pub async fn set_cron_delivery_error(&self, job_id: &str, why: &str) -> Result<()> {
+        let (id, why) = (job_id.to_owned(), why.chars().take(500).collect::<String>());
+        self.write(move |conn| {
+            conn.execute(
+                "UPDATE cron_jobs SET delivery_error = ?1 WHERE id = ?2",
+                params![why, id],
+            )?;
+            Ok(())
         })
         .await
     }
