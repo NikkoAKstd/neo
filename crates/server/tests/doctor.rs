@@ -250,3 +250,25 @@ async fn the_doctor_finds_a_harness_installed_from_the_interface() {
         .unwrap_or_else(|| panic!("no claude line in {r}"));
     assert_eq!(line["level"], "ok", "{r}");
 }
+
+#[tokio::test]
+async fn the_doctor_warns_about_a_feature_list_naming_a_group_nobody_is_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let srv = start_in(dir, vec![], |c| {
+        c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+        c.auth.allowed_logins = vec![LOGIN.into()];
+        c.enterprise.admins = vec![LOGIN.into()];
+        c.enterprise.cron_access = Some(vec!["group:Nobody".into()]);
+        c.enterprise.room_access = Some(vec![]);
+    })
+    .await;
+    let (st, r) = api(&srv, "GET", "/api/doctor", None).await;
+    assert_eq!(st, 200, "{r}");
+    let said = r["checks"].to_string();
+    assert!(
+        said.contains("cron_access: nobody is in the group(s) Nobody"),
+        "{said}"
+    );
+    // An empty list is a choice: administrators only.
+    assert!(!said.contains("room_access"), "{said}");
+}
