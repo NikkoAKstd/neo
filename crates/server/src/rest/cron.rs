@@ -1187,12 +1187,12 @@ pub(super) async fn targets(State(app): State<AppState>, headers: HeaderMap, uri
                  "home_target_set": true, "home_env_var": null}),
             ];
             if let Some(out) = app.sessions.chat_out.get().filter(|o| o.enabled()) {
-                targets.push(json!({"id": crate::chat::out::TO_OWNER, "name": "Slack : message privé",
+                targets.push(json!({"id": crate::chat::out::TO_OWNER, "name": "Slack: private message",
                     "home_target_set": true, "home_env_var": null}));
                 for c in out.channels() {
                     targets.push(json!({
                         "id": format!("{}{c}", crate::chat::out::TO_CHANNEL),
-                        "name": format!("Slack : canal {c} (lu par tous ses membres)"),
+                        "name": format!("Slack: channel {c} (all its members read it)"),
                         "home_target_set": true, "home_env_var": null,
                     }));
                 }
