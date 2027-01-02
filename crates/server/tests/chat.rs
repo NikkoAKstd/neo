@@ -1648,3 +1648,14 @@ async fn a_thumb_in_the_thread_rates_the_last_answer() {
     // Nothing was asked of the model.
     assert_eq!(srv.fake.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn with_the_ratings_off_a_thumb_is_an_ordinary_message() {
+    let (srv, slack) = slack(vec![("hello", vec![text("Hi."), text("Glad to.")])]).await;
+    let home = srv.state.db_path.parent().unwrap();
+    std::fs::write(home.join("config.yaml"), "interface:\n  ratings: false\n").unwrap();
+    slack.writes("1", ANN, DM, "", "hello");
+    assert_eq!(slack.said(1).await, "Hi.");
+    slack.writes("2", ANN, DM, "1.1", "+1");
+    assert_eq!(slack.said(2).await, "Glad to.");
+}

@@ -65,6 +65,7 @@ pub(crate) mod mcp_shape {
 }
 mod agent_builder;
 mod interface;
+pub(crate) use interface::current as interface_now;
 mod marketplaces;
 mod mods;
 mod mutations;
