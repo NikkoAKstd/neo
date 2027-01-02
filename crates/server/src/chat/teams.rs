@@ -26,8 +26,8 @@ use serde_json::{json, Value};
 
 use super::files::{capped, TRANSFER};
 use super::{
-    card_for, click, lock, receive, Card, Given, Incoming, Message, Missed, Outgoing, Place,
-    Platform, Sent,
+    card_for, click, lock, rate_click, receive, Card, Given, Incoming, Message, Missed, Outgoing,
+    Place, Platform, Sent,
 };
 use crate::app::AppState;
 
@@ -544,6 +544,17 @@ impl Platform for Teams {
         self.send(to, None, said(text)).await.map(drop)
     }
 
+    async fn say_rated(&self, to: &Place, text: &str, key: &str) -> Sent<()> {
+        let button = |verb: &str, thumb: &str| json!({"type": "Action.Execute", "title": thumb, "verb": verb, "data": {"key": key}});
+        let card = adaptive(
+            vec![],
+            json!({"actions": [button("neo_good", "👍"), button("neo_bad", "👎")]}),
+        );
+        let mut answer = said(text);
+        answer["attachments"] = attached(card)["attachments"].take();
+        self.send(to, None, answer).await.map(drop)
+    }
+
     /// Teams shows it to the whole thread: nothing said this way is private.
     async fn aside(&self, to: &Place, _: &str, text: &str) -> Sent<()> {
         self.say(to, text).await
@@ -832,6 +843,10 @@ async fn pressed(app: &AppState, v: &Value, tenant: &str) -> Value {
                 "Cette carte n'attend plus.",
             )),
         },
+        verb @ ("neo_good" | "neo_bad") => {
+            let done = rate_click(app, &who, key, verb == "neo_good").await;
+            told(&done.unwrap_or_else(|why| why))
+        }
         verb @ ("neo_yes" | "neo_no") => {
             let yes = verb == "neo_yes";
             match click(app, &who, &place.channel, key, yes).await {

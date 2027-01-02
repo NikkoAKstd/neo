@@ -22,8 +22,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::files::{capped, TRANSFER};
 use super::{
-    click, lock, receive, setup, Card, Given, Incoming, Message, Missed, Outgoing, Place, Platform,
-    Sent,
+    click, lock, rate_click, receive, setup, Card, Given, Incoming, Message, Missed, Outgoing,
+    Place, Platform, Sent,
 };
 use crate::app::AppState;
 
@@ -444,11 +444,11 @@ impl Slack {
         let app = app.clone();
         tokio::spawn(async move {
             let word = |p: &str| v.pointer(p).and_then(Value::as_str).unwrap_or_default();
-            let yes = match word("/actions/0/action_id") {
-                "neo_yes" => true,
-                "neo_no" => false,
-                _ => return,
-            };
+            let action = word("/actions/0/action_id");
+            let yes = matches!(action, "neo_yes" | "neo_good");
+            if !yes && !matches!(action, "neo_no" | "neo_bad") {
+                return;
+            }
             let who = ChatAccount {
                 platform: NAME.into(),
                 team,
@@ -456,6 +456,16 @@ impl Slack {
                 name: String::new(),
             };
             let channel = word("/container/channel_id");
+            if matches!(action, "neo_good" | "neo_bad") {
+                let told = rate_click(&app, &who, word("/actions/0/value"), yes)
+                    .await
+                    .unwrap_or_else(|why| why);
+                if let Some(me) = app.chat.slack.clone() {
+                    let body = json!({"replace_original": false, "response_type": "ephemeral", "text": told});
+                    me.respond(word("/response_url"), body).await;
+                }
+                return;
+            }
             let done = click(&app, &who, channel, word("/actions/0/value"), yes).await;
             let Some(me) = app.chat.slack.clone() else {
                 return;
@@ -621,6 +631,20 @@ impl Platform for Slack {
 
     async fn say(&self, to: &Place, text: &str) -> Sent<()> {
         self.post(to, text, json!([markdown(text)])).await.map(drop)
+    }
+
+    async fn say_rated(&self, to: &Place, text: &str, key: &str) -> Sent<()> {
+        let button = |id: &str, thumb: &str| {
+            json!({
+                "type": "button", "action_id": id, "value": key,
+                "text": {"type": "plain_text", "text": thumb},
+            })
+        };
+        let blocks = json!([
+            markdown(text),
+            {"type": "actions", "elements": [button("neo_good", "👍"), button("neo_bad", "👎")]},
+        ]);
+        self.post(to, text, blocks).await.map(drop)
     }
 
     async fn aside(&self, to: &Place, account: &str, text: &str) -> Sent<()> {

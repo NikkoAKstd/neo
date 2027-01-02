@@ -108,6 +108,8 @@ pub trait Platform: Send + Sync {
     fn max_chars(&self) -> usize;
     /// Posts Markdown in the thread.
     async fn say(&self, to: &Place, text: &str) -> Sent<()>;
+    /// Posts an answer with the two buttons that rate it (#160); a press sends `key` back.
+    async fn say_rated(&self, to: &Place, text: &str, key: &str) -> Sent<()>;
     /// Tells `account` something, alone when the platform can.
     async fn aside(&self, to: &Place, account: &str, text: &str) -> Sent<()>;
     /// Shows a card to `account`; gives what [`Platform::card_end`] needs.
@@ -640,6 +642,56 @@ async fn keep_rating(
     }
 }
 
+/// A press on 👍 or 👎 under an answer: `key` is what [`Platform::say_rated`] sent with it. The words to tell who
+/// pressed.
+pub async fn rate_click(
+    app: &AppState,
+    who: &ChatAccount,
+    key: &str,
+    good: bool,
+) -> Result<String, String> {
+    let c = &app.config.chat;
+    let gone = || {
+        t(
+            c,
+            "This answer cannot be rated any more.",
+            "Cette réponse ne peut plus être notée.",
+        )
+        .to_owned()
+    };
+    let (message_id, session) = key.split_once(':').ok_or_else(gone)?;
+    let message_id: i64 = message_id.parse().map_err(|_| gone())?;
+    if !crate::rest::interface_now(app).await.ratings {
+        return Err(gone());
+    }
+    let Some((login, role)) = login_of(app, who).await? else {
+        return Err(how_to_link(app, &who.platform));
+    };
+    if !app
+        .governance
+        .can_access_session(&login, role, session)
+        .await
+    {
+        return Err(t(
+            c,
+            "This conversation belongs to someone else.",
+            "Cette conversation appartient à quelqu'un d'autre.",
+        )
+        .into());
+    }
+    let rating = neo_store::Rating {
+        message_id,
+        good,
+        reason: None,
+        comment: None,
+    };
+    app.store
+        .rating_set(session, &login, rating)
+        .await
+        .map_err(|_| gone())?;
+    Ok(t(c, "Noted, thank you.", "C'est noté, merci.").to_owned())
+}
+
 /// Stops the turn of the thread, and forgets what waits behind it.
 async fn stop(app: &AppState, thread: &ChatThread, session: &str) -> Option<String> {
     let waiting: Vec<Message> = lock(&app.chat.threads)
@@ -750,6 +802,8 @@ async fn work(app: AppState, thread: ChatThread) {
 struct Said {
     text: String,
     session: Option<String>,
+    /// The answer of this turn, when it can be rated.
+    answer: Option<i64>,
 }
 
 async fn post(app: &AppState, p: &dyn Platform, to: &Place, said: Said) {
@@ -766,7 +820,16 @@ async fn post(app: &AppState, p: &dyn Platform, to: &Place, said: Said) {
                 there.unwrap_or_default()
             );
         }
-        if let Err(e) = p.say(to, &part).await {
+        let rated = said
+            .session
+            .as_deref()
+            .zip(said.answer)
+            .filter(|_| i + 1 == last);
+        let posted = match rated {
+            Some((s, answer)) => p.say_rated(to, &part, &format!("{answer}:{s}")).await,
+            None => p.say(to, &part).await,
+        };
+        if let Err(e) = posted {
             app.sessions
                 .log
                 .warn(&format!("chat: an answer was not posted ({e})"));
@@ -790,6 +853,7 @@ async fn turn(app: &AppState, p: &dyn Platform, m: &Message, thread: &ChatThread
     let only = |text: String| Said {
         text,
         session: None,
+        answer: None,
     };
     let say = |en: &str, fr: &str| only(t(c, en, fr).to_owned());
     // It may have waited: judged again.
@@ -897,7 +961,19 @@ async fn turn(app: &AppState, p: &dyn Platform, m: &Message, thread: &ChatThread
             .to_owned(),
         );
     }
+    let before = app.store.rating_last_answer(&id.0).await.ok().flatten();
     let ended = run_turn(app, m, thread, &id.0, &prompt).await;
+    // Only an answer this turn gave: a failed one leaves the former answer the last.
+    let answer = match &ended {
+        Some(Terminal::Complete { .. }) if crate::rest::interface_now(app).await.ratings => app
+            .store
+            .rating_last_answer(&id.0)
+            .await
+            .ok()
+            .flatten()
+            .filter(|a| Some(*a) != before),
+        _ => None,
+    };
     let text = match ended {
         Some(Terminal::Complete { text, .. }) if text.trim().is_empty() => {
             t(c, "Done.", "C'est fait.").to_owned()
@@ -910,6 +986,7 @@ async fn turn(app: &AppState, p: &dyn Platform, m: &Message, thread: &ChatThread
     Said {
         text,
         session: Some(id.0),
+        answer,
     }
 }
 
