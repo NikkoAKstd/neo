@@ -28,7 +28,7 @@ export function diffColors(lines: string[]): (string | null)[] {
     const head = !inHunk && /^(?:\+\+\+|---) (?:[ab]\/)?([^\t]+)/.exec(line);
     if (head) {
       // A deleted file only names itself on the "---" side.
-      if (head[1] !== "/dev/null") lang = langOf(head[1]!);
+      if (head[1] !== "/dev/null") lang = langOf(head[1]!.replace(/ \((?:checkpoint|current)\)$/, ""));
       return null;
     }
     if (!colour || !inHunk || line.length > MAX_LINE || !/^[+\- ]/.test(line)) return null;

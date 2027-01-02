@@ -103,7 +103,7 @@ avec `session_isolation: true` (défaut) :
 Pour confier le travail d'un collaborateur qui part : Réglages › Organisation, menu de la personne, **Confier son
 travail à…**, ou `POST /api/users/{login}/transfer?to={autre login}`. Ses conversations, ses artefacts et leurs dossiers
 changent de main ; l'historique d'un artefact garde qui a écrit chaque version. Ce que les agents ont retenu de la
-personne ne la suit pas. Pour répartir le travail entre plusieurs personnes, **Confier ses conversations à…** et **Confier ses artefacts à…** (ou `&only=conversations`, `&only=artifacts`) déplacent une part à la fois. La personne qui reprend reçoit une notification, sur les appareils où elle les a autorisées, qui dit de qui vient le travail et combien.
+personne ne la suit pas. Pour répartir le travail entre plusieurs personnes, **Confier ses conversations à…** et **Confier ses artefacts à…** (ou `&only=conversations`, `&only=artifacts`) déplacent une part à la fois. La personne qui reprend reçoit une notification, sur les appareils où elle les a autorisées, qui dit de qui vient le travail et combien. Une conversation reprise dit en tête de qui elle vient.
 
 ### Les tâches : au nom de qui elles travaillent
 

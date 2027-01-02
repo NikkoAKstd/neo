@@ -54,6 +54,17 @@ async fn conversations_and_artifacts_move_together() {
         store.session_owner(&session).await.unwrap().as_deref(),
         Some("bob")
     );
+    // The conversation says where it came from, until that person is erased.
+    assert_eq!(
+        store
+            .session_handed_from(&session.0)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("alice")
+    );
+    store.purge_user("alice").await.unwrap();
+    assert_eq!(store.session_handed_from(&session.0).await.unwrap(), None);
     let export = store.export_user("bob").await.unwrap();
     assert_eq!(export["artifacts"].as_array().unwrap().len(), 1);
     assert_eq!(

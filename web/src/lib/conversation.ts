@@ -131,6 +131,8 @@ export type ConvState = {
   compare?: Compare | null;
   /** Le dernier tour, coupé avant la fin, tant que la personne n'en a rien fait (voir interrupted.ts). */
   interrupted?: InterruptedRun | null;
+  /** The person this conversation was handed over from, if it was. */
+  handedFrom?: string;
   /** Le dernier graphe de sous-agents, tant qu'il reste quelque chose à en faire ou qu'on ne l'a pas fermé. */
   workflow?: Workflow | null;
   /** Les sous-agents lancés par `delegate_task` dans cette conversation, le plus récent d'abord (voir subagents.ts). */
@@ -779,7 +781,7 @@ export class Conversation {
       nextId,
     };
     state = applyInfo(state, obj(r.info));
-    state = { ...state, running: r.running === true, interrupted: interruptedRun(r.interrupted_run) };
+    state = { ...state, running: r.running === true, interrupted: interruptedRun(r.interrupted_run), handedFrom: str(r.handed_from) || undefined };
     const inflight = obj(r.inflight);
     const unseen = r.running === true ? unseenInflight(str(inflight.assistant), items) : "";
     if (unseen) {

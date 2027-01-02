@@ -23,6 +23,7 @@ import { Markdown } from "./Markdown";
 import { ToolView } from "./ToolView";
 import { DiffBlock } from "./TurnSummary";
 import { fenced } from "@/lib/fence";
+import { testTemplate } from "@/lib/testTemplate";
 import { Info } from "./Info";
 import { AgentFilePreview } from "./AgentFilePreview";
 
@@ -581,6 +582,9 @@ function Source({ b, onDone, onFail, leave }: Common & { leave: (go: () => void)
         {files.map((f) => <button key={f.id} role="tab" aria-selected={f.id === id} className={f.id === id ? "on" : ""} onClick={() => f.id !== id && leave(() => setId(f.id))}>{f.label}</button>)}
       </div>
       <textarea className="input mono" rows={18} spellCheck={false} aria-label={file.label} value={text} onChange={(e) => { setText(e.target.value); setDiff(null); }} />
+      {id === "tests" && text.trim() === "" && (
+        <div><button type="button" className="btn" onClick={() => { setText(testTemplate(b.name)); setDiff(null); }}>{tr("Commencer avec trois exemples")}</button></div>
+      )}
       {text.trim() !== "" && (
         <details className="ab-preview">
           <summary className="small">{tr("Aperçu en couleurs")}</summary>
