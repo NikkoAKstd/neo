@@ -52,6 +52,15 @@ impl Outbound {
         }
     }
 
+    /// What a person reads for a channel of [`Outbound::channels`]: its name when Slack says it, else its id.
+    pub async fn channel_label(&self, id: &str) -> String {
+        let name = match &self.chat.slack {
+            Some(slack) => slack.channel_name(id).await,
+            None => None,
+        };
+        name.map_or_else(|| id.to_owned(), |n| format!("#{n}"))
+    }
+
     pub fn enabled(&self) -> bool {
         self.config.chat.slack.enabled
     }

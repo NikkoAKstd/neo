@@ -113,6 +113,11 @@ async fn slack_method(
     let v = match method.as_str() {
         "auth.test" => json!({"ok": true, "team_id": TEAM, "team": "Acme", "user_id": "UBOT"}),
         "users.info" => json!({"ok": true, "user": {"real_name": "Ann <script>"}}),
+        // A form, as the real one takes no JSON. A channel of the list Slack knows nothing about keeps its id.
+        "conversations.info" if body == "channel=C1" => {
+            json!({"ok": true, "channel": {"name": "general"}})
+        }
+        "conversations.info" => json!({"ok": false, "error": "missing_scope"}),
         // The steps of an upload take a form.
         "files.getUploadURLExternal" | "files.completeUploadExternal" => {
             let form: std::collections::BTreeMap<String, String> =
@@ -1728,6 +1733,12 @@ async fn a_scheduled_task_sends_its_result_where_a_person_chose() {
         },
     )
     .await;
+    // The selector names the channel.
+    let (_, targets) = person(&srv, LOGIN, "GET", "/api/cron/delivery-targets").await;
+    assert!(
+        targets.to_string().contains("Slack: channel #general"),
+        "{targets}"
+    );
     // Nothing linked yet, and a channel nobody opened.
     for to in ["slack", "slack:C2"] {
         let (status, body) = task(&srv, LOGIN, to).await;

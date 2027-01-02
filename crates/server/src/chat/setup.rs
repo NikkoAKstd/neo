@@ -159,7 +159,7 @@ mod tests {
         assert!(!app.contains('#'));
         let rights = slack_rights();
         assert!(
-            rights.contains(&"files:read".into()) && rights.len() == 7,
+            rights.contains(&"files:read".into()) && rights.len() == 9,
             "{rights:?}"
         );
     }
