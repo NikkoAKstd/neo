@@ -23,7 +23,7 @@ pub(super) async fn get(State(app): State<AppState>, headers: HeaderMap) -> Resp
 
 /// `interface:` tel que le fichier le dit maintenant. Un fichier devenu invalide n'empêche pas d'afficher une
 /// conversation : les valeurs du démarrage.
-pub(super) async fn current(app: &AppState) -> InterfaceSettings {
+pub(crate) async fn current(app: &AppState) -> InterfaceSettings {
     let home = app.db_path.parent().map(|p| p.to_path_buf());
     tokio::task::spawn_blocking(move || Config::load(&home.unwrap_or_default()).ok())
         .await

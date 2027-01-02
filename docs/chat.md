@@ -28,7 +28,7 @@ You can remove the link at any time on the same screen. It takes effect at the n
 | Send | To |
 |---|---|
 | `stop` | stop the answer being prepared |
-| `+1` or `-1` | rate the last answer of the thread as good or bad; after `-1`, you can say what was wrong. 👍 and 👎 work too |
+| `+1` or `-1` | rate the last answer of the thread as good or bad; after `-1`, you can say what was wrong. 👍 and 👎 work too. With `interface.ratings: false`, these are ordinary messages |
 | `new` | in a direct message, start another conversation in the same thread |
 | `link CODE` | link your account |
 

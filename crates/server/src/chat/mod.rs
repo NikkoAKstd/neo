@@ -552,8 +552,11 @@ async fn took(app: &AppState, m: Message) -> Option<String> {
             }
             return Some(told.trim_end().to_owned());
         }
+        // With the ratings turned off (`interface.ratings`), these words are a message like any other.
         if let Some((good, comment)) = rating_words(text) {
-            return keep_rating(app, &s.0, &login, good, comment).await;
+            if crate::rest::interface_now(app).await.ratings {
+                return keep_rating(app, &s.0, &login, good, comment).await;
+            }
         }
     }
     app.governance.audit(

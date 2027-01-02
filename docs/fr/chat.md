@@ -28,7 +28,7 @@ Vous pouvez retirer le lien à tout moment, sur le même écran. C'est pris en c
 | Envoyez | Pour |
 |---|---|
 | `stop` | arrêter la réponse en préparation |
-| `+1` ou `-1` | noter la dernière réponse du fil, bonne ou mauvaise ; après `-1`, vous pouvez dire ce qui n'allait pas. 👍 et 👎 marchent aussi |
+| `+1` ou `-1` | noter la dernière réponse du fil, bonne ou mauvaise ; après `-1`, vous pouvez dire ce qui n'allait pas. 👍 et 👎 marchent aussi. Avec `interface.ratings: false`, ce sont des messages ordinaires |
 | `nouveau` | en message direct, commencer une autre conversation dans le même fil |
 | `lier CODE` | lier votre compte |
 
