@@ -1002,3 +1002,34 @@ async fn a_file_saved_by_someone_else_in_the_meantime_is_not_overwritten() {
         assert_eq!(put(again).await.0, StatusCode::OK, "{uri}");
     }
 }
+
+#[tokio::test]
+async fn a_form_filled_before_someone_else_saved_is_refused() {
+    let srv = server(vec![]).await;
+    let r = rest(&srv).await;
+    let (_, b) = r.get("/api/profiles/coder/builder").await;
+    // What the canvas sends: its change, and what it started from.
+    let forms = [
+        (
+            "/api/profiles/coder/builder",
+            json!({"model": "fast", "base": {"description": b["description"], "model": b["model"]}}),
+        ),
+        (
+            "/api/profiles/coder/policy",
+            json!({"yaml": "approvals:\n  mode: manual\n", "base": b["policy_yaml"]}),
+        ),
+        (
+            "/api/profiles/coder/mcp",
+            json!({"servers": [], "base": b["mcp"]["own"]}),
+        ),
+        (
+            "/api/profiles/coder/http-tools",
+            json!({"tools": {"ping": {"description": "Ping", "url": "https://e.example/"}}, "base": b["http_tools"]}),
+        ),
+    ];
+    for (uri, body) in &forms {
+        let put = || r.send("PUT", uri, Some(body.clone()), true);
+        assert_eq!(put().await.0, StatusCode::OK, "{uri}");
+        assert_eq!(put().await.0, StatusCode::CONFLICT, "{uri}");
+    }
+}
