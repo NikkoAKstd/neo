@@ -65,7 +65,7 @@ Une déclaration invalide arrête le démarrage et dit pourquoi.
         GH_TOKEN: ${CODE_GITHUB_TOKEN}
 ```
 
-Qui n'est pas connecté est invité à le faire, et rien ne s'exécute : le jeton du serveur ne prend jamais sa place. Aucune connexion personnelle n'est utilisée dans une conversation où plusieurs personnes écrivent. Il faut le mode Code. La carte d'approbation dit que la commande part sous votre propre connexion. Seul le jeton change, pas le nom ni l'adresse des commits Git.
+Qui n'est pas connecté est invité à le faire, et rien ne s'exécute : le jeton du serveur ne prend jamais sa place. Aucune connexion personnelle n'est utilisée dans une conversation où plusieurs personnes écrivent. Il faut le mode Code. La carte d'approbation dit que la commande part sous votre propre connexion. Un commit Git fait par la commande porte le nom et l'adresse de ce compte, comme en mode Code ; si GitHub ou GitLab ne dit pas qui c'est, Git refuse de commiter. Une variable `GIT_AUTHOR_*` ou `GIT_COMMITTER_*` que vous déclarez vous-même est conservée.
 
 ## Ce qui se passe pendant un appel
 
