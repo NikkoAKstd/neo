@@ -12,6 +12,9 @@ const GATES: [prefix: string, switches: string[]][] = [
   ["delegation.workflow.", ["delegation.workflow.enabled"]],
   ["enterprise.scim.", ["enterprise.scim.enabled"]],
   ["metrics.", ["metrics.enabled"]],
+  ["tools.process.", ["tools.process.enabled"]],
+  ["tools.checkpoints.", ["tools.checkpoints.enabled"]],
+  ["tools.code_intel.", ["tools.code_intel.enabled"]],
 ];
 
 export const SWITCHES: string[] = [...new Set(GATES.flatMap(([, s]) => s))];
