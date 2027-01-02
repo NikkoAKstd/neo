@@ -552,6 +552,9 @@ async fn took(app: &AppState, m: Message) -> Option<String> {
             }
             return Some(told.trim_end().to_owned());
         }
+        if let Some((good, comment)) = rating_words(text) {
+            return keep_rating(app, &s.0, &login, good, comment).await;
+        }
     }
     app.governance.audit(
         &login,
@@ -583,6 +586,55 @@ async fn took(app: &AppState, m: Message) -> Option<String> {
         tokio::spawn(work(app.clone(), thread));
     }
     None
+}
+
+/// `+1` or `-1` (or a thumb), alone or, for a bad answer, followed by what was wrong.
+fn rating_words(text: &str) -> Option<(bool, Option<String>)> {
+    let (first, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    // Slack writes a thumb as its name, with the skin tone after it.
+    let thumb = first.split("::skin-tone-").next().unwrap_or(first);
+    let good = match thumb.trim_end_matches(':').trim_start_matches(':') {
+        "+1" | "thumbsup" | "👍" => true,
+        "-1" | "thumbsdown" | "👎" => false,
+        _ => return None,
+    };
+    let rest = rest.trim();
+    // Words after a good mark are a message for the agent.
+    match (good, rest.is_empty()) {
+        (true, false) => None,
+        _ => Some((good, (!rest.is_empty()).then(|| rest.to_owned()))),
+    }
+}
+
+/// Keeps what the person thought of the last answer of the thread (#160). No turn runs.
+async fn keep_rating(
+    app: &AppState,
+    session: &str,
+    login: &str,
+    good: bool,
+    comment: Option<String>,
+) -> Option<String> {
+    let c = &app.config.chat;
+    let Ok(Some(message_id)) = app.store.rating_last_answer(session).await else {
+        return Some(
+            t(
+                c,
+                "There is no answer to rate yet.",
+                "Aucune réponse à noter pour l'instant.",
+            )
+            .to_owned(),
+        );
+    };
+    let rating = neo_store::Rating {
+        message_id,
+        good,
+        reason: None,
+        comment,
+    };
+    match app.store.rating_set(session, login, rating).await {
+        Ok(()) => Some(t(c, "Noted, thank you.", "C'est noté, merci.").to_owned()),
+        Err(_) => Some(later(app)),
+    }
 }
 
 /// Stops the turn of the thread, and forgets what waits behind it.

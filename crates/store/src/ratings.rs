@@ -57,6 +57,22 @@ impl Store {
         .await
     }
 
+    /// The last final answer of the conversation: the one a rating can be given to.
+    pub async fn rating_last_answer(&self, session: &str) -> Result<Option<i64>> {
+        let session = session.to_owned();
+        self.read(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT id FROM messages WHERE session_id = ?1 AND role = 'assistant' AND content <> '' \
+                     AND (tool_calls_json IS NULL OR tool_calls_json IN ('', '[]')) ORDER BY id DESC LIMIT 1",
+                    params![session],
+                    |row| row.get(0),
+                )
+                .optional()?)
+        })
+        .await
+    }
+
     /// Rates the answer `r.message_id` of the conversation `session` for `login`, in place of an earlier rating.
     /// Only a final answer is rated: a message of the agent that says something and calls no tool.
     pub async fn rating_set(&self, session: &str, login: &str, r: Rating) -> Result<()> {
