@@ -9,6 +9,8 @@ import { connectorFiles } from "@/lib/connectorFiles";
 import { summarize, summaryLine, type ToolItem } from "@/lib/toolgroups";
 import { highlight, viewKind } from "@/lib/highlight";
 import { numberedLines, type Numbered } from "@/lib/numbered";
+import { patchResult } from "@/lib/patchResult";
+import { DiffBlock } from "./TurnSummary";
 
 type Tool = Extract<Item, { kind: "tool" }>;
 
@@ -47,6 +49,7 @@ export function ToolView({ tool, bare }: { tool: Tool; bare?: boolean }) {
   const out = resultText(tool.result);
   const path = (tool.args as { path?: unknown } | undefined)?.path;
   const file = tool.name === "read_file" && typeof path === "string" && out.length <= 100_000 ? numberedLines(out) : null;
+  const patched = tool.name === "patch_file" && out.length <= 100_000 ? patchResult(out) : null;
   const saved = bare ? [] : connectorFiles(out);
   const view = (
     <details className={`tool ${tool.status}`}>
@@ -61,7 +64,13 @@ export function ToolView({ tool, bare }: { tool: Tool; bare?: boolean }) {
       </summary>
       {tool.args != null && <pre className="tool-args">{JSON.stringify(tool.args, null, 2)}</pre>}
       {file && <FileLines lines={file} path={path as string} />}
-      {!file && out && <pre className="tool-out">{out.length > 20000 ? tr("{0}\n… (tronqué à l'affichage)", out.slice(0, 20000)) : out}</pre>}
+      {patched && (
+        <>
+          <pre className="tool-out">{patched.message}</pre>
+          <DiffBlock text={patched.diff} label={tr("Changements")} />
+        </>
+      )}
+      {!file && !patched && out && <pre className="tool-out">{out.length > 20000 ? tr("{0}\n… (tronqué à l'affichage)", out.slice(0, 20000)) : out}</pre>}
     </details>
   );
   return saved.length ? (

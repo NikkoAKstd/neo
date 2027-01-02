@@ -122,6 +122,7 @@ Cela s'appuie sur les instantanés du démon d'outils : `tools.checkpoints.enabl
 ## Onglets, reprises et brouillons
 
 - **Onglets** : dès que vous avez ouvert deux conversations, une rangée d'onglets (six au plus, gardés dans le navigateur) permet de passer de l'une à l'autre. Un point dit où en est chacune : pulsant pour un tour en cours, orange quand l'agent vous attend, vert pour une réponse non lue. La liste des conversations le dit aussi (« En cours… », « Attend votre réponse »).
+- Un fichier modifié par l'agent s'affiche en diff dans le détail de l'outil, avec les couleurs de son langage.
 - **Régénérer et modifier** : sous la dernière réponse, *Régénérer* retire l'échange et renvoie votre message ; le crayon de votre dernier message le retire (après confirmation) et remet son texte dans la zone de saisie. Rien de tout cela pendant un tour.
 - **Bifurquer** : depuis une réponse, ou pour toute la conversation (menu « … »), une copie s'ouvre avec **ses propres fichiers**, tels qu'ils étaient à ce moment ; l'original ne bouge pas. Un dossier de la machine n'est pas copié : les deux conversations y travaillent. Une ligne le dit, et nomme les fichiers qui n'ont pas pu être remis en l'état (`tools.checkpoints.enabled` garde ce qu'il faut pour cela).
 - **Réessayer** : quand un tour se termine sur une erreur (modèle injoignable, quota…), le dernier message est renvoyé tel quel, sans être doublé. Le bouton revient aussi quand vous rouvrez une conversation restée sans réponse.

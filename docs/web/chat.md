@@ -98,6 +98,7 @@ This relies on the tools daemon's snapshots: `tools.checkpoints.enabled` (off by
 ## Tabs, retries and drafts
 
 - **Tabs**: as soon as you have opened two conversations, a row of tabs (six at most) lets you switch. A dot says where each one stands: pulsing for a turn in progress, orange when the agent is waiting for you, green for an unread answer.
+- A file changed by the agent is shown as a diff in the detail of the tool, with the colours of its language.
 - **Regenerate and edit**: under the last answer, *Regenerate* removes the exchange and sends your message again; the pencil on your last message puts its text back in the input.
 - **Branch**: from an answer, or for the whole conversation (menu "…"), a copy opens with **its own files**, as they were at that point; the original does not move. A folder of the machine is not copied: both conversations work in it. A line says so, and names the files that could not be put back (`tools.checkpoints.enabled` keeps what that needs).
 - **Retry**: when a turn ends with an error, the last message is sent again as is, without being doubled.
