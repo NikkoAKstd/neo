@@ -59,6 +59,7 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 | `enterprise.group_agents` | `Map` | `{}` | L'agent avec lequel une nouvelle conversation commence, par groupe, quand la personne n'en choisit pas : `{"Support": "helpdesk"}`. Dans plusieurs groupes, le premier par nom de groupe dont elle peut utiliser l'agent. |
 | `enterprise.code_access` | `List` | absent | Qui peut utiliser le mode Code : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-utiliser-le-mode-code)) |
 | `enterprise.shared_token_access` | `List` | non défini | Qui peut utiliser le jeton GitHub ou GitLab du serveur en mode Code ([détails](../enterprise.md#qui-peut-utiliser-le-jeton-du-serveur)) |
+| `enterprise.api_key_access` | `List` | non défini | Qui peut créer et utiliser des clés d'API : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-avoir-des-clés-dapi)) |
 | `enterprise.share_access` | `List` | non défini | Qui peut créer des liens de partage : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-créer-des-liens-de-partage)) |
 | `enterprise.agent_access` | `Map` | `{}` | Qui peut utiliser un agent, par nom : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-utiliser-un-agent)) |
 | `enterprise.user_limits` | `Map` | `{}` | Plafonds propres à un login : `{"chef@example.com": {daily_usd: 50}}` |

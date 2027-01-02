@@ -302,6 +302,9 @@ pub struct EnterpriseSettings {
     pub code_access: Option<Vec<String>>,
     /// Who may make sharing links, as `code_access`. Not set: everyone.
     pub share_access: Option<Vec<String>>,
+    /// Who may create and use keys of the OpenAI-compatible API: logins, `*@domain` or `group:<name>`.
+    /// Not set: everyone.
+    pub api_key_access: Option<Vec<String>>,
     /// Who may use the server's token on GitHub and GitLab in Code mode, as `code_access`. Not set: everyone.
     pub shared_token_access: Option<Vec<String>>,
     /// The agent a new conversation starts with, by group of the identity provider, when the person picks none.
@@ -358,6 +361,7 @@ impl Default for EnterpriseSettings {
             agent_access: BTreeMap::new(),
             code_access: None,
             share_access: None,
+            api_key_access: None,
             shared_token_access: None,
             group_agents: BTreeMap::new(),
             group_turns: BTreeMap::new(),
@@ -463,6 +467,12 @@ impl EnterpriseSettings {
         }) {
             return bad("share_access entries are logins, *@domain or group:<name>");
         }
+        if self.api_key_access.iter().flatten().any(|w| {
+            let w = w.strip_prefix("group:").unwrap_or(w);
+            w.is_empty() || w.len() > 256 || w.chars().any(char::is_control)
+        }) {
+            return bad("api_key_access entries are logins, *@domain or group:<name>");
+        }
         Ok(())
     }
 
@@ -490,6 +500,13 @@ impl EnterpriseSettings {
     /// Whether `login`, a member of `groups`, may make sharing links. Administrators always may.
     pub fn share_open(&self, login: &str, groups: &[String]) -> bool {
         self.share_access
+            .as_ref()
+            .is_none_or(|list| self.listed(list, login, groups))
+    }
+
+    /// Whether `login` may hold a key of the API (`api_key_access`).
+    pub fn api_key_open(&self, login: &str, groups: &[String]) -> bool {
+        self.api_key_access
             .as_ref()
             .is_none_or(|list| self.listed(list, login, groups))
     }

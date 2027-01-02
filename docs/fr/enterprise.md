@@ -187,7 +187,7 @@ enterprise:
 
 Pour qui n'est pas sur la liste, l'agent n'existe pas : il n'est pas listé, aucune conversation ne peut être ouverte avec lui (interface, API, Slack ou Teams), une requête REST qui le nomme (`?profile=`, `/api/profiles/<nom>`, `profile` dans le corps) répond « introuvable », ses projets et les fichiers de leurs dossiers n'existent pas, la recherche dans la mémoire l'ignore, et ses tâches planifiées ou Kanban pour lui ne s'exécutent pas. Un salon n'est ouvert qu'à ceux qui peuvent utiliser **tous** ses agents. L'accès est revérifié à chaque tour : qui quitte un groupe garde ses anciennes conversations en lecture et ne peut plus y écrire. Les administrateurs gardent accès à tout. `neo doctor` signale une liste qui nomme un agent ou un groupe inconnu, ou sur laquelle ne figure personne qui s'est connecté.
 
-**Pas encore protégé** : un autre agent qui a le même dossier, ou un terminal, peut lire les fichiers d'un projet fermé ; les listes d'artefacts et d'espaces partagés peuvent encore montrer le nom d'éléments d'un agent fermé (les listes de tâches et le tableau les écartent, sauf une tâche à soi). Oracle refuse de confier ou de montrer le travail d'un agent de travail fermé à la personne qui demande , et sa page web en écarte le travail ; ses notes et sa synthèse ne sont pas vérifiées. Ne comptez pas sur cette seule liste pour des données qu'un tiers ne doit jamais voir.
+**Pas encore protégé** : un autre agent qui a le même dossier, ou un terminal, peut lire les fichiers d'un projet fermé ; les listes d'artefacts, de tâches et le tableau ne montrent d'un agent fermé que ce qui est à vous ; la liste des espaces partagés écarte les agents fermés. Oracle refuse de confier ou de montrer le travail d'un agent de travail fermé à la personne qui demande , et sa page web en écarte le travail ; ses notes et sa synthèse ne sont pas vérifiées. Ne comptez pas sur cette seule liste pour des données qu'un tiers ne doit jamais voir.
 
 ### Qui peut utiliser le mode Code
 
@@ -198,6 +198,10 @@ Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le me
 ### Qui peut utiliser le jeton du serveur
 
 `enterprise.shared_token_access: ["group:Devs"]` réserve à une liste le jeton GitHub ou GitLab du serveur (le secret nommé dans `code`), en mode Code (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres [se connectent avec leur compte](web/code.md) : sans cela, aucun dépôt n'est listé, lu ni suivi pour eux. Cela ne couvre pas un jeton donné aux outils d'un agent par `tools.credentials` ou par un serveur MCP.
+
+### Qui peut avoir des clés d'API
+
+`enterprise.api_key_access: ["group:Devs"]` réserve les [clés d'API](api.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres n'en créent pas, et leurs clés existantes sont refusées ; elles remarchent si la personne revient dans la liste.
 
 ### Qui peut créer des liens de partage
 

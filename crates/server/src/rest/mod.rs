@@ -39,6 +39,7 @@ mod mcp_catalog;
 mod mcp_registry;
 mod memory;
 mod model_catalog;
+mod office;
 pub(crate) use model_catalog::{fetch_models_doc, normalize_catalog};
 mod oracle;
 mod provider_balance;
@@ -644,6 +645,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/dashboard/mods", get(mods::list))
         .route("/api/interface", get(interface::get))
+        .route("/api/office/word-styles", get(office::word_styles))
         .route(
             "/api/dashboard/marketplaces",
             get(marketplaces::list).post(marketplaces::add),

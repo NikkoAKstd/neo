@@ -72,9 +72,10 @@ pub(crate) fn preview(home: &Path, file: &Path, json: bool, out: Sink) -> Result
     Ok(if missing { 2 } else { 0 })
 }
 
-pub(crate) fn import(home: &Path, file: &Path, out: Sink) -> Result<u8> {
+pub(crate) fn import(home: &Path, file: &Path, update: bool, out: Sink) -> Result<u8> {
     let bytes = std::fs::read(file).map_err(|e| CliError(format!("{}: {e}", file.display())))?;
-    let v = neo_server::rest::import_agent_file(&config(home)?, &bytes).map_err(CliError)?;
+    let v =
+        neo_server::rest::import_agent_file(&config(home)?, &bytes, update).map_err(CliError)?;
     let list = |v: &Value| -> String {
         let all: Vec<&str> = v
             .as_array()
@@ -87,7 +88,15 @@ pub(crate) fn import(home: &Path, file: &Path, out: Sink) -> Result<u8> {
     let name = v["name"].as_str().unwrap_or_default();
     put(
         &out,
-        &format!("agent `{name}` created: {}\n", list(&v["written"])),
+        &format!(
+            "agent `{name}` {}: {}\n",
+            if v["updated"] == true {
+                "updated"
+            } else {
+                "created"
+            },
+            list(&v["written"])
+        ),
     );
     let left = list(&v["left"]);
     if !left.is_empty() {

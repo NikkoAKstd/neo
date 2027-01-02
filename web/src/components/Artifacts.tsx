@@ -40,7 +40,7 @@ import { wordDocument } from "@/lib/docx";
 import { presentation } from "@/lib/pptx";
 import { printDocument } from "@/lib/printDocument";
 import { csvTable, markdownTables, workbook, type Table } from "@/lib/xlsx";
-import { HttpError } from "@/lib/api";
+import { HttpError, apiFetch } from "@/lib/api";
 import { copyText } from "@/lib/clipboard";
 import { settleStudio } from "@/lib/studioSettle";
 import { mayLeave, useUnsaved } from "@/lib/useUnsaved";
@@ -187,8 +187,11 @@ const download = (a: Artifact, content: string) => save(fileName(a), content, `$
 const downloadExcel = (a: Artifact, tables: Table[]) =>
   save(fileName(a).replace(/\.[^.]+$/, ".xlsx"), workbook(tables) as BlobPart, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
-const downloadWord = (a: Artifact, content: string) =>
-  save(fileName(a).replace(/\.[^.]+$/, ".docx"), wordDocument(content) as BlobPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+const downloadWord = async (a: Artifact, content: string) => {
+  // 404: the administrator has given no template.
+  const template = await apiFetch("/api/office/word-styles").then((r) => (r.ok ? r.text() : undefined), () => undefined);
+  save(fileName(a).replace(/\.[^.]+$/, ".docx"), wordDocument(content, template) as BlobPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+};
 
 const downloadPowerPoint = (a: Artifact, content: string) =>
   save(fileName(a).replace(/\.[^.]+$/, ".pptx"), presentation(content, a.title) as BlobPart, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
@@ -415,7 +418,7 @@ export function ArtifactDetail({
             ...(tablesOf(art, ver.content).length > 0
               ? [{ label: tr("Télécharger les tableaux au format Excel"), icon: "download" as const, onSelect: () => downloadExcel(art, tablesOf(art, ver.content)) }]
               : []),
-            ...(art.kind === "markdown" ? [{ label: tr("Télécharger au format Word"), icon: "download" as const, onSelect: () => downloadWord(art, ver.content) }] : []),
+            ...(art.kind === "markdown" ? [{ label: tr("Télécharger au format Word"), icon: "download" as const, onSelect: () => void downloadWord(art, ver.content) }] : []),
             ...(art.kind === "markdown" ? [{ label: tr("Télécharger au format PowerPoint"), icon: "download" as const, onSelect: () => downloadPowerPoint(art, ver.content) }] : []),
             ...(art.kind === "markdown" ? [{ label: tr("Imprimer ou enregistrer en PDF"), icon: "download" as const, onSelect: () => printDocument(fileName(art).replace(/\.[^.]+$/, ""), ver.content) }] : []),
             { label: tr("Renommer"), icon: "pencil", onSelect: () => setRenaming(art.title) },

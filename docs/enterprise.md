@@ -149,7 +149,7 @@ enterprise:
 
 For someone who is not on the list, the agent does not exist: it is not listed, a conversation with it cannot be started from the interface, the API, Slack or Teams, a REST request naming it (`?profile=`, `/api/profiles/<name>`, `profile` in the body) answers "not found", its projects and the files of their folders are not there, memory search leaves it out, and their scheduled and Kanban tasks for it do not run. A room is only for those who may use **all** its agents. Access is checked again at every turn: someone who leaves a group keeps their past conversations to read, and can no longer write in them. Administrators keep access to everything. `neo doctor` warns about a list naming an unknown agent or group, or that nobody who signed in is on.
 
-**Not protected yet**: another agent with the same folder attached or a shell can read the files of a closed project; artifact and shared-workspace lists may still show the names of things belonging to a closed agent (the task and board lists leave them out, except a task of your own). Oracle refuses to hand work to, or show, a work agent closed to the person asking, and its web page leaves the work of that agent out; its notes and its brief are not checked. Do not rely on this list alone for data an outsider must never see.
+**Not protected yet**: another agent with the same folder attached or a shell can read the files of a closed project; the artifact, task and board lists show a closed agent only in what is your own; the shared-workspace list leaves closed agents out. Oracle refuses to hand work to, or show, a work agent closed to the person asking, and its web page leaves the work of that agent out; its notes and its brief are not checked. Do not rely on this list alone for data an outsider must never see.
 
 ### Who can use Code mode
 
@@ -158,6 +158,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 ### Who can use the server's token
 
 `enterprise.shared_token_access: ["group:Devs"]` keeps the GitHub or GitLab token of the server (the secret named in `code`) for a list, in Code mode (not set: everyone; `[]`: administrators only). The others [sign in with their own account](web/code.md): without it, no repository is listed, read or followed for them. This does not cover a token given to an agent's tools through `tools.credentials` or an MCP server.
+
+### Who can have API keys
+
+`enterprise.api_key_access: ["group:Devs"]` keeps [API keys](api.md) for a list (not set: everyone; `[]`: administrators only). The others cannot create one, and their existing keys are refused; they work again if the person comes back on the list.
 
 ### Who can make sharing links
 

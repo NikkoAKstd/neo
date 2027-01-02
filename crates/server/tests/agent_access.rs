@@ -459,3 +459,42 @@ async fn a_person_under_a_hold_is_told_only_when_the_administrator_says_so() {
         assert_eq!(v["retention_held"] == true, told, "{v}");
     }
 }
+
+#[tokio::test]
+async fn the_shared_workspaces_do_not_name_a_closed_agent() {
+    let srv = start_with(vec![], |c| {
+        c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+        c.enterprise.agent_access.insert("hr".into(), Vec::new());
+        for name in ["hr", "helper"] {
+            let dir = c.data_dir.join("profiles").join(name);
+            std::fs::create_dir_all(dir).unwrap();
+        }
+    })
+    .await;
+    let store = &srv.state.store;
+    store.create_shared("helper", "team").await.unwrap();
+    store.create_shared("hr", "salaries").await.unwrap();
+    let mode = neo_store::shared_workspaces::Mode::parse("ro").unwrap();
+    store
+        .invite_shared("helper", "team", "hr", mode)
+        .await
+        .unwrap();
+    store
+        .invite_shared("hr", "salaries", "helper", mode)
+        .await
+        .unwrap();
+    let mut c = connect(&srv).await;
+    let reply = call(
+        &mut c,
+        1,
+        "workspaces.shared.list",
+        json!({"profile": "helper"}),
+    )
+    .await;
+    let text = reply["result"].to_string();
+    assert!(text.contains("team"), "{reply}");
+    assert!(
+        !text.contains("salaries") && !text.contains("\"hr\""),
+        "{reply}"
+    );
+}
