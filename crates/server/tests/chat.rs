@@ -1631,3 +1631,20 @@ async fn a_person_who_is_not_on_the_list_is_told_and_nothing_runs() {
     assert!(shown(&told).contains("may not use neo"), "{told}");
     assert!(srv.fake.requests().is_empty());
 }
+
+#[tokio::test]
+async fn a_thumb_in_the_thread_rates_the_last_answer() {
+    let (srv, slack) = slack(vec![("hello", vec![text("Hi.")])]).await;
+    slack.writes("1", ANN, DM, "", "hello");
+    assert_eq!(slack.said(1).await, "Hi.");
+    slack.writes("2", ANN, DM, "1.1", "-1 too vague");
+    assert!(slack.said(2).await.contains("Noted"));
+    let id = session_of(&srv, "slack", TEAM, DM, "1.1").await;
+    let kept = srv.state.store.ratings_of(&id, LOGIN).await.unwrap();
+    assert_eq!(
+        (kept[0].good, kept[0].comment.as_deref()),
+        (false, Some("too vague"))
+    );
+    // Nothing was asked of the model.
+    assert_eq!(srv.fake.requests().len(), 1);
+}
