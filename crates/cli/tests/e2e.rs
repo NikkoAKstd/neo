@@ -2472,3 +2472,40 @@ async fn a_benchmark_waits_for_the_report_of_a_workflow() {
     // The card of the graph is one intervention, the write of the sub-agent another.
     assert_eq!(run["approvals"], 2, "{report}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn eval_repeat_shows_a_case_that_passes_only_sometimes() {
+    let e = env(vec![text("Paris."), text("Lyon.")], false, false, &[]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cases.yaml");
+    std::fs::write(
+        &path,
+        "cases:\n  - {name: capital, message: Capital of France?, expect: {contains: [Paris]}}\n",
+    )
+    .unwrap();
+    let code = neo_cli::eval::run(
+        path.to_str().unwrap(),
+        neo_cli::eval::EvalOpts {
+            json: false,
+            yolo: false,
+            keep: false,
+            only: None,
+            models: vec![],
+            against: None,
+            repeat: 2,
+            allow_commands: false,
+            no_sandbox: false,
+            jobs: 1,
+            allow_external: false,
+            out_dir: None,
+        },
+        e.engine.clone(),
+        e.term.clone(),
+        e.out.sink(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(code, 1);
+    let text = e.out.text();
+    assert!(text.contains("FLAKY 1/2 capital"), "{text}");
+}

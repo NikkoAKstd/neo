@@ -364,7 +364,7 @@ pub enum Command {
         /// Compare with an earlier run, saved with --json: tokens, cache, cost, cases passed.
         #[arg(long, value_name = "FILE")]
         against: Option<String>,
-        /// Benchmark: run each case this many times, to see what varies (1 to 20).
+        /// Run each case this many times, to see what varies (1 to 20). A case that passes only sometimes fails.
         #[arg(long, value_name = "N", default_value_t = 1)]
         repeat: u32,
         /// Benchmark: run up to this many at once (1 to 8). Durations then include the wait on each other.

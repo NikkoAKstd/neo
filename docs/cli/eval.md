@@ -25,6 +25,8 @@ cases:
 
 Each case runs in a fresh session, deleted afterwards (`--keep` keeps it; `model:` can also be set per case). Without `--yolo`, an action that asks for an approval is refused: nothing is changed unless you wanted it. The report is one `PASS`/`FAIL` line per case (with the expectations not met), then a total: tokens, share read from the cache, cost; `--json` writes a single object `{type:"eval", passed, failed, cases:[…]}`. 200 cases at most, 512 KB.
 
+An agent does not answer the same way twice. `--repeat 3` plays each case three times: one that passes only sometimes is shown as `FLAKY 2/3` and counts as failed. Tokens, cost and duration are those of all the runs.
+
 ### Comparing models on your cases
 
 To choose a model, give several: `neo eval cases.yaml -m fast,deep,local`, or `models: [fast, deep, local]` in the file. Each case is played on each one (eight models at most).
