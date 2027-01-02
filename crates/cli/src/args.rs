@@ -324,6 +324,12 @@ pub enum Command {
         /// The folder of the agent.
         folder: std::path::PathBuf,
     },
+    /// Show what this server keeps and for how long, and who is under a hold. Read from `config.yaml`.
+    Retention {
+        /// Print one JSON object.
+        #[arg(long)]
+        json: bool,
+    },
     /// Create a NEW agent from an archive: persona, description, test cases and sub-agents. Its rights, skills
     /// and assets are left out, and said. An agent of that name is only touched with `--update`.
     ImportAgent {

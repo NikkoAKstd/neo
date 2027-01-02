@@ -38,6 +38,7 @@ pub mod plugins;
 pub mod remote;
 pub mod render;
 pub mod repl;
+mod retention;
 pub mod setup;
 pub mod skills;
 pub mod status;
