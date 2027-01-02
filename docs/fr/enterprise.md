@@ -207,6 +207,10 @@ Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le me
 
 `enterprise.computer_access: ["group:Support"]` réserve le [contrôle d'un ordinateur](computer-use.md), sur le bureau isolé ou sur l'ordinateur prêté par la personne, à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Pour les autres, l'outil de l'agent refuse et ne fait rien. La règle regarde le propriétaire de la conversation.
 
+### Qui peut lancer le mode Matrix et les workflows
+
+`enterprise.workflow_access: ["group:Devs"]` réserve le mode Matrix et les workflows à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Pour les autres, l'agent est refusé quand il essaie d'en lancer ou d'en reprendre un, et rien ne s'exécute. Une exécution déjà en cours n'est pas arrêtée.
+
 ### Qui peut utiliser Slack et Teams
 
 `enterprise.chat_access: ["group:Devs"]` réserve neo dans [Slack et Teams](chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres en sont avertis et rien ne s'exécute, même par un bouton d'approbation qu'ils pressent.

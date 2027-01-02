@@ -66,6 +66,11 @@ pub(super) async fn resume(
     let Some(w) = layer.workflows() else {
         return Err(invalid_params("workflows are off on this server"));
     };
+    if let Some(g) = layer.governance.get() {
+        if !g.may_orchestrate_in(&s.stored_id).await {
+            return Err(invalid_params(crate::governance::WORKFLOWS_CLOSED));
+        }
+    }
     let id = w
         .resume(&s.stored_id, id, asked)
         .await

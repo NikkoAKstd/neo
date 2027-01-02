@@ -346,3 +346,27 @@ async fn switched_off_in_the_config_it_does_not_exist() {
     say(&mut c, &rt, &format!("go in {NAME} mode")).await;
     assert!(!offered(&srv.fake.requests_for("go")[0]).contains(&TOOL.to_owned()));
 }
+
+#[tokio::test]
+async fn someone_who_is_not_on_the_list_starts_no_run() {
+    let srv = start_with(
+        vec![(
+            "go",
+            vec![
+                fan_out(json!({"phases": [{"goal": "x", "items": ["a"]}]})),
+                text("ok"),
+            ],
+        )],
+        |cfg| {
+            cfg.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+            cfg.enterprise.workflow_access = Some(vec![]);
+        },
+    )
+    .await;
+    let mut c = connect(&srv).await;
+    let (rt, stored) = create(&mut c).await;
+    let frames = say(&mut c, &rt, &format!("go in {NAME} mode")).await;
+    let r = tool_result(&frames);
+    assert!(r.to_string().contains("enterprise.workflow_access"), "{r}");
+    assert!(srv.subagents().list(&stored).is_empty());
+}

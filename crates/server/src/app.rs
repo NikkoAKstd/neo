@@ -1499,7 +1499,11 @@ fn delegation_tools(
             config.delegation.fan_out.clone(),
         ));
         sub.bind_fan_out(&service);
-        registry.register(Box::new(crate::fan_out::FanOutTool::new(service)));
+        registry.register(Box::new(crate::fan_out::FanOutTool::new(
+            service,
+            store.clone(),
+            config.clone(),
+        )));
     }
     if config.delegation.workflow.enabled {
         let service = Arc::new(crate::workflow::WorkflowService::new(
@@ -1507,7 +1511,11 @@ fn delegation_tools(
             config.delegation.workflow.clone(),
         ));
         sub.bind_workflows(&service);
-        registry.register(Box::new(crate::workflow::WorkflowTool::new(service)));
+        registry.register(Box::new(crate::workflow::WorkflowTool::new(
+            service,
+            store.clone(),
+            config.clone(),
+        )));
     }
     sub
 }

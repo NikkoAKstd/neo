@@ -57,6 +57,7 @@ Speech, images and videos made by the agent's tools, cloned voices and the revie
 | `enterprise.group_agents` | `Map` | `{}` | The agent a new conversation starts with, per group, when the person picks none: `{"Support": "helpdesk"}`. In several groups, the first by group name whose agent they may use. |
 | `enterprise.code_access` | `List` | not set | Who may use Code mode: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-code-mode)) |
 | `enterprise.shared_token_access` | `List` | not set | Who may use the server's GitHub or GitLab token in Code mode ([details](../enterprise.md#who-can-use-the-servers-token)) |
+| `enterprise.workflow_access` | `List` | not set | Who may run Matrix mode and workflows: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-run-matrix-mode-and-workflows)) |
 | `enterprise.computer_access` | `List` | not set | Who may have the agent control a computer: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-have-a-computer-controlled)) |
 | `enterprise.chat_access` | `List` | not set | Who may use neo from Slack and Teams: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-use-slack-and-teams)) |
 | `enterprise.api_key_access` | `List` | not set | Who may create and use API keys: logins, `*@domain`, `group:<name>` ([details](../enterprise.md#who-can-have-api-keys)) |

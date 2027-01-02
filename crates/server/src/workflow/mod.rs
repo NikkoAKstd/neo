@@ -984,11 +984,35 @@ fn card(spec: &Spec) -> ApprovalSpec {
 /// `workflow {action, ...}`: see the module doc.
 pub struct WorkflowTool {
     service: Arc<WorkflowService>,
+    store: neo_store::Store,
+    config: Arc<neo_store::config::Config>,
 }
 
 impl WorkflowTool {
-    pub fn new(service: Arc<WorkflowService>) -> WorkflowTool {
-        WorkflowTool { service }
+    pub fn new(
+        service: Arc<WorkflowService>,
+        store: neo_store::Store,
+        config: Arc<neo_store::config::Config>,
+    ) -> WorkflowTool {
+        WorkflowTool {
+            service,
+            store,
+            config,
+        }
+    }
+
+    /// Refuses a start for the owner of a conversation who may not (`enterprise.workflow_access`).
+    async fn may_start(&self, session: &str) -> Result<(), String> {
+        let owner = self
+            .store
+            .session_owner(&neo_store::SessionId(session.to_owned()))
+            .await
+            .map_err(|e| e.to_string())?;
+        if crate::governance::may_orchestrate(&self.store, &self.config, owner.as_deref()).await {
+            Ok(())
+        } else {
+            Err(crate::governance::WORKFLOWS_CLOSED.into())
+        }
     }
 }
 
@@ -1117,6 +1141,7 @@ impl Tool for WorkflowTool {
         };
         match args.get("action").and_then(Value::as_str) {
             None | Some("run") => {
+                self.may_start(parent).await?;
                 let spec = Spec::parse(&args, &self.service.settings)?;
                 let id = self.service.start(parent, spec).await?;
                 json_out(json!({"status": "started", "run_id": id, "note": DISPATCH_NOTE}))
@@ -1127,6 +1152,7 @@ impl Tool for WorkflowTool {
                 json_out(json!({"run_id": id, "cancelled": self.service.cancel(parent, id)}))
             }
             Some("resume") => {
+                self.may_start(parent).await?;
                 let id = run_id()?;
                 let id = self.service.resume(parent, id, asked(&args)?).await?;
                 json_out(json!({"status": "resumed", "run_id": id, "note": DISPATCH_NOTE}))

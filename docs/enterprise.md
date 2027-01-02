@@ -171,6 +171,10 @@ For someone who is not on the list, the agent does not exist: it is not listed, 
 
 `enterprise.chat_access: ["group:Devs"]` keeps neo in [Slack and Teams](chat.md) for a list (not set: everyone; `[]`: administrators only). The others are told so, and nothing runs, including an approval button they press.
 
+### Who can run Matrix mode and workflows
+
+`enterprise.workflow_access: ["group:Devs"]` keeps Matrix mode and workflows for a list (not set: everyone; `[]`: administrators only). For the others, the agent is refused when it tries to start or resume one, and nothing runs. A run already at work is not stopped.
+
 ### Who can make sharing links
 
 `enterprise.share_access: ["group:Support"]` keeps [sharing links](web/chat.md) for a list (not set: everyone; `[]`: administrators only). For the others no link is made, and the links they made before stop opening; they open again if the person comes back on the list.

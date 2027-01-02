@@ -59,6 +59,7 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 | `enterprise.group_agents` | `Map` | `{}` | L'agent avec lequel une nouvelle conversation commence, par groupe, quand la personne n'en choisit pas : `{"Support": "helpdesk"}`. Dans plusieurs groupes, le premier par nom de groupe dont elle peut utiliser l'agent. |
 | `enterprise.code_access` | `List` | absent | Qui peut utiliser le mode Code : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-utiliser-le-mode-code)) |
 | `enterprise.shared_token_access` | `List` | non défini | Qui peut utiliser le jeton GitHub ou GitLab du serveur en mode Code ([détails](../enterprise.md#qui-peut-utiliser-le-jeton-du-serveur)) |
+| `enterprise.workflow_access` | `List` | non défini | Qui peut lancer le mode Matrix et les workflows : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-lancer-le-mode-matrix-et-les-workflows)) |
 | `enterprise.computer_access` | `List` | non défini | Qui peut faire contrôler un ordinateur par l'agent : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-faire-contrôler-un-ordinateur)) |
 | `enterprise.chat_access` | `List` | non défini | Qui peut utiliser neo depuis Slack et Teams : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-utiliser-slack-et-teams)) |
 | `enterprise.api_key_access` | `List` | non défini | Qui peut créer et utiliser des clés d'API : logins, `*@domaine`, `group:<nom>` ([détails](../enterprise.md#qui-peut-avoir-des-clés-dapi)) |
