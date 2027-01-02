@@ -245,7 +245,9 @@ pub(super) async fn one(
                 .await
                 .map_err(failure)?;
             // Ce que la personne peut faire de cet artefact : le Studio s'ouvre en édition ou non.
+            let from = app.store.artifact_handed_from(&id).await.map_err(failure)?;
             Ok(json!({
+                "handed_from": from,
                 "artifact": a,
                 "version": v,
                 "can_edit": w.can_write(&app, &a),
