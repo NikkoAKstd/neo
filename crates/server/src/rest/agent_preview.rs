@@ -20,7 +20,9 @@ use neo_store::profiles::{NewProfile, ProfileRegistry};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::agent_export::{collect, Needs, FILES, FOLDERS, FORMAT, MAX_FILE, MAX_FILES, MAX_TOTAL};
+use super::agent_export::{
+    collect, yaml_of, Needs, FILES, FOLDERS, FORMAT, MAX_FILE, MAX_FILES, MAX_TOTAL,
+};
 use super::RestError;
 use crate::app::AppState;
 use crate::routes_auth::authenticate;
@@ -156,6 +158,53 @@ fn examine(
         None
     };
     Ok(compare(&name, files, current, known))
+}
+
+/// The files of `dir` that an archive would not take: everything an export does not write, dot files apart.
+fn strays(dir: &Path) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let kind = entry.file_type().map_err(|e| e.to_string())?;
+        let known = match name.as_str() {
+            MANIFEST | "config.yaml" => kind.is_file(),
+            n => (FILES.contains(&n) && kind.is_file()) || (FOLDERS.contains(&n) && kind.is_dir()),
+        };
+        if !name.starts_with('.') && !known {
+            out.push(name);
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// An agent kept as a folder (#185), checked without a server: the layout of an unpacked export, no secret, YAML
+/// that can be read. Returns its files and what it asks of a server.
+pub fn check_folder(dir: &Path) -> Result<Value, String> {
+    let strays = strays(dir)?;
+    if !strays.is_empty() {
+        return Err(format!("not part of an agent: {}", strays.join(", ")));
+    }
+    let mut files = collect(dir, false)?;
+    if files.is_empty() {
+        return Err(format!("{}: no agent file here", dir.display()));
+    }
+    for (path, bytes) in &files {
+        if let Some(text) = std::str::from_utf8(bytes)
+            .ok()
+            .and_then(|t| yaml_of(path, t))
+        {
+            serde_saphyr::from_str::<Value>(text).map_err(|e| format!("{path}: {e}"))?;
+        }
+    }
+    if let Ok(manifest) = std::fs::read(dir.join(MANIFEST)) {
+        files.insert(MANIFEST.into(), manifest);
+        named(&files)?;
+    }
+    let needs = Needs::of(&files);
+    files.remove(MANIFEST);
+    Ok(json!({"files": files.keys().collect::<Vec<_>>(), "needs": needs}))
 }
 
 /// [`examine`] on this server's data folder, for the command line. Nothing is written.
@@ -449,5 +498,21 @@ mod tests {
         assert!(soul.contains("New soul."), "{soul}");
         // What the archive does not hold stays.
         assert!(dir.join("tests.yaml").exists());
+    }
+
+    #[test]
+    fn a_folder_is_checked_without_a_server() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("SOUL.md"), "You help.\n").unwrap();
+        std::fs::write(dir.join(".gitignore"), "*\n").unwrap();
+        std::fs::write(dir.join("config.yaml"), "model: big\n").unwrap();
+        let v = check_folder(dir).unwrap();
+        assert_eq!(v["needs"]["models"][0], "big", "{v}");
+        std::fs::write(dir.join("config.yaml"), "a: [\n").unwrap();
+        assert!(check_folder(dir).unwrap_err().starts_with("config.yaml"));
+        std::fs::write(dir.join("config.yaml"), "a: 1\n").unwrap();
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        assert!(check_folder(dir).unwrap_err().contains("notes.txt"));
     }
 }

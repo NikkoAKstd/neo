@@ -87,6 +87,18 @@ fn archive(files: &BTreeMap<String, Vec<u8>>) -> std::io::Result<Vec<u8>> {
     tar.into_inner()
 }
 
+/// The YAML of a file of an agent: a YAML file, or the header of a sub-agent.
+pub(super) fn yaml_of<'a>(path: &str, text: &'a str) -> Option<&'a str> {
+    match path.rsplit_once('.') {
+        Some((_, "yaml" | "yml")) => Some(text),
+        Some((_, "md")) if path.starts_with("agents/") => {
+            let header = text.strip_prefix("---").and_then(|t| t.split_once("\n---"));
+            Some(header.map_or("", |h| h.0))
+        }
+        _ => None,
+    }
+}
+
 /// What a server must have for this agent to work, read from its YAML files: names only, never a value.
 #[derive(Default, serde::Serialize)]
 pub(super) struct Needs {
@@ -105,14 +117,8 @@ impl Needs {
             let Ok(text) = std::str::from_utf8(bytes) else {
                 continue;
             };
-            // The YAML files, and the header of a sub-agent.
-            let yaml = match path.rsplit_once('.') {
-                Some((_, "yaml" | "yml")) => text,
-                Some((_, "md")) if path.starts_with("agents/") => {
-                    let header = text.strip_prefix("---").and_then(|t| t.split_once("\n---"));
-                    header.map_or("", |h| h.0)
-                }
-                _ => continue,
+            let Some(yaml) = yaml_of(path, text) else {
+                continue;
             };
             if let Ok(value) = serde_saphyr::from_str::<Value>(yaml) {
                 needs.read("", &value);

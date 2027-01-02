@@ -9,6 +9,7 @@
 pub mod access_log;
 mod agent_export;
 pub use agent_export::export_here as export_agent;
+pub use agent_preview::check_folder as check_agent_folder;
 pub use agent_preview::examine_here as examine_agent_file;
 pub use agent_preview::import_here as import_agent_file;
 mod agent_import;

@@ -172,6 +172,7 @@ pub async fn run(cli: Cli, term: Arc<dyn Terminal>, out: Sink, err: Sink) -> Res
         Some(Command::ImportAgent { file, update }) => {
             crate::agent_file::import(&home_dir()?, &file, update, out)
         }
+        Some(Command::CheckAgent { folder }) => crate::agent_file::check(&folder, out),
         Some(Command::PreviewAgent { file, json }) => {
             crate::agent_file::preview(&home_dir()?, &file, json, out)
         }
