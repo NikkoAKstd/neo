@@ -612,3 +612,19 @@ async fn a_server_that_takes_no_computer_says_so() {
         "{r}"
     );
 }
+
+#[tokio::test]
+async fn a_person_who_is_not_on_the_list_gets_no_computer() {
+    let (cards, results, _srv) = turn(
+        Arc::new(Desk::default()),
+        vec![json!({"action": "screenshot"})],
+        |c| {
+            c.deployment.mode = neo_store::deployment_config::DeploymentMode::Enterprise;
+            c.enterprise.computer_access = Some(vec![]);
+        },
+        "once",
+    )
+    .await;
+    assert!(cards.is_empty(), "{cards:?}");
+    assert!(results[0].contains("computer_access"), "{}", results[0]);
+}

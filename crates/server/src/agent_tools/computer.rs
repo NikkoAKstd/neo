@@ -503,6 +503,18 @@ impl Tool for ComputerTool {
     }
 
     async fn call(&self, ctx: ToolCtx, args: Value) -> Result<ToolOutput, String> {
+        let owner = self
+            .store
+            .session_owner(&neo_store::SessionId(ctx.session_id.as_str().to_owned()))
+            .await
+            .map_err(|e| e.to_string())?;
+        if !crate::governance::may_control_computer(&self.store, &self.config, owner.as_deref())
+            .await
+        {
+            return Err("You may not have a computer controlled (enterprise.computer_access). Nothing was done. Ask \
+                        an administrator."
+                .into());
+        }
         if self.on_theirs(&args) {
             return self.theirs(&ctx, &args).await;
         }

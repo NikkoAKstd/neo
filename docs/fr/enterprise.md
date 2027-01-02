@@ -203,6 +203,10 @@ Pour voir ce qu'une personne peut utiliser : Paramètres › Organisation, le me
 
 `enterprise.api_key_access: ["group:Devs"]` réserve les [clés d'API](api.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres n'en créent pas, et leurs clés existantes sont refusées ; elles remarchent si la personne revient dans la liste.
 
+### Qui peut faire contrôler un ordinateur
+
+`enterprise.computer_access: ["group:Support"]` réserve le [contrôle d'un ordinateur](computer-use.md), sur le bureau isolé ou sur l'ordinateur prêté par la personne, à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Pour les autres, l'outil de l'agent refuse et ne fait rien. La règle regarde le propriétaire de la conversation.
+
 ### Qui peut créer des liens de partage
 
 `enterprise.share_access: ["group:Support"]` réserve les [liens de partage](web/chat.md) à une liste (absent : tout le monde ; `[]` : les administrateurs seuls). Les autres n'en créent pas, et les liens qu'ils avaient créés ne s'ouvrent plus ; ils se rouvrent si la personne revient dans la liste.
