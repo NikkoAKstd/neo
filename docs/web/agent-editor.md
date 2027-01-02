@@ -27,7 +27,7 @@ Reserved for administrators; each write is recorded in the audit log. API: `GET|
 
 ## Test cases kept with the agent
 
-In the **Source** view, `tests.yaml` holds the agent's test cases, in the format of [`neo eval`](../cli/eval.md). It is saved with the agent and travels with its export. Run it with `neo eval <agent folder>/tests.yaml`; name the agent with `profile:` in the file.
+In the **Source** view, `tests.yaml` holds the agent's test cases, in the format of [`neo eval`](../cli/eval.md). While it is empty, **Start with three examples** fills it with cases to adapt. It is saved with the agent and travels with its export. Run it with `neo eval <agent folder>/tests.yaml`; name the agent with `profile:` in the file.
 
 ## Exporting an agent
 
