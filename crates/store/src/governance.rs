@@ -533,6 +533,35 @@ impl Store {
         .await
     }
 
+    /// What the owner of session `id` paid with their own key (#167): kept apart so their budgets of the shared
+    /// key do not count it. `model`: when it is not the session's.
+    pub async fn own_key_ledger_add(
+        &self,
+        id: &SessionId,
+        model: Option<&str>,
+        spent: Spent,
+    ) -> Result<()> {
+        let (id, model) = (id.0.clone(), model.map(str::to_owned));
+        self.write(move |conn| {
+            conn.execute(
+                "INSERT INTO own_key_ledger (day, login, model, input, output, cost_nusd, cached) \
+                 SELECT date('now'), owner, COALESCE(?5, model), ?2, ?3, ?4, ?6 FROM sessions WHERE id = ?1 AND owner IS NOT NULL \
+                 ON CONFLICT(day, login, model) DO UPDATE SET input = input + ?2, output = output + ?3, \
+                 cost_nusd = cost_nusd + ?4, cached = cached + ?6",
+                params![
+                    id,
+                    spent.input.min(i64::MAX as u64) as i64,
+                    spent.output.min(i64::MAX as u64) as i64,
+                    spent.cost_nusd.min(i64::MAX as u64) as i64,
+                    model,
+                    spent.cached.min(i64::MAX as u64) as i64
+                ],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
     /// Les jetons d'aujourd'hui (jour UTC) de `login`, par modèle.
     pub async fn user_ledger_today(&self, login: &str) -> Result<Vec<(String, Spent)>> {
         self.user_ledger_since(login, false).await
@@ -544,6 +573,24 @@ impl Store {
         login: &str,
         month: bool,
     ) -> Result<Vec<(String, Spent)>> {
+        self.ledger_since("user_ledger", login, month).await
+    }
+
+    /// The part of [`Store::user_ledger_since`] that `login`'s own keys paid.
+    pub async fn own_key_ledger_since(
+        &self,
+        login: &str,
+        month: bool,
+    ) -> Result<Vec<(String, Spent)>> {
+        self.ledger_since("own_key_ledger", login, month).await
+    }
+
+    async fn ledger_since(
+        &self,
+        table: &'static str,
+        login: &str,
+        month: bool,
+    ) -> Result<Vec<(String, Spent)>> {
         let login = login.to_owned();
         self.read(move |conn| {
             let mut day: String = conn.query_row("SELECT date('now')", [], |r| r.get(0))?;
@@ -551,10 +598,10 @@ impl Store {
                 // `YYYY-MM-DD` becomes the first of its month.
                 day.replace_range(8.., "01");
             }
-            let mut stmt = conn.prepare(
-                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached) FROM user_ledger WHERE day >= ?2 \
-                 AND login = ?1 COLLATE NOCASE GROUP BY model",
-            )?;
+            let mut stmt = conn.prepare(&format!(
+                "SELECT model, SUM(input), SUM(output), SUM(cost_nusd), SUM(cached) FROM {table} WHERE day >= ?2 \
+                 AND login = ?1 COLLATE NOCASE GROUP BY model"
+            ))?;
             let rows = stmt
                 .query_map(params![login, day], |r| {
                     Ok((r.get(0)?, Spent::from_row(r, 1)?))
@@ -668,6 +715,7 @@ impl Store {
             tx.execute("DELETE FROM artifacts WHERE LOWER(owner) = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM artifact_folders WHERE LOWER(owner) = LOWER(?1)", params![login])?;
             tx.execute("DELETE FROM user_ledger WHERE login = ?1", params![login])?;
+            tx.execute("DELETE FROM own_key_ledger WHERE login = ?1", params![login])?;
             tx.execute("DELETE FROM cron_jobs WHERE owner = ?1 COLLATE NOCASE", params![login])?;
             tx.execute("UPDATE cron_jobs SET pending_owner = NULL WHERE pending_owner = ?1 COLLATE NOCASE", params![login])?;
             // The board is the team's: the task stays, stopped, without what it produced for this person.
@@ -851,6 +899,7 @@ const ERASED_ROWS: &[&str] = &[
     "DELETE FROM session_handover WHERE LOWER(from_login) = LOWER(?1)",
     "DELETE FROM artifact_handover WHERE LOWER(from_login) = LOWER(?1)",
     "DELETE FROM welcome_seen WHERE LOWER(login) = LOWER(?1)",
+    "DELETE FROM own_key_ledger WHERE LOWER(login) = LOWER(?1)",
 ];
 
 /// What stays for others and loses the login that marks it.

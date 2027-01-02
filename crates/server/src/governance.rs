@@ -1593,12 +1593,21 @@ pub async fn person_budget(store: &Store, config: &Config, login: &str) -> Vec<P
         if max_tokens.max <= 0.0 && max_usd.max <= 0.0 {
             continue;
         }
-        let Ok(rows) = store
-            .user_ledger_since(login, period == Period::Month)
-            .await
-        else {
+        let month = period == Period::Month;
+        let Ok(mut rows) = store.user_ledger_since(login, month).await else {
             continue;
         };
+        // What the person's own keys paid is not spent from these budgets (#167).
+        if let Ok(own) = store.own_key_ledger_since(login, month).await {
+            for (model, spent) in &mut rows {
+                if let Some((_, o)) = own.iter().find(|(m, _)| m == model) {
+                    spent.input = spent.input.saturating_sub(o.input);
+                    spent.output = spent.output.saturating_sub(o.output);
+                    spent.cached = spent.cached.saturating_sub(o.cached);
+                    spent.cost_nusd = spent.cost_nusd.saturating_sub(o.cost_nusd);
+                }
+            }
+        }
         out.push(PersonBudget {
             period,
             used_tokens: rows.iter().map(|(_, s)| s.tokens()).sum(),

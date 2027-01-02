@@ -741,6 +741,7 @@ pub async fn run_turn(
                     cost_nusd: 0,
                     cached: 0,
                     anchor_rows: anchor,
+                    own_key: false,
                 },
             )
             .await;

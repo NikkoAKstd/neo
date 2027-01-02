@@ -93,6 +93,12 @@ pub trait RoutePolicy: Send + Sync {
     /// The declared model names the session may use; `None`: all of them.
     fn allowed_models(&self, session: &str) -> Option<Vec<String>>;
 
+    /// Whether the person's own key pays for a turn of `session` answered by `model`: it does not count in their
+    /// budget of the shared key.
+    async fn paid_by_own_key(&self, _session: &str, _model: &str) -> bool {
+        false
+    }
+
     /// [`RouteCtx::keys`] for a turn of `session`: the calls a person asked for. The calls made beside a
     /// turn (titles, summaries) always use the shared keys.
     async fn own_keys(&self, _session: &str) -> BTreeMap<String, KeyChoice> {

@@ -20,6 +20,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("room_events", "actor_json"),
     ("users", "login"),
     ("user_ledger", "login"),
+    ("own_key_ledger", "login"),
     ("scim_group_members", "login"),
     ("artifacts", "owner"),
     ("artifact_versions", "author"),

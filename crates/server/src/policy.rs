@@ -39,6 +39,8 @@ pub struct SessionPolicies {
 #[async_trait::async_trait]
 pub trait PersonalKeys: Send + Sync {
     async fn keys(&self, session: &str) -> BTreeMap<String, neo_core::llm::KeyChoice>;
+    /// Whether a call of `session` to `model` is paid with a key of the person's own.
+    async fn paid_by_own(&self, session: &str, model: &str) -> bool;
 }
 
 /// The own sign-in of the person a conversation is for.

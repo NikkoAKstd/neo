@@ -67,6 +67,9 @@ async fn a_saved_key_pays_for_its_owner_s_turns() {
         .unwrap();
     turn(&srv).await;
     assert_eq!(srv.fake.credentials().first().unwrap(), "Bearer own-key");
+    // What it paid is kept apart, for the budgets of the shared key.
+    let own = srv.state.store.own_key_ledger_since(LOGIN, false).await;
+    assert_eq!(own.unwrap().len(), 1);
     neo_server::model_keys::forget(&vault, LOGIN).unwrap();
     assert!(vault.names().is_empty());
 }
