@@ -10,7 +10,7 @@ use std::io::Read;
 use std::path::{Component, Path};
 
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -18,6 +18,7 @@ use neo_store::config::{Config, Role};
 use neo_store::profile::DEFAULT_PROFILE;
 use neo_store::profiles::{NewProfile, ProfileRegistry};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use super::agent_export::{collect, Needs, FILES, FOLDERS, FORMAT, MAX_FILE, MAX_FILES, MAX_TOTAL};
 use super::RestError;
@@ -167,17 +168,21 @@ pub fn examine_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
 
 /// Writes a NEW agent from the archive, on this server's data folder: persona, description, test cases and
 /// sub-agents. Rights (`config.yaml`), skills and assets are left out. An agent of that name is never touched.
-pub fn import_here(config: &Config, bytes: &[u8]) -> Result<Value, String> {
-    import_into(&crate::app::agents_registry(config), bytes)
+/// With `update`, an agent of that name gets those files in place of its own; what the archive does not hold stays.
+pub fn import_here(config: &Config, bytes: &[u8], update: bool) -> Result<Value, String> {
+    import_into(&crate::app::agents_registry(config), bytes, update)
 }
 
-fn import_into(profiles: &ProfileRegistry, bytes: &[u8]) -> Result<Value, String> {
+fn import_into(profiles: &ProfileRegistry, bytes: &[u8], update: bool) -> Result<Value, String> {
     let files = read(bytes)?;
     let name = named(&files)?;
     if profiles.exists(&name) {
-        return Err(format!(
-            "there is already an agent `{name}` here: nothing was written"
-        ));
+        if !update || name == DEFAULT_PROFILE {
+            return Err(format!(
+                "there is already an agent `{name}` here: nothing was written"
+            ));
+        }
+        return replace_in(profiles, &name, &files);
     }
     let new = NewProfile {
         name: name.clone(),
@@ -189,6 +194,39 @@ fn import_into(profiles: &ProfileRegistry, bytes: &[u8]) -> Result<Value, String
         Err(why) => {
             // All or nothing.
             let _ = profiles.delete(&name);
+            Err(why)
+        }
+    }
+}
+
+/// Writes the files of the archive over those of an existing agent, all or none.
+fn replace_in(
+    profiles: &ProfileRegistry,
+    name: &str,
+    files: &BTreeMap<String, Vec<u8>>,
+) -> Result<Value, String> {
+    let dir = profiles.dir(name);
+    let before: Vec<(&String, Option<Vec<u8>>)> = files
+        .keys()
+        .filter(|p| *p != MANIFEST)
+        .map(|p| (p, std::fs::read(dir.join(p)).ok()))
+        .collect();
+    match write_into(profiles, name, files) {
+        Ok((written, left)) => {
+            Ok(json!({"name": name, "updated": true, "written": written, "left": left}))
+        }
+        Err(why) => {
+            for (path, old) in before {
+                let path = dir.join(path);
+                match old {
+                    Some(data) => {
+                        let _ = std::fs::write(path, data);
+                    }
+                    None => {
+                        let _ = std::fs::remove_file(path);
+                    }
+                }
+            }
             Err(why)
         }
     }
@@ -256,10 +294,17 @@ pub(super) async fn preview(
     }
 }
 
-/// `POST /api/agent-import`: writes the new agent of the archive. Administrators only.
+#[derive(serde::Deserialize)]
+pub(super) struct CreateParams {
+    #[serde(default)]
+    update: bool,
+}
+
+/// `POST /api/agent-import[?update=true]`: writes the agent of the archive. Administrators only.
 pub(super) async fn create(
     State(app): State<AppState>,
     headers: HeaderMap,
+    Query(p): Query<CreateParams>,
     body: Bytes,
 ) -> Response {
     let login = match authenticate(&app, &headers).await {
@@ -274,9 +319,23 @@ pub(super) async fn create(
         .into_response();
     }
     let profiles = app.sessions.profiles.clone();
-    let done = tokio::task::spawn_blocking(move || import_into(&profiles, &body)).await;
+    let sha256 = Sha256::digest(&body)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let done = tokio::task::spawn_blocking(move || import_into(&profiles, &body, p.update)).await;
     match done {
-        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Ok(v)) => {
+            let agent = v["name"].as_str().unwrap_or_default();
+            app.governance.audit(
+                &login,
+                "agent.import",
+                agent,
+                "ok",
+                json!({"sha256": sha256, "updated": v["updated"] == true}),
+            );
+            Json(v).into_response()
+        }
         Ok(Err(why)) => RestError::Detail(StatusCode::BAD_REQUEST, why).into_response(),
         Err(_) => RestError::internal().into_response(),
     }
@@ -357,13 +416,38 @@ mod tests {
         let bytes = export(from.path(), "lawyer").unwrap();
         let here = tempfile::tempdir().unwrap();
         let config = Config::load(here.path()).unwrap();
-        let v = import_here(&config, &bytes).unwrap();
+        let v = import_here(&config, &bytes, false).unwrap();
         assert_eq!(v["written"], json!(["SOUL.md"]));
         assert_eq!(v["left"], json!(["config.yaml"]));
         let registry = crate::app::agents_registry(&config);
         assert_eq!(registry.soul("lawyer").unwrap(), "one");
-        assert!(import_here(&config, &bytes)
+        assert!(import_here(&config, &bytes, false)
             .unwrap_err()
             .contains("already an agent"));
+    }
+
+    #[test]
+    fn an_agent_of_that_name_is_only_replaced_when_asked() {
+        let home = tempfile::tempdir().unwrap();
+        let profiles = ProfileRegistry::new(home.path());
+        let new = NewProfile {
+            name: "lawyer".into(),
+            ..NewProfile::default()
+        };
+        profiles.create(new, &[]).unwrap();
+        profiles.set_soul("lawyer", "New soul.").unwrap();
+        let name = "lawyer".to_owned();
+        let bytes = export(&profiles.dir(&name), &name).unwrap();
+        profiles.set_soul(&name, "Changed here.").unwrap();
+        std::fs::write(profiles.dir(&name).join("tests.yaml"), "cases: []").unwrap();
+
+        assert!(import_into(&profiles, &bytes, false).is_err());
+        let done = import_into(&profiles, &bytes, true).unwrap();
+        assert_eq!(done["updated"], true);
+        let dir = profiles.dir(&name);
+        let soul = std::fs::read_to_string(dir.join("SOUL.md")).unwrap();
+        assert!(soul.contains("New soul."), "{soul}");
+        // What the archive does not hold stays.
+        assert!(dir.join("tests.yaml").exists());
     }
 }

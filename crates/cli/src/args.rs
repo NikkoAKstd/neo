@@ -319,8 +319,11 @@ pub enum Command {
         json: bool,
     },
     /// Create a NEW agent from an archive: persona, description, test cases and sub-agents. Its rights, skills
-    /// and assets are left out, and said. An agent of that name is never touched.
+    /// and assets are left out, and said. An agent of that name is only touched with `--update`.
     ImportAgent {
+        /// Replace the persona, description, test cases and sub-agents of the agent of that name.
+        #[arg(long)]
+        update: bool,
         /// A file written by `neo export-agent`.
         file: std::path::PathBuf,
     },

@@ -52,7 +52,7 @@ A summary follows, and nothing is written before you confirm. On a terminal the 
 | `neo eval FILE.yaml [-m MODELS] [--json] [--yolo] [--keep] [--only TEXT]` (benchmarks: `--repeat`, `--jobs`, `--allow-commands`, `--no-sandbox`, `--allow-external`, `--out`) | runs [test cases](eval.md#test-cases--neo-eval): one message per case, in a fresh session, then checks on the answer and the tools called; code 0 if everything passes, 1 otherwise |
 | `neo export-agent <name> [--output FILE]` | writes one agent to `<name>.neo-agent.tar`, as the editor's [Export](../web/agent-editor.md); never overwrites |
 | `neo preview-agent <file> [--json]` | what such a file holds and would change here, and which models and folders are missing; writes nothing, code 2 when something is missing |
-| `neo import-agent <file>` | creates a NEW agent from such a file: persona, description, test cases and sub-agents; its rights, skills and assets are left out, and said |
+| `neo import-agent <file> [--update]` | creates a NEW agent from such a file: persona, description, test cases and sub-agents; its rights, skills and assets are left out, and said. `--update` writes those files over the agent of that name |
 | `neo agents new <name>` | creates `<data folder>/agents/<name>.md` from a commented template (never overwrites) |
 | `neo agents` | lists the [custom agents](customize.md#custom-agents) of `<data folder>/agents/*.md` and the files it could not read (code 1 if there are any) |
 | `neo skills list` \| `show` \| `accept` \| `deprecate` \| `revoke` \| `rollback` \| `evaluate` | the [skills the agent wrote](../skills.md#the-life-of-an-agents-skill): state, findings, history and decisions |
