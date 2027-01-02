@@ -1365,6 +1365,13 @@ struct ServerRoutes(Arc<crate::policy::SessionPolicies>, Arc<Config>);
 
 #[async_trait::async_trait]
 impl neo_core::llm::RoutePolicy for ServerRoutes {
+    async fn paid_by_own_key(&self, session: &str, model: &str) -> bool {
+        match self.0.model_keys.get() {
+            Some(keys) => keys.paid_by_own(session, model).await,
+            None => false,
+        }
+    }
+
     async fn own_keys(&self, session: &str) -> BTreeMap<String, neo_core::llm::KeyChoice> {
         match self.0.model_keys.get() {
             Some(keys) => keys.keys(session).await,
@@ -1790,6 +1797,17 @@ struct TurnKeys {
 
 #[async_trait::async_trait]
 impl crate::policy::PersonalKeys for TurnKeys {
+    async fn paid_by_own(&self, session: &str, model: &str) -> bool {
+        let keys = self.keys(session).await;
+        let provider = self.config.effective_models().remove(model);
+        provider.is_some_and(|m| {
+            matches!(
+                keys.get(&m.provider),
+                Some(neo_core::llm::KeyChoice::Own(_))
+            )
+        })
+    }
+
     async fn keys(&self, session: &str) -> BTreeMap<String, neo_core::llm::KeyChoice> {
         if crate::model_keys::providers(&self.config).is_empty() {
             return BTreeMap::new();

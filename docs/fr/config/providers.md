@@ -35,7 +35,8 @@ Avec `keys: personal` ou `optional`, chacun enregistre sa clé dans **Réglages 
 - Elle paie les tours et les tâches planifiées de cette personne. Les appels que neo fait de lui-même (titres, résumés, routage, mémoire) utilisent la clé partagée (`api_key_env`), qui reste donc nécessaire.
 - Une clé obligatoire absente ou refusée est signalée ; aucune autre ne la remplace, et un modèle de secours suit la même règle.
 - Le travail sans propriétaire, et une conversation où plusieurs personnes écrivent, utilisent la clé partagée.
-- Pas encore : ces demandes comptent toujours dans le budget de la personne, la comparaison de modèles ne prend pas de clé personnelle (un modèle qui en exige une ne peut pas être comparé), et neo ne crée pas de clés dans LiteLLM.
+- Ce que paie leur clé n'est pas compté dans les budgets de la personne ni de son groupe. Cela compte toujours dans les budgets du serveur et de l'agent, et une personne dont le budget est épuisé est refusée même si sa clé paierait.
+- Pas encore : la comparaison de modèles ne prend pas de clé personnelle (un modèle qui en exige une ne peut pas être comparé), et neo ne crée pas de clés dans LiteLLM.
 
 **Harnais externes** (`kind: engine-claude-code`, `engine-codex`, `engine-kimi`, `engine-copilot`, `engine-opencode`). Un modèle servi par un tel provider n'appelle
 pas d'API : chaque tour lance le CLI (`claude -p`, `codex exec --json`, `kimi --print`, `copilot -s -p`, `opencode run --format json`), relaie sa réponse, ses appels d'outils

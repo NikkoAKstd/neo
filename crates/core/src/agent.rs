@@ -360,6 +360,8 @@ pub struct UsageUpdate {
     pub cached: u64,
     /// History rows the request covered.
     pub anchor_rows: usize,
+    /// The person's own key paid for the call.
+    pub own_key: bool,
 }
 
 /// The call ids of a stored `tool_calls` value, when it is a non-empty array
@@ -917,6 +919,8 @@ struct TurnState {
     fresh_usage: Option<(u32, u32, u64, u32)>,
     /// The fallback that answered the last call, when the model asked for did not.
     answered_by: Option<String>,
+    /// The person's own key paid for the last call.
+    own_key: bool,
     /// What the model already wrote of a reply that is being continued (see [`MAX_CONTINUATIONS`]).
     carried: String,
     /// The closing reply is incomplete: the model reached its output limit.
@@ -2569,6 +2573,7 @@ impl Agent {
                                 cost_nusd: cost,
                                 cached: u64::from(cached),
                                 anchor_rows: rows_len,
+                                own_key: st.own_key,
                             },
                         )
                         .await;
@@ -2960,6 +2965,13 @@ impl Agent {
             }
         };
         st.usage.calls = st.usage.calls.saturating_add(1);
+        st.own_key = match self.route.get() {
+            Some(r) if !keys.is_empty() => {
+                let served = st.answered_by.as_deref().unwrap_or(&req_model);
+                r.paid_by_own_key(session, served).await
+            }
+            _ => false,
+        };
 
         let mut text = String::new();
         let mut reasoning = Reasoning {

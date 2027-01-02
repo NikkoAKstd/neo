@@ -127,6 +127,17 @@ impl SessionRepo for Store {
     }
 
     async fn record_usage(&self, id: &str, usage: UsageUpdate) -> Result<(), RepoError> {
+        if usage.own_key {
+            let spent = crate::usage::Spent {
+                input: usage.prompt,
+                output: usage.completion,
+                cached: usage.cached,
+                cost_nusd: usage.cost_nusd,
+            };
+            self.own_key_ledger_add(&SessionId(id.to_string()), usage.model.as_deref(), spent)
+                .await
+                .map_err(map_err)?;
+        }
         self.record_session_usage_as(
             &SessionId(id.to_string()),
             usage.model.as_deref(),

@@ -1969,6 +1969,13 @@ impl SubagentRegistry {
                     cached: u.cached.into(),
                     cost_nusd: u.cost_nusd,
                 };
+                let policies = self.interaction.policies();
+                let routes = policies.model_keys.get();
+                if let (true, Some(keys)) = (known, routes) {
+                    if keys.paid_by_own(&c.info.parent, m).await {
+                        let _ = store.own_key_ledger_add(&parent, Some(m), s).await;
+                    }
+                }
                 let _ = if known {
                     store
                         .record_subagent_usage(&parent, m, u.calls.into(), s)

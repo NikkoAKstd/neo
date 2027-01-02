@@ -116,6 +116,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
         119,
         include_str!("../migrations/0119_cron_delivery_error.sql"),
     ),
+    (120, include_str!("../migrations/0120_own_key_ledger.sql")),
 ];
 
 /// The PostgreSQL schema: a baseline equal to SQLite migrations 1..=76, then one twin per later
@@ -284,6 +285,10 @@ const PG_MIGRATIONS: &[(u32, &str)] = &[
     (
         119,
         include_str!("../migrations/postgres/0119_cron_delivery_error.sql"),
+    ),
+    (
+        120,
+        include_str!("../migrations/postgres/0120_own_key_ledger.sql"),
     ),
 ];
 
