@@ -308,6 +308,20 @@ Pour les traces, voir `telemetry` (OpenTelemetry) dans [`telemetry`](config/oper
 Ne confondez pas avec `backup` (dépôt Git privé) : celui-ci sauvegarde la configuration, les profils et les skills,
 jamais les conversations.
 
+### Combien de temps les copies gardent ce qui a été supprimé
+
+Supprimer une conversation, appliquer une durée ou effacer une personne ne réécrit pas les copies déjà faites. Ce qui a été supprimé reste dans chacune jusqu'à ce qu'elle expire :
+
+| Copie | Garde ce qui a été supprimé |
+|---|---|
+| `db_backup` | tant que `keep` copies plus récentes n'ont pas été faites : environ 7 jours avec les réglages par défaut (7 copies, une par jour) |
+| [Copies hors du serveur](recovery.md) | jusqu'à `keep_months` mois (6 par défaut) ; avec `delete: false`, aussi longtemps que le stockage les garde |
+| Copie faite avant une conversion de la base (`backups/upgrades/`) | tant que trois conversions plus récentes n'ont pas eu lieu |
+| `backup` vers un dépôt Git | pour toujours, dans son historique, pour ce qu'elle copie (jamais les conversations) |
+| PostgreSQL, instantanés de disque, vos propres archives | aussi longtemps que vous ou votre fournisseur les gardez |
+
+Restaurer l'une de ces copies fait revenir ce qui a été supprimé depuis : effacez de nouveau les personnes effacées entre-temps.
+
 ## Données personnelles (RGPD)
 
 - **Accès / portabilité** : `GET /api/users/{login}/export` (le login lui-même, ou un administrateur) rend un JSON
