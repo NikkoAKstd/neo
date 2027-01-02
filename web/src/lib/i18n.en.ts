@@ -2224,6 +2224,8 @@ export const EN: Record<string, string> = {
   "Créer votre premier projet": "Create your first project",
   "Quelqu'un a modifié ce fichier entre-temps. Voici ce qui sépare sa version (-) de la vôtre (+) : enregistrer remplace la sienne.": "Someone changed this file in the meantime. Here is what separates their version (-) from yours (+): saving replaces theirs.",
   "Quelqu'un a modifié cet agent entre-temps : rechargez la page pour voir sa version avant d'enregistrer.": "Someone changed this agent in the meantime: reload the page to see their version before saving.",
+  "sautée": "skipped",
+  "La sortie du contrôle n'a pas changé : aucun modèle n'a été appelé.": "The check's output did not change: no model was called.",
   "Voir les différences": "Show the differences",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",

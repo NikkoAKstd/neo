@@ -51,7 +51,10 @@ const TARGET_LABEL: Record<string, string> = {
 };
 
 /** Le résultat de la dernière exécution, dans la langue de l'interface. */
-const LAST: Record<string, string> = { ok: tr("réussie"), failed: tr("échec"), error: tr("échec"), interrupted: tr("interrompue") };
+const LAST: Record<string, string> = { ok: tr("réussie"), failed: tr("échec"), error: tr("échec"), interrupted: tr("interrompue"), skipped: tr("sautée") };
+
+/** Why a run was skipped: nothing went wrong, so it is not shown as an error. */
+const skipped = (why: string) => (why === "the monitor's output did not change" ? tr("La sortie du contrôle n'a pas changé : aucun modèle n'a été appelé.") : serverSaid(why));
 
 const STATE: Record<string, string> = { scheduled: tr("planifiée"), paused: tr("en pause"), completed: tr("terminée"), running: tr("en cours") };
 
@@ -444,7 +447,7 @@ export function Cron() {
                 {j.workspace ? tr(" · espace partagé : {0}", j.workspace) : ""}
                 {j.last_status ? ` (${LAST[j.last_status] ?? j.last_status})` : ""}
               </div>
-              {j.last_error && <div className="error small">{providerErrorText(serverSaid(j.last_error))}</div>}
+              {j.last_error && (j.last_status === "skipped" ? <div className="muted small">{skipped(j.last_error)}</div> : <div className="error small">{providerErrorText(serverSaid(j.last_error))}</div>)}
               {j.prompt && <div className="muted small clamp">{j.prompt}</div>}
               <TaskOwner task={j} base={cronOwnerBase(j.id)} onChanged={() => void refresh()} />
               {j.schedule_display === "webhook" && j.webhook === false && hook !== j.id && (
