@@ -1,0 +1,23 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { isOff, SWITCHES } from "./featureGates";
+
+const values: Record<string, boolean> = { "chat.slack.enabled": true, "chat.teams.enabled": false };
+const value = (k: string) => values[k];
+
+describe("isOff", () => {
+  it("hides the settings of a feature that is off, never its switch", () => {
+    expect(isOff("chat.teams.channels", value)).toBe(true);
+    expect(isOff("chat.teams.enabled", value)).toBe(false);
+    expect(isOff("chat.slack.channels", value)).toBe(false);
+    // Common to both messengers: shown while one is on.
+    expect(isOff("chat.public_url", value)).toBe(false);
+    expect(isOff("chat.public_url", () => false)).toBe(true);
+    expect(isOff("chat.public_url", () => undefined)).toBe(false);
+  });
+
+  it("only names switches that exist, so that a rename cannot hide a setting for good", () => {
+    const meta = readFileSync(`${process.cwd()}/src/lib/configMeta.ts`, "utf8");
+    for (const sw of SWITCHES) expect(meta).toContain(`"${sw}": e(`);
+  });
+});
