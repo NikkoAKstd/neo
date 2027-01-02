@@ -407,6 +407,9 @@ async fn set_soul_inner(
         .and_then(Value::as_str)
         .ok_or_else(|| RestError::bad_request("content must be a string"))?
         .to_owned();
+    if let Some(why) = crate::backup::secret_in(&content) {
+        return Err(RestError::bad_request(&why));
+    }
     let registry = app.sessions.profiles.clone();
     let current = registry.soul(&name).unwrap_or_default();
     super::agent_builder::unchanged(&body, json!(current))?;

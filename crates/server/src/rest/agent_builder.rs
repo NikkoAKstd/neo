@@ -451,6 +451,9 @@ pub(super) async fn put_subagent(
             .and_then(Value::as_str)
             .ok_or_else(|| RestError::bad_request("text must be a string"))?
             .to_owned();
+        if let Some(why) = crate::backup::secret_in(&text) {
+            return Err(RestError::bad_request(&why));
+        }
         let dir = agents_dir(&app, &name);
         unchanged(
             &body,

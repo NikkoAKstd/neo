@@ -14,6 +14,7 @@ The **Editor** button of an agent (Settings › Agents) opens a **canvas of node
 - **Sub-agents**: one form per specialist, which writes the [format of custom agents](../cli/customize.md#custom-agents).
 - **Test**: a real conversation with the agent **as saved**. It acts for real and stays in the history.
 - **Source**: the same files as they are; *Validate and compare* checks the text on the server and shows the differences before saving. *Coloured preview*, under the text, shows the file with the colours of its format.
+- **Secrets**: a personality or a sub-agent holding what looks like a secret (a key, a token) is not saved; the message says which line, never the value. The same applies when an agent writes another agent's personality.
 
 If someone else saved the same file of the Source view since you opened it, **Save** is refused and the difference between their text and yours is shown; saving again replaces theirs. The forms of the canvas are refused the same way: reload the page to see the other version.
 
