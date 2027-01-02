@@ -11,6 +11,8 @@ import { Err, useLoad } from "./common";
 import { clearEnv, configDoc, envVars, putConfig, setEnv } from "@/lib/settings";
 import { errorText } from "@/lib/rpc";
 import { Info } from "../Info";
+import { Markdown } from "../Markdown";
+import { fenced } from "@/lib/fence";
 
 /** À quoi sert une clé : le serveur le dit en anglais, l'interface dans la langue de la personne. */
 function envHint(d = ""): string {
@@ -128,6 +130,12 @@ export function ConfigTab() {
       <section className="panel form">
         <div className="card-title">{tr("Document de configuration de l'agent (JSON)")} <Info about={tr("Document de configuration de l'agent (JSON)")}>{tr("Réglages que l'app lit et écrit pour l'agent (fusionnés clé par clé ;")}{" "}<code>null</code>{" "}{tr("supprime une clé). Les réglages de sécurité (auth, outils, MCP, approbations) ne se changent que dans")}{" "}<code>config.yaml</code>{tr(", sur l'hôte.")}</Info></div>
         <textarea className="input editor" aria-label={tr("Document de configuration de l'agent (JSON)")} rows={14} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+        {text.trim() !== "" && (
+          <details className="ab-preview">
+            <summary className="small">{tr("Aperçu en couleurs")}</summary>
+            <Markdown text={fenced(text, "json")} />
+          </details>
+        )}
         {!parsed && text && <div className="error small">{tr("JSON invalide (un objet est attendu).")}</div>}
         <div className="card-actions">
           <button
