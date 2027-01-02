@@ -216,16 +216,17 @@ async fn get_inner(app: &AppState, login: &str, name: &str) -> Result<Value, Res
 }
 
 /// What a person reads when the file they edited is no longer the one on the server.
-const CHANGED: &str = "This file was changed in the meantime: compare it with yours before saving.";
+const CHANGED: &str =
+    "This agent was changed in the meantime: look at what is there before saving.";
 
-/// Refuses a write when the caller says which text it started from (`base`) and the file holds another one
+/// Refuses a write when the caller says what it started from (`base`) and the agent holds something else
 /// (#163): the last to save no longer wins in silence. Without `base`, nothing is checked.
 pub(super) fn unchanged(
     body: &serde_json::Map<String, Value>,
-    current: &str,
+    current: Value,
 ) -> Result<(), RestError> {
-    match body.get("base").and_then(Value::as_str) {
-        Some(base) if base != current => {
+    match body.get("base") {
+        Some(base) if *base != current => {
             Err(RestError::Detail(StatusCode::CONFLICT, CHANGED.into()))
         }
         _ => Ok(()),
@@ -273,7 +274,7 @@ async fn put_policy_inner(
     let reg = app.sessions.profiles.clone();
     let n = name.clone();
     let before = policy_yaml(reg.policy_doc(&n).ok().flatten().as_ref());
-    unchanged(&body, &before)?;
+    unchanged(&body, json!(before))?;
     let normalized = policy_yaml(Some(&doc));
     let confirmed = body
         .get("confirm_widen")
@@ -403,7 +404,10 @@ pub(super) async fn put_tests(
             .ok_or_else(|| RestError::bad_request("text must be a string"))?
             .to_owned();
         let path = agents_dir(&app, &name).join(TESTS_FILE);
-        unchanged(&body, &std::fs::read_to_string(&path).unwrap_or_default())?;
+        unchanged(
+            &body,
+            json!(std::fs::read_to_string(&path).unwrap_or_default()),
+        )?;
         if text.trim().is_empty() {
             match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
@@ -448,7 +452,10 @@ pub(super) async fn put_subagent(
             .ok_or_else(|| RestError::bad_request("text must be a string"))?
             .to_owned();
         let dir = agents_dir(&app, &name);
-        unchanged(&body, &agents::read_text(&dir, &agent).unwrap_or_default())?;
+        unchanged(
+            &body,
+            json!(agents::read_text(&dir, &agent).unwrap_or_default()),
+        )?;
         let a = agent.clone();
         tokio::task::spawn_blocking(move || agents::save(&dir, &a, &text))
             .await
@@ -528,6 +535,13 @@ pub(super) async fn put_meta(
             .map(|m| m.trim().to_owned());
         let known: Vec<String> = app.models.config().effective_models().into_keys().collect();
         let reg = app.sessions.profiles.clone();
+        let info = reg
+            .get(&name)
+            .map_err(|_| RestError::not_found("Profile does not exist."))?;
+        unchanged(
+            &body,
+            json!({"description": info.meta.description, "model": info.default_model}),
+        )?;
         let n = name.clone();
         tokio::task::spawn_blocking(move || {
             if let Some(d) = description {
@@ -608,8 +622,16 @@ pub(super) async fn put_skills(
             .extensions
             .as_ref()
             .ok_or_else(|| RestError::bad_request("skills are not available"))?;
+        let rows = ext.skill_rows(Some(&name)).await;
+        let mut off: Vec<&str> = rows
+            .iter()
+            .filter(|r| !r.enabled)
+            .map(|r| r.name.as_str())
+            .collect();
+        off.sort_unstable();
+        unchanged(&body, json!(off))?;
         let mut changed = 0;
-        for row in ext.skill_rows(Some(&name)).await {
+        for row in rows {
             let want = !disabled.contains(&row.name.to_lowercase());
             if want != row.enabled {
                 ext.set_skill_enabled(&row.name, want, Some(&name))
@@ -665,6 +687,8 @@ pub(super) async fn put_mcp(
             _ => return Err(RestError::bad_request("servers must be a list or null")),
         };
         let reg = app.sessions.profiles.clone();
+        let own = reg.mcp_servers(&name).ok().flatten();
+        unchanged(&body, json!(own.map(|m| m.into_keys().collect::<Vec<_>>())))?;
         let (n, p) = (name.clone(), picked.clone());
         tokio::task::spawn_blocking(move || reg.set_mcp_servers(&n, p.as_ref()))
             .await
@@ -708,6 +732,7 @@ pub(super) async fn put_http_tools(
             serde_json::from_value(body.get("tools").cloned().unwrap_or(json!({})))
                 .map_err(|e| RestError::bad_request(&format!("tools: {e}")))?;
         neo_store::http_tools::validate_all(&tools).map_err(|e| RestError::bad_request(&e))?;
+        unchanged(&body, json!(app.sessions.profiles.http_tools(&name)))?;
         if !dry {
             let reg = app.sessions.profiles.clone();
             let (n, t) = (name.clone(), tools.clone());

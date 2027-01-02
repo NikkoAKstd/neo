@@ -73,7 +73,11 @@ export function AgentBuilder() {
   useUnsaved(dirty);
   const leave = (go: () => void) => void mayLeave().then((yes) => { if (yes) { setDirty(false); go(); } });
   const ok = (msg: string) => { setNote(msg); setErr(""); setDirty(false); reload(); };
-  const fail = (e: unknown) => { setErr(errorText(e)); setNote(""); };
+  const fail = (e: unknown) => {
+    const changedMeanwhile = e instanceof HttpError && e.status === 409;
+    setErr(changedMeanwhile ? tr("Quelqu'un a modifié cet agent entre-temps : rechargez la page pour voir sa version avant d'enregistrer.") : errorText(e));
+    setNote("");
+  };
 
   return (
     <div className="ab">
@@ -263,7 +267,7 @@ function AgentForm({ b, onDone, onFail }: Common) {
   return (
     <form className="stack" onSubmit={(e) => {
       e.preventDefault();
-      saveMeta(b.name, { description: desc }).then(() => writeSoul(b.name, soul)).then(() => onDone(tr("Agent enregistré."))).catch(onFail);
+      saveMeta(b.name, { description: desc }, b).then(() => writeSoul(b.name, soul, b.soul)).then(() => onDone(tr("Agent enregistré."))).catch(onFail);
     }}>
       <div className="card-title">{tr("Identité")}</div>
       <label className="field">{tr("Description")}<input className="input" value={desc} maxLength={200} onChange={(e) => setDesc(e.target.value)} /></label>
@@ -276,7 +280,7 @@ function AgentForm({ b, onDone, onFail }: Common) {
 function ModelForm({ b, onDone, onFail }: Common) {
   const [m, setM] = useState(b.model ?? "");
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); saveMeta(b.name, { model: m }).then(() => onDone(tr("Modèle enregistré."))).catch(onFail); }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); saveMeta(b.name, { model: m }, b).then(() => onDone(tr("Modèle enregistré."))).catch(onFail); }}>
       <div className="card-title">{tr("Modèle")}</div>
       {b.is_default ? <p className="muted small">{tr("Le modèle de l'agent par défaut se règle dans Réglages › Modèles.")}</p> : (
         <>
@@ -311,10 +315,10 @@ function RightsForm({ b, onDone, onFail }: Common) {
     <form className="stack" onSubmit={(e) => {
       e.preventDefault();
       if (!diff) {
-        savePolicy(b.name, { policy: p }, true).then((r) => { setDiff(lineDiff(r.before, r.after)); setWidens(r.widens ?? []); setAck(false); }).catch(onFail);
+        savePolicy(b.name, { policy: p }, true, false, b.policy_yaml).then((r) => { setDiff(lineDiff(r.before, r.after)); setWidens(r.widens ?? []); setAck(false); }).catch(onFail);
       } else {
         if (widens.length && !ack) return onFail(new Error(tr("Cochez la confirmation pour élargir les droits.")));
-        savePolicy(b.name, { policy: p }, false, ack).then(() => { setDiff(null); setWidens([]); onDone(tr("Droits enregistrés (consignés au journal d'audit).")); }).catch(onFail);
+        savePolicy(b.name, { policy: p }, false, ack, b.policy_yaml).then(() => { setDiff(null); setWidens([]); onDone(tr("Droits enregistrés (consignés au journal d'audit).")); }).catch(onFail);
       }
     }}>
       <div className="card-title">{tr("Droits")} <Info about={tr("Droits")}>{tr("Ces réglages remplacent ceux de la configuration globale, dans les deux sens. Les dossiers, le plafond réseau du démon et le plancher de sécurité restent bornés par l'administrateur.")}</Info></div>
@@ -397,7 +401,7 @@ function ToolsForm({ b, onDone, onFail }: Common) {
       e.preventDefault();
       const tools = { ...(b.policy.tools ?? {}) };
       if (sel) tools.toolsets = sel; else delete tools.toolsets;
-      savePolicy(b.name, { policy: { ...b.policy, tools: Object.keys(tools).length ? tools : undefined } }).then(() => onDone(tr("Outils enregistrés (nouvelles conversations)."))).catch(onFail);
+      savePolicy(b.name, { policy: { ...b.policy, tools: Object.keys(tools).length ? tools : undefined } }, false, false, b.policy_yaml).then(() => onDone(tr("Outils enregistrés (nouvelles conversations)."))).catch(onFail);
     }}>
       <div className="card-title">{tr("Outils")} <Info about={tr("Outils")}>{tr("Un groupe décoché n'est pas proposé aux nouvelles conversations de l'agent. Un agent ne reçoit jamais un outil que le serveur ne met pas à sa disposition.")}</Info></div>
       <label className="check"><input type="checkbox" checked={sel === null} onChange={(e) => setSel(e.target.checked ? null : all)} /> {tr("Tous les groupes d'outils")}</label>
@@ -416,7 +420,7 @@ function SkillsForm({ b, onDone, onFail }: Common) {
   const [q, setQ] = useState("");
   const shown = b.skills.filter((k) => !q || k.name.includes(q.toLowerCase()) || k.description.toLowerCase().includes(q.toLowerCase()));
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); saveSkills(b.name, off).then(() => onDone(tr("Skills enregistrés (nouvelles conversations)."))).catch(onFail); }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); saveSkills(b.name, off, b.skills.filter((s) => !s.enabled).map((s) => s.name)).then(() => onDone(tr("Skills enregistrés (nouvelles conversations)."))).catch(onFail); }}>
       <div className="card-title">{tr("Skills")}</div>
       <input className="input" data-free value={q} placeholder={tr("Filtrer")} aria-label={tr("Filtrer")} onChange={(e) => setQ(e.target.value)} />
       <div className="row-actions">
@@ -453,10 +457,10 @@ function McpForm({ b, onDone, onFail }: Common) {
   const saveTools = () => {
     const tools: Record<string, unknown> = { ...(b.policy.tools ?? {}) };
     if (own) tools.mcp_tools = own; else delete tools.mcp_tools;
-    return savePolicy(b.name, { policy: { ...b.policy, tools: Object.keys(tools).length ? tools : undefined } });
+    return savePolicy(b.name, { policy: { ...b.policy, tools: Object.keys(tools).length ? tools : undefined } }, false, false, b.policy_yaml);
   };
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); saveMcp(b.name, sel).then(saveTools).then(() => onDone(tr("Serveurs MCP enregistrés (nouvelles conversations)."))).catch(onFail); }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); saveMcp(b.name, sel, b.mcp.own).then(saveTools).then(() => onDone(tr("Serveurs MCP enregistrés (nouvelles conversations)."))).catch(onFail); }}>
       <div className="card-title">{tr("Serveurs MCP")} <Info about={tr("Serveurs MCP")}>{tr("On choisit parmi les serveurs déclarés par l'administrateur ; leur programme et leurs clés ne se modifient pas ici.")}</Info></div>
       {b.mcp.error && <p className="err" role="alert">{b.mcp.error}</p>}
       <label className="check"><input type="checkbox" checked={sel === null} onChange={(e) => setSel(e.target.checked ? null : [...b.mcp.global])} /> {tr("Ceux de la configuration globale")}</label>
@@ -636,7 +640,7 @@ function HttpToolsForm({ b, onDone, onFail }: Common) {
   const headers = t ? Object.entries(t.headers) : [];
   const setHeaders = (h: [string, string][]) => set({ headers: Object.fromEntries(h.filter(([k]) => k.trim())) });
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); saveHttpTools(b.name, tools).then(() => onDone(tr("Outils personnalisés enregistrés (nouvelles conversations)."))).catch(onFail); }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); saveHttpTools(b.name, tools, b.http_tools).then(() => onDone(tr("Outils personnalisés enregistrés (nouvelles conversations)."))).catch(onFail); }}>
       <div className="card-title">{tr("Outils personnalisés")} <Info about={tr("Outils personnalisés")}>{tr("Un appel HTTP nommé que l'agent peut faire. L'adresse et les en-têtes sont figés ici ; l'agent ne fournit que les valeurs des paramètres. Chaque appel demande une approbation.")}</Info></div>
       {names.length > 0 && (
         <div className="seg" role="group" aria-label={tr("Outils personnalisés")}>

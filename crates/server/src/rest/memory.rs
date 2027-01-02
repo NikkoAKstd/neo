@@ -409,7 +409,7 @@ async fn set_soul_inner(
         .to_owned();
     let registry = app.sessions.profiles.clone();
     let current = registry.soul(&name).unwrap_or_default();
-    super::agent_builder::unchanged(&body, &current)?;
+    super::agent_builder::unchanged(&body, json!(current))?;
     let n = name.clone();
     tokio::task::spawn_blocking(move || registry.set_soul(&n, &content))
         .await

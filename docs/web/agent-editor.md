@@ -15,7 +15,7 @@ The **Editor** button of an agent (Settings › Agents) opens a **canvas of node
 - **Test**: a real conversation with the agent **as saved**. It acts for real and stays in the history.
 - **Source**: the same files as they are; *Validate and compare* checks the text on the server and shows the differences before saving. *Coloured preview*, under the text, shows the file with the colours of its format.
 
-If someone else saved the same file of the Source view since you opened it, **Save** is refused and the difference between their text and yours is shown; saving again replaces theirs.
+If someone else saved the same file of the Source view since you opened it, **Save** is refused and the difference between their text and yours is shown; saving again replaces theirs. The forms of the canvas are refused the same way: reload the page to see the other version.
 
 ![Agent editor: rights and widening](../assets/screenshots/web/agent-builder-rights-en.png)
 

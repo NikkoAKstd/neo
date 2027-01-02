@@ -54,16 +54,16 @@ export type Builder = {
 };
 
 export const loadBuilder = (name: string) => apiJson<Builder>(`${base(name)}/builder`);
-export const saveMeta = (name: string, m: { description?: string; model?: string }) =>
-  apiJson(`${base(name)}/builder`, { method: "PUT", ...body(m) });
+export const saveMeta = (name: string, m: { description?: string; model?: string }, from?: { description?: string | null; model?: string | null }) =>
+  apiJson(`${base(name)}/builder`, { method: "PUT", ...body({ ...m, base: from && { description: from.description, model: from.model } }) });
 export const savePolicy = (name: string, p: { yaml: string } | { policy: Policy }, dryRun = false, confirmWiden = false, from?: string) =>
   apiJson<{ before: string; after: string; widens: string[] }>(`${base(name)}/policy`, { method: "PUT", ...body({ ...p, dry_run: dryRun, confirm_widen: confirmWiden, base: from }) });
-export const saveSkills = (name: string, disabled: string[]) =>
-  apiJson(`${base(name)}/skills`, { method: "PUT", ...body({ disabled }) });
-export const saveMcp = (name: string, servers: string[] | null) =>
-  apiJson(`${base(name)}/mcp`, { method: "PUT", ...body({ servers }) });
-export const saveHttpTools = (name: string, tools: Record<string, HttpTool>) =>
-  apiJson(`${base(name)}/http-tools`, { method: "PUT", ...body({ tools }) });
+export const saveSkills = (name: string, disabled: string[], from?: string[]) =>
+  apiJson(`${base(name)}/skills`, { method: "PUT", ...body({ disabled, base: from && [...from].sort() }) });
+export const saveMcp = (name: string, servers: string[] | null, from?: string[] | null) =>
+  apiJson(`${base(name)}/mcp`, { method: "PUT", ...body({ servers, base: from }) });
+export const saveHttpTools = (name: string, tools: Record<string, HttpTool>, from?: Record<string, HttpTool>) =>
+  apiJson(`${base(name)}/http-tools`, { method: "PUT", ...body({ tools, base: from }) });
 export const emptyHttpTool = (): HttpTool => ({ description: "", method: "GET", url: "https://", headers: {}, params: [], body: null, timeout_s: 20 });
 export const saveTests = (name: string, text: string, from?: string) =>
   apiJson(`${base(name)}/tests`, { method: "PUT", ...body({ text, base: from }) });
