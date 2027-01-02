@@ -487,3 +487,18 @@ async fn resume_job_moves_the_stale_due_time_in_the_same_write() {
         Err(StoreError::NotFound(_))
     ));
 }
+
+/// `retention.scheduled_days`: the conversations opened by scheduled tasks have a date of their own.
+#[tokio::test]
+async fn a_scheduled_run_follows_its_own_retention_duration() {
+    let (_dir, store) = open();
+    let j = store.create_job(job("A")).await.unwrap();
+    let run = store.begin_run(&j.id, session(), 100).await.unwrap();
+    store.create_session(session()).await.unwrap();
+    let only = neo_store::Expiry {
+        scheduled_before_ms: Some(i64::MAX),
+        ..Default::default()
+    };
+    let gone = store.purge_sessions_before(only, vec![]).await.unwrap();
+    assert_eq!(gone, vec![run.session_id.unwrap()]);
+}

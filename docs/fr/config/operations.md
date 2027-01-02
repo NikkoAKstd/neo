@@ -39,6 +39,7 @@ rend quelques garde-fous obligatoires ; le détail, les rôles par groupes, le c
 | `db_backup.dir` | `Path?` | `null` | Chemin absolu ; défaut `<données>/backups/db` |
 | `retention.sessions_days` | `u32` | `0` | Supprime les conversations inactives depuis N jours (0 : jamais ; sinon 7..=36500) ; les épinglées suivent `retention.pinned_days` |
 | `retention.pinned_days` | `u32` | `0` | Supprime les conversations épinglées inactives depuis N jours (0 : l'épingle garde pour toujours ; sinon de `sessions_days`, qui doit être réglé, à 36500) |
+| `retention.scheduled_days` | `u32` | `0` | Jours sans activité pour les conversations ouvertes par les tâches planifiées, à la place des autres durées, épinglées comprises (0 : comme les autres ; sinon 7..=36500) |
 | `retention.agents` | `Map` | `{}` | Jours sans activité pour les conversations d'un agent, à la place de `sessions_days` |
 | `retention.hold` | `List` | `[]` | Logins sous séquestre : aucune de leurs conversations n'est supprimée, et leur effacement est refusé ([détails](../enterprise.md#copies-de-la-base-et-conservation)) |
 | `retention.hold_told` | `bool` | `false` | La personne sous séquestre le lit dans *Mon usage* |

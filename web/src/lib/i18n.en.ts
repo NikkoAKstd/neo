@@ -2227,6 +2227,7 @@ export const EN: Record<string, string> = {
   "sautée": "skipped",
   "La sortie du contrôle n'a pas changé : aucun modèle n'a été appelé.": "The check's output did not change: no model was called.",
   "Voir les différences": "Show the differences",
+  "Conversations des tâches planifiées : {0} jours": "Conversations of scheduled tasks: {0} days",
   "Mes clés de modèles": "My model keys",
   "Vos demandes sont payées avec votre clé. Les titres et les résumés gardent la clé du serveur. Une clé enregistrée n'est plus jamais affichée.": "Your requests are paid with your key. Titles and summaries keep the server's key. A saved key is never shown again.",
   "requise": "required",
