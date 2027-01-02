@@ -111,7 +111,7 @@ mcp_servers:
     accounts: personal
 ```
 
-The token is kept in neo's vault, never shown again and hidden from the logs. Without it, a call is refused; there is no fallback to a shared token. neo does not test it when it is saved.
+The token is kept in neo's vault, never shown again and hidden from the logs. Without it, a call is refused; there is no fallback to a shared token. neo tries it as soon as it is saved, and says what the connector answered if it does not accept it; it is kept either way. The account and rights it gives are not shown.
 
 ## Files a connector sends back
 

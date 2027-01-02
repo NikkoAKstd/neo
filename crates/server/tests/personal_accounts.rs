@@ -172,3 +172,34 @@ async fn each_person_saves_their_own_token_for_a_connector_that_takes_one() {
     mcp.forget_accounts(ANN).await;
     assert_eq!(mcp.connections(ANN), vec![("forge".to_owned(), false)]);
 }
+
+#[tokio::test]
+async fn a_saved_token_is_tried_at_once_and_what_went_wrong_is_said_without_it() {
+    let keys = tempfile::tempdir().unwrap();
+    let key = keys.path().join("vault.key");
+    std::fs::write(&key, "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let srv = start_with(vec![], |c| {
+        c.mcp.enabled = true;
+        c.vault.key_file = key.to_string_lossy().into_owned();
+        c.mcp_servers.insert(
+            "forge".into(),
+            McpServerEntry {
+                // Nothing listens there.
+                url: Some("http://127.0.0.1:9/mcp".into()),
+                headers: [("Authorization".into(), "Bearer ${PERSONAL_TOKEN}".into())].into(),
+                accounts: Some("personal".into()),
+                ..McpServerEntry::default()
+            },
+        );
+    })
+    .await;
+    let mcp = srv.state.mcp_service().expect("mcp");
+    mcp.save_token("forge", ANN, "very-secret-token").unwrap();
+    let problem = mcp.try_token("forge", ANN).await.expect("unreachable");
+    assert!(!problem.contains("very-secret-token"), "{problem}");
+}

@@ -1619,6 +1619,26 @@ impl McpService {
             .map_err(|e| AuthError::Failed(e.to_string()))
     }
 
+    /// Opens `login`'s connection with the token just saved and asks for the tools (#168): what went wrong, without
+    /// the token, or `None` when the connector answered.
+    pub async fn try_token(&self, server: &str, login: &str) -> Option<String> {
+        let name = self.connection(server, login)?;
+        let pool = self.pool.as_ref()?;
+        // A connection opened with the token from before is not the one to try.
+        pool.disable(&name);
+        match tokio::time::timeout(std::time::Duration::from_secs(15), pool.test(&name)).await {
+            Ok(Ok(_)) => None,
+            Ok(Err(e)) => {
+                let secrets = self
+                    .saved_token(server, login)
+                    .into_iter()
+                    .collect::<Vec<_>>();
+                Some(redact(&e.to_string(), &secrets))
+            }
+            Err(_) => Some("the connector did not answer in time".to_owned()),
+        }
+    }
+
     /// The servers with personal accounts, and whether `login` is connected to each.
     pub fn connections(&self, login: &str) -> Vec<(String, bool)> {
         let loaded = self.loaded.read().unwrap_or_else(|p| p.into_inner());

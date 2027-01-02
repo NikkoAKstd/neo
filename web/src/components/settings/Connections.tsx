@@ -34,8 +34,9 @@ export function Connections() {
   const save = async (name: string) => {
     setErr("");
     try {
-      await saveToken(name, typed[name] ?? "");
+      const { problem } = await saveToken(name, typed[name] ?? "");
       setTyped((t) => ({ ...t, [name]: "" }));
+      if (problem) setErr(tr("Jeton enregistré, mais le connecteur ne l'a pas accepté : {0}", problem));
       reload();
     } catch (e) {
       setErr(errorText(e));
