@@ -106,6 +106,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (113, include_str!("../migrations/0113_search_fold.sql")),
     (114, include_str!("../migrations/0114_message_ratings.sql")),
     (115, include_str!("../migrations/0115_login_case.sql")),
+    (116, include_str!("../migrations/0116_session_handover.sql")),
 ];
 
 /// The PostgreSQL schema: a baseline equal to SQLite migrations 1..=76, then one twin per later
@@ -258,6 +259,10 @@ const PG_MIGRATIONS: &[(u32, &str)] = &[
     (
         115,
         include_str!("../migrations/postgres/0115_login_case.sql"),
+    ),
+    (
+        116,
+        include_str!("../migrations/postgres/0116_session_handover.sql"),
     ),
 ];
 

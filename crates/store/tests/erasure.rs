@@ -29,6 +29,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("approval_rules", "owner"),
     ("interviews", "login"),
     ("message_ratings", "login"),
+    ("session_handover", "from_login"),
     ("skill_lifecycle_events", "actor"),
     ("api_keys", "owner"),
     ("chat_links", "login"),

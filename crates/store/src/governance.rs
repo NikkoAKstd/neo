@@ -459,6 +459,19 @@ impl Store {
                 let sql = format!("UPDATE {table} SET owner = ?2 WHERE LOWER(owner) = LOWER(?1)");
                 conn.execute(&sql, params![from, to]).map(|n| n as u64)
             };
+            if only != Some(Work::Artifacts) {
+                // The latest handover is the one shown.
+                conn.execute(
+                    "DELETE FROM session_handover WHERE session_id IN \
+                     (SELECT id FROM sessions WHERE LOWER(owner) = LOWER(?1))",
+                    params![from],
+                )?;
+                conn.execute(
+                    "INSERT INTO session_handover (session_id, from_login) \
+                     SELECT id, ?1 FROM sessions WHERE LOWER(owner) = LOWER(?1)",
+                    params![from],
+                )?;
+            }
             let sessions = match only {
                 Some(Work::Artifacts) => 0,
                 _ => moved("sessions")?,
@@ -672,6 +685,21 @@ impl Store {
     }
 
     /// What a login has on this server, in numbers only: what an administrator weighs before they leave.
+    /// Who a handed-over conversation came from, if it was.
+    pub async fn session_handed_from(&self, id: &str) -> Result<Option<String>> {
+        let id = id.to_owned();
+        self.read(move |conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT from_login FROM session_handover WHERE session_id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
+                .optional()?)
+        })
+        .await
+    }
+
     pub async fn holdings(&self, login: &str) -> Result<Holdings> {
         let login = login.to_owned();
         self.read(move |conn| {
@@ -753,6 +781,7 @@ const ERASED_ROWS: &[&str] = &[
     "DELETE FROM interviews WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM message_ratings WHERE LOWER(login) = LOWER(?1)",
     "DELETE FROM code_issue_watches WHERE LOWER(login) = LOWER(?1)",
+    "DELETE FROM session_handover WHERE LOWER(from_login) = LOWER(?1)",
 ];
 
 /// What stays for others and loses the login that marks it.
@@ -772,6 +801,11 @@ const EXPORTED: &[(&str, &str, &str)] = &[
         "ratings",
         "session_id,message_id,good,reason,comment,updated_at",
         "message_ratings WHERE LOWER(login) = LOWER(?1) ORDER BY updated_at",
+    ),
+    (
+        "handed_over",
+        "session_id",
+        "session_handover WHERE LOWER(from_login) = LOWER(?1) ORDER BY session_id",
     ),
     (
         "artifacts",
