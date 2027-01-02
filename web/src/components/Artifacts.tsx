@@ -193,8 +193,10 @@ const downloadWord = async (a: Artifact, content: string) => {
   save(fileName(a).replace(/\.[^.]+$/, ".docx"), wordDocument(content, template) as BlobPart, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 };
 
-const downloadPowerPoint = (a: Artifact, content: string) =>
-  save(fileName(a).replace(/\.[^.]+$/, ".pptx"), presentation(content, a.title) as BlobPart, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+const downloadPowerPoint = async (a: Artifact, content: string) => {
+  const template = await apiFetch("/api/office/powerpoint-theme").then((r) => (r.ok ? r.text() : undefined), () => undefined);
+  save(fileName(a).replace(/\.[^.]+$/, ".pptx"), presentation(content, a.title, template) as BlobPart, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+};
 
 /**
  * Un artefact ouvert : en-tête (titre, type, version), bascule Aperçu / Code, historique des versions, copie,

@@ -288,6 +288,10 @@ const ROUTES: &[(&str, &str)] = &[
         "/api/office/word-styles",
         "styles of the company's Word template",
     ),
+    (
+        "/api/office/powerpoint-theme",
+        "theme of the company's PowerPoint template",
+    ),
     ("/api/role", "the login who asks"),
     ("/api/deployment", "mode of the server"),
     ("/api/welcome", "the caller's own welcome"),
