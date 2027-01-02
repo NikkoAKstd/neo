@@ -3696,7 +3696,12 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
   .chat-channel { grid-template-columns: minmax(0, 1fr) auto; }
   .chat-channel > select { grid-row: 2; }
 }
-.rate-reasons { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+/* Why an answer was bad: on its own line, after the other actions of the message. */
+.rate-why { order: 10; flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-left: 8px; }
+.rate-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rate-why p { margin: 0; }
+.rate-why p:empty { display: none; }
+.rate-reason[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 
 .dlg.welcome { max-height: 85vh; overflow-y: auto; width: min(560px, calc(100vw - 32px)); }
 .dlg.welcome h3 { margin: 14px 0 6px; font-size: var(--t13); }
@@ -3714,7 +3719,7 @@ select.input, input.input:placeholder-shown { text-overflow: ellipsis; }
   .print-document :is(pre, table, img) { break-inside: avoid; }
 }
 .search-sort { width: auto; padding-block: 2px; font-size: var(--t12); }
-.rate-comment { width: min(260px, 100%); padding-block: 2px; font-size: var(--t12); }
+.rate-comment { flex: 1 1 200px; min-width: 0; max-width: 360px; }
 .agent-preview { flex-basis: 100%; max-height: 50vh; overflow: auto; }
 .connector-files { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
 .connector-file { margin: 0; max-width: min(360px, 100%); }

@@ -2239,6 +2239,7 @@ export const EN: Record<string, string> = {
   "Laisser tel quel": "Keep as it is",
   "Résultat non envoyé : {0}": "Result not sent: {0}",
   "Serveurs MCP absents de ce serveur : {0}": "MCP servers this server does not have: {0}",
+  "Commentaire enregistré": "Comment saved",
   "Télécharger": "Download",
   "Repartir de celle-ci": "Start from this one",
   "Enregistrer une version": "Save a version",
