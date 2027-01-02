@@ -1,7 +1,7 @@
-//! `GET /api/office/word-styles` and `/api/office/powerpoint-theme` (#184): the styles of the company's Word template
-//! and the theme of its PowerPoint one, for the files the web page makes. The templates are
-//! `<data folder>/templates/word.docx` and `powerpoint.pptx` (a `.dotx` or `.potx` under those names); only these parts
-//! are read.
+//! `GET /api/office/word-styles`, `/api/office/powerpoint-theme` and `/api/office/excel-theme` (#184): the styles of the
+//! company's Word template and the theme of its PowerPoint and Excel ones, for the files the web page makes. The
+//! templates are `<data folder>/templates/word.docx`, `powerpoint.pptx` and `excel.xlsx` (a `.dotx`, `.potx` or `.xltx`
+//! under those names); only these parts are read.
 
 use std::io::Read;
 use std::path::Path;
@@ -21,6 +21,7 @@ const MAX_PART: u64 = 1024 * 1024;
 struct Part(&'static str, &'static str, &'static str);
 const WORD_STYLES: Part = Part("word.docx", "word/styles.xml", "</w:styles>");
 const POWERPOINT_THEME: Part = Part("powerpoint.pptx", "ppt/theme/theme1.xml", "</a:theme>");
+const EXCEL_THEME: Part = Part("excel.xlsx", "xl/theme/theme1.xml", "</a:theme>");
 
 /// The part of the template under `home`, or `None` (no template, or not a file of that kind).
 fn read(home: &Path, Part(file, name, end): &Part) -> Option<String> {
@@ -59,6 +60,10 @@ pub(super) async fn powerpoint_theme(State(app): State<AppState>, headers: Heade
     part(app, headers, POWERPOINT_THEME).await
 }
 
+pub(super) async fn excel_theme(State(app): State<AppState>, headers: HeaderMap) -> Response {
+    part(app, headers, EXCEL_THEME).await
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Write;
@@ -94,5 +99,6 @@ mod tests {
         zip.write_all(b"<a:theme></a:theme>").unwrap();
         zip.finish().unwrap();
         assert!(read(home.path(), &POWERPOINT_THEME).is_some());
+        assert_eq!(read(home.path(), &EXCEL_THEME), None);
     }
 }

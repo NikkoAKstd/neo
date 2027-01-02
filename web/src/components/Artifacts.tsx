@@ -184,8 +184,10 @@ function save(name: string, data: BlobPart, type: string) {
 
 const download = (a: Artifact, content: string) => save(fileName(a), content, `${mimeOf(a.kind)};charset=utf-8`);
 
-const downloadExcel = (a: Artifact, tables: Table[]) =>
-  save(fileName(a).replace(/\.[^.]+$/, ".xlsx"), workbook(tables) as BlobPart, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+const downloadExcel = async (a: Artifact, tables: Table[]) => {
+  const template = await apiFetch("/api/office/excel-theme").then((r) => (r.ok ? r.text() : undefined), () => undefined);
+  save(fileName(a).replace(/\.[^.]+$/, ".xlsx"), workbook(tables, template) as BlobPart, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+};
 
 const downloadWord = async (a: Artifact, content: string) => {
   // 404: the administrator has given no template.
